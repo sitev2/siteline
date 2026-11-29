@@ -539,6 +539,10 @@ The only folder is `server/` (the optional home game server).
     It also checks every slide tube runs inside solid wall, and plays the whole order on the real host code with pretend players (1 and 2,
     every difficulty): plates and bridges (solo hold, never onto a swimmer), wrong valves don't unlock, undo, the drain, the hatch, falls
     (deadly onto floor, safe into water), floaties, slides, everyone dead = start again.
+- **Minigames and Volleyball are test-account only for now** (owner's request, v3.2): `PARTY_OPEN = false` / `PARTY_TESTERS` (`test123`) /
+  `partyAllowed()` in `main.js` hide their buttons (lobby `data-mode`, Practice `data-pmode`) for everyone else, re-checked on login/logout in
+  `hideBackrooms()`; a saved Practice choice of them falls back to the range. Client-side only (like the Backrooms' old lock); the server still
+  accepts the modes, so friends who join a tester's room play along. Set `PARTY_OPEN = true` to open them to everyone.
 - **Minigames** (owner's request, v2.7; `settings.mode = 'mg'`, server phase `'mg'`, `this.mg`, `this.mgHost`): 2–6 players (`RULES.mg`,
   `roomMax()` 6) play short party games with the Poolrooms' floaties, no guns (`p.w = 'none'`, empty hands; team uniforms with name tags over
   EVERYONE, `atk` = Orange, `def` = Blue, FFA rounds `ffa`). Lobby / Practice choice: party run (5 rounds, each a random game, never the
