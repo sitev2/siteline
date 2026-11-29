@@ -8,7 +8,7 @@ import { NavGrid, BotBrain, BOT_NAMES } from './bots.js';
 import { MonsterBrain, outerCorners } from './monster.js';
 import { ShifterBrain } from './shifter.js';
 import { garLevel, crankRule, FUSES } from './garmap.js';
-import { cyVariant } from './cymap.js';
+import { cyVariant, keysFor, pickKeys, setTrapOpen, onTrap, KEY_REACH, TRAP_REACH, TRAP_DELAY } from './cymap.js';
 import { POOL } from './poolmap.js';
 import { PoolHost } from './poolhost.js';
 import { MiniHost, MiniBot } from './mghost.js';
@@ -237,6 +237,7 @@ export class Server {
     if (this.brKey) this.dropKey(p);
     if (this.pool && this.poolHost) this.poolHost.drop(p);
     if (this.gar && this.garSt) this.garDrop(p);
+    if (this.cy && this.cySt) this.cyDrop(p);
     if (this.mg && this.mgHost) this.mgHost.leave(p);
     this.bots.delete(id);
     // a friend left a practice game: a bot takes their place again
@@ -331,6 +332,10 @@ export class Server {
         return;
       case 'boost':
         if (this.phase === 'br' && p.alive && !p.escaped) this.tryBoost(p);
+        return;
+      // the Courtyard: take a key, put it in the trapdoor
+      case 'keyTake': case 'keyIn':
+        if (this.phase === 'br' && this.cy && this.cySt && p.alive && !p.escaped) this.cyMsg(p, msg);
         return;
       // the Poolrooms (poolhost.js): valves, the drain wheel, a long fall, a slide, the floaties
       case 'valve': case 'drain': case 'fell': case 'slide': case 'ring': case 'throw':
@@ -797,6 +802,7 @@ export class Server {
     if (this.brKey) this.dropKey(tgt);
     if (this.pool && this.poolHost) this.poolHost.drop(tgt);
     if (this.gar && this.garSt) this.garDrop(tgt);
+    if (this.cy && this.cySt) this.cyDrop(tgt);
     tgt.deaths++;
     tgt.use = false;
     if (attacker && attacker !== tgt) {
@@ -885,6 +891,8 @@ export class Server {
       key: this.br && this.brKey ? (this.brKey.holder ? 1 : 0) : undefined,      // the red key isn't on its shelf
       crossed: this.br && !this.gar && !this.pool && !this.cy && this.brCrossed ? 1 : undefined,      // someone has crossed the pit hall
       gar: this.gar && this.garSt ? this.garState() : undefined,      // Level 1's order so far: fuses, power, the shutter
+      cy: this.cy && this.cySt ? this.cyState() : undefined,          // the Courtyard: the keys (where, who has one, how many in), the trapdoor
+      arrive: this.cy && this.cyArrive ? 1 : undefined,               // (the Courtyard has just started: everyone's screen plays the lift coming up)
       pool: this.pool && this.poolHost ? this.poolHost.state() : undefined,      // Level 2: bridges, valves, heat, the drain, the floaties
       mg: this.mg && this.mgHost ? this.mgHost.state() : undefined,            // the Minigames: the round, the floaties, scores, standings
     };
@@ -1279,13 +1287,74 @@ export class Server {
     this.corners = null; this.cornerUsed = true;
     this.notes = []; this.noteSeq = 0;
     this.keySpot = null; this.switchSpots = []; this.brKey = { holder: null }; this.switchDown = {}; this.switchAt = []; this.boost = null;
+    // the keys (owner's design): 2 for each player, each in a different room, a few on every floor. You carry one at
+    // a time to the trapdoor; once every key is in, it opens, and everyone who drops through it gets out.
+    const plan = this.world.def.cy, total = keysFor(this.humans().length);
+    const keys = pickKeys(plan, total).map(({ room, spot }) => {
+      const S = plan.rooms[room].spots[spot];
+      return { room, spot, x: S.x, y: S.y, z: S.z, state: 0, holder: null };      // state 0 in its room, 1 carried, 2 in the trapdoor
+    });
+    this.cySt = { keys, total: keys.length, n: 0, open: false };
     this.phase = 'br';
+    this.cyArrive = true;                      // (this start message only: everyone's screen plays the lift coming up)
     this.broadcast(this.startMsg());
+    this.cyArrive = false;
     this.broadcastRoster();
     this.humans().forEach((p, i) => this.brSpawn(p, i));
   }
 
-  cyTick() {}
+  // the Courtyard's state for a late joiner (and for the start): each key (its room, spot, where it is, who has it),
+  // how many are in the trapdoor out of how many, whether it is open
+  cyState() {
+    const st = this.cySt;
+    return { keys: st.keys.map(k => [k.room, k.spot, k.state, k.holder]), n: st.n, total: st.total, open: st.open ? 1 : 0 };
+  }
+
+  // a player takes a key (one at a time, within reach, still where it was found) or puts the one they carry in the trapdoor
+  cyMsg(p, msg) {
+    const st = this.cySt, plan = this.world.def.cy;
+    if (msg.t === 'keyTake') {
+      const k = st.keys[msg.i];
+      if (!k || k.state !== 0 || st.keys.some(o => o.holder === p.id)) return;
+      if (Math.hypot(p.x - k.x, p.z - k.z) > KEY_REACH || k.y - p.y < -0.3 || k.y - p.y > 2.3) return;
+      k.state = 1; k.holder = p.id;
+      this.broadcast({ t: 'keyTake', i: msg.i, id: p.id });
+    } else if (msg.t === 'keyIn') {
+      const i = st.keys.findIndex(o => o.holder === p.id), T = plan.trap;
+      if (i < 0 || st.open || Math.hypot(p.x - (T.x0 + T.x1) / 2, p.z - (T.z0 + T.z1) / 2) > TRAP_REACH || Math.abs(p.y) > 0.6) return;
+      const k = st.keys[i];
+      k.state = 2; k.holder = null; st.n++;
+      this.broadcast({ t: 'keyIn', i, id: p.id, n: st.n });
+      // every key in: the bolts go back and it swings up a moment later
+      if (st.n >= st.total) this.later(TRAP_DELAY, () => { if (this.phase === 'br' && this.cy && this.cySt === st) this.cyOpen(); });
+    }
+  }
+
+  cyOpen() {
+    const st = this.cySt;
+    if (st.open) return;
+    st.open = true;
+    setTrapOpen(this.world, true);
+    this.broadcast({ t: 'trap', open: 1 });
+  }
+
+  // whoever carried a key is gone (caught, out or left): it is back where it was found
+  cyDrop(p) {
+    this.cySt.keys.forEach((k, i) => { if (k.holder === p.id) { k.state = 0; k.holder = null; this.broadcast({ t: 'keyBack', i }); } });
+  }
+
+  // the trapdoor open: anyone who drops through it is out
+  cyTick() {
+    const st = this.cySt, plan = this.world.def.cy;
+    if (!st || !st.open) return;
+    for (const p of this.humans()) {
+      if (!p.alive || p.escaped || p.y > 0.5 || !onTrap(plan, p.x, p.z, -0.2)) continue;
+      p.escaped = true; p.alive = false; p.escapeTime = Math.round(this.timer);
+      this.cyDrop(p);
+      this.broadcast({ t: 'escaped', id: p.id, name: p.name, time: p.escapeTime, trap: 1 });
+      this.brCheck();
+    }
+  }
 
   // ---------- the Minigames (mgmap.js: the arena; mghost.js: the rules, the floaties, the bots) ----------
   // A party run (5 rounds of random games) or one game for 1–5 rounds. Online 2–6 players; in Practice bots fill in.

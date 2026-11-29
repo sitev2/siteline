@@ -249,6 +249,24 @@ function labelAtlas(renderer, labels) {
   return tex(c, renderer, false);
 }
 
+// ---------- the keys: an old brass door key (bow, shank, bit), ~13 cm long ----------
+const BRASS = () => new THREE.MeshStandardMaterial({ color: '#c39a45', metalness: 0.75, roughness: 0.32, emissive: '#2a1c06', emissiveIntensity: 0.6 });
+export function keyGeometry() {
+  const parts = [], m4 = new THREE.Matrix4();
+  const bow = new THREE.TorusGeometry(0.024, 0.0065, 6, 16); bow.translate(0, 0, 0); parts.push(bow);
+  const shank = new THREE.CylinderGeometry(0.0055, 0.0055, 0.085, 8); shank.rotateZ(Math.PI / 2); shank.translate(0.066, 0, 0); parts.push(shank);
+  for (const [x, w, h] of [[0.095, 0.012, 0.03], [0.083, 0.008, 0.022]]) { const b = new THREE.BoxGeometry(w, h, 0.006); b.translate(x, -h / 2, 0); parts.push(b); }
+  const collar = new THREE.CylinderGeometry(0.009, 0.009, 0.01, 8); collar.rotateZ(Math.PI / 2); collar.translate(0.03, 0, 0); parts.push(collar);
+  void m4;
+  const pos = [], nor = [];
+  for (const g of parts) { const n = g.index ? g.toNonIndexed() : g; pos.push(...n.attributes.position.array); nor.push(...n.attributes.normal.array); }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return out;
+}
+let keyGeo = null;
+export function keyMesh() { keyGeo = keyGeo || keyGeometry(); return new THREE.Mesh(keyGeo, BRASS()); }
+
 export function buildCourtyardScene(world, renderer, gfx = {}) {
   const plan = world.def.cy, Wc = world.w, Dc = world.h;
   const photo = plan.style === 'photo', ROOF = plan.roof || CY.roof;
@@ -830,14 +848,48 @@ export function buildCourtyardScene(world, renderer, gfx = {}) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 6, 16), iron); ring.rotation.x = Math.PI / 2; ring.position.set(0, 0.1, td - 0.3); leafG.add(ring);
     for (const x of [-0.7, 0.7]) { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 8), iron); h.rotation.z = Math.PI / 2; h.position.set(x, 0.05, 0.02); leafG.add(h); }
     trap.add(leafG); trap.position.set((T.x0 + T.x1) / 2, 0.02, T.z0); group.add(trap);
-    trap.userData = { leafG, lock };
+    trap.userData = { leafG, lock, holes: new THREE.Group(), lockY: 0.11, lockZ: td / 2 };
+    leafG.add(trap.userData.holes);
     // the dark below it (seen once it is open)
-    const pit = new THREE.Mesh(new THREE.BoxGeometry(tw - 0.06, 3, td - 0.06), new THREE.MeshBasicMaterial({ color: '#030303', side: THREE.BackSide }));
-    pit.position.set((T.x0 + T.x1) / 2, -1.48, (T.z0 + T.z1) / 2); pit.visible = false; group.add(pit);
+    // (a square shaft 30 m deep, open at the top: falling through it you look up at the square of light)
+    const pitGeo = new THREE.CylinderGeometry((tw - 0.04) / Math.SQRT2, (tw - 0.04) / Math.SQRT2, 30, 4, 6, true).rotateY(Math.PI / 4);
+    const pc = pitGeo.attributes.position, pcol = [];
+    for (let i = 0; i < pc.count; i++) { const v = Math.max(0.004, 0.09 * Math.exp((pc.getY(i) - 15) / 4)); pcol.push(v * 0.9, v * 0.8, v * 0.7); }
+    pitGeo.setAttribute('color', new THREE.Float32BufferAttribute(pcol, 3));
+    const pit = new THREE.Mesh(pitGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }));
+    pit.position.set((T.x0 + T.x1) / 2, -15, (T.z0 + T.z1) / 2); pit.visible = false; group.add(pit);
     trap.userData.pit = pit;
   }
   // 0 shut … 1 open (it swings up on its hinges to stand open)
   group.userData.setTrap = (k) => { k = Math.max(0, Math.min(1, k)); trap.userData.leafG.rotation.x = -k * Math.PI * 0.62; trap.userData.pit.visible = k > 0.02; };
+  // n of the total keys in: a ring of keyholes on the lock plate, a key standing in each one that is filled
+  const holeM = new THREE.MeshBasicMaterial({ color: '#0a0806' }), holeGeo = new THREE.CircleGeometry(0.012, 10).rotateX(-Math.PI / 2), slotGeo = new THREE.PlaneGeometry(0.008, 0.022).rotateX(-Math.PI / 2);
+  group.userData.setTrapKeys = (n, total) => {
+    const H = trap.userData.holes;
+    while (H.children.length) H.remove(H.children[0]);
+    for (let i = 0; i < total; i++) {
+      const a = (i / total) * Math.PI * 2, r = total > 1 ? 0.15 : 0, x = Math.sin(a) * r, z = trap.userData.lockZ + Math.cos(a) * r, y = trap.userData.lockY;
+      const h = new THREE.Mesh(holeGeo, holeM); h.position.set(x, y, z - 0.006); H.add(h);
+      const sl = new THREE.Mesh(slotGeo, holeM); sl.position.set(x, y, z + 0.012); H.add(sl);
+      if (i < n) { const k = keyMesh(); k.rotation.set(0, -a, Math.PI / 2); k.position.set(x, y + 0.06, z); H.add(k); }
+    }
+  };
+  group.userData.setTrapKeys(0, 0);
+  // the keys where they lie this game (list: [{ x, y, z, on }]); each a little bigger than life, with a faint glint
+  const keyMeshes = [];
+  group.userData.placeKeys = (list) => {
+    for (const m of keyMeshes) group.remove(m);
+    keyMeshes.length = 0;
+    list.forEach((k, i) => {
+      const m = new THREE.Group(), km = keyMesh();
+      // (lying flat on a surface; hanging from its bow on a hook)
+      if (k.on === 'hook') km.rotation.set(0, 0, -Math.PI / 2); else km.rotation.set(Math.PI / 2, 0, (i * 1.7) % (Math.PI * 2));
+      m.add(km); m.scale.setScalar(1.45);
+      m.position.set(k.x, k.y + (k.on === 'hook' ? -0.03 : 0.012), k.z);
+      group.add(m); keyMeshes.push(m);
+    });
+  };
+  group.userData.showKey = (i, on) => { if (keyMeshes[i]) keyMeshes[i].visible = !!on; };
 
   // ---------- the lift: the car (it rises into view in the arrival scene), its doors, the shaft over it ----------
   const car = new THREE.Group();
@@ -868,9 +920,19 @@ export function buildCourtyardScene(world, renderer, gfx = {}) {
     add(new THREE.BoxGeometry(0.03, 0.4, 0.22), new THREE.MeshBasicMaterial({ color: '#202224' }), w / 2 - 0.05, 1.35, -d / 2 + 0.5);
     for (let k = 0; k < 4; k++) add(new THREE.BoxGeometry(0.02, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: k === 0 ? '#ffb24a' : '#4a4436' }), w / 2 - 0.07, 1.48 - k * 0.08, -d / 2 + 0.5);
     // its two doors: they slide apart into the walls either side of the opening
-    const dm = addFlash(new THREE.MeshBasicMaterial({ color: new THREE.Color('#8a9096').multiplyScalar(0.6) }));
+    const dm = addFlash(new THREE.MeshBasicMaterial({ color: new THREE.Color('#6d737a').multiplyScalar(0.42) }));
     const dwid = (L.door[1] - L.door[0]) / 2;
-    for (const s of [-1, 1]) { const o = add(new THREE.BoxGeometry(dwid, 2.4, 0.04), dm, s * dwid / 2, 1.2, -d / 2 - 0.02); o.userData = { s, w: dwid }; carDoors.push(o); }
+    const glassM = new THREE.MeshBasicMaterial({ color: '#9fb4c4', transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
+    for (const s of [-1, 1]) {
+      // a leaf: steel with a tall window near the edge where the two meet (together a strip of glass up the middle)
+      const o = new THREE.Group(), ww = 0.36, wy0 = 0.8, wy1 = 2.1, inner = 0.08, wx = -s * (dwid / 2 - inner - ww / 2), outer = dwid - inner - ww;
+      const bx = (w2, h2, x, y) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, 0.04), dm); b.position.set(x, y, 0); o.add(b); };
+      bx(outer, 2.4, s * (dwid / 2 - outer / 2), 1.2); bx(inner, 2.4, -s * (dwid / 2 - inner / 2), 1.2);
+      bx(ww, wy0, wx, wy0 / 2); bx(ww, 2.4 - wy1, wx, wy1 + (2.4 - wy1) / 2);
+      const gl = new THREE.Mesh(new THREE.PlaneGeometry(ww, wy1 - wy0), glassM); gl.position.set(wx, (wy0 + wy1) / 2, 0); gl.renderOrder = 3; o.add(gl);
+      o.position.set(s * dwid / 2, 0, -d / 2 + 0.08); o.userData = { s, w: dwid };      // (just inside the car's front)
+      car.add(o); carDoors.push(o);
+    }
     car.position.set(cx, 0, cz);
     car.userData.base = { x: cx, z: cz };
     group.add(car);
@@ -896,6 +958,33 @@ export function buildCourtyardScene(world, renderer, gfx = {}) {
     g.setAttribute('aAlb', new THREE.Float32BufferAttribute(shaftParts.flatMap(p => p.alb), 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(shaftParts.flatMap(p => p.uv), 2));
     const sh = new THREE.Mesh(g, sm); sm.side = THREE.DoubleSide; group.add(sh);
+    {
+      const steelM = new THREE.MeshBasicMaterial({ color: '#2b2e31' }), frameM = new THREE.MeshBasicMaterial({ color: '#3d4043' });
+      const [lc, lg] = canvas(256, 128);
+      lg.fillStyle = 'rgba(0,0,0,0)'; lg.clearRect(0, 0, 256, 128);
+      const lt = tex(lc, renderer, false);
+      for (const [y, text] of [[-floorY(1), 'P1'], [-floorY(2), 'P2']]) {
+        // (on the shaft's front wall, facing into the shaft: the side the car's windows look at)
+        const mid = (L.door[0] + L.door[1]) / 2, z = L.z0 + 0.005;
+        const door = new THREE.Mesh(new THREE.PlaneGeometry(L.door[1] - L.door[0], 2.4), steelM); door.position.set(mid, y + 1.2, z); group.add(door);
+        for (const [fw, fh, fx, fy] of [[0.08, 2.5, L.door[0] - 0.04, y + 1.25], [0.08, 2.5, L.door[1] + 0.04, y + 1.25], [L.door[1] - L.door[0] + 0.16, 0.08, mid, y + 2.46]]) {
+          const f = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, 0.05), frameM); f.position.set(fx, fy, z + 0.02); group.add(f);
+        }
+        // its level painted on the wall over it, stencilled
+        const [pc, pg] = canvas(128, 64);
+        pg.fillStyle = '#c9c4b2'; pg.font = 'bold 50px Arial, sans-serif'; pg.textAlign = 'center'; pg.textBaseline = 'middle'; pg.fillText(text, 64, 34);
+        pg.globalCompositeOperation = 'destination-out'; for (let k = 0; k < 90; k++) pg.fillRect(Math.random() * 128, Math.random() * 64, 1 + Math.random() * 4, 1 + Math.random() * 2);
+        const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3), new THREE.MeshBasicMaterial({ map: tex(pc, renderer, false), transparent: true, color: '#7a776e', depthWrite: false }));
+        lab.position.set(mid, y + 2.75, z + 0.003); group.add(lab);
+      }
+      void lt;
+      // steel cross-beams down the shaft's walls (they slide past the car's windows on the way up)
+      const beamM = new THREE.MeshBasicMaterial({ color: '#17191b' });
+      for (let y = -11.6; y < -0.3; y += 1.45) {
+        const bf = new THREE.Mesh(new THREE.BoxGeometry(L.x1 - L.x0, 0.09, 0.06), beamM); bf.position.set((L.x0 + L.x1) / 2, y, L.z0 + 0.03); group.add(bf);
+        for (const x of [L.x0 + 0.03, L.x1 - 0.03]) { const bs = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, L.z1 - L.z0), beamM); bs.position.set(x, y, (L.z0 + L.z1) / 2); group.add(bs); }
+      }
+    }
     // landing marks on the way up (a painted level number every few metres), and the cables over the car
     const cableM = new THREE.MeshBasicMaterial({ color: '#141516' });
     for (const x of [-0.25, 0, 0.25]) { const cb = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, L.top - h, 4), cableM); cb.position.set(cx + x, h + (L.top - h) / 2, cz + 0.4); group.add(cb); }

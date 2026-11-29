@@ -247,7 +247,7 @@ export function courtyardPhotoMap(variant) {
         b.add(sx0, sz0, sx1, L.z0, 2.9, L.top, '_glass', true);
       }
       // six spots in the lift car (online it takes up to 6 players: RULES.br), facing out of its door
-      for (const [dx, dz] of [[-0.8, -0.55], [0, -0.55], [0.8, -0.55], [-0.8, 0.55], [0, 0.55], [0.8, 0.55]]) b.spawn('atk', plan.start.x + dx, plan.start.z + dz, plan.start.yaw);
+      for (const [dx, dz] of [[-0.75, -0.2], [0, -0.2], [0.75, -0.2], [-0.75, 0.8], [0, 0.8], [0.75, 0.8]]) b.spawn('atk', plan.start.x + dx, plan.start.z + dz, plan.start.yaw);
       b.spawn('def', plan.monster.x, plan.monster.z, 0);
     },
   };

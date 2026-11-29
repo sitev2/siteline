@@ -540,13 +540,40 @@ The only folder is `server/` (the optional home game server).
     It also checks every slide tube runs inside solid wall, and plays the whole order on the real host code with pretend players (1 and 2,
     every difficulty): plates and bridges (solo hold, never onto a swimmer), wrong valves don't unlock, undo, the drain, the hatch, falls
     (deadly onto floor, safe into water), floaties, slides, everyone dead = start again.
-- **The Courtyard (being built in stages; v3.3 = stage 1 of 4: the place and its look).** A Backrooms level after Level 1
+- **The Courtyard (being built in stages; v3.3 = stage 1: the place and its look; v3.4 = stage 2: the arrival, the keys, the trapdoor).** A Backrooms level after Level 1
   (the garage): run order Level 0 → Level 1 → the Courtyard (the Poolrooms stay their own choice). **Test account only**:
   `COURTYARD_OPEN = false` / `COURTYARD_TESTERS` (`test123`) / `courtyardAllowed()` / `courtyardOpen()` (allowed + Level 1 escaped) in
   `main.js`. So far it is only a Practice choice ("The Courtyard" = stage 3, "The Courtyard (galleries)" = stage 4, hidden options in
-  `#p-stage`, `cfg.l3`); `Server.startCourtyard(carry, again, style)` (`this.cy`, `this.cyStyle`; `cyTick()` empty for now); no keys,
-  trapdoor, figure, arrival scene or garage handover yet (stages 2–4: the owner's brief). `this.cy` (server and `game.js`) must be excluded
-  wherever code means "Level 0" (`!this.gar && !this.pool && !this.cy`). Task list placeholder: "Look round the courtyard".
+  `#p-stage`, `cfg.l3`); `Server.startCourtyard(carry, again, style)` (`this.cy`, `this.cyStyle`); no figure, lobby choice or garage
+  handover yet (stages 3–4: the owner's brief). `this.cy` (server and `game.js`) must be excluded wherever code means "Level 0"
+  (`!this.gar && !this.pool && !this.cy`).
+  THE ORDER (owner's design; stage 2): task list "Find the keys (x of N)" (x = carried or in the trapdoor) / "Take the keys to the
+  trapdoor" / "Open the trapdoor" / "Get out". N = `keysFor(players)` = 2 per player at the start (a late joiner doesn't change it).
+  The host (`startCourtyard`: `this.cySt = { keys, total, n, open }`, `pickKeys`) hides them in different rooms, the floors in turn in a
+  random order (2 keys = 2 floors, 4+ = every floor), a flat with no key first, each on one of its room's spots. A player holds ONE key
+  at a time: `{t:'keyTake', i}` (host: still there, nobody's carrying one, within `KEY_REACH` 2 m, height −0.3…2.3) → `{t:'keyTake', i,
+  id}`; `{t:'keyIn'}` within `TRAP_REACH` 2.4 m of the trapdoor's middle → `{t:'keyIn', i, id, n}`; the carrier caught, leaving or
+  out → the key goes back to its room (`cyDrop` → `{t:'keyBack', i}`). The last key in → `TRAP_DELAY` 1.4 s → `cyOpen` →
+  `{t:'trap', open: 1}`; `setTrapOpen(world)` makes its square a pit (host and players: you fall in) and `cyTick` counts anyone over it
+  (centre within the square less 0.2 m, y ≤ 0.5) as out: `{t:'escaped', trap: 1}` (standing on it as it opens = through it). Start
+  message: `cy: { keys: [[room, spot, state, holder]], n, total, open }` (state 0 in its room, 1 carried, 2 in the trapdoor). Client
+  (`game.js`): `cySt`, `myKey()`, `keyHeldBy()`, `keyTarget()` (1.55 m, in front), `useTarget` kinds 'ckey' / 'trap' (2.1 m; NOT 'key',
+  that is Level 0's), hints "Press E to take the key" / "Press E to put the key in" / at the trapdoor empty-handed only "Keys: x of N";
+  the key in your gloved hand (`setupCarry(keyMesh)`) and in others' right hands (`setHandKey`), HUD carry icon `key` (icons.js).
+  cyview.js: `keyMesh()` (brass), `placeKeys(list)` / `showKey(i, on)` (1.45× life size), `setTrapKeys(n, total)` (a ring of keyholes on
+  the lock plate, a key standing in each filled one), `setTrap(k)` (game.js swings it up 0.9 s after the `trap` message: the bolts first,
+  sound `trapOpen`), a 30 m open-topped shaft under it. Ending (`escapeScene.trap`): over the hole, down through it looking down, then up
+  at its square of light shrinking away, the white "You got out." (`… in the Courtyard`); the host waits 7 s before the results. Sounds
+  `keyPick`, `keyIn`, `trapOpen`, `liftArrive`, `liftDoors` (audio.js `BRS`).
+  THE ARRIVAL (owner's design; stage 2): only from the start message's `arrive: 1` (`Server.cyArrive`, set just for that broadcast: the
+  level's start and every restart; never a respawn after a catch, never a late joiner). `Game.arriveStart/arriveStep/arriveEnd`, timings
+  `ARRIVE` in game.js (~5.7 s): the car starts 8 m down the shaft and slows to a dead stop level with the courtyard (`setCar(y)`, the
+  camera rides it: `arrive.carY`; anyone else standing in the car rides up with it on your screen), a clunk + shake, its doors (each leaf
+  has a tall window by the meeting edge: you see the shaft's beams and the garage's P2 / P1 landing doors go by, then the courtyard
+  come into view) slide open (`setCarDoors`), you step 2.8 m out and look up at the walls and back down. No control meanwhile (all
+  input eaten in `updateLocal`; Esc still pauses); after 2 s any key, click or tap skips to the end (`arriveSkip` listeners; "Press any
+  key to skip" / "Tap to skip"). Its clock only runs while not paused (it waits behind the "Ready?" menu). `body.cy-arrive` hides the
+  HUD and touch buttons. The courtyard ambience starts at the end (not in the constructor). Spawns are 6 spots in the car, facing out.
   TWO LAYOUTS (owner: "keep the other version", then "remake it like the photo"): variant `"<style>:<difficulty>"` (`cyVariant`,
   `cyStyle` in `cymap.js`; `resolveMap('courtyard', v)` in `maps.js` picks the file):
   - `photo` (the default, `cyphoto.js`, from the owner's reference photo): plain pale walls, 8 storeys of 1 × 1 m windows in an even
@@ -571,7 +598,11 @@ The only folder is `server/` (the optional home game server).
   `setCar(y)`, `setCarDoors(k)`, `car`. NOT `setKey` (that is Level 0's brass key). Loads in ~1.5 s on a PC. Audio: `ROOMS.courtyard`,
   `AMB.courtyard`. `node check_courtyard.mjs [map] [galleries]` checks both layouts × 3 difficulties: start, trapdoor, every room and key
   spot, every corridor / gallery, doors shut, each way up alone joins every floor, a player-sized walk (0.25 m steps, real collision)
-  never falls > 1 m, the figure's routes.
+  never falls > 1 m, the figure's routes. `node check_cy_order.mjs` plays the order on the real host code (1, 2, 4 players; both
+  layouts; every difficulty): key count and spread, reach, one at a time, a carried key can't be taken, caught / leaving carriers' keys
+  go back, lives (caught = back in the lift after 7 s, no arrival again), late joiners (no arrival, the same N), the trapdoor only from
+  beside it, opening only after the last key and the delay, dropping through it, the results (run time incl. level 3), and everyone
+  out of lives → results → the Courtyard again 5 s later with the arrival.
 - **Minigames and Volleyball are test-account only for now** (owner's request, v3.2): `PARTY_OPEN = false` / `PARTY_TESTERS` (`test123`) /
   `partyAllowed()` in `main.js` hide their buttons (lobby `data-mode`, Practice `data-pmode`) for everyone else, re-checked on login/logout in
   `hideBackrooms()`; a saved Practice choice of them falls back to the range. Client-side only (like the Backrooms' old lock); the server still
