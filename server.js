@@ -8,6 +8,7 @@ import { NavGrid, BotBrain, BOT_NAMES } from './bots.js';
 import { MonsterBrain, outerCorners } from './monster.js';
 import { ShifterBrain } from './shifter.js';
 import { garLevel, crankRule, FUSES } from './garmap.js';
+import { cyVariant } from './cymap.js';
 import { POOL } from './poolmap.js';
 import { PoolHost } from './poolhost.js';
 import { MiniHost, MiniBot } from './mghost.js';
@@ -882,7 +883,7 @@ export class Server {
       doors: (this.br || this.dm) && this.world && this.world.doors.length ? this.world.doors.map(d => (d.broken ? 2 : d.open ? 1 : 0)) : undefined,     // 2 = kicked in
       notes: this.br ? this.notes : undefined,
       key: this.br && this.brKey ? (this.brKey.holder ? 1 : 0) : undefined,      // the red key isn't on its shelf
-      crossed: this.br && !this.gar && !this.pool && this.brCrossed ? 1 : undefined,      // someone has crossed the pit hall
+      crossed: this.br && !this.gar && !this.pool && !this.cy && this.brCrossed ? 1 : undefined,      // someone has crossed the pit hall
       gar: this.gar && this.garSt ? this.garState() : undefined,      // Level 1's order so far: fuses, power, the shutter
       pool: this.pool && this.poolHost ? this.poolHost.state() : undefined,      // Level 2: bridges, valves, heat, the drain, the floaties
       mg: this.mg && this.mgHost ? this.mgHost.state() : undefined,            // the Minigames: the round, the floaties, scores, standings
@@ -997,7 +998,7 @@ export class Server {
     if (cfg.kind === 'br') {
       this.settings.mode = 'br';
       this.settings.level = brLevel(cfg.level);
-      if (cfg.stage === 2 && cfg.l2 !== false) this.startPool(); else if (cfg.stage === 1) this.startGarage(); else this.startBackrooms();
+      if ((cfg.stage === 3 || cfg.stage === 4) && cfg.l3) this.startCourtyard(false, false, cfg.stage === 4 ? 'galleries' : 'photo'); else if (cfg.stage === 2 && cfg.l2 !== false) this.startPool(); else if (cfg.stage === 1) this.startGarage(); else this.startBackrooms();
       return;
     }
     if (cfg.kind === 'dm') {
@@ -1136,7 +1137,7 @@ export class Server {
     this.br = true;
     this.dm = false;
     this.brDone = false;
-    this.pool = false;
+    this.pool = false; this.gar = false; this.cy = false;
     this.settings.map = 'backrooms';
     this.run = []; this.levelAt = 0; this.levelEnd = null;      // (one run: each level's time, for "Run complete")
     // the maze's seed and the difficulty ("12345:hard"): a new maze every game
@@ -1186,7 +1187,7 @@ export class Server {
     if (!this.humans().length) return;
     for (const id of [...this.bots.keys()]) { this.bots.delete(id); this.players.delete(id); }
     const fresh = !this.br;
-    this.br = true; this.gar = true; this.pool = false; this.dm = false; this.brDone = false;
+    this.br = true; this.gar = true; this.pool = false; this.cy = false; this.dm = false; this.brDone = false;
     this.settings.map = 'garage';
     this.variant = brLevel(this.settings.level);
     this.world = new World(resolveMap('garage', this.variant));
@@ -1231,7 +1232,7 @@ export class Server {
     if (!this.humans().length) return;
     for (const id of [...this.bots.keys()]) { this.bots.delete(id); this.players.delete(id); }
     const fresh = !this.br;
-    this.br = true; this.gar = false; this.pool = true; this.dm = false; this.brDone = false;
+    this.br = true; this.gar = false; this.pool = true; this.cy = false; this.dm = false; this.brDone = false;
     this.settings.map = 'pool';
     this.variant = brLevel(this.settings.level);
     this.world = new World(resolveMap('pool', this.variant));
@@ -1253,6 +1254,38 @@ export class Server {
   }
 
   poolTick() { if (this.poolHost) this.poolHost.tick(); }
+
+  // ---------- the Courtyard (cymap.js): after Level 1, a tall courtyard at dusk with flats all round ----------
+  // (being built in stages: so far the place itself — the keys, the trapdoor and the figure come next)
+  // carry: straight on from Level 1's lift, as one run; again: everyone died and it starts over (the clock keeps going)
+  // style: 'photo' (the default, as in the owner's reference photo: cyphoto.js) or 'galleries' (the first version: cymap.js)
+  startCourtyard(carry = false, again = false, style = null) {
+    if (!this.humans().length) return;
+    for (const id of [...this.bots.keys()]) { this.bots.delete(id); this.players.delete(id); }
+    const fresh = !this.br;
+    this.br = true; this.gar = false; this.pool = false; this.cy = true; this.dm = false; this.brDone = false;
+    this.settings.map = 'courtyard';
+    this.cyStyle = style || this.cyStyle || 'photo';
+    this.variant = cyVariant(this.cyStyle, this.settings.level);
+    this.world = new World(resolveMap('courtyard', this.variant));
+    this.round = (this.round || 0) + 1;
+    if (!carry && !again) this.timer = 0;
+    if (!again) this.levelStart(carry, 1);
+    this.bomb = this.freshBomb();
+    this.drops.clear();
+    for (const p of this.humans()) { if (fresh) p.lobbyTeam = p.team; this.brPrepare(p); this.brGone = null; p.kills = 0; p.deaths = 0; }
+    this.world.doors.forEach((d, i) => this.world.setDoor(i, d.open));
+    this.doorAt = this.world.doors.map(() => 0);
+    this.corners = null; this.cornerUsed = true;
+    this.notes = []; this.noteSeq = 0;
+    this.keySpot = null; this.switchSpots = []; this.brKey = { holder: null }; this.switchDown = {}; this.switchAt = []; this.boost = null;
+    this.phase = 'br';
+    this.broadcast(this.startMsg());
+    this.broadcastRoster();
+    this.humans().forEach((p, i) => this.brSpawn(p, i));
+  }
+
+  cyTick() {}
 
   // ---------- the Minigames (mgmap.js: the arena; mghost.js: the rules, the floaties, the bots) ----------
   // A party run (5 rounds of random games) or one game for 1–5 rounds. Online 2–6 players; in Practice bots fill in.
@@ -1563,6 +1596,7 @@ export class Server {
   brTick() {
     if (this.gar) return this.garTick();
     if (this.pool) return this.poolTick();
+    if (this.cy) return this.cyTick();
     const door = this.world.exit, now = performance.now();
     this.boostTick(now);
     // where everyone has been in the last second or so (for the corner snatch)
@@ -1871,7 +1905,7 @@ export class Server {
       this.later(9.5, () => { if (this.phase === 'br' && this.gar && this.humans().length) this.startPool(true); });
       return;
     }
-    if (out && !this.gar && !this.pool && (this.botCfg ? this.botCfg.l1 : this.settings.l1)) {
+    if (out && !this.gar && !this.pool && !this.cy && (this.botCfg ? this.botCfg.l1 : this.settings.l1)) {
       this.later(7, () => { if (this.phase === 'br' && !this.gar && this.humans().length) this.startGarage(true); });
       return;
     }
@@ -1883,7 +1917,7 @@ export class Server {
         this.broadcast({ t: 'toast', text: 'Starting this level again in 5 seconds…' });
         this.later(5, () => {
           if (this.phase !== 'over' || !this.br || !this.humans().length) return;
-          if (this.pool) this.startPool(); else if (this.gar) this.startGarage(); else this.startBackrooms();
+          if (this.pool) this.startPool(); else if (this.gar) this.startGarage(); else if (this.cy) this.startCourtyard(); else this.startBackrooms();
         });
       }
     });
@@ -1892,7 +1926,7 @@ export class Server {
   brEnd() {
     this.bots.delete('monster'); this.players.delete('monster');
     for (const p of this.humans()) { p.team = p.lobbyTeam === 'def' ? 'def' : 'atk'; p.escaped = false; p.w = STARTER_PISTOL[p.team]; }
-    this.br = false; this.gar = false; this.pool = false; this.poolHost = null;
+    this.br = false; this.gar = false; this.pool = false; this.cy = false; this.poolHost = null;
   }
 
   dmOver(reason) {
@@ -2130,7 +2164,7 @@ export class Server {
     const standings = this.mg && this.mgHost ? this.mgHost.standings().map(e => ({ id: e.id, name: e.name, pts: e.pts, bot: e.bot })) : undefined;
     const vb = this.mg && this.mgHost && this.mgHost.cfg.vb ? this.mgHost.summary : undefined;      // (the Volleyball mode: the sets, the teams)
     // (the Backrooms: each level of this run and its time, for "Run complete")
-    const run = this.br ? [...(this.run || []), { level: this.pool ? 2 : this.gar ? 1 : 0, time: Math.round((this.levelEnd ?? this.timer) - (this.levelAt || 0)) }] : undefined;
+    const run = this.br ? [...(this.run || []), { level: this.cy ? 3 : this.pool ? 2 : this.gar ? 1 : 0, time: Math.round((this.levelEnd ?? this.timer) - (this.levelAt || 0)) }] : undefined;
     this.broadcast({ t: 'over', winner, reason, score: this.score, stats, standings, vb, map: this.settings.map, mode: this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', time: this.br ? Math.round(this.timer) : undefined, run, runTotal: this.br ? Math.round(this.levelEnd ?? this.timer) : undefined });      // (runTotal: the run's clock when the last one got out, rides between levels included)
   }
 

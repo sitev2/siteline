@@ -832,9 +832,9 @@ export class BackroomsFX {
     this.updateHeads(dt);
     this.updateBodies(dt);
     this.updateDread(dt);
-    if (!g.paused && !g.gar && !g.pool) this.hallucinate(dt);       // (no hallucinations in Levels 1 and 2)
+    if (!g.paused && !g.gar && !g.pool && !g.cy) this.hallucinate(dt);       // (no hallucinations in Levels 1 and 2, or the Courtyard)
     this.readNote();
-    if (!g.gar && !g.pool) this.mapStep(dt);             // (and no self-drawn map)
+    if (!g.gar && !g.pool && !g.cy) this.mapStep(dt);             // (and no self-drawn map)
     // people (and it) are only as bright as the place you are in
     if (this.built.lightAt && this.built.dimPeople) {
       let l = this.built.lightAt(g.camera.position.x, g.camera.position.z, g.camera.position.y - 1.6);
@@ -865,7 +865,7 @@ export class BackroomsFX {
       const cy = Math.cos(r.rp.pitch);
       const d = new THREE.Vector3(-Math.sin(r.rp.yaw) * cy, Math.sin(r.rp.pitch), -Math.cos(r.rp.yaw) * cy);
       const row = g.flashRows ? g.flashRows.get(r.id) : null;
-      list.push({ p: new THREE.Vector3(r.rp.x, r.rp.y + EYE - 0.15, r.rp.z), d, dist: Math.hypot(r.rp.x - cam.position.x, r.rp.z - cam.position.z), row: row == null ? -1 : row, yr: g.flashHeights ? g.flashHeights(r.rp.y) : null });
+      list.push({ p: new THREE.Vector3(r.rp.x, r.rp.y + EYE - 0.15, r.rp.z), d, dist: Math.hypot(r.rp.x - cam.position.x, r.rp.z - cam.position.z), row: row == null ? -1 : row, yr: g.flashHeights ? g.flashHeights(r.rp.y, r.rp.x, r.rp.z) : null });
     }
     list.sort((a, b) => a.dist - b.dist);
     if (g.flashShadow) FLASH.uFlashRing.value = g.flashShadow.tex;

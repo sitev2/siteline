@@ -50,6 +50,7 @@ The only folder is `server/` (the optional home game server).
   Keep it secret: no buy-menu entry, no entry in the key settings (`w3` is a hidden fallback in `keys.js`).
   Only its owner sees a 10 s reminder ("[[spoon]] Press 3 for the spoon") the first time it turns up in a game. `reverseMap` ignores
   saved key settings for actions that no longer exist (an old one on key 3 used to block the spoon).
+- `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard (see **The Courtyard** below; `check_courtyard.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
@@ -539,6 +540,38 @@ The only folder is `server/` (the optional home game server).
     It also checks every slide tube runs inside solid wall, and plays the whole order on the real host code with pretend players (1 and 2,
     every difficulty): plates and bridges (solo hold, never onto a swimmer), wrong valves don't unlock, undo, the drain, the hatch, falls
     (deadly onto floor, safe into water), floaties, slides, everyone dead = start again.
+- **The Courtyard (being built in stages; v3.3 = stage 1 of 4: the place and its look).** A Backrooms level after Level 1
+  (the garage): run order Level 0 → Level 1 → the Courtyard (the Poolrooms stay their own choice). **Test account only**:
+  `COURTYARD_OPEN = false` / `COURTYARD_TESTERS` (`test123`) / `courtyardAllowed()` / `courtyardOpen()` (allowed + Level 1 escaped) in
+  `main.js`. So far it is only a Practice choice ("The Courtyard" = stage 3, "The Courtyard (galleries)" = stage 4, hidden options in
+  `#p-stage`, `cfg.l3`); `Server.startCourtyard(carry, again, style)` (`this.cy`, `this.cyStyle`; `cyTick()` empty for now); no keys,
+  trapdoor, figure, arrival scene or garage handover yet (stages 2–4: the owner's brief). `this.cy` (server and `game.js`) must be excluded
+  wherever code means "Level 0" (`!this.gar && !this.pool && !this.cy`). Task list placeholder: "Look round the courtyard".
+  TWO LAYOUTS (owner: "keep the other version", then "remake it like the photo"): variant `"<style>:<difficulty>"` (`cyVariant`,
+  `cyStyle` in `cymap.js`; `resolveMap('courtyard', v)` in `maps.js` picks the file):
+  - `photo` (the default, `cyphoto.js`, from the owner's reference photo): plain pale walls, 8 storeys of 1 × 1 m windows in an even
+    grid 2.5 m apart (most dark, ~10 % lit warm), a frosted glass roof at 25.6 m, grass panels with paths (corners → a path round the
+    circle, a cross through the middle; one ground picture `courtTex`), the wooden circle with the trapdoor (`plan.trap` 31–33 × 26–28).
+    No balconies or outside stairs: each block (11 m deep) is wall 0–0.5 · rooms 0.5–5 · corridor 5.5–7.5 (`plan.halls`, a ring round
+    the building on every floor) · small back rooms 8–10.5 (some). Four stairwells (`plan.wells`, two flats' width, a doorway onto the
+    courtyard at the bottom and onto the corridor on every floor, lane A by the windows to a half landing, lane B back; a railing on
+    the top floor where lane A would start). Flats you can enter: 1–2 a side per floor (`plan.units` `open`), door from the corridor,
+    real window holes onto the courtyard; the rest are locked (solid behind a pane). ~34 rooms.
+  - `galleries` (the first version, `cymap.js`): roof at 20 m with skylights, galleries round floors 1–3 with railings, two long open
+    stairs (west, east), a closed stairwell in the north block, raised grass beds, trees, bushes, benches, lamp posts; 64 rooms.
+  Both: 64 × 54 m, courtyard walls x 12/52, z 12/42; floors f 0–3 at 3.2 m (`floorY`, `floorOf`); flats 5 m wide (`rectOf` /
+  `pointOf` / `outward`: a block's own frame, u along the wall, w into the block); furniture is '_furn' collision with key spots
+  (`room.spots`, hook boards `room.hook`); doors are world doors (`door.unit`, `door.part`); the lift car (3 × 3 m, `plan.lift`) in the
+  middle of the south wall is the start room (6 spawns), its shaft runs up the wall behind '_glass' (see-through, `pen`).
+  `keysFor(players)` = 2 each (stage 2 hides them). `cyview.js` draws both (theme `courtyard`, `mapview.js`): baked light from a
+  0.5 × 0.25 × 0.5 m voxel copy of the world (`occ`; '_post'/'_trunk'/pen spans/doors don't block; the photo's '_ceiling' doesn't
+  either): sky rays (24, or 4 inside the blocks; the photo's courtyard is solved without stepping: `skyRay`), lamps (`plan.lights`:
+  bulbs, lit windows, wall lamps, posts; lamp lists per 4 m square `near4`), bounce spread through open space per storey; `cyMaterial`
+  (vertex colours + `aAlb` paint for the flashlight). `userData`: `setDoor`, `kickDoor`, `lightAt`, `dimPeople`, `propLight`, `setTrap(k)`,
+  `setCar(y)`, `setCarDoors(k)`, `car`. NOT `setKey` (that is Level 0's brass key). Loads in ~1.5 s on a PC. Audio: `ROOMS.courtyard`,
+  `AMB.courtyard`. `node check_courtyard.mjs [map] [galleries]` checks both layouts × 3 difficulties: start, trapdoor, every room and key
+  spot, every corridor / gallery, doors shut, each way up alone joins every floor, a player-sized walk (0.25 m steps, real collision)
+  never falls > 1 m, the figure's routes.
 - **Minigames and Volleyball are test-account only for now** (owner's request, v3.2): `PARTY_OPEN = false` / `PARTY_TESTERS` (`test123`) /
   `partyAllowed()` in `main.js` hide their buttons (lobby `data-mode`, Practice `data-pmode`) for everyone else, re-checked on login/logout in
   `hideBackrooms()`; a saved Practice choice of them falls back to the range. Client-side only (like the Backrooms' old lock); the server still

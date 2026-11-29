@@ -63,6 +63,7 @@ const ROOMS = {
   tuscan: { decay: 1.3, wet: 0.2, damp: 4200 },
   backrooms: { decay: 0.8, wet: 0.2, damp: 2600 },   // carpet and ceiling tiles soak it up, but it goes on and on
   garage: { decay: 2.6, wet: 0.36, damp: 4600 },     // Backrooms Level 1: bare concrete decks, everything echoes
+  courtyard: { decay: 2.1, wet: 0.3, damp: 3600 },   // the Courtyard: a tall roofed yard between stone walls, a long soft echo
 };
 let room = ROOMS.desert;
 export function setRoom(theme) {
@@ -1014,6 +1015,7 @@ const AMB = {
   backrooms: { buzz: 1, events: ['thud', 'creak', 'thud', 'clank'] },    // the endless fluorescent buzz
   garage: { hum: 1.3, buzz: 0.3, events: ['thud', 'creak', 'clank', 'hiss'] },      // a low electrical hum, the sodium lamps' buzz
   pool: { hum: 0.35, water: 0.3, lap: 0.5, events: ['drip', 'drip', 'drip'] },      // the Poolrooms: a soft air hum, water lapping, drips
+  courtyard: { wind: 0.22, windTone: 260, hum: 0.1, events: ['creak', 'thud', 'creak', 'drip', 'clank'] },      // the Courtyard at dusk: air moving under the roof, the building settling
   poolout: { wind: 0.4, windTone: 520, events: ['bird', 'bird', 'bird', 'gust'] },   // out through the hatch: soft wind and birds
 };
 function ambienceBed(a, night) {
