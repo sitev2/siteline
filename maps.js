@@ -15,6 +15,8 @@
 
 import { backroomsMap } from './brmap.js';
 import { garageMap } from './garmap.js';
+import { courtyardMap, cyStyle } from './cymap.js';
+import { courtyardPhotoMap } from './cyphoto.js';
 import { poolMap } from './poolmap.js';
 import { arenaMap } from './mgmap.js';
 import { VB_MAPS } from './vbmaps.js';
@@ -947,6 +949,9 @@ export function resolveMap(id, variant) {
   if (id === 'backrooms') return backroomsMap(variant);
   // Level 1 of the Backrooms: the garage, one fixed layout (the variant is the difficulty)
   if (id === 'garage') return garageMap(variant);
+  // the Courtyard (after Level 1): one fixed layout too; the variant is "<style>:<difficulty>" (cymap.js cyStyle:
+  // 'photo' = the reference photo's look, cyphoto.js; 'galleries' = the first version, cymap.js)
+  if (id === 'courtyard') return cyStyle(variant) === 'galleries' ? courtyardMap(variant) : courtyardPhotoMap(variant);
   // Level 2: the Poolrooms, one fixed layout too
   if (id === 'pool') return poolMap(variant);
   // the Minigames' arena (mgmap.js): one small hall in the Poolrooms' look

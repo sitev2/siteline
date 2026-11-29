@@ -6,6 +6,7 @@ import { decorateMap } from './mapdeco.js';
 import { buildBackroomsScene } from './brview.js';
 import { buildGarageScene } from './garview.js';
 import { buildPoolScene } from './poolview.js';
+import { buildCourtyardScene } from './cyview.js';
 
 export const THEMES = {
   desert: {
@@ -473,6 +474,7 @@ export function buildMapScene(world, renderer, gfx = {}, night = false) {
   if (world.def.theme === 'backrooms') return buildBackroomsScene(world, renderer, gfx);
   if (world.def.theme === 'garage') return buildGarageScene(world, renderer, gfx);      // Backrooms Level 1
   if (world.def.theme === 'pool') return buildPoolScene(world, renderer, gfx);          // Backrooms Level 2
+  if (world.def.theme === 'courtyard') return buildCourtyardScene(world, renderer, gfx);   // the Courtyard (after Level 1)
   const theme = THEMES[world.def.theme] || THEMES.desert;
   const group = new THREE.Group();
   const shadows = !!gfx.shadows && gfx.shadows !== 'off';

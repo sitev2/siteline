@@ -53,6 +53,8 @@ function level2Unlocked() { return isTester() || brProgress() >= 2; }
 function poolEscaped() { return brProgress() >= 3; }
 // a level's name in the Level choosers (the Poolrooms get a small tick once you have got out of them)
 function stageName(n, open) {
+  if (n === 3) return open ? 'The Courtyard' : 'The Courtyard: locked';
+  if (n === 4) return open ? 'The Courtyard (galleries)' : 'The Courtyard (galleries): locked';
   if (n === 2) return open ? `Level 2: The Poolrooms${poolEscaped() ? '  ✓ escaped' : ''}` : 'Level 2: locked';
   return n === 1 ? 'Level 1: the garage' : 'Level 0: the yellow rooms';
 }
@@ -74,6 +76,18 @@ function level1Allowed() {
   const p = acct.currentProfile();
   return !!(p && LEVEL1_TESTERS.includes(String(p.username || '').toLowerCase()));
 }
+// The Courtyard (the level after the garage) is still being built: only its tester account sees it, as a Level choice.
+// Friends who join that player's room play along (the lock is only in the page; the host's game tells its room it may:
+// settings.l3). Set COURTYARD_OPEN to true to open it to everyone (it is still unlocked by escaping Level 1).
+const COURTYARD_OPEN = false;
+const COURTYARD_TESTERS = ['test123'];
+function courtyardAllowed() {
+  if (COURTYARD_OPEN) return true;
+  const p = acct.loggedIn() && acct.currentProfile();
+  return !!(p && COURTYARD_TESTERS.includes(String(p.username || '').toLowerCase()));
+}
+// may this player start in the Courtyard? (allowed, and Level 1 escaped — the test account always)
+function courtyardOpen() { return courtyardAllowed() && level2Unlocked(); }
 // FPV drones are still being tested: only these accounts see them (friends who join their room fly along; the lock is
 // only in the page, and the host's game tells its room it may: settings.fpvOk). Set DRONES_OPEN to true to open them to all.
 const DRONES_OPEN = false;
@@ -710,7 +724,14 @@ function renderPracticeMenu() {
   $('p-stage').options[1].textContent = open ? 'Level 1: the garage' : 'Level 1: locked';
   $('p-stage').options[2].disabled = !open2;
   $('p-stage').options[2].textContent = stageName(2, open2);
-  $('p-stage-note').textContent = !open ? 'Level 1 is locked: escape Level 0 first.' : 'The Poolrooms are locked: escape Level 1 first.';
+  // the Courtyard: only where it is allowed (its tester, for now), locked until Level 1 is escaped
+  // (two layouts while it is being built: as in the owner's photo, and the first version with galleries)
+  for (const v of [3, 4]) {
+    const o = $('p-stage').querySelector(`option[value="${v}"]`);
+    o.hidden = !courtyardAllowed(); o.disabled = !courtyardOpen(); o.textContent = stageName(v, courtyardOpen());
+  }
+  if ((P.stage === 3 || P.stage === 4) && !courtyardOpen()) P.stage = 0;
+  $('p-stage-note').textContent = !open ? 'Level 1 is locked: escape Level 0 first.' : `The Poolrooms${courtyardAllowed() ? ' and the Courtyard are' : ' are'} locked: escape Level 1 first.`;
   $('p-stage-note').classList.toggle('hidden', !l1 || open2);
   $('p-stage').value = String(P.stage || 0);
 }
@@ -757,9 +778,10 @@ function bindPracticeMenu() {
     const side = p.side === 'random' ? (Math.random() < 0.5 ? 'atk' : 'def') : p.side;
     practice({
       kind: p.kind, map, level: p.level, behavior: p.behavior, side, night: !!p.night,
-      stage: p.kind === 'br' && level1Allowed() && ((p.stage === 1 && level1Unlocked()) || (p.stage === 2 && level2Unlocked())) ? p.stage : 0,
+      stage: p.kind === 'br' && level1Allowed() && ((p.stage === 1 && level1Unlocked()) || (p.stage === 2 && level2Unlocked()) || ((p.stage === 3 || p.stage === 4) && courtyardOpen())) ? p.stage : 0,
       l1: level1Allowed(),          // (escaping Level 0 then carries straight on into Level 1, and Level 1 into the Poolrooms)
       l2: level1Allowed() && level2Unlocked(),
+      l3: courtyardOpen(),          // (the Courtyard: its tester, for now)
       count: p.kind === 'dm' ? p.dmCount : (p.bots ? p.count : 0),
     });
   });
@@ -1245,7 +1267,7 @@ function showBrOver(msg) {
   const me = msg.stats.find(s => s.id === app.myId);
   const clock = s => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, '0')}`;
   // out of the Poolrooms (the last level): "Run complete", with each level's time and the whole run's
-  const done = msg.map === 'pool' && msg.winner === 'escaped' && Array.isArray(msg.run) && msg.run.length;
+  const done = (msg.map === 'pool' || msg.map === 'courtyard') && msg.winner === 'escaped' && Array.isArray(msg.run) && msg.run.length;
   $('over-title').textContent = done ? 'Run complete' : msg.reason === 'all' ? (msg.stats.length > 1 ? 'Everyone escaped!' : 'You escaped!')
     : msg.reason === 'some' ? (me && me.escaped ? 'You escaped!' : 'Some of you escaped') : 'Nobody made it out';
   $('over-title').style.color = msg.winner === 'escaped' ? '#9dffb5' : '#ff6b4a';
@@ -1254,7 +1276,7 @@ function showBrOver(msg) {
   $('over-score').innerHTML = `<span>${clock(total)}</span>`;
   const parts = [];
   if (done) {
-    const NAMES = ['Level 0: the yellow rooms', 'Level 1: the garage', 'Level 2: The Poolrooms'];
+    const NAMES = ['Level 0: the yellow rooms', 'Level 1: the garage', 'Level 2: The Poolrooms', 'The Courtyard'];
     const levels = document.createElement('table');
     levels.className = 'run-levels';
     levels.innerHTML = '<tr><th>Level</th><th>Time</th></tr>';
@@ -1268,7 +1290,7 @@ function showBrOver(msg) {
   table.innerHTML = '<tr><th>Player</th><th>What happened</th></tr>';
   for (const s of msg.stats.slice().sort((a, b) => (b.escaped - a.escaped) || ((a.time || 0) - (b.time || 0)))) {
     const tr = document.createElement('tr');
-    const how = s.escaped ? `${msg.map === 'garage' ? 'Took the lift' : msg.map === 'pool' ? 'Climbed out' : 'Escaped'} (${clock(s.time)})` : s.how === 'fell' ? 'Fell into a pit' : s.how === 'poolfall' ? 'Fell too far' : s.how === 'late' ? 'Joined to watch' : s.how === 'monster' ? 'Caught by it'
+    const how = s.escaped ? `${msg.map === 'garage' ? 'Took the lift' : msg.map === 'pool' ? 'Climbed out' : msg.map === 'courtyard' ? 'Dropped through the trapdoor' : 'Escaped'} (${clock(s.time)})` : s.how === 'fell' ? 'Fell into a pit' : s.how === 'poolfall' ? 'Fell too far' : s.how === 'late' ? 'Joined to watch' : s.how === 'monster' ? 'Caught by it'
       : s.how === 'ceiling' ? 'Taken by the ceiling' : s.how === 'corner' ? 'Vanished' : 'Left the game';
     for (const v of [s.name, how]) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
     tr.lastChild.style.color = s.escaped ? '#9dffb5' : '#ff8a6a';
