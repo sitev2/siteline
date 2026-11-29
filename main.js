@@ -83,6 +83,15 @@ function dronesAllowed() {
   const p = acct.loggedIn() && acct.currentProfile();
   return !!(p && DRONE_TESTERS.includes(String(p.username || '').toLowerCase()));
 }
+// Minigames and Volleyball: only the test account sees them for now (owner's request, v3.2). Set PARTY_OPEN to true to open them to all.
+// Friends who join a tester's room still play along; only the mode buttons are hidden.
+const PARTY_OPEN = false;
+const PARTY_TESTERS = ['test123'];
+function partyAllowed() {
+  if (PARTY_OPEN) return true;
+  const p = acct.loggedIn() && acct.currentProfile();
+  return !!(p && PARTY_TESTERS.includes(String(p.username || '').toLowerCase()));
+}
 function backroomsAllowed() {
   if (BACKROOMS_OPEN) return true;
   const p = acct.loggedIn() && acct.currentProfile();
@@ -613,8 +622,10 @@ function updatePauseInvite() {
 // the Backrooms buttons show only for its testers (backroomsAllowed); for everyone else the other buttons close up.
 // Checked at start-up and whenever someone logs in or out.
 function hideBackrooms() {
-  const ok = backroomsAllowed(), fpv = dronesAllowed();
+  const ok = backroomsAllowed(), fpv = dronesAllowed(), party = partyAllowed();
   for (const el of document.querySelectorAll('[data-mode="br"], [data-pmode="br"]')) el.classList.toggle('hidden', !ok);
+  // Minigames + Volleyball: test account only (for now)
+  for (const el of document.querySelectorAll('[data-mode="mg"], [data-pmode="mg"], [data-mode="vb"], [data-pmode="vb"]')) el.classList.toggle('hidden', !party);
   // FPV drones: the mode buttons and the Drones tab in Settings, for the test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="fpv"], [data-pmode="fpv"], .tab[data-tab="drones"]')) el.classList.toggle('hidden', !fpv);
   // (lay the buttons out in rows that fit how many there are)
@@ -623,6 +634,7 @@ function hideBackrooms() {
     for (const c of ['four', 'five', 'six', 'seven']) pick.classList.toggle(c, c === ['four', 'five', 'six', 'seven'][Math.max(0, Math.min(3, n - 4))]);
   }
   if (!ok && settings.practice.kind === 'br') { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
+  if (!party && (settings.practice.kind === 'mg' || settings.practice.kind === 'vb')) { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
   if (!fpv && settings.practice.kind === 'fpv') { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
 }
 
@@ -649,6 +661,7 @@ function renderPracticeMenu() {
   const el = $('practice');
   el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv');
   if (P.kind === 'fpv' && !dronesAllowed()) P.kind = 'range';
+  if ((P.kind === 'mg' || P.kind === 'vb') && !partyAllowed()) P.kind = 'range';
   el.classList.add(`m-${P.kind}`);
   el.classList.toggle('mg-single', P.mgRun === 'single');
   el.classList.toggle('bots-on', !!P.bots);
@@ -729,6 +742,7 @@ function bindPracticeMenu() {
       practice({ kind: 'fpv', map: $('p-fpvmap').value || 'meadow', laps: p.fpvLaps || 3 });
       return;
     }
+    if ((p.kind === 'vb' || p.kind === 'mg') && !partyAllowed()) return;
     if (p.kind === 'vb') {
       const maps = practiceMaps('vb');
       practice({ kind: 'vb', map: maps.includes($('p-map').value) ? $('p-map').value : maps[0], sets: p.vbSets || 3, count: Math.max(1, Math.min(RULES.mg.maxPlayers - 1, p.vbCount || 3)), level: p.level });
