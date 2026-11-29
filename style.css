@@ -875,3 +875,6 @@ body.touch #fpv-touch { display: block; }
   border: 2px solid rgba(255,255,255,.35); color: #fff; padding: 0; }
 .fpv-btns button.down { background: rgba(240,160,64,.45); border-color: var(--accent); }
 .fpv-btns button .ico { width: 58%; height: 58%; }
+
+/* the Courtyard's arrival (the lift comes up into the courtyard): no HUD for a few seconds, only the skip hint */
+body.cy-arrive #touch, body.cy-arrive #br-tasks, body.cy-arrive #crosshair, body.cy-arrive #br-mates, body.cy-arrive #br-carry, body.cy-arrive #center { visibility: hidden; }

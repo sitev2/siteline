@@ -11,6 +11,7 @@
 //   Floors f = 0…3 at y = f × 3.2 (2.9 m clear, 0.3 m slabs). Above the blocks' top floor: two storeys of windows
 //   nobody can reach (12.8–20 m), then the courtyard's roof.
 import { rng, brLevel } from './brmap.js';
+import { CELL } from './world.js';
 
 export const CY = {
   size: [64, 54],
@@ -37,6 +38,34 @@ export const cyLevel = v => brLevel(String(v == null ? '' : v).split(':').pop())
 // photo) and 'galleries' (this file: the first version, with galleries and open stairs)
 export const cyStyle = v => (String(v == null ? '' : v).split(':')[0] === 'galleries' ? 'galleries' : 'photo');
 export const cyVariant = (style, level) => `${style === 'galleries' ? 'galleries' : 'photo'}:${brLevel(level)}`;
+
+// ---------- the keys and the trapdoor (both layouts: they share plan.rooms, plan.trap) ----------
+export const KEY_REACH = 2.0;          // the host lets you take a key from this far (the hand button shows from 1.55 m)
+export const TRAP_REACH = 2.4;         // and put one in the trapdoor from this far from its middle
+export const TRAP_DELAY = 1.4;         // the last key in: the trapdoor's bolts go back, then it swings up (s)
+// where the keys go this game: n of them, each in a different room, a few on every floor (the floors in turn, in a
+// random order; a flat with no key yet first), each on one of its room's spots. rand: 0…1 (the host: Math.random)
+export function pickKeys(plan, n, rand = Math.random) {
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const byFloor = [...Array(CY.floors)].map((_, f) => shuffle(plan.rooms.map((r, i) => i).filter(i => plan.rooms[i].f === f && plan.rooms[i].spots.length)));
+  const order = shuffle([...Array(CY.floors).keys()]), out = [];
+  for (let g = 0; out.length < n && g < n * 8 + 8; g++) {
+    const list = byFloor[order[g % order.length]];
+    if (!list.length) continue;
+    let k = list.findIndex(i => !out.some(o => plan.rooms[o.room].unit === plan.rooms[i].unit));
+    if (k < 0) k = 0;
+    const room = list.splice(k, 1)[0];
+    out.push({ room, spot: Math.floor(rand() * plan.rooms[room].spots.length) });
+  }
+  return out;
+}
+// the trapdoor open (its square is a hole: you drop through) or shut (floor again). Host and every player do this.
+export function setTrapOpen(world, open) {
+  const T = world.def.cy.trap;
+  if (!world.pitGrid) world.pitGrid = new Uint8Array(world.w * world.h);
+  for (let iz = Math.round(T.z0 / CELL); iz < Math.round(T.z1 / CELL); iz++) for (let ix = Math.round(T.x0 / CELL); ix < Math.round(T.x1 / CELL); ix++) world.pitGrid[iz * world.w + ix] = open ? 1 : 0;
+  world.ver = (world.ver || 0) + 1;
+}
 
 // ---------- the four blocks, in each one's own frame ----------
 // u runs along the facade (world x for north / south, world z for west / east), w goes into the block from the
@@ -359,7 +388,7 @@ export function courtyardMap(variant) {
       for (const o of plan.benches) b.add(o.x0, o.z0, o.x1, o.z1, 0, 0.46, '_bench');
       for (const p of plan.posts) b.add(p.x, p.z, p.x + 0.5, p.z + 0.5, 0, 3.6, '_post');
       // six spots in the lift car (online it takes up to 6 players: RULES.br), facing out of its door
-      for (const [dx, dz] of [[-0.8, -0.55], [0, -0.55], [0.8, -0.55], [-0.8, 0.55], [0, 0.55], [0.8, 0.55]]) b.spawn('atk', plan.start.x + dx, plan.start.z + dz, plan.start.yaw);
+      for (const [dx, dz] of [[-0.75, -0.2], [0, -0.2], [0.75, -0.2], [-0.75, 0.8], [0, 0.8], [0.75, 0.8]]) b.spawn('atk', plan.start.x + dx, plan.start.z + dz, plan.start.yaw);
       b.spawn('def', plan.monster.x, plan.monster.z, 0);
     },
   };

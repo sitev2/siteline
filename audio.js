@@ -738,6 +738,31 @@ const BRS = {
     sweepNoise(x, sr, 0.35, 0.5, 500, 300, 1.2, 0.3, 0.3);
     normalize(x, 0.6);
   }),
+  // ---- the Courtyard ----
+  // the lift coming up from the garage: the motor straining under the car, cables ticking past, slowing, a heavy stop
+  liftArrive: () => buf(3.4, (x, sr) => {
+    for (let i = 0; i < Math.floor(2.55 * sr); i++) {
+      const t = i / sr, e = Math.min(1, t / 0.35) * Math.min(1, (2.55 - t) / 0.6), f = 52 + 10 * Math.sin(t * 0.9) - 8 * Math.max(0, t - 1.6);
+      x[i] += (Math.sin(6.283 * f * t) * 0.45 + Math.sin(6.283 * f * 2.01 * t) * 0.22 + Math.sign(Math.sin(6.283 * f * 5 * t)) * 0.04) * e;
+    }
+    for (let k = 0; k < 11; k++) click(x, sr, 0.15 + k * 0.2 + Math.random() * 0.05, 600 + Math.random() * 400, 4, 0.25);
+    sweepNoise(x, sr, 0, 2.5, 180, 120, 1.2, 0.25, 0.4);
+    thump(x, sr, 2.55, 85, 40, 0.25, 1.2); click(x, sr, 2.55, 500, 3, 0.9); noiseHit(x, sr, 2.56, 'lowpass', 600, 0.7, 0.12, 0.6);
+    normalize(x, 0.85);
+  }),
+  // its doors sliding apart: a long rumble on their runners, a knock as they stop
+  liftDoors: () => buf(1.3, (x, sr) => { sweepNoise(x, sr, 0, 0.9, 380, 240, 1.6, 0.7, 0.7); for (let k = 0; k < 6; k++) click(x, sr, 0.05 + k * 0.14, 900 + Math.random() * 500, 5, 0.25); thump(x, sr, 0.92, 140, 80, 0.06, 0.7); click(x, sr, 0.92, 1200, 4, 0.5); normalize(x, 0.6); }),
+  // a key picked up: brass on brass, a light jingle and a scrape
+  keyPick: () => buf(0.5, (x, sr) => { partials(x, sr, 0, [[2900, 0.4, 0.12], [4400, 0.25, 0.08], [6100, 0.12, 0.05]], 1); partials(x, sr, 0.07, [[3300, 0.3, 0.1], [5200, 0.15, 0.06]], 1); noiseHit(x, sr, 0.01, 'bandpass', 3600, 1.4, 0.05, 0.25); normalize(x, 0.5); }),
+  // a key into the trapdoor's lock: the scrape going in, a heavy click as it turns
+  keyIn: () => buf(0.8, (x, sr) => { sweepNoise(x, sr, 0, 0.18, 2200, 3400, 2, 0.4, 0.3); click(x, sr, 0.26, 1500, 3, 0.9); thump(x, sr, 0.26, 180, 110, 0.05, 0.6); click(x, sr, 0.29, 2800, 6, 0.4); partials(x, sr, 0.27, [[1250, 0.2, 0.25]], 1); normalize(x, 0.75); }),
+  // the last key: the bolts shoot back one after another, the old wood creaks as the trapdoor swings up, a thud
+  trapOpen: () => buf(3.2, (x, sr) => {
+    for (let k = 0; k < 4; k++) { thump(x, sr, k * 0.18, 140 - k * 10, 70, 0.08, 0.8); click(x, sr, k * 0.18, 900, 3, 0.6); }
+    for (let i = Math.floor(0.9 * sr); i < Math.floor(2.3 * sr); i++) { const t = i / sr - 0.9, f = 70 + 40 * Math.sin(t * 3.1) + 20 * t; x[i] += Math.sign(Math.sin(6.283 * f * t)) * 0.18 * Math.sin(Math.PI * t / 1.4) * (0.7 + 0.3 * Math.sin(t * 37)); }
+    thump(x, sr, 2.35, 70, 35, 0.3, 1.2); noiseHit(x, sr, 2.36, 'lowpass', 500, 0.7, 0.2, 0.6);
+    normalize(x, 0.85);
+  }),
   // ---- the fuses and the crank ----
   // a fuse picked up: a light ceramic clink and a scrape of card
   fusePick: () => buf(0.35, (x, sr) => { partials(x, sr, 0, [[2300, 0.4, 0.05], [3900, 0.25, 0.03]], 1); noiseHit(x, sr, 0.01, 'bandpass', 2600, 1.2, 0.03, 0.3); normalize(x, 0.5); }),
@@ -922,7 +947,7 @@ export function playDrone(kind, pos = null, gain = 1) {
 export function playBR(kind, pos = null, occ = 0, gain = 1) {
   const key = `br:${kind}#${Math.floor(Math.random() * 2)}`;
   if (!cache.has(key)) cache.set(key, BRS[kind]());
-  play(cache.get(key), { pos, gain, ref: pos ? 2.5 : 1, roll: 1.0, air: 40, occ, wet: kind === 'whisper' ? 0.15 : 0.45, important: kind === 'ceiling' || kind === 'corner' || kind === 'slam' || kind === 'servo' || kind === 'power' || kind === 'liftRide' || kind === 'crankSlip' || kind.startsWith('take') });
+  play(cache.get(key), { pos, gain, ref: pos ? 2.5 : 1, roll: 1.0, air: 40, occ, wet: kind === 'whisper' ? 0.15 : 0.45, important: kind === 'ceiling' || kind === 'corner' || kind === 'slam' || kind === 'servo' || kind === 'power' || kind === 'liftRide' || kind === 'liftArrive' || kind === 'trapOpen' || kind === 'crankSlip' || kind.startsWith('take') });
 }
 
 // close to it: a low, distorted rumble that swells in your head (not in the world), with a sick wavering whine on

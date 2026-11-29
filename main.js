@@ -1179,6 +1179,8 @@ function startGame(msg) {
     key: msg.key,
     crossed: msg.crossed,
     gar: msg.gar,
+    cy: msg.cy,
+    arrive: !!msg.arrive,
     pool: msg.pool,
     mg: msg.mg,
     onEscape: (stage) => unlockBrLevel(stage + 1),      // (escaped Level n: Level n + 1 is unlocked; the Poolrooms: their tick)

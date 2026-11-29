@@ -26,7 +26,8 @@ import { icon } from './icons.js';
 import { BackroomsFX, LOGS } from './brfx.js';
 import { BR, wallFace } from './brmap.js';
 import { FUSES, GAR } from './garmap.js';
-import { CY, floorY, floorOf as cyFloorOf } from './cymap.js';
+import { CY, floorY, floorOf as cyFloorOf, setTrapOpen } from './cymap.js';
+import { keyMesh } from './cyview.js';
 import { POOL, poolUnstickSpot } from './poolmap.js';
 import { PoolHands, PoolClient, poolTint } from './poolplay.js';
 import { FALL_KILL } from './poolhost.js';
@@ -66,12 +67,16 @@ const fmtClock = s => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0)
 // footsteps (and landings) quieter on these maps: 0.6 = 40 % quieter (owner's request)
 const STEP_VOLUME = { outpost: 0.6, flame: 0.6 };
 
+// the Courtyard's arrival (arriveStep): the car starts `depth` m down the shaft and stops after `rise` s; its doors open
+// at `doors`; you step `out` m out of it from `step`; look up at the walls `lookUp`…`lookDown`; control at `end` (s)
+const ARRIVE = { depth: 8, rise: 2.5, doors: 2.75, step: 3.2, out: 2.8, lookUp: 3.6, lookDown: 4.8, end: 5.7 };
+
 // the ending scene's spot: in the exit doorway
 const d0 = (esc) => ({ x: esc.door.x + esc.door.nx * 0.15, z: esc.door.z + esc.door.nz * 0.15 });
 const smoothstep = t => t * t * (3 - 2 * t);
 
 export class Game {
-  constructor({ transport, myId, roster, map, practice, settings, quality, isHost, onPause, mode, variant, night, doors, notes, key, crossed, gar, pool, mg, onEscape }) {
+  constructor({ transport, myId, roster, map, practice, settings, quality, isHost, onPause, mode, variant, night, doors, notes, key, crossed, gar, cy, arrive, pool, mg, onEscape }) {
     this.transport = transport;
     this.myId = myId;
     this.practice = practice;
@@ -155,7 +160,8 @@ export class Game {
     // this map's acoustics and background sound
     sfx.setRoom(this.world.def.theme);
     sfx.setStepVolume(STEP_VOLUME[this.mapId] ?? 1);
-    sfx.startAmbience(this.world.def.theme, this.night, { x: this.world.width / 2, z: this.world.depth / 2 }, Math.max(this.world.width, this.world.depth) * 0.6);
+    // (the Courtyard's arrival scene: its dusk sounds come in once the lift doors have opened: arriveEnd)
+    if (!(this.cy && arrive)) sfx.startAmbience(this.world.def.theme, this.night, { x: this.world.width / 2, z: this.world.depth / 2 }, Math.max(this.world.width, this.world.depth) * 0.6);
     this.scene.add(built.group);
     this.scene.fog = built.fog;
     this.billboards = [];
@@ -288,6 +294,24 @@ export class Game {
       this.fx.addNote({ id: -1, wall: true, log: 12, x: L.x + L.nx * 0.012, y: L.y, z: L.z + L.nz * 0.012, nx: L.nx, nz: L.nz, text: LOGS[12].text, name: 'attendant, nights', size: 0.46 });
       ud.onDrip = (x, y, z) => { sfx.playBR('drip', { x, y: y + 0.05, z }, this.occlusion(x, y + 0.3, z), 0.7); if (y < 0.1) this.addRipple(x, z, 0.35, 0.7); };
     }
+    if (this.cy) {
+      const ud = this.builtMap.group.userData, P = this.world.def.cy;
+      // the keys so far (a late joiner gets them in the start message): which room each is in, where it lies, whether it
+      // is still there, carried or in the trapdoor; how many are in out of how many; whether the trapdoor is open
+      this.cySt = { keys: [], n: (cy && cy.n) || 0, total: (cy && cy.total) || 0, open: !!(cy && cy.open) };
+      for (const [room, spot, state, holder] of (cy && cy.keys) || []) {
+        const R = P.rooms[room], S = R && R.spots[spot];
+        if (S) this.cySt.keys.push({ room, spot, state, holder, x: S.x, y: S.y, z: S.z, on: S.on });
+      }
+      ud.placeKeys(this.cySt.keys);
+      this.cySt.keys.forEach((k, i) => ud.showKey(i, k.state === 0));
+      ud.setTrapKeys(this.cySt.n, this.cySt.total);
+      if (this.cySt.open) { setTrapOpen(this.world, true); ud.setTrap(1); }
+      this.setupCarry(keyMesh);
+      // the arrival (owner's design): the lift comes up the shaft into the courtyard, its doors open, everyone steps out
+      // and looks up at the walls; ~5.7 s, no control meanwhile, any key or tap skips it after 2 s (arriveStep)
+      if (arrive) this.arriveStart();
+    }
     document.body.classList.toggle('pool-mode', this.pool);
     if (this.pool) {
       // Level 2: no creature, no tasks on screen, no flashlight. Ladders are the way out of deep water.
@@ -386,6 +410,7 @@ export class Game {
     document.body.classList.remove('br-mode', 'pool-mode');
     // (Level 1's own HUD bits)
     if (this.gar) { this.closeRing(false); for (const id of ['br-mates', 'br-carry']) document.getElementById(id).classList.add('hidden'); }
+    if (this.cy) { this.arriveListen(false); document.body.classList.remove('cy-arrive'); document.getElementById('br-carry').classList.add('hidden'); }
     if (this.pool) { const rb = document.getElementById('btn-inspect'); rb.innerHTML = icon('search'); rb.setAttribute('aria-label', 'Inspect weapon'); }
     if (this.builtMap && this.builtMap.group.userData.dispose) this.builtMap.group.userData.dispose();
     if (this.br && !this.pool) { const jb = document.getElementById('btn-jump'); jb.innerHTML = icon('jump'); jb.setAttribute('aria-label', 'Jump'); }
@@ -606,6 +631,31 @@ export class Game {
         this.hud.center('', m.id === this.myId ? 'The power is back' : `${m.name} got the power back on`, '#cfe6ff', 4);
         return;
       }
+      case 'keyTake': case 'keyIn': case 'keyBack': {
+        // the Courtyard: a key taken from its room, put in the trapdoor, or back where it was found (its carrier was caught)
+        if (!this.cy) return;
+        const k = this.cySt.keys[m.i], ud = this.builtMap.group.userData, T = this.world.def.cy.trap;
+        if (!k) return;
+        if (m.t === 'keyTake') {
+          k.state = 1; k.holder = m.id; ud.showKey(m.i, false);
+          if (Math.hypot(k.x - this.me.pos.x, k.z - this.me.pos.z) < 20) sfx.playBR('keyPick', { x: k.x, y: k.y, z: k.z }, this.occlusion(k.x, k.y, k.z), 0.9);
+        } else if (m.t === 'keyBack') { k.state = 0; k.holder = null; ud.showKey(m.i, true); }
+        else {
+          k.state = 2; k.holder = null; this.cySt.n = m.n; ud.setTrapKeys(m.n, this.cySt.total);
+          const at = { x: (T.x0 + T.x1) / 2, y: 0.2, z: (T.z0 + T.z1) / 2 };
+          sfx.playBR('keyIn', at, this.occlusion(at.x, 0.5, at.z), 1.1);
+        }
+        return;
+      }
+      case 'trap': {
+        // every key is in: the bolts shoot back and the trapdoor swings up (its square is a hole now: drop through it)
+        if (!this.cy) return;
+        const T = this.world.def.cy.trap, at = { x: (T.x0 + T.x1) / 2, y: 0.3, z: (T.z0 + T.z1) / 2 };
+        this.cySt.open = true; setTrapOpen(this.world, true); this.trapAnim = this.clock;
+        sfx.playBR('trapOpen', at, this.occlusion(at.x, 0.6, at.z), 1.3);
+        if (Math.hypot(at.x - this.me.pos.x, at.z - this.me.pos.z) < 14) this.shake = Math.max(this.shake, 0.5);
+        return;
+      }
       case 'fuseTake': case 'fuseIn': case 'fuseBack': {
         // Level 1: a fuse taken from its room, put in the box, or back where it was found (its carrier was taken)
         if (!this.gar) return;
@@ -724,6 +774,12 @@ export class Game {
             this.escapeScene = { t0: this.clock, x: this.me.pos.x, z: this.me.pos.z, yaw: this.me.yaw, pitch: this.me.pitch, lift: true, y: L.y, delay: 2.4, door: { x: (L.x0 + L.x1) / 2, z: (L.z0 + L.z1) / 2 - 0.3, nx: 0, nz: 1 } };
             document.getElementById('br-escape-time').textContent = `${fmtClock(m.time)} in the garage`;
             sfx.playBR('liftRide', null, 0, 1.2);
+          } else if (m.trap && this.cy) {
+            // the Courtyard's ending: you drop through the trapdoor into the dark, look up at its square of dusk light
+            // shrinking away above you, then the white
+            const T = this.world.def.cy.trap;
+            this.escapeScene = { t0: this.clock, x: this.me.pos.x, y: Math.max(0, this.me.pos.y), z: this.me.pos.z, yaw: this.me.yaw, pitch: this.me.pitch, trap: true, delay: 0.4, door: { x: (T.x0 + T.x1) / 2, z: (T.z0 + T.z1) / 2, nx: 0, nz: 1 } };
+            document.getElementById('br-escape-time').textContent = `${fmtClock(m.time)} in the Courtyard`;
           } else if (ex) {
             this.escapeScene = { t0: this.clock, x: this.me.pos.x, z: this.me.pos.z, yaw: this.me.yaw, pitch: this.me.pitch, door: ex };
             document.getElementById('br-escape-time').textContent = `${fmtClock(m.time)} in the Backrooms`;
@@ -1664,6 +1720,13 @@ export class Game {
   updateLocal(dt) {
     const me = this.me, inp = this.input;
     const [lx, ly] = inp.takeLook(this.chatOpen || this.buyOpen ? 0 : dt);
+    // the Courtyard's arrival scene: nothing moves you but it (Esc still opens the menu)
+    if (this.arrive) {
+      if (inp.consume('menu')) this.onPause();
+      for (const a of ['jump', 'reload', 'alt', 'w1', 'w2', 'w3', 'w5', 'next', 'prev', 'swap', 'drop', 'use', 'inspect', 'flashlight', 'click', 'buy', 'note', 'map', 'chatAll', 'chatTeam', 'escape']) inp.consume(a);
+      this.arriveStep(dt);
+      return;
+    }
     const w = itemDef(me.weapon);
     const zoomK = me.zoom ? w.zoom[me.zoom - 1] / (this.settings.fov || 75) : 1;
     if (me.alive) {
@@ -1728,6 +1791,11 @@ export class Game {
           if (this.myFuse() >= 0) this.transport.send({ t: 'fuseIn' });
           else { this.hud.center('', this.settings.touch ? 'Tap [[hand]] to put in a fuse' : `Press ${this.key('use')} to put in a fuse`, '#d8d2c0', 1.6); sfx.playBR('fuseEmpty', { x: this.world.def.gar.fuse.x, y: 1.35, z: this.world.def.gar.fuse.z + 0.2 }, 0, 0.7); }
         } else if (u && u.kind === 'crank') this.openRing();
+        else if (u && u.kind === 'ckey') this.transport.send({ t: 'keyTake', i: u.i });
+        else if (u && u.kind === 'trap') {
+          if (this.myKey() >= 0) this.transport.send({ t: 'keyIn' });
+          else { const T = this.world.def.cy.trap; sfx.playBR('fuseEmpty', { x: (T.x0 + T.x1) / 2, y: 0.2, z: (T.z0 + T.z1) / 2 }, 0, 0.6); }
+        }
         else if (u) this.transport.send(u.kind === 'door' ? { t: 'door', i: u.i } : u.kind === 'switch' ? { t: 'switch', i: u.i } : { t: 'boost' });
       }
       // Level 1: walked away from the crank (or the shutter is up): its ring goes
@@ -2375,6 +2443,7 @@ export class Game {
       // the dead are shown as ragdolls instead
       m.root.visible = !hidden && r.alive;
       if (!m.monster) m.root.position.set(r.rp.x, r.rp.y, r.rp.z);
+      if (this.arrive && this.arrive.carY && this.inLiftCar(r.rp.x, r.rp.z)) m.root.position.y += this.arrive.carY;      // (in the car with me on the way up)
       // Level 1: taken over. Held by its tendrils, then pulled into the opening in its body (shiftmodel.js TAKE), gone
       if (!m.monster && r.engulf != null) {
         // (on the creature's own take-over clock, so the pull matches what it does on this screen)
@@ -2421,6 +2490,7 @@ export class Game {
       if (r.w === 'none') setModelWeapon(m, 'none');
       else if (itemDef(r.w)) setModelWeapon(m, r.w);
       if (this.gar) this.setHandFuse(m, r.alive && this.fuseHeldBy(r.id));
+      if (this.cy) this.setHandKey(m, r.alive && this.keyHeldBy(r.id));
       if (r.alive) {
         m.root.rotation.set(0, r.rp.yaw, 0);
         const fx = -Math.sin(r.rp.yaw), fz = -Math.cos(r.rp.yaw);
@@ -2484,6 +2554,84 @@ export class Game {
     });
     return best;
   }
+  // ---------- the Courtyard: the keys ----------
+  myKey() { return this.cySt ? this.cySt.keys.findIndex(k => k.state === 1 && k.holder === this.myId) : -1; }
+  keyHeldBy(id) { return !!(this.cySt && id && this.cySt.keys.some(k => k.state === 1 && k.holder === id)); }
+  // the key in reach in front of you (still where it was found), or -1
+  keyTarget() {
+    const me = this.me, fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
+    let best = -1, bd = Infinity;
+    this.cySt.keys.forEach((k, i) => {
+      if (k.state !== 0 || Math.abs(k.y - (me.pos.y + 1.0)) > 1.2) return;
+      const dx = k.x - me.pos.x, dz = k.z - me.pos.z, d = Math.hypot(dx, dz);
+      if (d > 1.55 || (d > 0.8 && (dx * fx + dz * fz) / d < 0.25)) return;
+      if (d < bd) { bd = d; best = i; }
+    });
+    return best;
+  }
+  // a player's model holding a key in its right hand
+  setHandKey(model, on) {
+    if (!model || !model.armR || !model.armR.hand) return;
+    if (on && !model.handKey) { model.handKey = keyMesh(); model.handKey.scale.setScalar(1.4); model.handKey.position.set(0, -0.07, -0.02); model.handKey.rotation.set(0, Math.PI / 2, -0.4); model.armR.hand.add(model.handKey); }
+    if (model.handKey) model.handKey.visible = !!on;
+  }
+  inLiftCar(x, z) { const L = this.world.def.cy.lift; return x > L.x0 - 0.1 && x < L.x1 + 0.1 && z > L.z0 - 0.6 && z < L.z1 + 0.1; }
+
+  // ---------- the Courtyard's arrival: the lift comes up into the courtyard (owner's design) ----------
+  // On every screen at the start of the level (not after a catch, not for someone joining later): the car rises out
+  // of the shaft and stops level with the courtyard, its doors slide open, you step out and look up at the walls.
+  // No control meanwhile; after 2 s any key or tap skips to the end. Its clock only runs while the game is (not
+  // paused behind the "Ready?" menu).
+  arriveStart() {
+    const ud = this.builtMap.group.userData;
+    this.arrive = { t: 0, carY: -ARRIVE.depth, base: null };
+    ud.setCar(-ARRIVE.depth); ud.setCarDoors(0);
+    document.body.classList.add('cy-arrive');
+    this.arriveListen(true);
+  }
+  arriveListen(on) {
+    if (on && !this.arriveSkip) {
+      this.arriveSkip = (e) => { if (!this.arrive || this.paused || this.arrive.t < 2 || (e.type === 'keydown' && e.key === 'Escape')) return; this.arriveEnd(); };
+      for (const ev of ['keydown', 'pointerdown', 'touchstart']) window.addEventListener(ev, this.arriveSkip, true);
+    } else if (!on && this.arriveSkip) {
+      for (const ev of ['keydown', 'pointerdown', 'touchstart']) window.removeEventListener(ev, this.arriveSkip, true);
+      this.arriveSkip = null;
+    }
+  }
+  arriveStep(dt) {
+    const A = this.arrive, me = this.me, ud = this.builtMap.group.userData, T = ARRIVE;
+    me.vel.x = me.vel.y = me.vel.z = 0;
+    if (!me.alive) return;                                   // (waiting for the host to put us in the car)
+    if (!A.base) { A.base = { x: me.pos.x, z: me.pos.z, yaw: me.yaw }; sfx.playBR('liftArrive', null, 0, 1.1); }
+    A.t += dt;
+    const t = A.t, cl = v => Math.max(0, Math.min(1, v));
+    // the car slows as it comes up and stops dead level with the courtyard
+    A.carY = -T.depth * Math.pow(1 - cl(t / T.rise), 2.2);
+    ud.setCar(A.carY);
+    if (t >= T.rise && !A.stopped) { A.stopped = true; this.shake = Math.max(this.shake || 0, 0.9); }
+    if (t >= T.doors && !A.doorsSnd) { A.doorsSnd = true; const L = this.world.def.cy.lift; sfx.playBR('liftDoors', { x: (L.x0 + L.x1) / 2, y: 1.2, z: L.z0 + 0.2 }, 0, 0.9); }
+    ud.setCarDoors(smoothstep(cl((t - T.doors) / 0.8)));
+    // out of the car, and a long look up at the walls
+    const sk = smoothstep(cl((t - T.step) / 1.3));
+    me.pos.x = A.base.x; me.pos.z = A.base.z - T.out * sk; me.pos.y = 0;
+    me.yaw = A.base.yaw;
+    me.pitch = 0.62 * (smoothstep(cl((t - T.lookUp) / 0.9)) - smoothstep(cl((t - T.lookDown) / 0.9)));
+    if (t >= T.end) this.arriveEnd();
+  }
+  arriveEnd() {
+    const A = this.arrive, me = this.me, ud = this.builtMap.group.userData;
+    if (!A) return;
+    this.arrive = null;
+    this.arriveListen(false);
+    document.body.classList.remove('cy-arrive');
+    ud.setCar(0); ud.setCarDoors(1);
+    if (A.base && me.alive) { me.pos.x = A.base.x; me.pos.z = A.base.z - ARRIVE.out; me.pos.y = 0; me.yaw = A.base.yaw; }
+    me.pitch = 0;
+    sfx.startAmbience('courtyard', false, { x: this.world.width / 2, z: this.world.depth / 2 }, Math.max(this.world.width, this.world.depth) * 0.6);
+    this.hud.center('The Courtyard', '', '#e9c79a', 4);
+    this.brHintUntil = this.clock + 14;
+  }
+
   // a player's model holding a fuse in its right hand (others see it; a copy of a carrier carries one too)
   setHandFuse(model, on) {
     if (!model || !model.armR || !model.armR.hand) return;
@@ -2491,7 +2639,8 @@ export class Game {
     if (model.handFuse) model.handFuse.visible = !!on;
   }
   // your own gloved hand holding the fuse you carry, at the bottom right of the screen
-  setupCarry() {
+  // (make: what is in it — the garage's fuse, the Courtyard's key)
+  setupCarry(make = fuseMesh) {
     this.input.onPress = (a, at) => { if (this.ring && this.running && !this.paused && (a === 'use' || a === 'click')) this.crankPress(at); };
     const g = new THREE.Group(), glove = new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.5 });
     const palm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.05, 0.1), glove); palm.position.set(0, -0.035, 0.01);
@@ -2499,7 +2648,10 @@ export class Game {
     for (let k = 0; k < 4; k++) { const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.035, 3, 6), glove); f.rotation.set(0, 0, Math.PI / 2); f.position.set(-0.012 + k * 0.001, 0.012, -0.032 + k * 0.021); g.add(f); }
     const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.04, 3, 6), glove); thumb.rotation.set(0.4, 0, 0.6); thumb.position.set(0.035, 0.0, -0.055); g.add(thumb);
     const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.12, 12), hazmatMat()); cuff.rotation.set(Math.PI / 2 - 0.25, 0, 0); cuff.position.set(0.0, -0.06, 0.1); g.add(cuff);
-    const fz = fuseMesh(); fz.rotation.set(0, 0.2, 0.15); fz.position.set(-0.01, 0.02, -0.01); g.add(fz);
+    const fz = make();
+    if (make === fuseMesh) { fz.rotation.set(0, 0.2, 0.15); fz.position.set(-0.01, 0.02, -0.01); }
+    else { fz.scale.setScalar(1.15); fz.rotation.set(-1.35, 1.25, 0); fz.position.set(0.0, 0.025, -0.03); }      // (a key: held by its bow, the shank pointing ahead)
+    g.add(fz);
     g.visible = false;
     this.vmScene.add(g);
     this.carryVM = g;
@@ -2507,7 +2659,7 @@ export class Game {
   updateCarry(dt) {
     const g = this.carryVM, me = this.me;
     if (!g) return;
-    g.visible = me.alive && this.myFuse() >= 0 && !this.ring;
+    g.visible = me.alive && (this.cy ? this.myKey() >= 0 : this.myFuse() >= 0) && !this.ring;
     if (!g.visible) return;
     const t = this.clock, sp = Math.min(1, Math.hypot(me.vel.x, me.vel.z) / 4.5), b = t * (sp > 0.7 ? 11 : 7.5);
     g.position.set(0.25 + Math.sin(b) * 0.012 * sp, -0.25 - Math.abs(Math.cos(b)) * 0.01 * sp + Math.sin(t * 1.7) * 0.003, -0.52);
@@ -2649,6 +2801,13 @@ export class Game {
       if (!this.garSt.power && near(P.fuse, 1.7)) return { kind: 'box' };
       if (sh && !sh.open && near(P.crank, 1.7)) return { kind: 'crank' };
     }
+    if (this.cy) {
+      // the Courtyard: a key in reach (one at a time), the trapdoor (until it is open), then doors
+      const ki = this.myKey() < 0 ? this.keyTarget() : -1;
+      if (ki >= 0) return { kind: 'ckey', i: ki };
+      const T = this.world.def.cy.trap;
+      if (!this.cySt.open && Math.abs(me.pos.y) < 0.6 && Math.hypot(me.pos.x - (T.x0 + T.x1) / 2, me.pos.z - (T.z0 + T.z1) / 2) < 2.1) return { kind: 'trap' };
+    }
     if (this.keySpot && !this.keyTaken && Math.hypot(this.keySpot.x - me.pos.x, this.keySpot.z - me.pos.z) < 1.4) return { kind: 'key' };
     for (let i = 0; i < this.switchSpots.length; i++) {
       const s = this.switchSpots[i], dx = s.fx - me.pos.x, dz = s.fz - me.pos.z, d = Math.hypot(dx, dz);
@@ -2700,6 +2859,7 @@ export class Game {
   updateCamera(dt) {
     const me = this.me, cam = this.camera;
     let x = me.pos.x, y = me.pos.y + me.eyeOff, z = me.pos.z;
+    if (this.arrive) y += this.arrive.carY;      // (the Courtyard's arrival: in the car, coming up the shaft)
     // you see about half of the recoil; bullets go where the full recoil puts them
     let yaw = me.yaw - me.recY * 0.5 + me.hurtY, pitch = me.pitch + me.recP * 0.5 + me.hurtP;
     let spec = null;     // the player we're watching from their eyes (their gun, scope and crosshair are shown)
@@ -2717,7 +2877,17 @@ export class Game {
       }
       if (wT > 7) { this.escapeScene = null; me.deathTime = performance.now() - 2000; }
     }
-    if (!me.alive && esc && esc.hatch && escT < 6.5 + (esc.delay || 0)) {
+    if (!me.alive && esc && esc.trap && escT < 6.5 + (esc.delay || 0)) {
+      // the Courtyard: over the open trapdoor and down through it; looking down at first, then up at its square of dusk
+      // light getting smaller above you
+      const k = smoothstep(Math.min(1, escT / 0.35)), fall = Math.max(0, escT - 0.25);
+      const dr = esc.door;
+      x = esc.x + (dr.x - esc.x) * k * 0.85; z = esc.z + (dr.z - esc.z) * k * 0.85;
+      y = esc.y + EYE - Math.min(28, 4.9 * fall * fall);
+      yaw = esc.yaw;
+      pitch = esc.pitch + (-1.1 - esc.pitch) * smoothstep(Math.min(1, escT / 0.45));
+      pitch += (1.45 + 1.1) * smoothstep(Math.max(0, Math.min(1, (escT - 0.6) / 0.9)));
+    } else if (!me.alive && esc && esc.hatch && escT < 6.5 + (esc.delay || 0)) {
       // the Poolrooms: the last rungs, up into the white square of light
       const k = smoothstep(Math.min(1, escT / 2.2)), h = this.world.def.pool.exit.hatch;
       x = esc.x; z = esc.z + (h.z - esc.z) * k * 0.6; y = esc.y + EYE + (h.y - 0.2 - esc.y - EYE) * k;      // (up to just under the light)
@@ -2986,8 +3156,16 @@ export class Game {
       ]);
     }
     else if (this.cy) {
-      // the Courtyard: (stage 1 — only the place so far: the keys, the trapdoor and the figure come next)
-      hud.setBackrooms([{ text: 'Look round the courtyard', done: false }]);
+      // the Courtyard's order (owner's design): find the keys (found = carried or in the trapdoor), take them all to the
+      // trapdoor (one at a time), it opens, get out through it
+      const C = this.cySt, found = C.keys.filter(k => k.state > 0).length;
+      hud.setBackrooms([
+        { text: `Find the keys (${C.n >= C.total ? C.total : found} of ${C.total})`, done: C.n >= C.total || found >= C.total },
+        { text: 'Take the keys to the trapdoor', done: C.n >= C.total },
+        { text: 'Open the trapdoor', done: C.open },
+        { text: 'Get out', done: !!me.escaped },
+      ]);
+      hud.setCarry(me.alive && this.myKey() >= 0 ? 'key' : null);
     } else if (this.gar) {
       // Level 1's order: the fuses (found = carried or in the box), the power, the shutter, the lift
       const sh = (this.world.doors || []).find(d => d.lock === 'shutter'), found = this.garSt.fuses.filter(f => f.state > 0).length;
@@ -3138,6 +3316,9 @@ export class Game {
       // (alone in there, the two-player parts work for one: the host's brSolo)
       const alone = (me.alive && !me.escaped ? 1 : 0) + [...this.remotes.values()].filter(r => r.team !== 'monster' && r.alive && !r.escaped).length < 2;
       if (this.ring) hint = touch ? 'Tap [[hand]] as the mark crosses the bright part' : `Press ${this.key('use')} or click as the mark crosses the bright part`;
+      else if (this.arrive) hint = this.arrive.t > 2 ? (touch ? 'Tap to skip' : 'Press any key to skip') : '';
+      else if (u && u.kind === 'ckey') hint = `${press} to take the key`;
+      else if (u && u.kind === 'trap') hint = this.myKey() >= 0 ? `${press} to put the key in` : `Keys: ${this.cySt.n} of ${this.cySt.total}`;
       else if (u && u.kind === 'fuse') hint = `${press} to take the fuse`;
       else if (u && u.kind === 'box') hint = this.myFuse() >= 0 ? `${press} to put in the fuse` : `${press} to put in a fuse`;
       else if (u && u.kind === 'crank') hint = !this.garSt.power ? "The crank's brake is on: it needs the power" : `${press} to turn the crank (it will hear it)`;
@@ -3316,6 +3497,12 @@ export class Game {
     this.updateCamera(dt);
     this.updateFlashlights();
     if (this.builtMap && this.builtMap.group.userData.switchTick) this.builtMap.group.userData.switchTick(this.clock);
+    // the Courtyard: the trapdoor swinging up once its bolts have gone back (trapOpen's sound: bolts, then the creak)
+    if (this.cy && this.trapAnim != null) {
+      const k = smoothstep(Math.max(0, Math.min(1, (this.clock - this.trapAnim - 0.9) / 1.3)));
+      this.builtMap.group.userData.setTrap(k);
+      if (k >= 1) this.trapAnim = null;
+    }
     this.updateHud(dt);
     if (this.mapUpdate) {
       const d = this.monsterDist ?? Infinity;
