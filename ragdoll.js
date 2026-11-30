@@ -42,6 +42,21 @@ export class Ragdolls {
   // Cells in a row with identical spans are merged into one long box.
   addMapAround(x, z, radius = 3.5) {
     const m = this.map;
+    // (hills — Green Hills: a thick slab laid along the ground's slope under this spot, once per 5 m square)
+    if (m.ground) {
+      const key = `g${Math.floor(x / 5)}:${Math.floor(z / 5)}`;
+      if (!this.cellsAdded.has(key)) {
+        this.cellsAdded.add(key);
+        const cx = (Math.floor(x / 5) + 0.5) * 5, cz = (Math.floor(z / 5) + 0.5) * 5, g = m.ground(cx, cz);
+        const gx = (m.ground(cx + 2, cz) - m.ground(cx - 2, cz)) / 4, gz = (m.ground(cx, cz + 2) - m.ground(cx, cz - 2)) / 4;
+        const n = new CANNON.Vec3(-gx, 1, -gz); n.normalize();
+        const body = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC, collisionFilterGroup: GROUP_WORLD, collisionFilterMask: GROUP_BODY });
+        body.addShape(new CANNON.Box(new CANNON.Vec3(3.4, 1, 3.4)));
+        body.quaternion.setFromVectors(new CANNON.Vec3(0, 1, 0), n);
+        body.position.set(cx - n.x, g - n.y, cz - n.z);
+        this.world.addBody(body);
+      }
+    }
     const ix0 = Math.max(0, Math.floor((x - radius) / CELL)), ix1 = Math.min(m.w - 1, Math.floor((x + radius) / CELL));
     const iz0 = Math.max(0, Math.floor((z - radius) / CELL)), iz1 = Math.min(m.h - 1, Math.floor((z + radius) / CELL));
     for (let iz = iz0; iz <= iz1; iz++) {

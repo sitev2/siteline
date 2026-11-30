@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { GH, HOUSE } from './ghmap.js';
 
 const SUN = new THREE.Vector3(0.3, 0.92, 0.25).normalize();       // the sun, high at noon (towards it)
+export const SUN_NOON = Math.asin(SUN.y);                           // (its height then; at dusk it drops below the hills: setSun)
 const PITCH = Math.tan(36 * Math.PI / 180);                         // the roofs' slope
 // (owner's picture: a washed-out summer sky, a bright hazy sun, a soft pale haze over the land)
 const SKY = { zenith: '#4f86cc', horizon: '#d3e2ea', haze: '#d6e0e2' };
@@ -247,7 +248,8 @@ function cloudTex() {
 // ---------- the ground ----------
 // the grass colour at a point (slow patches, the steep sides a touch darker)
 // (natural, a little olive: the owner's colour)
-const GRASS = [col('#71903b'), col('#90a64a'), col('#56712f')];
+// (owner: a darker green)
+const GRASS = [col('#4a7a2c'), col('#5a8a33'), col('#3b6625')];
 function grassAt(x, z, slope, out) {
   const n = Math.sin(x * 0.011 + Math.sin(z * 0.007) * 2.1) * 0.5 + Math.sin(z * 0.013 + x * 0.004) * 0.5;
   const m = Math.sin(x * 0.051 + 1.7) * Math.sin(z * 0.043 + 0.3);
@@ -273,7 +275,7 @@ function terrainMaterial(grass, patch, key) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         // big soft patches: greener here, drier and more yellow there
         float pa = texture2D(uPatch, vGW.xz / 70.0).r * 0.45 + texture2D(uPatch, vGW.xz / 23.0 + 0.37).r * 0.35 + texture2D(uPatch, vGW.xz / 7.0 + 0.71).r * 0.2 - 0.5;
-        diffuseColor.rgb *= vec3(1.0 + pa * 0.6, 1.0 + pa * 0.42, 1.0 - pa * 0.1);
+        diffuseColor.rgb *= vec3(1.0 + pa * 0.4, 1.0 + pa * 0.36, 1.0 - pa * 0.05);
         // faint mowing bands across the hills (fading out where they would be too fine to see)
         float sc = dot(vGW.xz, vec2(0.62, 0.78)) / 3.2 + vGW.y * 0.09;
         float fw = fwidth(sc);
@@ -346,9 +348,9 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
   // --- the sky: deep blue overhead, pale at the horizon, the sun's glow, a few thin clouds ---
   const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 40, 20), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uSun: { value: SUN.clone() }, uClouds: { value: cloudTex() }, uZen: { value: col(SKY.zenith) }, uHor: { value: col(SKY.horizon) }, uHaze: { value: col(SKY.haze) }, uDay: { value: 1 } },
+    uniforms: { uSun: { value: SUN.clone() }, uClouds: { value: cloudTex() }, uZen: { value: col(SKY.zenith) }, uHor: { value: col(SKY.horizon) }, uHaze: { value: col(SKY.haze) }, uDay: { value: 1 }, uWarm: { value: 0 } },
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 uSun, uZen, uHor, uHaze; uniform sampler2D uClouds; uniform float uDay; varying vec3 vDir;
+    fragmentShader: `uniform vec3 uSun, uZen, uHor, uHaze; uniform sampler2D uClouds; uniform float uDay, uWarm; varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
         float e = max(d.y, 0.0);
@@ -364,7 +366,9 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
           float under = texture2D(uClouds, uv + vec2(0.0, 0.012)).a;
           c = mix(c, mix(vec3(1.0, 1.0, 0.99), vec3(0.83, 0.85, 0.88), clamp(a - under * 0.6, 0.0, 1.0) * 0.6), min(1.0, a * 1.15));
         }
-        gl_FragColor = vec4(c * uDay, 1.0);
+        // (the sun dropping: a short red glow low down on its side of the sky, then nothing)
+        float low = pow(1.0 - clamp(d.y + 0.05, 0.0, 1.0), 4.0), side = 0.35 + 0.65 * pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSun.x, 0.0, uSun.z))), 0.0), 2.0);
+        gl_FragColor = vec4(c * uDay + vec3(1.0, 0.38, 0.14) * uWarm * low * side * 0.9, 1.0);
         #include <colorspace_fragment>
       }`,
   }));
@@ -615,8 +619,23 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
   // (a soft summer haze: things a few hundred metres off go pale, the far hills melt into the sky)
   const fog = new THREE.FogExp2(SKY.haze, 0.0014);
 
+  // day and night (ghplay.js drives it): elev = the sun's height (radians; below 0 it has gone), k = how much daylight
+  // is left (1 noon … 0 pitch black), warm = the red of the sun going down or coming up
+  const sunDir = SUN.clone(), az = new THREE.Vector2(SUN.x, SUN.z).normalize(), hazeCol = col(SKY.haze), warmCol = col('#ff9a5a'), noonCol = col('#fff2dc');
+  const setSun = (elev, k, warm) => {
+    const ce = Math.cos(elev);
+    sunDir.set(az.x * ce, Math.sin(elev), az.y * ce);
+    sky.material.uniforms.uSun.value.copy(sunDir);
+    sky.material.uniforms.uDay.value = k;
+    sky.material.uniforms.uWarm.value = warm;
+    sun.intensity = 2.05 * k * Math.max(0, Math.min(1, Math.sin(elev) * 1.4));
+    sun.color.copy(noonCol).lerp(warmCol, Math.min(1, warm * 1.4));
+    hemi.intensity = 1.15 * k;
+    fog.color.copy(hazeCol).multiplyScalar(k).lerp(warmCol, warm * 0.25 * (1 - k * 0.5));
+  };
   let last = null;
   group.userData = {
+    setSun,
     setDoor,
     kickDoor() {},
     // (hidden in a closet: its door's leaf isn't drawn on your own screen, so you can see out through the gap)
@@ -629,8 +648,8 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
       if (shadows) {
         const s = 96 / sun.shadow.mapSize.x, tx = Math.round(cam.x / s) * s, tz = Math.round(cam.z / s) * s, ty = Math.round(cam.y / s) * s;
         sun.target.position.set(tx, ty, tz);
-        sun.position.set(tx + SUN.x * 200, ty + SUN.y * 200, tz + SUN.z * 200);
-      } else { sun.target.position.set(cam.x, 0, cam.z); sun.position.set(cam.x + SUN.x * 200, SUN.y * 200, cam.z + SUN.z * 200); }
+        sun.position.set(tx + sunDir.x * 200, ty + sunDir.y * 200, tz + sunDir.z * 200);
+      } else { sun.target.position.set(cam.x, 0, cam.z); sun.position.set(cam.x + sunDir.x * 200, sunDir.y * 200, cam.z + sunDir.z * 200); }
       // the houses near you in full, the rest plain
       if (!last || Math.hypot(cam.x - last.x, cam.z - last.z) > 6) { last = { x: cam.x, z: cam.z }; houses.lod(cam); }
       // doors swinging

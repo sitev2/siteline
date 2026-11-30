@@ -29,6 +29,7 @@ import { BR, wallFace } from './brmap.js';
 import { FUSES, GAR } from './garmap.js';
 import { CY, floorY, floorOf as cyFloorOf, setTrapOpen } from './cymap.js';
 import { houseAt as ghHouseAt, hx as ghx, hz as ghz } from './ghmap.js';
+import { GhClient } from './ghplay.js';
 import { keyMesh } from './cyview.js';
 import { POOL, poolUnstickSpot } from './poolmap.js';
 import { PoolHands, PoolClient, poolTint } from './poolplay.js';
@@ -325,6 +326,8 @@ export class Game {
       this.ghHides = new Map((gh && gh.hide) || []);
       this.ghMine = null;
       for (const i of (gh && gh.locks) || []) if (this.world.doors[i]) this.world.doors[i].locked = true;
+      // the day and the night, and what comes at night (ghplay.js; the host's clock: ghhost.js)
+      this.ghc = new GhClient(this, gh && gh.time);
     }
     document.body.classList.toggle('pool-mode', this.pool);
     if (this.pool) {
@@ -426,7 +429,7 @@ export class Game {
     // (Level 1's own HUD bits)
     if (this.gar) { this.closeRing(false); for (const id of ['br-mates', 'br-carry']) document.getElementById(id).classList.add('hidden'); }
     if (this.cy) { this.arriveListen(false); document.body.classList.remove('cy-arrive'); document.getElementById('br-carry').classList.add('hidden'); }
-    if (this.gh) { document.getElementById('gh-closet').classList.add('hidden'); document.getElementById('btn-lock').classList.add('hidden'); }
+    if (this.gh) { document.getElementById('gh-closet').classList.add('hidden'); document.getElementById('btn-lock').classList.add('hidden'); if (this.ghc) this.ghc.destroy(); }
     if (this.pool) { const rb = document.getElementById('btn-inspect'); rb.innerHTML = icon('search'); rb.setAttribute('aria-label', 'Inspect weapon'); }
     if (this.builtMap && this.builtMap.group.userData.dispose) this.builtMap.group.userData.dispose();
     if (this.br && !this.pool) { const jb = document.getElementById('btn-jump'); jb.innerHTML = icon('jump'); jb.setAttribute('aria-label', 'Jump'); }
@@ -619,6 +622,8 @@ export class Game {
       case 'spawn': if (this.gh) this.ghOut(); return this.onSpawn(m);
       // Green Hills: someone hid in a closet / came out of one; a front door locked or unlocked
       case 'hide': case 'unhide': return this.ghHideMsg(m);
+      case 'ghTime': if (this.ghc) this.ghc.onTime(m); return;
+      case 'ghm': if (this.ghc) this.ghc.onMons(m.m); return;
       case 'lock': {
         const d = this.world.doors[m.i];
         if (!d) return;
@@ -1021,11 +1026,13 @@ export class Game {
       this.me.zoom = 0;
       this.me.using = false;
       this.toggleBuy(false);
-      this.me.killedBy = m.w === 'monster' || m.w === 'shifter' || m.w === 'figure' ? 'It' : m.w === 'fall' || m.w === 'poolfall' ? 'the fall' : m.w === 'ceiling' ? 'the ceiling' : m.w === 'corner' ? 'something' : killer && m.killer !== this.myId ? `${killer.name} (${itemName(m.w)}${m.head ? ', headshot' : ''})` : (m.w === 'bomb' ? 'the bomb' : '');
+      this.me.killedBy = m.w === 'ghmon' ? 'them' : m.w === 'monster' || m.w === 'shifter' || m.w === 'figure' ? 'It' : m.w === 'fall' || m.w === 'poolfall' ? 'the fall' : m.w === 'ceiling' ? 'the ceiling' : m.w === 'corner' ? 'something' : killer && m.killer !== this.myId ? `${killer.name} (${itemName(m.w)}${m.head ? ', headshot' : ''})` : (m.w === 'bomb' ? 'the bomb' : '');
       if (m.w === 'monster') { sfx.playGrab(); this.shake = 2.5; this.hud.center('', 'It got you', '#ff4a3a', 3); }
       // the Courtyard's figure: it lifts you up in front of it, then black (updateCamera); the usual death view after
       if (m.w === 'figure') { sfx.playGrab(); this.shake = 2.2; this.ripMe = { t0: performance.now() }; this.hud.center('', 'It got you', '#ff4a3a', 3); }
       if (m.w === 'fall') this.hud.center('', 'You fell into the dark', '#cfc28a', 3);
+      // Green Hills: one of them at night (back in the morning)
+      if (m.w === 'ghmon') { sfx.playGrab(); this.shake = 2.2; this.hud.center('', 'They got you', '#ff4a3a', 3.5); if (this.me.light) { this.me.light = false; } }
       if (m.w === 'poolfall') this.hud.center('', 'You fell too far', '#cfe6e0', 3);
       if (m.w === 'ceiling' || m.w === 'corner') this.hud.center('', m.w === 'ceiling' ? 'Something in the ceiling took you' : 'Something took you', '#ff4a3a', 3);
       // Level 1: the take-over. It grabs you and opens up; you are pulled in, then nothing (updateCamera).
@@ -1039,6 +1046,8 @@ export class Game {
         if (r.model && r.buf.length && m.w !== 'fall' && m.w !== 'ceiling' && m.w !== 'corner' && m.w !== 'shifter' && m.w !== 'figure' && !m.fate && !r.model.monster) this.spawnRagdoll(r.id, m);
       }
     }
+    // (Green Hills: a scream out in the dark where they caught someone)
+    if (m.w === 'ghmon' && m.from) sfx.playScreech({ x: m.from[0], y: m.from[1], z: m.from[2] }, this.occlusion(m.from[0], m.from[1], m.from[2]));
     // caught by the Courtyard's figure: held up in front of it, then pulled apart (ripStart / ripStep)
     if (m.rip) this.ripStart(m);
     // caught by the tall one: the body is a ragdoll in its hand (slammed, then dragged off, hung up or dropped)
@@ -1406,7 +1415,7 @@ export class Game {
     const me = this.me, cam = this.camera;
     const on = me.alive && me.light;
     this.flashK = 1;
-    this.myLight.intensity = on ? (this.br ? 12.8 : 9) * this.flashK : 0;
+    this.myLight.intensity = on ? (this.br ? (this.gh ? 20 : 12.8) : 9) * this.flashK : 0;
     if (on) {
       const fwd = TMP.set(0, 0, -1).applyQuaternion(cam.quaternion);
       this.myLight.position.copy(cam.position).addScaledVector(fwd, 0.2).y -= 0.12;
@@ -1427,7 +1436,7 @@ export class Game {
       if (!r.model) continue;
       const f = this.flashlightFor(r);
       const lit = r.alive && r.light && r.model.root.visible;
-      f.spot.intensity = lit ? (this.br ? 11.2 : 9) : 0;
+      f.spot.intensity = lit ? (this.br ? (this.gh ? 17 : 11.2) : 9) : 0;
       f.group.visible = lit;
       if (!lit) continue;
       const eye = r.rp.y + EYE - 0.15;
@@ -3546,6 +3555,8 @@ export class Game {
       else if (door && !door.lock) hint = `${press} to ${door.open ? 'shut' : 'open'} the door`;
       else if (me.alive && me.key && (this.world.doors || []).some(d => d.lock === 'red' && !d.open)) hint = 'You have the key: find the locked door';
       else if (me.alive && this.gar && this.liftOpen() && Math.abs(me.pos.y - this.world.def.gar.lift.y) < 1 && Math.hypot(me.pos.x - 3.5, me.pos.z - 7.5) < 7) hint = 'The lift! Get in';
+      else if (me.alive && this.gh && this.ghc && this.ghc.k < 0.05 && !me.light && this.ghMine == null) hint = touch ? 'Pitch black: tap [[light]] for your flashlight' : `Pitch black: press ${this.key('inspect')} for your flashlight`;
+      else if (!me.alive && this.gh && !me.escaped) hint = "They got you. You'll be back in the morning";
       else if (me.alive && this.gh && this.clock < (this.brHintUntil || 0)) hint = touch ? 'Hold [[run]] to sprint' : `Hold ${this.key('walk')} to sprint`;
       else if (me.alive && this.gh) hint = '';
       else if (me.alive && this.clock < (this.brHintUntil || 0)) hint = touch ? 'Hold [[run]] to sprint, but it hears you' : `Hold ${this.key('walk')} to sprint, but it hears you`;
@@ -3729,6 +3740,7 @@ export class Game {
       if (k >= 1) this.trapAnim = null;
     }
     this.updateHud(dt);
+    if (this.ghc) { this.ghc.update(dt); this.monsterDist = Math.min(this.monsterDist ?? Infinity, this.ghc.near ?? Infinity); }
     if (this.mapUpdate) {
       const d = this.monsterDist ?? Infinity;
       this.monsterDist = Infinity;

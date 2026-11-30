@@ -12,6 +12,7 @@ import { garLevel, crankRule, FUSES } from './garmap.js';
 import { cyVariant, keysFor, pickKeys, setTrapOpen, onTrap, KEY_REACH, TRAP_REACH, TRAP_DELAY } from './cymap.js';
 import { POOL } from './poolmap.js';
 import { GH, hx, hz } from './ghmap.js';
+import { GhHost } from './ghhost.js';
 import { PoolHost } from './poolhost.js';
 import { MiniHost, MiniBot } from './mghost.js';
 import { MG_GAMES } from './mgmap.js';
@@ -171,7 +172,8 @@ export class Server {
       if (rec) { this.brGone.delete(p.name.toLowerCase()); Object.assign(p, { lives: rec.lives, escaped: rec.escaped, escapeTime: rec.escapeTime, brDeath: rec.brDeath }); }
       this.send(id, this.startMsg());
       // (the Poolrooms: no joining mid-game. Newcomers watch the others until it is over, or until it starts again)
-      if (this.phase === 'br' && this.pool && !rec) { p.brDeath = 'late'; this.later(0.5, () => this.send(id, { t: 'toast', text: 'The others are already in the Poolrooms: you are watching them' })); }
+      if (this.phase === 'br' && this.gh && !(rec && rec.escaped)) this.ghJoin(p);
+      else if (this.phase === 'br' && this.pool && !rec) { p.brDeath = 'late'; this.later(0.5, () => this.send(id, { t: 'toast', text: 'The others are already in the Poolrooms: you are watching them' })); }
       else if (this.phase === 'br' && !rec) this.later(0.3, () => this.brSpawn(p));
       else if (rec && this.phase === 'br') this.brRejoin(p, rec);
     } else if (this.phase === 'dm') {
@@ -847,6 +849,16 @@ export class Server {
       from: from ? from.map(r2) : null, part: part || 'chest', ...(extra || {}),
     });
     if (this.bomb.carrier === tgt.id && this.bomb.state === 'carried') this.dropBomb(tgt, this.throwSpot(tgt, 0.4, Math.PI));
+    if (this.br && this.gh) {
+      // Green Hills: one life a night. Caught, you watch the others until morning, then you come back where you fell
+      // (ghhost.js morning). Everyone left caught in the same night: the level is lost (ghhost.js tick → brCheck).
+      if (!tgt.dummy && !tgt.bot) {
+        tgt.respawning = true; tgt.ghWait = 'night'; tgt.ghBack = { x: tgt.x, y: tgt.y, z: tgt.z, yaw: tgt.yaw };
+        this.send(tgt.id, { t: 'toast', text: "They got you. You'll be back in the morning." });
+      }
+      this.brCheck();
+      return;
+    }
     if (this.br) {
       // the Backrooms: everyone has 3 lives; a caught player comes back in the start room after a few seconds
       // (not in the Poolrooms: there, when everyone is dead, the Poolrooms start again: brCheck)
@@ -919,7 +931,7 @@ export class Server {
       crossed: this.br && !this.gar && !this.pool && !this.cy && !this.gh && this.brCrossed ? 1 : undefined,      // someone has crossed the pit hall
       gar: this.gar && this.garSt ? this.garState() : undefined,      // Level 1's order so far: fuses, power, the shutter
       cy: this.cy && this.cySt ? this.cyState() : undefined,
-      gh: this.gh && this.ghSt ? this.ghState() : undefined,          // Green Hills: who is hiding in which closet, which front doors are locked          // the Courtyard: the keys (where, who has one, how many in), the trapdoor
+      gh: this.gh && this.ghSt ? { ...this.ghState(), time: this.ghHost ? this.ghHost.state() : null } : undefined,      // Green Hills: who hides where, which doors are locked, the time of day, what is out there          // the Courtyard: the keys (where, who has one, how many in), the trapdoor
       arrive: this.cy && this.cyArrive ? 1 : undefined,               // (the Courtyard has just started: everyone's screen plays the lift coming up)
       pool: this.pool && this.poolHost ? this.poolHost.state() : undefined,      // Level 2: bridges, valves, heat, the drain, the floaties
       mg: this.mg && this.mgHost ? this.mgHost.state() : undefined,            // the Minigames: the round, the floaties, scores, standings
@@ -1421,6 +1433,8 @@ export class Server {
     this.notes = []; this.noteSeq = 0;
     this.keySpot = null; this.switchSpots = []; this.brKey = { holder: null }; this.switchDown = {}; this.switchAt = []; this.boost = null;
     this.ghSt = { exit: this.world.doors.findIndex(d => d.role === 'exit'), openAt: 0, shutAt: 0, hide: new Map(), empty: new Map() };
+    for (const p of this.humans()) { p.ghWait = null; p.ghBack = null; }
+    this.ghHost = new GhHost(this);           // (it starts at noon on the first day)
     this.phase = 'br';
     this.broadcast(this.startMsg());
     this.broadcastRoster();
@@ -1498,11 +1512,46 @@ export class Server {
     if (st.hide.get(i) === p.id) { st.hide.delete(i); this.broadcast({ t: 'unhide', id: p.id, i, gone: 1 }); }
   }
 
+  // ---- Green Hills: the night (ghhost.js) ----
+  // one of them caught someone
+  ghCatch(m, q) {
+    this.kill(q, null, 'ghmon', false, [r2(m.x), r2(m.y + 1.5), r2(m.z)], 'chest', { yaw: r2(m.yaw) });
+  }
+  // a friend joins (or comes back): by day straight in, next to someone; in the dark, when the sun is back (no lives
+  // here: leaving and coming back costs nothing but the time)
+  ghJoin(p) {
+    p.ghWait = null; p.ghBack = null;
+    if (this.ghHost && this.ghHost.dark()) {
+      p.respawning = true; p.ghWait = 'late';
+      this.later(0.5, () => this.send(p.id, { t: 'toast', text: 'It is night out there. You come in when the sun is back.' }));
+      return;
+    }
+    this.later(0.3, () => { if (!this.players.has(p.id) || p.alive) return; const at = this.ghMateSpot(p); if (at) this.ghRespawn(p, at); else this.brSpawn(p); });
+  }
+  // next to a teammate (just behind them, or in the hall by the closet they hide in); null if nobody is left
+  ghMateSpot(p) {
+    const live = this.humans().filter(q => q !== p && q.alive && !q.escaped);
+    const mate = live.find(q => q.hide == null) || live[0];
+    if (!mate) return null;
+    if (mate.hide != null) { const d = this.world.doors[mate.hide], h = this.ghHouse(d.house); return { x: hx(h, 6, 5.25), y: d.y, z: hz(h, 6, 5.25), yaw: mate.yaw }; }
+    const bx = mate.x + Math.sin(mate.yaw) * 1.5, bz = mate.z + Math.cos(mate.yaw) * 1.5;
+    if (!this.world.blocked(bx, bz, 0.36, mate.y)) return { x: bx, y: this.world.groundAt(bx, bz, 0.36, mate.y + 0.3), z: bz, yaw: mate.yaw };
+    return { x: mate.x, y: mate.y, z: mate.z, yaw: mate.yaw };
+  }
+  ghRespawn(p, at) {
+    if (!this.players.has(p.id) || this.phase !== 'br') return;
+    this.ghRelease(p);
+    Object.assign(p, { x: at.x, y: at.y, z: at.z, yaw: at.yaw || 0, pitch: 0, hp: 100, alive: true, escaped: false, respawning: false, moved: 0, ghLast: null, spawnedAt: performance.now() / 1000 });
+    this.send(p.id, { t: 'spawn', x: r2(at.x), y: at.y, z: r2(at.z), yaw: r2(at.yaw || 0), rd: this.round });
+  }
+
   // the door on the farthest hilltop: open it (E) and step through it from the front, and you are out (each on your own);
   // it shuts behind you, and by itself when nobody has been near it for a while
-  ghTick() {
+  ghTick(dt = 0.05) {
     const st = this.ghSt, ex = this.world.exit, now = performance.now();
     if (!st || !ex) return;
+    if (this.ghHost) this.ghHost.tick(dt);      // (the day and the night, and what comes at night: ghhost.js)
+    if (this.phase !== 'br' || !this.gh) return;
     const d = this.world.doors[st.exit];
     for (const p of this.humans()) {
       // (where they were last time: going through means their path crossed the doorway itself, front to back)
@@ -1817,6 +1866,7 @@ export class Server {
     const say = (text) => this.later(0.5, () => this.send(p.id, { t: 'toast', text }));
     const back = () => { p.respawning = true; this.later(0.3, () => { p.respawning = false; this.brSpawn(p); }); };
     if (rec.escaped) { say('You already got out.'); return; }
+    if (this.gh) return;            // (Green Hills: ghJoin has it in hand)
     if (this.pool) {
       if (rec.alive || rec.respawning) { p.brDeath = null; back(); say('Back in the Poolrooms.'); }
       else say('You left this game, so you watch until it starts again.');
@@ -1842,11 +1892,11 @@ export class Server {
     this.send(p.id, { t: 'spawn', x: r2(s.x), y, z: r2(s.z), yaw: r2(s.yaw), rd: this.round });
   }
 
-  brTick() {
+  brTick(dt = 0.05) {
     if (this.gar) return this.garTick();
     if (this.pool) return this.poolTick();
     if (this.cy) return this.cyTick();
-    if (this.gh) return this.ghTick();
+    if (this.gh) return this.ghTick(dt);
     const door = this.world.exit, now = performance.now();
     this.boostTick(now);
     // where everyone has been in the last second or so (for the corner snatch)
@@ -2188,7 +2238,7 @@ export class Server {
   brEnd() {
     this.bots.delete('monster'); this.players.delete('monster');
     for (const p of this.humans()) { p.team = p.lobbyTeam === 'def' ? 'def' : 'atk'; p.escaped = false; p.w = STARTER_PISTOL[p.team]; }
-    this.br = false; this.gar = false; this.pool = false; this.cy = false; this.gh = false; this.poolHost = null; this.ghSt = null;
+    this.br = false; this.gar = false; this.pool = false; this.cy = false; this.gh = false; this.poolHost = null; this.ghSt = null; this.ghHost = null;
   }
 
   dmOver(reason) {
@@ -2506,7 +2556,7 @@ export class Server {
         break;
       case 'br':
         this.timer += dt;      // the clock counts up: how long you have been in there
-        this.brTick();
+        this.brTick(dt);
         break;
       case 'mg':
         if (this.mgHost) this.mgHost.tick();

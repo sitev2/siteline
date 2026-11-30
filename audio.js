@@ -619,6 +619,20 @@ const DOOR = {
 };
 // the Backrooms: sparks, things taking people, and sounds that aren't really there
 const BRS = {
+  // Green Hills: the last 20 s of the day, a low rumble from the sky that keeps growing (rolling swells, a deep hum
+  // under it), then the sun drops
+  skyRumble: () => buf(21, (x, sr) => {
+    let lp = 0, lp2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      const t = i / sr, grow = Math.min(1, 0.12 + Math.pow(t / 20, 1.6) * 0.95) * (t > 20.2 ? Math.max(0, 1 - (t - 20.2) / 0.8) : 1);
+      lp += ((Math.random() * 2 - 1) - lp) * 0.012; lp2 += (lp - lp2) * 0.02;
+      const swell = 0.55 + 0.45 * Math.sin(t * 0.9 + Math.sin(t * 0.37) * 2.2) * Math.sin(t * 0.23 + 1.1);
+      x[i] = (lp2 * 9 * swell + Math.sin(6.283 * (31 + 5 * Math.sin(t * 0.2)) * t) * 0.25 + Math.sin(6.283 * 46.5 * t) * 0.08) * grow;
+    }
+    normalize(x, 0.9);
+  }),
+  // one of them landing out of the sky: a heavy soft blow into the turf
+  ghLand: () => buf(0.9, (x, sr) => { thump(x, sr, 0, 70, 38, 0.24, 1); noiseHit(x, sr, 0, 'lowpass', 600, 0.7, 0.12, 0.7); sweepNoise(x, sr, 0, 0.18, 2400, 400, 1, 0.25, 0.1); normalize(x, 0.85); }),
   // an electrical zap and crackle from a failing tube
   spark: () => buf(0.6, (x, sr) => {
     for (let k = 0; k < 6; k++) { const at = Math.random() * 0.35; noiseHit(x, sr, at, 'highpass', 2500 + Math.random() * 3000, 0.7, 0.01 + Math.random() * 0.03, 0.6 + Math.random() * 0.4); }
@@ -978,7 +992,7 @@ export function playDrone(kind, pos = null, gain = 1) {
 export function playBR(kind, pos = null, occ = 0, gain = 1) {
   const key = `br:${kind}#${Math.floor(Math.random() * 2)}`;
   if (!cache.has(key)) cache.set(key, BRS[kind]());
-  play(cache.get(key), { pos, gain, ref: pos ? 2.5 : 1, roll: 1.0, air: 40, occ, wet: kind === 'whisper' ? 0.15 : 0.45, important: kind === 'ceiling' || kind === 'corner' || kind === 'slam' || kind === 'servo' || kind === 'figSee' || kind === 'rip' || kind === 'power' || kind === 'liftRide' || kind === 'liftArrive' || kind === 'trapOpen' || kind === 'crankSlip' || kind.startsWith('take') });
+  play(cache.get(key), { pos, gain, ref: pos ? 2.5 : 1, roll: 1.0, air: 40, occ, wet: kind === 'whisper' ? 0.15 : 0.45, important: kind === 'skyRumble' || kind === 'ceiling' || kind === 'corner' || kind === 'slam' || kind === 'servo' || kind === 'figSee' || kind === 'rip' || kind === 'power' || kind === 'liftRide' || kind === 'liftArrive' || kind === 'trapOpen' || kind === 'crankSlip' || kind.startsWith('take') });
 }
 
 // close to it: a low, distorted rumble that swells in your head (not in the world), with a sick wavering whine on

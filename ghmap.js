@@ -87,15 +87,29 @@ let HILLS = null;
 function hills() {
   if (HILLS) return HILLS;
   const R = rng(9137), { W, D } = GH, list = [];
-  const X0 = -4200, X1 = W + 4200, Z0 = -4200, Z1 = D + 4200, SP = 88;
+  // (owner: "nice and round, not bumps": separate round mounds on a loose grid, each a smooth dome; the main road winds
+  // between them, so any that would sit on it are moved off to its side, their foot a few metres from its edge)
+  const road = spline(mainCtrl(), 8);
+  const X0 = -4200, X1 = W + 4200, Z0 = -4200, Z1 = D + 4200, SP = 150;
   for (let gz = Z0; gz < Z1; gz += SP) for (let gx = X0; gx < X1; gx += SP) {
-    const x = gx + (R() - 0.5) * SP * 0.8, z = gz + (R() - 0.5) * SP * 0.8;
-    // (owner's picture: rounder, closer hills with real height, the road winding between them; the plain at the west
-    // edge has low swells only; past the door's hill the land settles lower again)
+    let x = gx + (R() - 0.5) * SP * 0.6, z = gz + (R() - 0.5) * SP * 0.6;
+    // (the plain at the west edge has low swells only; past the door's hill the land settles lower again)
     const amp = (0.25 + 0.75 * smooth(30, 320, x)) * (1 - 0.45 * smooth(W - 120, W + 500, x));
-    const r = 46 + R() * 58, rx = r * (0.82 + R() * 0.4), rz = r * (0.82 + R() * 0.4), a = R() * Math.PI;
-    const h = Math.min(rx, rz) * (0.15 + R() * 0.17) * amp;
-    list.push({ x, z, h, rx, rz, c: Math.cos(a), s: Math.sin(a), r: Math.max(rx, rz) });
+    const r = 58 + R() * 34, rx = r * (0.9 + R() * 0.2), rz = r * (0.9 + R() * 0.2), a = R() * Math.PI, side = R() < 0.5 ? 1 : -1;
+    let h = r * (0.22 + R() * 0.16) * amp;
+    if (x > -300 && x < W + 300) {
+      for (let pass = 0; pass < 3 && h > 0; pass++) {
+        let best = null;
+        for (const p of road) { const d = len2(p[0] - x, p[1] - z); if (!best || d < best.d) best = { d, p }; }
+        const need = Math.max(rx, rz) + 7;
+        if (best.d >= need) break;
+        let dx = x - best.p[0], dz = z - best.p[1], L = len2(dx, dz);
+        if (L < 1) { dx = side; dz = 0; L = 1; }
+        x = best.p[0] + dx / L * need; z = best.p[1] + dz / L * need;
+        if (pass === 2) h = 0;           // (squeezed between bends: no hill here)
+      }
+    }
+    if (h > 0) list.push({ x, z, h, rx, rz, c: Math.cos(a), s: Math.sin(a), r: Math.max(rx, rz) });
   }
   // the farthest hilltop (the door stands on it): tall and wide, so it is seen from far off
   list.push({ x: W - 150, z: D / 2 + 30, h: 64, rx: 210, rz: 190, c: 1, s: 0, r: 210, door: true });
@@ -112,14 +126,24 @@ function hills() {
   HILLS = { list, buckets };
   return HILLS;
 }
+// a round hill: a dome with a rounded top whose sides run out smoothly into the land (h · (1 − 3d² + 2d³), d = 0 at the
+// top, 1 at the foot)
 function bump(b, x, z) {
   const dx = x - b.x, dz = z - b.z, u = (dx * b.c + dz * b.s) / b.rx, v = (-dx * b.s + dz * b.c) / b.rz, s = u * u + v * v;
   if (s >= 1) return 0;
-  const t = 1 - s;
-  return b.h * t * t * t;
+  const d = Math.sqrt(s);
+  return b.h * (1 - d * d * (3 - 2 * d));
 }
 // a long, gentle swell under everything
-const swell = (x, z) => 9 + 4 * Math.sin(x / 530 + 1.3) * Math.sin(z / 410 + 0.4) + 3 * Math.sin((x + z) / 770 + 2.1);
+const swell = (x, z) => 9 + 3 * Math.sin(x / 530 + 1.3) * Math.sin(z / 410 + 0.4) + 2 * Math.sin((x + z) / 770 + 2.1);
+// the main road's bends (the hills are laid out round it)
+function mainCtrl() {
+  const R = rng(4712), { W, D } = GH, ctrl = [[-140, D / 2 + 40], [-20, D / 2 + 20]];
+  let cz = D / 2;
+  for (let x = 220; x < W - 300; x += 210 + R() * 60) { cz = Math.max(260, Math.min(D - 260, cz + (R() - 0.5) * 340)); ctrl.push([x, cz]); }
+  ctrl.push([W - 300, D / 2 + 30]);
+  return ctrl;
+}
 
 // the natural ground (no roads or houses): used out past the edge of the land, and to start the grid
 export function baseAt(x, z) {
@@ -193,11 +217,7 @@ function layout() {
   //    that end among a few houses. A road's height follows the hills, smoothed, so it cuts through the tops a little
   //    and rides over the dips.
   const roads = [];
-  const ctrl = [[-140, D / 2 + 40], [-20, D / 2 + 20]];
-  let cz = D / 2;
-  for (let x = 220; x < W - 300; x += 210 + R() * 60) { cz = Math.max(260, Math.min(D - 260, cz + (R() - 0.5) * 340)); ctrl.push([x, cz]); }
-  ctrl.push([W - 300, D / 2 + 30]);
-  const mainPts = spline(ctrl, 2);
+  const mainPts = spline(mainCtrl(), 2);
   const addRoad = (pts, main, join) => {
     const ys = smoothList(pts.map(p => (p[0] < 0 ? baseAt(p[0], p[1]) : natural(p[0], p[1]))), 12).map(y => Math.round(y * 1e4) / 1e4);
     // a side road starts at the main road's own height

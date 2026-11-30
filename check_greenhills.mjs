@@ -15,15 +15,25 @@
 //   leaving, dying or going back to the start frees the closet; a late joiner is told who is where;
 //   locks (stage 2): a shut front door can be locked from inside only; locked, nobody outside can open or unlock it;
 //   from inside it unlocks (and opening it from inside unlocks it); hiding in its closets counts as inside; a locked
-//   house nobody is in unlocks itself after 3 s.
+//   house nobody is in unlocks itself after 3 s;
+//   day and night (stage 3): the clock on every difficulty (a day of 5 / 4 / 3 min with the 20 s warning at its end, the
+//   sun dropping, a 20 s night, them vanishing, then the sun back), ~50 of them dropping out of the sky and landing on
+//   the ground, anyone outside caught fast (standing or running), anyone in a house but not in a closet caught (an
+//   unlocked front door opened at once, a locked one holding them 3 s), anyone in a closet safe all night (and walked
+//   past), one life a night (caught: back where they fell in the morning, again the next night), everyone caught the
+//   same night = the level lost and started again, a friend joining at night comes in at morning by a teammate, and
+//   how many nights the trip along the road takes (3 on Normal). Seeded random numbers: a run can be repeated.
 //   node check_greenhills.mjs            (add `map` to print a picture of the land: map.png-like ASCII, 20 m a letter)
 let simNow = 0;
+let seed = 2024;
+Math.random = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 globalThis.performance = { now: () => simNow };
 globalThis.setInterval = () => 0;
 const { greenHillsMap, GH, HOUSE, ghHouses, hx, hz, GH_LEVELS, baseAt } = await import('./ghmap.js');
 const { World, STEP, PLAYER_RADIUS: R, PLAYER_HEIGHT } = await import('./world.js');
 const { Server } = await import('./server.js');
 const { RULES } = await import('./config.js');
+const { GH_DAY, GH_CLOCK, GH_MON, HOUSE_NAV } = await import('./ghhost.js');
 let bad = 0, checks = 0;
 const ok = (c, t) => { checks++; if (!c) { bad++; console.log('  FAIL', t); } };
 const T0 = Date.now();
@@ -326,10 +336,13 @@ const tick = (S, secs) => { for (let i = 0; i < Math.round(secs * 20); i++) { si
   S.removePlayer('b'); tick(S, 0.1);
   ok(!S.ghSt.hide.has(c1) && msgs.some(m => m.t === 'unhide' && m.id === 'b' && m.gone), 'leaving the game did not free the closet');
   S.receive('a', { t: 'hide', i: c0 }); tick(S, 0.1);
+  const fell = { x: A.x, z: A.z };
   S.kill(A, null, 'test', false); tick(S, 0.1);
   ok(!S.ghSt.hide.has(c0) && A.hide == null, 'dying did not free the closet');
-  tick(S, 8);       // (back at the start, alive again)
-  ok(A.alive && A.hide == null, 'not back after being caught');
+  tick(S, 8);
+  ok(!A.alive && A.ghWait === 'night', 'caught, they should wait for the morning');
+  S.ghHost.ph = 'dawn'; S.ghHost.t = 99; tick(S, 0.1);        // (the morning comes)
+  ok(A.alive && A.hide == null && Math.hypot(A.x - fell.x, A.z - fell.z) < 0.01, 'not back where they fell in the morning');
 
   // locks
   const fd = W.doors[di];
@@ -376,6 +389,144 @@ const tick = (S, secs) => { for (let i = 0; i < Math.round(secs * 20); i++) { si
   tick(S, 1);
   ok(!fd.locked, 'a locked house with nobody in it did not unlock itself');
   console.log('closets and locks: hiding, one a closet, coming out, freed by leaving / dying; locks from inside only');
+}
+
+// ---------- day and night (stage 3) ----------
+{
+  const run = (level, n = 1, practice = true) => {
+    const msgs = [];
+    const S = new Server({ send: (id, m) => { if (m.t !== 'snap' && m.t !== 'ping' && m.t !== 'ghm') msgs.push({ ...m, to: id, at: simNow / 1000 }); }, practice, ownerId: 'a', localId: practice ? 'a' : null });
+    const ids = 'abcdef'.slice(0, n).split('');
+    ids.forEach((id, i) => S.addPlayer(id, ['test123', 'Ben', 'Cal', 'Dee'][i]));
+    if (practice) S.startBotGame({ kind: 'br', level, stage: 5, l1: true, ghOk: true, l5: true });
+    else { S.receive('a', { t: 'settings', mode: 'br', l1: true, ghOk: true, l5: true, stage: 5, level }); S.receive('a', { t: 'startMatch' }); }
+    const t0 = simNow / 1000;
+    tick(S, 0.5);
+    return { S, msgs, t0, P: ids.map(id => S.players.get(id)) };
+  };
+  const toNight = (S) => { S.ghHost.ph = 'warn'; S.ghHost.t = GH_CLOCK.warn; tick(S, 0.1); tick(S, GH_CLOCK.dusk + 0.05); };
+  const ground = (S, p, x, z) => { p.x = x; p.z = z; p.y = S.world.groundAt(x, z, 0.36, S.world.def.gh.heightAt(x, z) + 0.5); };
+  // the clock, on every difficulty (left to run on its own)
+  for (const level of ['easy', 'normal', 'hard']) {
+    const { S, msgs, t0 } = run(level);
+    S.ghCatch = () => {};          // (nobody is caught here: only the clock is looked at)
+    tick(S, GH_DAY[level] + 30);
+    const at = (ph) => { const m = msgs.find(o => o.t === 'ghTime' && o.ph === ph); return m ? m.at - t0 : NaN; };
+    const D = GH_DAY[level], C = GH_CLOCK, near = (a, b) => Math.abs(a - b) < 0.12;
+    ok(near(at('warn'), D - C.warn) && near(at('dusk'), D) && near(at('night'), D + C.dusk) && near(at('vanish'), D + C.dusk + C.night)
+      && near(at('dawn'), D + C.dusk + C.night + C.vanish) && near(at('day'), D + C.dusk + C.night + C.vanish + C.dawn),
+    `${level}: the day and the night came at the wrong times (${['warn', 'dusk', 'night', 'vanish', 'dawn', 'day'].map(p => `${p} ${at(p).toFixed(1)}`).join(', ')})`);
+    if (level === 'normal') console.log(`normal: warning at ${at('warn').toFixed(1)} s, sun drops at ${at('dusk').toFixed(1)}, night ${at('night').toFixed(1)}–${at('vanish').toFixed(1)}, morning at ${at('day').toFixed(1)}`);
+  }
+  // they come down: about 50 (by difficulty), on the ground within a few seconds; caught standing on the road
+  {
+    const { S, msgs, P: [A] } = run('normal');
+    toNight(S);
+    const H = S.ghHost;
+    ok(H.mons.length === GH_MON.levels.normal.n, `${H.mons.length} of them came (should be ${GH_MON.levels.normal.n})`);
+    const night0 = simNow / 1000;
+    tick(S, 5);
+    ok(H.mons.every(m => m.st === 'go'), 'not all of them had landed 5 s into the night');
+    ok(H.mons.every(m => m.y < S.world.def.gh.heightAt(m.x, m.z) + 1.4 && m.y > S.world.def.gh.heightAt(m.x, m.z) - 0.05), 'one of them is not on the ground');
+    tick(S, 12);
+    const k = msgs.find(m => m.t === 'kill' && m.victim === 'a');
+    ok(!!k && k.w === 'ghmon', 'standing on the road all night, they did not get you');
+    if (k) console.log(`standing outside: caught ${(k.at - night0).toFixed(1)} s into the night`);
+    // alone and caught: the level is lost, and starts again
+    tick(S, 3);
+    ok(msgs.some(m => m.t === 'over' && m.winner === 'lost') && msgs.some(m => m.t === 'toast' && /again/.test(m.text)), 'caught alone at night: no "Nobody made it out" and restart');
+    tick(S, 6);
+    ok(S.gh && A.alive && msgs.filter(m => m.t === 'start').length >= 2, 'Green Hills did not start again');
+  }
+  // running away at a sprint (4.5 m/s) does not save you
+  {
+    const { S, msgs, P: [A] } = run('easy');
+    toNight(S);
+    const night0 = simNow / 1000;
+    let x = A.x, z = A.z;
+    for (let i = 0; i < 400 && A.alive; i++) {
+      // (away from the nearest one, on the ground)
+      let near = null;
+      for (const m of S.ghHost.mons) if (m.st === 'go') { const d = Math.hypot(m.x - x, m.z - z); if (!near || d < near.d) near = { d, m }; }
+      if (near) { const d = near.d || 1; x = Math.max(5, Math.min(GH.W - 5, x + (x - near.m.x) / d * 4.5 * 0.05)); z = Math.max(5, Math.min(GH.D - 5, z + (z - near.m.z) / d * 4.5 * 0.05)); }
+      ground(S, A, x, z); tick(S, 0.05);
+    }
+    const k = msgs.find(m => m.t === 'kill' && m.victim === 'a');
+    ok(!!k && k.at - night0 < 18, 'sprinting away, they did not catch you (even on Easy)');
+    if (k) console.log(`sprinting away (Easy): caught ${(k.at - night0).toFixed(1)} s into the night`);
+  }
+  // in a house: a closet keeps you safe all night (they walk past it); not in a closet, they come in and get you; a
+  // locked front door holds them 3 s
+  {
+    const { S, msgs, P: [A, B, C] } = run('normal', 3, false);
+    const plan = S.world.def.gh, W = S.world;
+    const near0 = plan.houses.slice().sort((a, b) => Math.hypot(a.x0 - A.x, a.z0 - A.z) - Math.hypot(b.x0 - A.x, b.z0 - A.z));
+    const h1 = near0[0], h2 = near0[1];
+    const put = (p, h, u, w, fl = 0) => { p.x = hx(h, u, w); p.z = hz(h, u, w); p.y = h.b + fl * GH.storey; };
+    const ci = W.doors.findIndex(d => d.role === 'closet' && d.house === h1.id && d.floor === 0);
+    const f2 = W.doors.findIndex(d => d.role === 'front' && d.house === h2.id);
+    put(A, h1, 6, 5.3); S.receive('a', { t: 'hide', i: ci });
+    put(B, h2, 5, 1.3); S.receive('b', { t: 'lock', i: f2 }); put(B, h2, 5, 3);
+    ok(A.hide === ci && W.doors[f2].locked, 'could not set the house scene up (hide, lock)');
+    put(C, h2, 5.5, 2);       // (C in the locked house too, not in a closet)
+    toNight(S);
+    let passed = 0, closetOpened = false;
+    const cf = { x: hx(h1, 6, 5.2), z: hz(h1, 6, 5.2) };
+    for (let i = 0; i < Math.round((GH_CLOCK.night + 1) * 20); i++) {
+      simNow += 50; S.tick();
+      for (const m of S.ghHost.mons) if (Math.hypot(m.x - cf.x, m.z - cf.z) < 1.2) passed++;
+      if (W.doors[ci].open) closetOpened = true;
+    }
+    ok(A.alive, 'caught in a closet');
+    ok(!closetOpened && !msgs.some(m => m.t === 'door' && m.i === ci), 'a closet was opened at night');
+    ok(passed > 0, 'none of them walked past the closet someone hid in');
+    const kicks = msgs.filter(m => m.t === 'doorKick' && m.i === f2), opened = msgs.find(m => m.t === 'door' && m.i === f2 && m.open);
+    ok(kicks.length && opened && Math.abs(opened.at - kicks[0].at - GH_MON.bash) < 0.2, `the locked door held them ${opened && kicks.length ? (opened.at - kicks[0].at).toFixed(2) : '?'} s (should be ${GH_MON.bash})`);
+    ok(!B.alive && !C.alive, 'they got into the house but did not get the two in it (not in a closet)');
+    console.log(`in a closet: safe all night, walked past ${(passed / 20).toFixed(1)} s; a locked door held them ${opened && kicks.length ? (opened.at - kicks[0].at).toFixed(1) : '?'} s; the two in the house caught`);
+    // one life a night: back in the morning where they fell; a friend who joins in the dark comes in then too
+    const fellB = B.ghBack;
+    S.addPlayer('d', 'Dee'); tick(S, 1);
+    const D = S.players.get('d');
+    ok(!D.alive && D.ghWait === 'late', 'a friend who joined at night was put out in the dark');
+    tick(S, GH_CLOCK.vanish + GH_CLOCK.dawn + 0.5);
+    ok(S.ghHost.ph === 'day' && B.alive && fellB && Math.hypot(B.x - fellB.x, B.z - fellB.z) < 0.01, 'caught at night, not back in the morning where they fell');
+    ok(D.alive && [A, B, C].some(q => Math.hypot(q.x - D.x, q.z - D.z) < 3.5), 'the friend who joined at night did not come in by a teammate in the morning');
+    ok(S.ghHost.mons.length === 0, 'they were still about in the morning');
+    // the next night: caught again, back again
+    // (A stays in the closet, so someone is left; the others stand outside)
+    for (const q of [B, C, D]) ground(S, q, hx(h1, 5, -12) + Math.random(), hz(h1, 5, -12) + Math.random());
+    toNight(S);
+    tick(S, GH_CLOCK.night + GH_CLOCK.vanish + GH_CLOCK.dawn + 0.5);
+    ok(S.gh && S.phase === 'br' && A.alive && A.hide === ci, 'the game did not go on with someone safe in a closet');
+    ok([A, B, C, D].every(q => q.alive), 'not everyone was back after the second night');
+    ok(msgs.filter(m => m.t === 'kill' && m.victim === 'b' && m.to === 'a').length === 2, 'caught on the second night too: B should have been caught twice');
+  }
+  // how long their thinking takes (4 players out in the open, a full night)
+  {
+    const { S, P } = run('hard', 4, false);
+    P.forEach((p, i) => ground(S, p, 300 + i * 60, 400 + i * 40));
+    toNight(S);
+    let worst = 0, total = 0, n = 0;
+    for (let i = 0; i < 20 * 20; i++) {
+      for (const p of P) if (p.alive) ground(S, p, p.x + 0.2, p.z);
+      simNow += 50; const t0 = process.hrtime.bigint(); S.tick(); const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+      worst = Math.max(worst, ms); total += ms; n++;
+    }
+    console.log(`the host with ${GH_MON.levels.hard.n} of them: ${(total / n).toFixed(2)} ms a tick on average, ${worst.toFixed(1)} ms at worst`);
+    ok(total / n < 6, 'the night takes the host too long a tick');
+  }
+  // the trip: along the road to its end, then up to the door, at a sprint; each day ends ~25 s early (finding a house,
+  // hiding, coming out again): how many nights it takes
+  {
+    const road = P.roads.find(r => r.main);
+    let s0 = 0; while (road.pts[s0][0] < 34) s0++;
+    const end = road.pts[road.pts.length - 1], dist = road.len[road.len.length - 1] - road.len[s0] + Math.hypot(P.door.x - end[0], P.door.z - end[1]) * 1.15;
+    const nights = {};
+    for (const level of ['easy', 'normal', 'hard']) { const T = dist / 4.5, perDay = GH_DAY[level] - 25; nights[level] = Math.ceil(T / perDay) - 1; }
+    console.log(`the trip: ${Math.round(dist)} m at a sprint → ${nights.easy} nights on Easy, ${nights.normal} on Normal, ${nights.hard} on Hard`);
+    ok(nights.normal === 3, `the trip should take 3 nights on Normal (takes ${nights.normal})`);
+  }
 }
 
 console.log(`${checks} checks, ${bad ? bad + ' FAILED' : 'all passed'} (${((Date.now() - T0) / 1000).toFixed(1)} s)`);
