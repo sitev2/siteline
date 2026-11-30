@@ -146,7 +146,7 @@ The only folder is `server/` (the optional home game server).
   Practice allows up to 5 bots); server phase `'dm'`, everyone on team `'ffa'` during the match
 - The Backrooms (`settings.mode = 'br'`; server phase `'br'`, `this.br`): **public** (the owner made it public after testing):
   `BACKROOMS_OPEN = true` in `main.js`. Setting it to false hides the lobby and Practice buttons from everyone but the test accounts
-  (`BACKROOMS_TESTERS` = `test123`; `backroomsAllowed()` / `hideBackrooms()`, re-checked on login/logout). 1–4 players co-op,
+  (`BACKROOMS_TESTERS` = `test123`; `backroomsAllowed()` / `hideBackrooms()`, re-checked on login/logout). Co-op (online 2–6, Practice alone),
   no guns (`p.w = 'none'`, empty hands), find the exit door. Three difficulties (`BR_LEVELS` in `brmap.js`: easy / normal / hard; lobby
   `#lobby-level` → `settings.level`, Practice uses `#p-level`): walkway width in pit rooms (1.5 / 1 / 0.5 m), ceiling holes
   (4 / 6 / 7: the owner halved them), dark areas (4 / 6 / 8: doubled with the maze's area), arrows, and the monster (`lv`): chase speed = your sprint × 1.05 / 1.10 / 1.15 (owner's choice),
@@ -440,12 +440,13 @@ The only folder is `server/` (the optional home game server).
     escaping Level 0 carries straight on as one run: `Server.brCheck` → `startGarage(true)` 7 s later instead of the results (same
     players and room, the clock keeps going, everyone alive again, also those who died in Level 0). Stats are never reported.
   - No flashlight battery (the owner removed it): the flashlight in Level 1 never runs down, as in Level 0. No batteries on the floor, no battery bar, no `batt` message.
-  - STILL TO DO for Level 1: stage 8 only — a full test on a real phone and PC with real players (two-player run from Level 0's exit to
-    the lift), then set `LEVEL1_OPEN = true` when the owner wants it public.
-- **Backrooms Level 2: The Poolrooms (all three stages done).** The end of the Backrooms run for now (no Level 3). Who can reach it:
-  wherever Level 1 can be played (`level1Allowed()`: `LEVEL1_OPEN` or the tester account) — so today only `test123`, and everyone the day
-  `LEVEL1_OPEN` is set to true. Two ways in: (1) escaping Level 1 carries straight on into it as ONE run where the Courtyard doesn't
-  exist for the host (`settings.cyOk` / `cfg.cyOk`: then the run goes on into the Courtyard instead) (`Server.brCheck` → `startPool(true)`
+  - Level 1 is public (`LEVEL1_OPEN = true`, the owner's choice). Never done: its stage 8, a full test on a real phone and PC with
+    real players (two-player run from Level 0's exit to the lift).
+- **Backrooms Level 2: The Poolrooms (all three stages done).** Since the Courtyard went public (v3.7) the run ends in the Courtyard
+  instead, and the Poolrooms are their own choice. Who can reach it: wherever Level 1 can be played (`level1Allowed()`: `LEVEL1_OPEN`,
+  which is true, so everyone). Two ways in: (1) escaping Level 1 carries straight on into it as ONE run ONLY where the Courtyard doesn't
+  exist for the host (`settings.cyOk` / `cfg.cyOk` false, i.e. `COURTYARD_OPEN = false` and not its tester; otherwise the run goes on
+  into the Courtyard) (`Server.brCheck` → `startPool(true)`
   9.5 s after the last one takes the lift: same players and room, the clock keeps going, everyone alive again); (2) its own choice
   "Level 2: The Poolrooms" in the Level chooser (Practice `#p-stage`, lobby `#lobby-stage`), locked ("escape Level 1 first") until the
   chooser has escaped Level 1 (`level2Unlocked()`; the tester account can always pick it). The host checks it: the host's game sends
@@ -543,15 +544,19 @@ The only folder is `server/` (the optional home game server).
     every difficulty): plates and bridges (solo hold, never onto a swimmer), wrong valves don't unlock, undo, the drain, the hatch, falls
     (deadly onto floor, safe into water), floaties, slides, everyone dead = start again.
 - **The Courtyard (built in four stages from the owner's brief; v3.3 = stage 1: the place and its look; v3.4 = stage 2: the arrival,
-  the keys, the trapdoor; v3.5 = stage 3: the figure, and fewer rooms; v3.6 = stage 4: the lobby choice and the run).** A Backrooms
-  level after Level 1 (the garage): run order Level 0 → Level 1 → the Courtyard (the Poolrooms stay their own choice). **Test
-  account only**: `COURTYARD_OPEN = false` / `COURTYARD_TESTERS` (`test123`) / `courtyardAllowed()` / `courtyardOpen()` (allowed +
-  Level 1 escaped) in `main.js`; set `COURTYARD_OPEN = true` to open it to everyone (still unlocked by escaping Level 1).
+  the keys, the trapdoor; v3.5 = stage 3: the figure, and fewer rooms; v3.6 = stage 4: the lobby choice and the run; v3.7 =
+  released).** A Backrooms level after Level 1 (the garage): run order Level 0 → Level 1 → the Courtyard (the Poolrooms stay their
+  own choice). **PUBLIC since v3.7 (owner: "release" it)** — the photo layout: `COURTYARD_OPEN = true` / `courtyardAllowed()` /
+  `courtyardOpen()` (allowed + Level 1 escaped) in `main.js`; still locked for each player until they have escaped Level 1. Setting
+  `COURTYARD_OPEN = false` limits it to `COURTYARD_TESTERS` (`test123`) again. **The galleries layout is test-account only** (owner:
+  "make the old courtyard only for test123"): `GALLERIES_TESTERS` (`test123`) / `galleriesAllowed()`.
   Where to choose it: the Level choosers, Practice `#p-stage` and lobby `#lobby-stage`: "The Courtyard" = stage 3 (the photo layout),
-  "The Courtyard (galleries)" = stage 4; hidden unless allowed (lobby: unless the room's `settings.cyOk`), "locked (escape Level 1
-  first)" until `courtyardOpen()`. The room's settings (only the host's game sends them; friends in a tester's room play along):
-  `cyOk` = the Courtyard exists for this host, `l3` = the host may start in it (needs cyOk; cyOk needs l1; dropping l1 drops both;
-  the server takes stage 3 / 4 only with l3 and starts it from `startMatch`). Practice: `cfg.cyOk` / `cfg.l3`. THE RUN: where cyOk
+  "The Courtyard (galleries)" = stage 4 (hidden unless `galleriesAllowed()`; lobby: unless the room's `settings.cyGal`); "locked
+  (escape Level 1 first)" until `courtyardOpen()`. The room's settings (only the host's game sends them; friends in a host's room play
+  along): `cyOk` = the Courtyard exists for this host, `l3` = the host may start in it, `cyGal` = its galleries version (needs cyOk;
+  cyOk needs l1; dropping l1 drops them all; the server takes stage 3 only with l3, stage 4 only with l3 + cyGal (dropping cyGal
+  turns a stage 4 choice into 3), and starts it from `startMatch`). Practice: `cfg.cyOk` / `cfg.l3` / `cfg.cyGal` (stage 4 without
+  cyGal starts the photo layout). THE RUN: where cyOk
   is set, the garage's lift carries the run on into the Courtyard (`Server.brCheck` → `startCourtyard(true, false, 'photo')` 9.5 s
   after the last one takes the lift: same players and room, the clock keeps going, everyone alive again with 3 lives, the arrival
   plays); without it, into the Poolrooms as before. Escaping the Courtyard ends the run ("Run complete" with each level's time,
