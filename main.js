@@ -1230,6 +1230,7 @@ function startGame(msg) {
     crossed: msg.crossed,
     gar: msg.gar,
     cy: msg.cy,
+    gh: msg.gh,
     arrive: !!msg.arrive,
     pool: msg.pool,
     mg: msg.mg,

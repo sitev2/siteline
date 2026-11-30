@@ -600,7 +600,7 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
   })();
 
   // --- the doors that open and shut: the houses' (instanced) and the way out ---
-  const doorView = world.doors.map((d, i) => ({ i, d, k: d.open ? 1 : 0, target: d.open ? 1 : 0 }));
+  const doorView = world.doors.map((d, i) => ({ i, d, k: d.open ? 1 : 0, target: d.open ? 1 : 0, gone: false }));
   for (const v of doorView) houses.doorMoved(v);
   const setDoor = (i, open, swing, instant) => {
     const v = doorView[i];
@@ -619,6 +619,8 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
   group.userData = {
     setDoor,
     kickDoor() {},
+    // (hidden in a closet: its door's leaf isn't drawn on your own screen, so you can see out through the gap)
+    hideDoorLeaf(i, on) { const v = doorView[i]; if (v) { v.gone = !!on; houses.doorMoved(v); } },
     houses: houses.list,
     update(dt, dread, cam) {
       if (!cam) return;
@@ -938,7 +940,7 @@ function buildHouses(plan, group, shadows, disposers) {
     dq.setFromRotationMatrix(dm.makeBasis(new THREE.Vector3(dx, 0, dz), up, new THREE.Vector3(-dz, 0, dx)));
     dp.set(hx, d.y, hz);
     const m = front ? frontM : closetM;
-    m.setMatrixAt(v.slot, dm.compose(dp, dq, ds));
+    m.setMatrixAt(v.slot, v.gone ? dm.makeScale(0, 0, 0) : dm.compose(dp, dq, ds));
     m.count = Math.max(m.count, v.slot + 1);
     m.instanceMatrix.needsUpdate = true;
     kp.set(-0.88, 1.0, front ? -0.05 : 0.04).applyQuaternion(dq).add(dp);

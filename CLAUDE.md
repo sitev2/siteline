@@ -673,7 +673,7 @@ The only folder is `server/` (the optional home game server).
   walking away after; the lift car safe; forcing a shut door to get someone; no catch through a window; the window warning; the open
   trapdoor; four wandering players for 6 min (never caught in the lift car or just after coming back); how long its thinking takes.
 - **Green Hills (a Backrooms level after the Poolrooms; owner's brief, built in 4 stages; v3.9 = stage 1: the place, its
-  look and the door out).** TEST ACCOUNT ONLY for now: `GREENHILLS_OPEN = false` / `GREENHILLS_TESTERS` (`test123`) /
+  look and the door out; v4.0 = stage 2: closets and locks).** TEST ACCOUNT ONLY for now: `GREENHILLS_OPEN = false` / `GREENHILLS_TESTERS` (`test123`) /
   `greenhillsAllowed()` / `greenhillsOpen()` (allowed + the Poolrooms escaped, the tester always) in `main.js`, the same pattern
   as the Courtyard's galleries and the drones. Level choosers: stage **5** "Green Hills" (Practice `#p-stage`, lobby
   `#lobby-stage`; hidden for everyone else, "locked (escape the Poolrooms first)" until `greenhillsOpen()`). The room's settings
@@ -681,9 +681,25 @@ The only folder is `server/` (the optional home game server).
   l1), `l5` = the host may start in it (needs ghOk); the server takes stage 5 only with l5 (dropping l1 / ghOk / l5 drops it).
   Practice: `cfg.ghOk` / `cfg.l5`. `Server.startGreenHills(carry, again)` (`this.gh`; run level **4** in "Run complete": NAMES[4]
   in `showBrOver`); escaping it → `Game.onEscape(5)` → a "✓ escaped" tick (localStorage `siteline-gh-escaped`). Online 2–6
-  (`RULES.br`), Practice alone; stats never reported. Planned stages: 2 = closets (hide, one each, a gap in the door shows
-  what passes) + locking a house's door from inside; 3 = day and night (the sky's warning, ~50 red-eyed things from the sky at
-  night, one life a night); 4 = the run from the Poolrooms (only where ghOk) + full checks and tuning.
+  (`RULES.br`), Practice alone; stats never reported. Still to come: 3 = day and night (the sky's warning, ~50 red-eyed things
+  from the sky at night, one life a night); 4 = the run from the Poolrooms (only where ghOk) + full checks and tuning.
+  - Closets (stage 2, owner's design): E / the hand button at a free closet's door (≤ 1.8 m, its own floor) → `{t:'hide', i}`
+    → the host puts you inside (`p.hide` = the closet door's index, `ghSt.hide` Map door → player; your position, light off),
+    broadcasts `{t:'hide', id, i}`; ONE player a closet ("Someone is already hiding in there"); closet doors are never
+    toggled (`ghDoor` ignores them) and stay shut in the world, so nobody walks in. While hidden the host ignores your
+    position (`onState`), no flashlight (`light`), snapshot flag 128 (others don't draw you, `r.hidden`). E again →
+    `{t:'unhide'}` → out in the hall in front of it (`hx(h, 6, 5.25)`). Caught / left / back at the start frees it
+    (`ghRelease` → `{t:'unhide', gone: 1}`). Your screen (`ghHideMsg`, `ghView`, `ghHold`): the camera in the closet's doorway
+    looking out, its own leaf not drawn for you (`userData.hideDoorLeaf`), `#gh-closet` = black with a thin gap by the
+    door's edge (and faint slats) — the gap shows what passes outside (stage 3: red eyes); you can turn your head ±0.6 rad
+    to peek; the closet door opens and shuts on everyone's screen (picture only). Hint "Hidden in the closet · E to come out".
+  - Locks (stage 2): a house's front door, once shut, can be locked from inside: R (the reload key) or the padlock button on
+    phones (`#btn-lock`, data-act reload; shown while `Game.lockTarget()` ≥ 0) → `{t:'lock', i}` → host `ghLock` (only
+    `ghInside(p, house)`: within its footprint, on its floors — hiding in its closets counts) → `{t:'lock', i, on}` (sound
+    'bolt'), `door.locked`. Locked: from outside it won't open ("Locked from inside" + rattle) or unlock; from inside E opens
+    it (drawing the bolt first) and R unlocks it. A locked house with nobody alive inside unlocks itself after 3 s
+    (`ghSt.empty`). Start message `gh: { hide: [[door, id]], locks: [door] }` for late joiners. (Stage 3: it holds the
+    things back only 3 s.)
   - `ghmap.js` — ONE fixed layout (seeded; `resolveMap('greenhills', difficulty)`, theme `greenhills`, `world.def.gh` = the plan).
     The land is 3000 × 1000 m (x west → east). The ground is a height grid every 2 m (`plan.H`, `heightAt` = bilinear): round
     bumps h·(1 − s)³ on a jittered 88 m grid (owner's pictures: rounder, closer hills) + a long swell; the west edge is a plain
@@ -731,7 +747,10 @@ The only folder is `server/` (the optional home game server).
     tower); every house walked with World.move (shut front door keeps you out; hall, kitchen, living room, up the stairs,
     landing, both bedrooms, both closets (shut keeps you out, one fits), back down and out); the room's settings (ghOk / l5 /
     stage 5, only the host, l1 drops them), 2–6 online, Practice alone (Hard), the way out (shut, round its side, from behind
-    don't count; from the front does; it shuts behind you and by itself), the results with level 4.
+    don't count; from the front does; it shuts behind you and by itself), the results with level 4; closets (reach, floor,
+    one each, never opened or walked into, held inside, no flashlight, the snapshot flag, out in front, freed by leaving /
+    dying, late joiners told) and locks (inside only, shut only, outsiders can't open or unlock, opening from inside
+    unlocks, hiding counts as inside, empty house unlocks after 3 s, late joiners told).
 - **Minigames and Volleyball are test-account only for now** (owner's request, v3.2): `PARTY_OPEN = false` / `PARTY_TESTERS` (`test123`) /
   `partyAllowed()` in `main.js` hide their buttons (lobby `data-mode`, Practice `data-pmode`) for everyone else, re-checked on login/logout in
   `hideBackrooms()`; a saved Practice choice of them falls back to the range. Client-side only (like the Backrooms' old lock); the server still

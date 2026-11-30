@@ -28,6 +28,7 @@ import { BackroomsFX, LOGS } from './brfx.js';
 import { BR, wallFace } from './brmap.js';
 import { FUSES, GAR } from './garmap.js';
 import { CY, floorY, floorOf as cyFloorOf, setTrapOpen } from './cymap.js';
+import { houseAt as ghHouseAt, hx as ghx, hz as ghz } from './ghmap.js';
 import { keyMesh } from './cyview.js';
 import { POOL, poolUnstickSpot } from './poolmap.js';
 import { PoolHands, PoolClient, poolTint } from './poolplay.js';
@@ -81,7 +82,7 @@ const d0 = (esc) => ({ x: esc.door.x + esc.door.nx * 0.15, z: esc.door.z + esc.d
 const smoothstep = t => t * t * (3 - 2 * t);
 
 export class Game {
-  constructor({ transport, myId, roster, map, practice, settings, quality, isHost, onPause, mode, variant, night, doors, notes, key, crossed, gar, cy, arrive, pool, mg, onEscape }) {
+  constructor({ transport, myId, roster, map, practice, settings, quality, isHost, onPause, mode, variant, night, doors, notes, key, crossed, gar, cy, gh, arrive, pool, mg, onEscape }) {
     this.transport = transport;
     this.myId = myId;
     this.practice = practice;
@@ -319,6 +320,12 @@ export class Game {
       // and looks up at the walls; ~5.7 s, no control meanwhile, any key or tap skips it after 2 s (arriveStep)
       if (arrive) this.arriveStart();
     }
+    if (this.gh) {
+      // Green Hills: who is hiding in which closet, which front doors are locked (a late joiner gets them in the start message)
+      this.ghHides = new Map((gh && gh.hide) || []);
+      this.ghMine = null;
+      for (const i of (gh && gh.locks) || []) if (this.world.doors[i]) this.world.doors[i].locked = true;
+    }
     document.body.classList.toggle('pool-mode', this.pool);
     if (this.pool) {
       // Level 2: no creature, no tasks on screen, no flashlight. Ladders are the way out of deep water.
@@ -419,6 +426,7 @@ export class Game {
     // (Level 1's own HUD bits)
     if (this.gar) { this.closeRing(false); for (const id of ['br-mates', 'br-carry']) document.getElementById(id).classList.add('hidden'); }
     if (this.cy) { this.arriveListen(false); document.body.classList.remove('cy-arrive'); document.getElementById('br-carry').classList.add('hidden'); }
+    if (this.gh) { document.getElementById('gh-closet').classList.add('hidden'); document.getElementById('btn-lock').classList.add('hidden'); }
     if (this.pool) { const rb = document.getElementById('btn-inspect'); rb.innerHTML = icon('search'); rb.setAttribute('aria-label', 'Inspect weapon'); }
     if (this.builtMap && this.builtMap.group.userData.dispose) this.builtMap.group.userData.dispose();
     if (this.br && !this.pool) { const jb = document.getElementById('btn-jump'); jb.innerHTML = icon('jump'); jb.setAttribute('aria-label', 'Jump'); }
@@ -608,7 +616,16 @@ export class Game {
       case 'snap': return this.onSnap(m);
       case 'roster': return this.setRoster(m.roster);
       case 'round': return this.onRound(m);
-      case 'spawn': return this.onSpawn(m);
+      case 'spawn': if (this.gh) this.ghOut(); return this.onSpawn(m);
+      // Green Hills: someone hid in a closet / came out of one; a front door locked or unlocked
+      case 'hide': case 'unhide': return this.ghHideMsg(m);
+      case 'lock': {
+        const d = this.world.doors[m.i];
+        if (!d) return;
+        d.locked = !!m.on;
+        sfx.playDoor({ x: d.cx, y: (d.y || 0) + 1.1, z: d.cz }, 'bolt', this.occlusion(d.cx, (d.y || 0) + 1.1, d.cz));
+        return;
+      }
       case 'inv': return this.onInv(m);
       case 'income':
         this.hud.income(m.items);
@@ -892,6 +909,7 @@ export class Game {
       r.zm = (flags >> 4) & 3; r.rl = !!(flags & 64);     // zoomed in (scope level) / reloading, for spectators
       r.team = teamIdx === 0 ? 'atk' : teamIdx === 1 ? 'def' : teamIdx === 3 ? 'monster' : 'ffa';
       r.escaped = !!(flags & 8);
+      r.hidden = !!(flags & 128);       // (Green Hills: hiding in a closet: not seen)
     }
     const [bs, carrier, bx, by, bz, prog, user, site, need] = m.b;
     Object.assign(this.bomb, { state: BOMB_STATES[bs], carrier, x: bx, y: by, z: bz, prog, user, site, need: need || RULES.defuseTime });
@@ -1377,6 +1395,7 @@ export class Game {
 
   toggleFlashlight() {
     if ((!this.night && !this.br) || this.pool || !this.me.alive) return;      // (the Poolrooms are bright: no flashlight)
+    if (this.ghMine != null) { this.hud.center('', 'No room for the flashlight in here', '#cfd6c0', 1.4); return; }      // (Green Hills: not in a closet)
     this.me.light = !this.me.light;
     this.transport.send({ t: 'light', on: this.me.light });
     sfx.playClick();
@@ -1840,6 +1859,8 @@ export class Game {
       // Level 1: at the crank, E, a click or a tap is a press: sent the moment it happens (Input.onPress), not on the
       // next frame, so a slow frame rate doesn't make you late
       if (this.ring) { inp.consume('click'); inp.consume('use'); }
+      // Green Hills: R (the reload key) / the lock button locks or unlocks the front door you are at, from inside
+      if (this.gh && inp.consume('reload')) { const li = this.lockTarget(); if (li >= 0) this.transport.send({ t: 'lock', i: li }); }
       // no guns, no bomb: just moving (any weapon keys do nothing)
       for (const a of ['reload', 'alt', 'w1', 'w2', 'w3', 'w5', 'next', 'prev', 'swap', 'drop', 'click', 'buy']) inp.consume(a);
       // N / the note button: write or draw a note; nothing else happens while the note is open
@@ -1859,6 +1880,8 @@ export class Game {
           else { this.hud.center('', this.settings.touch ? 'Tap [[hand]] to put in a fuse' : `Press ${this.key('use')} to put in a fuse`, '#d8d2c0', 1.6); sfx.playBR('fuseEmpty', { x: this.world.def.gar.fuse.x, y: 1.35, z: this.world.def.gar.fuse.z + 0.2 }, 0, 0.7); }
         } else if (u && u.kind === 'crank') this.openRing();
         else if (u && u.kind === 'ckey') this.transport.send({ t: 'keyTake', i: u.i });
+        else if (u && u.kind === 'closet') { if (this.ghHides.has(u.i)) this.hud.center('', 'Someone is hiding in there', '#cfd6c0', 1.6); else this.transport.send({ t: 'hide', i: u.i }); }
+        else if (u && u.kind === 'unhide') this.transport.send({ t: 'unhide' });
         else if (u && u.kind === 'trap') {
           if (this.myKey() >= 0) this.transport.send({ t: 'keyIn' });
           else { const T = this.world.def.cy.trap; sfx.playBR('fuseEmpty', { x: (T.x0 + T.x1) / 2, y: 0.2, z: (T.z0 + T.z1) / 2 }, 0, 0.6); }
@@ -1882,6 +1905,8 @@ export class Game {
           return;
         }
       }
+      // (hidden in a closet: you stay where you are)
+      if (this.gh && this.ghMine != null) { this.ghHold(); this.updateMovement(dt, true); this.ghHold(); return; }
       this.updateMovement(dt, false);
       return;
     }
@@ -2508,7 +2533,7 @@ export class Game {
       const m = r.model;
       const hidden = this.me.spectate === r.id && !this.me.alive;
       // the dead are shown as ragdolls instead
-      m.root.visible = !hidden && r.alive;
+      m.root.visible = !hidden && r.alive && !r.hidden;
       if (!m.monster) m.root.position.set(r.rp.x, r.rp.y, r.rp.z);
       if (this.arrive && this.arrive.carY && this.inLiftCar(r.rp.x, r.rp.z)) m.root.position.y += this.arrive.carY;      // (in the car with me on the way up)
       // Level 1: taken over. Held by its tendrils, then pulled into the opening in its body (shiftmodel.js TAKE), gone
@@ -2876,6 +2901,13 @@ export class Game {
       if (!this.garSt.power && near(P.fuse, 1.7)) return { kind: 'box' };
       if (sh && !sh.open && near(P.crank, 1.7)) return { kind: 'crank' };
     }
+    if (this.gh) {
+      // Green Hills: hidden in a closet, E brings you out; a closet's door hides you in it; other doors open and shut
+      if (this.ghMine != null) return { kind: 'unhide' };
+      const di = this.doorTarget();
+      if (di >= 0 && this.world.doors[di].role === 'closet') return { kind: 'closet', i: di };
+      return di >= 0 ? { kind: 'door', i: di } : null;
+    }
     if (this.cy) {
       // the Courtyard: a key in reach (one at a time), the trapdoor (until it is open), then doors
       const ki = this.myKey() < 0 ? this.keyTarget() : -1;
@@ -2909,6 +2941,61 @@ export class Game {
       if (score < bd) { bd = score; best = i; }
     });
     return best;
+  }
+
+  // ---- Green Hills: closets and locks ----
+  // the front door I can lock or unlock: one within reach, shut, and I am inside its house (-1 if none)
+  lockTarget() {
+    const me = this.me, plan = this.world.def.gh;
+    if (!this.gh || !me.alive || this.ghMine != null) return -1;
+    const at = ghHouseAt(plan, me.pos.x, me.pos.z, me.pos.y);
+    if (!at) return -1;
+    const i = this.world.doors.findIndex(d => d.role === 'front' && d.house === at.h.id);
+    const d = this.world.doors[i];
+    return d && !d.open && Math.abs((d.y || 0) - me.pos.y) < 1.2 && Math.hypot(d.cx - me.pos.x, d.cz - me.pos.z) < 2.2 ? i : -1;
+  }
+  // hidden: keep me in the closet
+  ghHold() {
+    const V = this.ghView, me = this.me;
+    if (!V) return;
+    me.pos.x = V.ix; me.pos.y = V.iy; me.pos.z = V.iz; me.vel.x = me.vel.y = me.vel.z = 0; me.onGround = true;
+  }
+  ghHideMsg(m) {
+    const d = this.world.doors[m.i];
+    if (!d) return;
+    const ud = this.builtMap.group.userData;
+    if (m.t === 'hide') this.ghHides.set(m.i, m.id); else if (this.ghHides.get(m.i) === m.id) this.ghHides.delete(m.i);
+    // the closet door opens and shuts again behind them (only in the picture: nobody else can walk in)
+    if (!m.gone && this.setDoorView) { this.setDoorView(m.i, true, 1, false); setTimeout(() => { if (this.running) this.setDoorView(m.i, false, 1, false); }, 650); }
+    if (!m.gone) {
+      const at = { x: d.cx, y: (d.y || 0) + 1.1, z: d.cz }, occ = this.occlusion(at.x, at.y, at.z);
+      sfx.playDoor(at, 'open', occ);
+      setTimeout(() => { if (this.running) sfx.playDoor(at, 'shut', occ); }, 600);
+    }
+    if (m.id !== this.myId) return;
+    if (m.t === 'hide') {
+      // in: you stand inside, looking out at the door (its leaf isn't drawn for you: you see through the gap)
+      const h = this.world.def.gh.houses.find(o => o.id === d.house);
+      const wd = h ? h.wd : [0, 1];
+      this.ghMine = m.i;
+      this.ghView = { ix: d.inside.x, iy: d.y, iz: d.inside.z, x: h ? ghx(h, 6, 6.28) : d.cx, z: h ? ghz(h, 6, 6.28) : d.cz, y: d.y, yaw: Math.atan2(wd[0], wd[1]) };
+      this.me.yaw = this.ghView.yaw; this.me.pitch = 0;
+      this.ghHold();
+      if (this.me.light) { this.me.light = false; this.transport.send({ t: 'light', on: false }); }
+      if (ud.hideDoorLeaf) ud.hideDoorLeaf(m.i, true);
+      document.getElementById('gh-closet').classList.remove('hidden');
+    } else {
+      this.ghOut();
+      if (!m.gone && Number.isFinite(m.x)) { Object.assign(this.me.pos, { x: m.x, y: m.y, z: m.z }); this.me.vel.x = this.me.vel.y = this.me.vel.z = 0; }
+    }
+  }
+  // no longer hidden (came out, or back at the start)
+  ghOut() {
+    if (this.ghMine == null) return;
+    const ud = this.builtMap.group.userData;
+    if (ud.hideDoorLeaf) ud.hideDoorLeaf(this.ghMine, false);
+    this.ghMine = null; this.ghView = null;
+    document.getElementById('gh-closet').classList.add('hidden');
   }
 
   // the monster's footsteps, and how close it is (the lights dip and buzz when it's near)
@@ -3051,6 +3138,14 @@ export class Game {
           spec = null;
         }
       }
+    }
+    // Green Hills: hidden in a closet. You look out through the thin gap by its door (the rest is black: #gh-closet); you
+    // can turn your head a little to peek
+    if (this.gh && this.ghMine != null && me.alive && this.ghView) {
+      const V = this.ghView, lim = 0.6;
+      let dy = me.yaw - V.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      me.yaw = V.yaw + Math.max(-lim, Math.min(lim, dy)); me.pitch = Math.max(-0.45, Math.min(0.35, me.pitch));
+      x = V.x; y = V.y + EYE - 0.05; z = V.z; yaw = me.yaw; pitch = me.pitch; spec = null;
     }
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 2.5);
@@ -3430,7 +3525,14 @@ export class Game {
       if (this.ring) hint = touch ? 'Tap [[hand]] as the mark crosses the bright part' : `Press ${this.key('use')} or click as the mark crosses the bright part`;
       else if (this.arrive) hint = this.arrive.t > 2 ? (touch ? 'Tap to skip' : 'Press any key to skip') : '';
       else if (this.gh && door && door.role === 'exit') hint = door.open ? 'Go through the door' : `${press} to open the door`;
-      else if (this.gh && door && door.role === 'closet') hint = `${press} to ${door.open ? 'shut' : 'open'} the closet`;
+      else if (this.gh && this.ghMine != null) hint = `Hidden in the closet · ${press} to come out`;
+      else if (this.gh && u && u.kind === 'closet') hint = this.ghHides.has(u.i) ? 'Someone is hiding in there' : `${press} to hide in the closet`;
+      else if (this.gh && door && door.role === 'front') {
+        // (from inside: lock it; from outside a locked one won't open)
+        const inside = this.lockTarget() === u.i, lk = touch ? 'tap [[lock]]' : this.key('reload');
+        hint = door.locked ? (inside ? `Locked · ${press} to open it · ${lk} to unlock it` : 'Locked from inside')
+          : `${press} to ${door.open ? 'shut' : 'open'} the door${inside ? ` · ${lk} to lock it` : ''}`;
+      }
       else if (u && u.kind === 'ckey') hint = `${press} to take the key`;
       else if (u && u.kind === 'trap') hint = this.myKey() >= 0 ? `${press} to put the key in` : `Keys: ${this.cySt.n} of ${this.cySt.total}`;
       else if (u && u.kind === 'fuse') hint = `${press} to take the fuse`;
@@ -3467,6 +3569,12 @@ export class Game {
     const lightBtn = document.getElementById('btn-light');
     lightBtn.classList.toggle('hidden', (!this.night && !this.br) || this.pool);
     document.getElementById('btn-note').classList.toggle('hidden', !this.br || !me.alive);
+    if (this.gh) {
+      // (Green Hills: lock / unlock the front door you are at, from inside)
+      const lb = document.getElementById('btn-lock'), li = me.alive ? this.lockTarget() : -1, on = li >= 0 && this.world.doors[li].locked;
+      lb.classList.toggle('hidden', li < 0);
+      if (li >= 0 && lb.dataset.icon !== (on ? 'unlock' : 'lock')) { lb.dataset.icon = on ? 'unlock' : 'lock'; lb.innerHTML = icon(on ? 'unlock' : 'lock'); lb.setAttribute('aria-label', on ? 'Unlock the door' : 'Lock the door'); }
+    }
     document.getElementById('btn-map').classList.toggle('hidden', !this.br || this.gar || this.pool || this.cy || this.gh || !me.alive);
     document.getElementById('btn-map').classList.toggle('on', !!(this.fx && this.fx.mapOpen));
     lightBtn.classList.toggle('on', !!me.light);

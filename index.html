@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '3.9';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '4.0';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -116,6 +116,7 @@
   <div id="br-map" class="hidden"><canvas id="br-map-canvas" width="512" height="512"></canvas><small id="br-map-tip">Your map: only where you have been</small></div>
   <div id="note-read" class="hidden"><canvas id="note-read-canvas" width="256" height="256"></canvas><small id="note-read-who"></small></div>
   <div id="br-black" class="hidden"></div>
+  <div id="gh-closet" class="hidden"></div>
 
   <!-- watching someone after you died: switch who you watch (taps on phones, clicks on PC) -->
   <div id="spec-bar" class="hidden">
@@ -160,6 +161,7 @@
     <button data-act="map" id="btn-map" class="hidden" aria-label="Your map"><i data-icon="map"></i></button>
     <button data-act="use" id="btn-use" class="hidden" aria-label="Plant or defuse"><i data-icon="hand"></i></button>
     <button data-act="use" id="btn-crank" class="hidden" aria-label="Turn the crank"><i data-icon="hand"></i></button>
+    <button data-act="reload" id="btn-lock" class="hidden" aria-label="Lock the door"><i data-icon="lock"></i></button>
     <button data-act="buy" id="btn-buy" class="hidden" aria-label="Buy menu"><i data-icon="cart"></i></button>
     <button data-act="score" id="btn-score" aria-label="Scoreboard"><i data-icon="list"></i></button>
     <button data-act="menu" id="btn-menu" aria-label="Menu"><i data-icon="pause"></i></button>
