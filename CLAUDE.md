@@ -50,7 +50,8 @@ The only folder is `server/` (the optional home game server).
   Keep it secret: no buy-menu entry, no entry in the key settings (`w3` is a hidden fallback in `keys.js`).
   Only its owner sees a 10 s reminder ("[[spoon]] Press 3 for the spoon") the first time it turns up in a game. `reverseMap` ignores
   saved key settings for actions that no longer exist (an old one on key 3 used to block the spoon).
-- `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard (see **The Courtyard** below; `check_courtyard.mjs`)
+- `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
+  `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
@@ -540,12 +541,13 @@ The only folder is `server/` (the optional home game server).
     It also checks every slide tube runs inside solid wall, and plays the whole order on the real host code with pretend players (1 and 2,
     every difficulty): plates and bridges (solo hold, never onto a swimmer), wrong valves don't unlock, undo, the drain, the hatch, falls
     (deadly onto floor, safe into water), floaties, slides, everyone dead = start again.
-- **The Courtyard (being built in stages; v3.3 = stage 1: the place and its look; v3.4 = stage 2: the arrival, the keys, the trapdoor).** A Backrooms level after Level 1
+- **The Courtyard (being built in stages; v3.3 = stage 1: the place and its look; v3.4 = stage 2: the arrival, the keys, the trapdoor;
+  v3.5 = stage 3: the figure, and fewer rooms).** A Backrooms level after Level 1
   (the garage): run order Level 0 → Level 1 → the Courtyard (the Poolrooms stay their own choice). **Test account only**:
   `COURTYARD_OPEN = false` / `COURTYARD_TESTERS` (`test123`) / `courtyardAllowed()` / `courtyardOpen()` (allowed + Level 1 escaped) in
   `main.js`. So far it is only a Practice choice ("The Courtyard" = stage 3, "The Courtyard (galleries)" = stage 4, hidden options in
-  `#p-stage`, `cfg.l3`); `Server.startCourtyard(carry, again, style)` (`this.cy`, `this.cyStyle`); no figure, lobby choice or garage
-  handover yet (stages 3–4: the owner's brief). `this.cy` (server and `game.js`) must be excluded wherever code means "Level 0"
+  `#p-stage`, `cfg.l3`); `Server.startCourtyard(carry, again, style)` (`this.cy`, `this.cyStyle`); no lobby choice or garage
+  handover yet (stage 4: the owner's brief). `this.cy` (server and `game.js`) must be excluded wherever code means "Level 0"
   (`!this.gar && !this.pool && !this.cy`).
   THE ORDER (owner's design; stage 2): task list "Find the keys (x of N)" (x = carried or in the trapdoor) / "Take the keys to the
   trapdoor" / "Open the trapdoor" / "Get out". N = `keysFor(players)` = 2 per player at the start (a late joiner doesn't change it).
@@ -580,12 +582,13 @@ The only folder is `server/` (the optional home game server).
     grid 2.5 m apart (most dark, ~10 % lit warm), a frosted glass roof at 25.6 m, grass panels with paths (corners → a path round the
     circle, a cross through the middle; one ground picture `courtTex`), the wooden circle with the trapdoor (`plan.trap` 31–33 × 26–28).
     No balconies or outside stairs: each block (11 m deep) is wall 0–0.5 · rooms 0.5–5 · corridor 5.5–7.5 (`plan.halls`, a ring round
-    the building on every floor) · small back rooms 8–10.5 (some). Four stairwells (`plan.wells`, two flats' width, a doorway onto the
+    the building on every floor) · back rooms 8–10.5 (none any more: `back` is never set). Four stairwells (`plan.wells`, two flats' width, a doorway onto the
     courtyard at the bottom and onto the corridor on every floor, lane A by the windows to a half landing, lane B back; a railing on
-    the top floor where lane A would start). Flats you can enter: 1–2 a side per floor (`plan.units` `open`), door from the corridor,
-    real window holes onto the courtyard; the rest are locked (solid behind a pane). ~34 rooms.
+    the top floor where lane A would start). Flats you can enter: ONE a side per floor (owner: "make less rooms", v3.5; `plan.units`
+    `open`), door from the corridor, real window holes onto the courtyard; the rest are locked (solid behind a pane). 16 rooms.
   - `galleries` (the first version, `cymap.js`): roof at 20 m with skylights, galleries round floors 1–3 with railings, two long open
-    stairs (west, east), a closed stairwell in the north block, raised grass beds, trees, bushes, benches, lamp posts; 64 rooms.
+    stairs (west, east), a closed stairwell in the north block, raised grass beds, trees, bushes, benches, lamp posts; 16 rooms (one
+    flat a side per floor, its front room only: `hasBack: false`, v3.5; it was 64).
   Both: 64 × 54 m, courtyard walls x 12/52, z 12/42; floors f 0–3 at 3.2 m (`floorY`, `floorOf`); flats 5 m wide (`rectOf` /
   `pointOf` / `outward`: a block's own frame, u along the wall, w into the block); furniture is '_furn' collision with key spots
   (`room.spots`, hook boards `room.hook`); doors are world doors (`door.unit`, `door.part`); the lift car (3 × 3 m, `plan.lift`) in the
@@ -602,7 +605,43 @@ The only folder is `server/` (the optional home game server).
   layouts; every difficulty): key count and spread, reach, one at a time, a carried key can't be taken, caught / leaving carriers' keys
   go back, lives (caught = back in the lift after 7 s, no arrival again), late joiners (no arrival, the same N), the trapdoor only from
   beside it, opening only after the last key and the delay, dropping through it, the results (run time incl. level 3), and everyone
-  out of lives → results → the Courtyard again 5 s later with the arrival.
+  out of lives → results → the Courtyard again 5 s later with the arrival (the figure is kept still there).
+  THE FIGURE (owner's brief; stage 3, v3.5): our own design, NOT Level 0's tall machine. `figure.js` = its brain (`FigureBrain`, host and
+  home server; player id 'monster', made in `startCourtyard` BEFORE the doors are shut, so its walking grid has them open; starts at
+  `plan.monster`, high up and far from the lift). `FIG_LEVELS` by difficulty: chase speed = your sprint × 1.05 / 1.10 / 1.15 (like
+  Level 0), sight 18 / 24 / 30 m (chaseSight, fov), `lose`, hearing sprinting 13 / 17 / 21 m and walking 3 / 4 / 5 m (a floor between
+  halves it), wake 30 / 20 / 12 s, search spots, `warn` (s between window warnings). `FIG`: walk 1.6 m/s, search 2.7, lunge ×1.1, reach 1 m,
+  eyes 2.35 m, the stare 0.6 s, forcing a door 1 s / opening one 0.8 s, standing over a catch 2.4 s, 7 s at a window, `safe` 4 s, `leave` 18 m.
+  States: wait → roam (random places on every floor, often near a player, 35 % into a flat; more so the longer it has no clue) /
+  investigate (a sound) → notice (stops dead, head snaps round, `{t:'spotted'}` → sound `figSee`) → chase (aims ahead) → pursue (where
+  you were heading) → search (`lv.search` places there, the way you went first, stopping to listen) → roam. It sees through window
+  holes and open doors (`world.los`; a flashlight makes you visible 1.3× further). Window warning (owner: "sometimes stands in a lit
+  window as a warning"): every `warn` s it walks to a LIT flat's real window near a player (one they can see, if possible; never a
+  dark one: black on black is invisible) and stands bent down looking out (mode 'window') for 7 s; it only comes for someone who
+  gets close meanwhile. Doors: roaming, it opens a shut door its route goes through quietly (`toggleDoor`); after someone, it bangs
+  on it (`doorKick`) and forces it (`forceDoor`) in 1 s. It hears doors, a key going into the trapdoor (16 m) and the trapdoor opening
+  (40 m) (`hearNoise`). THE LIFT CAR IS SAFE: it never goes in (route cost ∞) and can't see, hear or catch anyone inside; someone
+  just back up (`p.spawnedAt`, set in `brSpawn`) is left alone `FIG.safe` s after stepping out, and after a catch it walks `FIG.leave`
+  m away (state 'leave') — without that it camped the lift doors and caught people as they came back. It never goes onto the open
+  trapdoor (`overTrap`), and only grabs with a clear line at chest AND knee height (never through a window, over the sill).
+  Its mode travels in its weapon field `m:<idle|look|walk|search|run|notice|open|force|window|catch>:1`, its head angle in `pitch`.
+  The catch: `Server.monsterKill` (cy branch) → `brain.startCatch` + kill weapon 'figure' with `{ rip: 1, yaw }` (a life lost as
+  usual; `brCaught` = 6 s before the results if it was the last one). On every screen (`game.js` `ripStart` / `ripStep`, timings `RIP`):
+  the victim's ragdoll is gripped STIFF (`ragdoll.js` `grip` / `carry` / `letGo`: every part kinematic — pinned by one point a limp
+  body flipped over the pin), lifted by the shoulders to in front of it (1.55 m up, 0.95 m out; at most 4 m/s so a slow frame can't
+  throw it), shaken, and at 0.72 s let go and pulled apart: `ragdoll.dismember(id, yaw)` drops the shoulder and hip joints and flings
+  the arms out to its sides and the legs down and away; the torso and head topple away. No blood. Sound `rip`; `figSee`, `figStep`
+  (from its own step clock, `model.stepHit`) in `audio.js` `BRS`. The victim's own screen (`ripMe` in `updateCamera`): from their
+  ragdoll's head, looking up at its head, black from 0.68 s, the usual death view at 2.4 s. Kill feed: skull icon. `figmodel.js`:
+  `makeFigureModel()` (~2.6 m of matt black flat-shaded facets, too thin, arms past its knees, three-fingered hands, a faceless
+  shard of a head tipped to one side; `monster: true, figure: true`, `handL` / `handR`) and `animateFigure(m, dt, { speed, mode, duck,
+  lookYaw })` (an even long stride with the step clock, both arms reaching out when it runs, dead still then a sharp head twitch,
+  bent at a window, ducking under door frames, hammering doors, the catch pose in step with `RIP`). Heartbeat / shake / rumble come
+  from `brfx.updateDread` (its distance now counts a floor between as well). `node check_figure.mjs` (~3 s, seeded) checks both layouts:
+  the wake time; 10 min of roaming (every floor, flats, the stairs, doors opened quietly, never the lift car, never falling); sight
+  through a window, not behind its back; hearing; chase speed per difficulty; the catch (kill 'figure' + rip, a life, back in the lift);
+  walking away after; the lift car safe; forcing a shut door to get someone; no catch through a window; the window warning; the open
+  trapdoor; four wandering players for 6 min (never caught in the lift car or just after coming back); how long its thinking takes.
 - **Minigames and Volleyball are test-account only for now** (owner's request, v3.2): `PARTY_OPEN = false` / `PARTY_TESTERS` (`test123`) /
   `partyAllowed()` in `main.js` hide their buttons (lobby `data-mode`, Practice `data-pmode`) for everyone else, re-checked on login/logout in
   `hideBackrooms()`; a saved Practice choice of them falls back to the range. Client-side only (like the Backrooms' old lock); the server still

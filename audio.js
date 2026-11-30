@@ -684,6 +684,32 @@ const BRS = {
     click(x, sr, 0.004, 640, 3, 0.5); click(x, sr, 0.02, 1750 + Math.random() * 400, 5, 0.3);
     normalize(x, 0.95);
   }),
+  // ---- the Courtyard's figure ----
+  // its foot coming down: a soft heavy step, and a dry crackle like folded card
+  figStep: () => buf(0.4, (x, sr) => {
+    thump(x, sr, 0, 92 + Math.random() * 18, 46, 0.08, 0.9);
+    noiseHit(x, sr, 0.004, 'bandpass', 2200 + Math.random() * 900, 1.6, 0.03, 0.22);
+    for (let k = 0; k < 3; k++) click(x, sr, 0.01 + Math.random() * 0.05, 3000 + Math.random() * 2500, 6, 0.12);
+    normalize(x, 0.7);
+  }),
+  // it has seen you: a long dry intake of air that rises, then its neck cracks round
+  figSee: () => buf(1.1, (x, sr) => {
+    sweepNoise(x, sr, 0, 0.42, 260, 3200, 2.2, 0.8, 0.5);
+    click(x, sr, 0.43, 1400, 3, 1); click(x, sr, 0.45, 3600, 6, 0.6); thump(x, sr, 0.43, 160, 70, 0.06, 0.7);
+    for (let i = Math.floor(0.45 * sr); i < x.length; i++) { const t = i / sr - 0.45; x[i] += (Math.sin(6.283 * 58 * t) + Math.sin(6.283 * 61.5 * t)) * 0.18 * Math.exp(-t * 4); }
+    normalize(x, 0.95);
+  }),
+  // pulled apart: the suit tearing four times over, each with a heavy pop
+  rip: () => buf(1.3, (x, sr) => {
+    for (let k = 0; k < 4; k++) {
+      const at = 0.02 + k * 0.07 + Math.random() * 0.02;
+      sweepNoise(x, sr, at, 0.12, 800, 4600, 1.4, 0.9, 0.06);
+      thump(x, sr, at + 0.05, 120, 50, 0.1, 0.8);
+      for (let j = 0; j < 4; j++) noiseHit(x, sr, at + Math.random() * 0.15, 'highpass', 2000 + Math.random() * 2500, 0.8, 0.02, 0.4);
+    }
+    noiseHit(x, sr, 0.5, 'lowpass', 500, 0.7, 0.25, 0.35);
+    normalize(x, 0.95);
+  }),
   // ---- Level 1 (the garage) ----
   // the main breaker thrown: a heavy clack, then the tubes pinging on
   power: () => buf(1.8, (x, sr) => { thump(x, sr, 0, 150, 60, 0.12, 1); click(x, sr, 0, 900, 3, 0.9); for (let k = 0; k < 9; k++) click(x, sr, 0.25 + k * 0.13 + Math.random() * 0.06, 2400 + Math.random() * 2000, 9, 0.35); for (let i = Math.floor(0.2 * sr); i < x.length; i++) { const t = i / sr; x[i] += Math.sin(6.283 * 100 * t) * 0.12 * Math.min(1, (t - 0.2) * 2) * Math.max(0, 1 - (t - 1.2) / 0.6); } normalize(x, 0.8); }),
@@ -947,7 +973,7 @@ export function playDrone(kind, pos = null, gain = 1) {
 export function playBR(kind, pos = null, occ = 0, gain = 1) {
   const key = `br:${kind}#${Math.floor(Math.random() * 2)}`;
   if (!cache.has(key)) cache.set(key, BRS[kind]());
-  play(cache.get(key), { pos, gain, ref: pos ? 2.5 : 1, roll: 1.0, air: 40, occ, wet: kind === 'whisper' ? 0.15 : 0.45, important: kind === 'ceiling' || kind === 'corner' || kind === 'slam' || kind === 'servo' || kind === 'power' || kind === 'liftRide' || kind === 'liftArrive' || kind === 'trapOpen' || kind === 'crankSlip' || kind.startsWith('take') });
+  play(cache.get(key), { pos, gain, ref: pos ? 2.5 : 1, roll: 1.0, air: 40, occ, wet: kind === 'whisper' ? 0.15 : 0.45, important: kind === 'ceiling' || kind === 'corner' || kind === 'slam' || kind === 'servo' || kind === 'figSee' || kind === 'rip' || kind === 'power' || kind === 'liftRide' || kind === 'liftArrive' || kind === 'trapOpen' || kind === 'crankSlip' || kind.startsWith('take') });
 }
 
 // close to it: a low, distorted rumble that swells in your head (not in the world), with a sick wavering whine on

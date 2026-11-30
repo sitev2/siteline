@@ -135,12 +135,13 @@ export class Ragdolls {
   // ---------- a ragdoll held by one end (the Backrooms creature has it by an ankle or a wrist) ----------
   // hold(): pins the far end of a part ('shinR' = right ankle, 'farmR' = right wrist) to a point you then move
   // every frame with moveHold(); release() lets go. A held body never settles.
-  hold(id, partName) {
+  // top: pins the part's top end instead ('chest' by the collar: the Courtyard's figure holds them up like that)
+  hold(id, partName, top = false) {
     const r = this.list.find(x => x.id === id);
     const part = r && r.parts[partName];
     if (!part) return null;
     this.release(id);
-    const end = new CANNON.Vec3(0, -part.half[1], 0);
+    const end = new CANNON.Vec3(0, top ? part.half[1] : -part.half[1], 0);
     const pin = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC, collisionFilterGroup: 0, collisionFilterMask: 0 });
     pin.position.copy(part.body.pointToWorldFrame(end));
     this.world.addBody(pin);
@@ -202,6 +203,82 @@ export class Ragdolls {
   }
 
   held(id) { const r = this.list.find(x => x.id === id); return !!(r && r.hold); }
+
+  // grip(): the whole body held stiff, as it was (every part kinematic); carry() moves it by (dx, dy, dz) from where it
+  // was gripped (a little turn about y too); letGo() hands it back to the physics. (The Courtyard's figure lifts
+  // its catch like that: pinned by one point, a limp body flipped over the pin.)
+  grip(id) {
+    const r = this.list.find(x => x.id === id);
+    if (!r) return false;
+    this.release(id);
+    r.grip = {};
+    for (const [name, p] of Object.entries(r.parts)) {
+      r.grip[name] = { x: p.body.position.x, y: p.body.position.y, z: p.body.position.z, q: p.body.quaternion.clone() };
+      p.body.type = CANNON.Body.KINEMATIC; p.body.mass = 0; p.body.updateMassProperties();
+      p.body.velocity.set(0, 0, 0); p.body.angularVelocity.set(0, 0, 0);
+    }
+    r.age = 0;
+    return true;
+  }
+  carry(id, dx, dy, dz, turn = 0, ox = 0, oz = 0) {
+    const r = this.list.find(x => x.id === id);
+    if (!r || !r.grip) return;
+    const c = Math.cos(turn), sn = Math.sin(turn), q = new CANNON.Quaternion();
+    q.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), turn);
+    for (const [name, p] of Object.entries(r.parts)) {
+      const G = r.grip[name], lx = G.x - ox, lz = G.z - oz;
+      p.body.position.set(ox + lx * c + lz * sn + dx, G.y + dy, oz - lx * sn + lz * c + dz);
+      q.mult(G.q, p.body.quaternion);
+    }
+    r.age = 0;
+  }
+  letGo(id) {
+    const r = this.list.find(x => x.id === id);
+    if (!r || !r.grip) return;
+    for (const [name, p] of Object.entries(r.parts)) {
+      p.body.type = CANNON.Body.DYNAMIC; p.body.mass = MASS[name] || 3; p.body.updateMassProperties();
+      p.body.velocity.set(0, 0, 0); p.body.angularVelocity.set(0, 0, 0); p.body.wakeUp();
+    }
+    r.grip = null; r.age = 0; r.tight = 0.4;
+  }
+
+  // The Courtyard's figure pulls them apart (owner's brief: all the limbs come off, no blood): the joints at the
+  // shoulders and hips let go, and each arm and leg is flung outwards (yaw: the way the figure faces; the arms go to
+  // its sides, the legs down and away). The head stays on.
+  dismember(id, yaw = 0, force = 1) {
+    const r = this.list.find(x => x.id === id);
+    if (!r) return false;
+    const off = new Set(['uarmL', 'uarmR', 'thighL', 'thighR']);
+    for (let k = r.joints.length - 1; k >= 0; k--) {
+      if (!off.has(r.joints[k].child)) continue;
+      this.world.removeConstraint(r.constraints[k]);
+      r.constraints.splice(k, 1); r.joints.splice(k, 1);
+    }
+    // (its right and left, and its forward: forward = (-sin yaw, -cos yaw))
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw), fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const fling = { uarmL: [-1, 0.9, 0.2], uarmR: [1, 0.9, 0.2], thighL: [-0.6, 0.15, 0.6], thighR: [0.6, 0.15, 0.6] };
+    for (const [name, [side, up, fwd]] of Object.entries(fling)) {
+      const child = name[0] === 'u' ? 'farm' + name.slice(-1) : 'shin' + name.slice(-1);
+      for (const n of [name, child]) {
+        const p = r.parts[n];
+        if (!p) continue;
+        const k = force * (3.2 + Math.random() * 1.6) * (n === name ? 1 : 0.8);
+        p.body.wakeUp();
+        p.body.velocity.set(p.body.velocity.x * 0.3 + (rx * side + fx * fwd) * k, up * k, p.body.velocity.z * 0.3 + (rz * side + fz * fwd) * k);
+        p.body.angularVelocity.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+      }
+    }
+    // what is left topples away from it
+    for (const n of ['chest', 'pelvis', 'head']) {
+      const p = r.parts[n];
+      if (!p) continue;
+      p.body.wakeUp();
+      p.body.velocity.set(fx * 1.6 * force, 0.6 * force, fz * 1.6 * force);
+      p.body.angularVelocity.set(rx * 3 * force, (Math.random() - 0.5) * 2, rz * 3 * force);
+    }
+    r.age = 0;
+    return true;
+  }
 
   // world position of one part's middle ('head', 'chest'…), or null
   partPos(id, name) {

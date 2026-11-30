@@ -171,20 +171,12 @@ function makePlan(level) {
   plan.units = [];
   for (let f = 0; f < CY.floors; f++) for (const side of plan.sides) {
     const ks = [...Array(SIDES[side].n).keys()].filter(k => !SKIP[side].includes(k));
-    let pick;
-    if (R() < 0.5) {
-      const pairs = ks.filter(k => ks.includes(k + 1));
-      const k = pairs[Math.floor(R() * pairs.length)];
-      pick = [k, k + 1];
-    } else {
-      const a = ks[Math.floor(R() * ks.length)];
-      let b = ks[Math.floor(R() * ks.length)];
-      for (let g = 0; g < 20 && Math.abs(b - a) < 2; g++) b = ks[Math.floor(R() * ks.length)];
-      pick = [a, b];
-    }
+    // (ONE flat a side on every floor, its front room only: 16 rooms in all — owner: "make less rooms")
+    const pick = [ks[Math.floor(R() * ks.length)]];
     for (const k of ks) {
       const open = pick.includes(k), lit = R() < (open ? 0.38 : 0.15), backLit = R() < 0.25;
-      const u = { side, k, f, a: U0 + k * CY.unit, open, lit, backLit: open && lit && backLit, hole: open && pick.includes(k + 1) && pick.length === 2 && Math.abs(pick[0] - pick[1]) === 1 && k === Math.min(...pick), front: Math.floor(R() * FRONT.length), back: Math.floor(R() * BACK.length), door: R() };
+      const u = { side, k, f, a: U0 + k * CY.unit, open, lit, backLit: false, hole: false, hasBack: false, front: Math.floor(R() * FRONT.length), back: Math.floor(R() * BACK.length), door: R() };
+      void backLit;
       plan.units.push(u);
     }
   }
@@ -193,7 +185,7 @@ function makePlan(level) {
   for (const u of plan.units) {
     if (!u.open) continue;
     const y = floorY(u.f), ua = u.a + 0.5;
-    for (const [part, tpl, w0, w1] of [['front', FRONT[u.front], 0.5, 5.5], ['back', BACK[u.back], 6, 10.5]]) {
+    for (const [part, tpl, w0, w1] of [['front', FRONT[u.front], 0.5, 5.5], ['back', BACK[u.back], 6, 10.5]].filter(q => q[0] === 'front' || u.hasBack)) {
       const [x0, z0, x1, z1] = rectOf(u.side, ua, w0, ua + 4.5, w1);
       const furn = tpl.furn.map(fu => ({ kind: fu.kind, h: fu.h, rect: rectOf(u.side, ua + fu.u0, fu.w0, ua + fu.u1, fu.w1), n: outward(u.side), side: u.side }));
       const spots = [];
@@ -257,7 +249,7 @@ function makePlan(level) {
   plan.benches = [{ x0: 28.5, z0: 21, x1: 30.5, z1: 21.5, n: [0, 1] }, { x0: 33.5, z0: 32.5, x1: 35.5, z1: 33, n: [0, -1] }, { x0: 24, z0: 25.5, x1: 24.5, z1: 27.5, n: [1, 0] }, { x0: 39.5, z0: 26.5, x1: 40, z1: 28.5, n: [-1, 0] }];
   // where everyone starts (in the lift car, facing the courtyard), and where the figure starts (stage 3: far away)
   plan.start = { x: 32, y: 0, z: 44, yaw: 0 };
-  plan.monster = { x: 59.5, y: floorY(2), z: 16 };
+  plan.monster = { x: 44, y: floorY(2), z: 13 };
   return plan;
 }
 
@@ -297,8 +289,10 @@ export function courtyardMap(variant) {
         const y = floorY(u.f), a = u.a, side = u.side;
         const cut = (u0, w0, u1, w1, y0, y1) => { const r = rectOf(side, u0, w0, u1, w1); b.cut(r[0], r[1], r[2], r[3], y0, y1); };
         cut(a + 0.5, 0.5, a + 5, 5.5, y, y + CLEAR);              // front room
-        cut(a + 0.5, 6, a + 5, 10.5, y, y + CLEAR);               // back room
-        cut(a + 3, 5.5, a + 4.5, 6, y, y + CY.door);              // the way through to the back room
+        if (u.hasBack) {
+          cut(a + 0.5, 6, a + 5, 10.5, y, y + CLEAR);             // back room
+          cut(a + 3, 5.5, a + 4.5, 6, y, y + CY.door);            // the way through to the back room
+        }
         cut(a + 1, 0, a + 2.5, 0.5, y, y + CY.door);              // the front door's doorway
         cut(a + 3, 0, a + 4, 0.5, y + CY.sill, y + CY.winTop);    // its window
         if (u.hole) cut(a + 5, 2.5, a + 5.5, 4, y, y + 2.0);      // knocked through into the next flat

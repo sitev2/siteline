@@ -96,16 +96,16 @@ function makePlan(level) {
   // ---- the corridors (one ring round the building on every floor) ----
   const [h0, h1] = PHOTO.hall;
   plan.halls = [rectOf('N', U0 - h1, h0, 52 + h1, h1), rectOf('S', U0 - h1, h0, 52 + h1, h1), rectOf('W', U0 - h0, h0, 42 + h0, h1), rectOf('E', U0 - h0, h0, 42 + h0, h1)];
-  // ---- the flats: which can be entered on each floor (1–2 a side, never next door to each other), which are lit ----
+  // ---- the flats: which can be entered (ONE a side on every floor: 16 rooms in all, owner: "make less rooms"), which are lit ----
   plan.units = [];
   for (let f = 0; f < CY.floors; f++) for (const side of plan.sides) {
     const ks = [...Array(SIDES[side]).keys()].filter(k => !isWell(side, k) && !isLift(side, k));
-    const n = side === 'N' || (side === 'E' && f % 2) || (side === 'W' && !(f % 2)) ? 2 : 1;
+    const n = 1;
     const pick = [];
     for (let g = 0; pick.length < n && g < 200; g++) { const k = ks[Math.floor(R() * ks.length)]; if (!pick.includes(k) && pick.every(o => Math.abs(o - k) > 1)) pick.push(k); }
     for (const k of ks) {
       const open = pick.includes(k);
-      plan.units.push({ side, k, f, a: U0 + k * CY.unit, open, lit: R() < (open ? 0.4 : 0.11), back: open && R() < 0.6, front: Math.floor(R() * FRONT.length), backKind: Math.floor(R() * BACK.length), door: R(), backDoor: R() });
+      plan.units.push({ side, k, f, a: U0 + k * CY.unit, open, lit: R() < (open ? 0.4 : 0.11), back: open && R() < 0, front: Math.floor(R() * FRONT.length), backKind: Math.floor(R() * BACK.length), door: R(), backDoor: R() });
     }
   }
   // ---- the rooms you can go into, and where a key can lie in each ----
