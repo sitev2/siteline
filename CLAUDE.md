@@ -50,7 +50,7 @@ The only folder is `server/` (the optional home game server).
   Keep it secret: no buy-menu entry, no entry in the key settings (`w3` is a hidden fallback in `keys.js`).
   Only its owner sees a 10 s reminder ("[[spoon]] Press 3 for the spoon") the first time it turns up in a game. `reverseMap` ignores
   saved key settings for actions that no longer exist (an old one on key 3 used to block the spoon).
-- `ghmap.js`, `ghview.js` — Green Hills (see **Green Hills** below; `check_greenhills.mjs`)
+- `ghmap.js`, `ghview.js`, `ghhost.js`, `ghplay.js` — Green Hills (see **Green Hills** below; `check_greenhills.mjs`)
 - `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
   `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`, `check_cy_run.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
@@ -673,7 +673,8 @@ The only folder is `server/` (the optional home game server).
   walking away after; the lift car safe; forcing a shut door to get someone; no catch through a window; the window warning; the open
   trapdoor; four wandering players for 6 min (never caught in the lift car or just after coming back); how long its thinking takes.
 - **Green Hills (a Backrooms level after the Poolrooms; owner's brief, built in 4 stages; v3.9 = stage 1: the place, its
-  look and the door out; v4.0 = stage 2: closets and locks).** TEST ACCOUNT ONLY for now: `GREENHILLS_OPEN = false` / `GREENHILLS_TESTERS` (`test123`) /
+  look and the door out; v4.0 = stage 2: closets and locks; v4.1 = stage 3: day and night, the things from the sky, one
+  life a night).** TEST ACCOUNT ONLY for now: `GREENHILLS_OPEN = false` / `GREENHILLS_TESTERS` (`test123`) /
   `greenhillsAllowed()` / `greenhillsOpen()` (allowed + the Poolrooms escaped, the tester always) in `main.js`, the same pattern
   as the Courtyard's galleries and the drones. Level choosers: stage **5** "Green Hills" (Practice `#p-stage`, lobby
   `#lobby-stage`; hidden for everyone else, "locked (escape the Poolrooms first)" until `greenhillsOpen()`). The room's settings
@@ -681,8 +682,35 @@ The only folder is `server/` (the optional home game server).
   l1), `l5` = the host may start in it (needs ghOk); the server takes stage 5 only with l5 (dropping l1 / ghOk / l5 drops it).
   Practice: `cfg.ghOk` / `cfg.l5`. `Server.startGreenHills(carry, again)` (`this.gh`; run level **4** in "Run complete": NAMES[4]
   in `showBrOver`); escaping it → `Game.onEscape(5)` → a "✓ escaped" tick (localStorage `siteline-gh-escaped`). Online 2–6
-  (`RULES.br`), Practice alone; stats never reported. Still to come: 3 = day and night (the sky's warning, ~50 red-eyed things
-  from the sky at night, one life a night); 4 = the run from the Poolrooms (only where ghOk) + full checks and tuning.
+  (`RULES.br`), Practice alone; stats never reported. Still to come: 4 = the run from the Poolrooms (only where ghOk) + tuning.
+  - Day and night (stage 3, owner's design): `ghhost.js` `GhHost` (host; made in `startGreenHills`, `Server.ghTick(dt)` ticks
+    it): phases day → warn (the last `GH_CLOCK.warn` 20 s of a day: `GH_DAY` 300 / 240 / 180 s by difficulty, warning
+    included) → dusk 2.5 s (the sun drops) → night 20 s → vanish 1.4 s (they go) → dawn 3.2 s (the sun comes back) → day;
+    `{t:'ghTime', ph, dur, n}` at each change (n = nights so far); the start message's `gh.time` = `state()` for late
+    joiners. The sun stays at its noon peak all day; the ONLY warning is the sky's low rumble (BRS 'skyRumble', 21 s) —
+    no clock, nothing on screen. Night: `GH_MON.levels` 44 / 50 / 56 of them (speed 6.4 / 7.2 / 8 m/s; you sprint 4.5)
+    drop from 45 m: 8 round each player outside (25–70 m off), most of the rest round houses where someone hides (they
+    walk its halls to and fro past the closets: `HOUSE_NAV.loops`, stopping outside them), others near the players. Each
+    goes for the nearest player not in a closet (prowlers only within 30 m), round houses outside (`steer`: the corners of a
+    house's box 1.4 m out), over fences (they step 1.3 m), into a house only by its front door (`door()`: shut → opened at
+    once; locked → `doorKick` every 0.75 s and broken open after `GH_MON.bash` 3 s, unlocked), then along `HOUSE_NAV` (21
+    places in the house's frame, shortest walks precomputed: `NEXT`) at ≤ 5.2 m/s. Touching (≤ 0.8 m, same house or both
+    outside) = `Server.ghCatch` → kill weapon 'ghmon'. Closets: never opened, never targeted. Sent as `{t:'ghm', m:[x·10,
+    y·10, z·10, yaw·100, state]…}` 10 times a second (state 0 waiting, 1 falling, 2 about, 3 gone).
+  - One life a night: caught → `respawning`, `ghWait = 'night'`, `ghBack` = where you fell; at the morning (`GhHost.morning`)
+    back there (`Server.ghRespawn` → 'spawn'). Everyone still in the hills caught in the same night → the level is lost
+    (`brCheck` → "Nobody made it out" / "Some of you escaped", starts again 5 s later). Joining (or coming back) by day:
+    next to a teammate (`ghMateSpot`); in the dark: in the morning (`ghWait = 'late'`). No lives otherwise (leaving costs
+    nothing but time).
+  - Screens (`ghplay.js` `GhClient`, `game.ghc`): the sun's height and the daylight per phase → `ghview` `setSun(elev, k,
+    warm)` (sun + sky + hemisphere + fog to black; a short red glow as it drops / rises), `scene.environmentIntensity`; the
+    rumble at 'warn', the wind stops at dusk and comes back by day; them: an InstancedMesh of tall black figures (only
+    seen in a torch beam) and red eyes as Points (fog-free, at least 4.5 px, a red streak above them while they fall),
+    0.12 s behind the host's updates; landing thuds, footsteps of the 3 nearest, a scream where someone is caught, your
+    heartbeat within 22 m (`near` → `monsterDist`). The closet's gap shows their eyes going past; its slats show no light at
+    night (`--slat`). Flashlights brighter here (20 / 17); hint "Pitch black: press F for your flashlight"; dead: "They got
+    you. You'll be back in the morning". Ragdolls lie on the hills (ragdoll.js: a slab along the slope under each 5 m
+    square, `addMapAround`).
   - Closets (stage 2, owner's design): E / the hand button at a free closet's door (≤ 1.8 m, its own floor) → `{t:'hide', i}`
     → the host puts you inside (`p.hide` = the closet door's index, `ghSt.hide` Map door → player; your position, light off),
     broadcasts `{t:'hide', id, i}`; ONE player a closet ("Someone is already hiding in there"); closet doors are never
@@ -701,8 +729,9 @@ The only folder is `server/` (the optional home game server).
     (`ghSt.empty`). Start message `gh: { hide: [[door, id]], locks: [door] }` for late joiners. (Stage 3: it holds the
     things back only 3 s.)
   - `ghmap.js` — ONE fixed layout (seeded; `resolveMap('greenhills', difficulty)`, theme `greenhills`, `world.def.gh` = the plan).
-    The land is 3000 × 1000 m (x west → east). The ground is a height grid every 2 m (`plan.H`, `heightAt` = bilinear): round
-    bumps h·(1 − s)³ on a jittered 88 m grid (owner's pictures: rounder, closer hills) + a long swell; the west edge is a plain
+    The land is 3000 × 1000 m (x west → east). The ground is a height grid every 2 m (`plan.H`, `heightAt` = bilinear): separate
+    round domes h·(1 − 3d² + 2d³) on a jittered 150 m grid (owner: "nice and round, not bumps"), moved off the main road so
+    it winds between them (`mainCtrl`), + a long swell; the west edge is a plain
     where the hills begin, the door's hill in the far east is the highest. Then carved in: the roads (a main road winding east
     from beyond the west edge to the foot of the door's hill, side roads off it ending among houses; a road's height = the hills
     smoothed along it; flat to the kerb, then a bank back to the hillside), each house's pad, the water tower's and the door's
@@ -722,7 +751,7 @@ The only folder is `server/` (the optional home game server).
     farthest hilltop, facing west (n = −x). Spawns: 6 on the main road 34 m in from the west edge (with y).
   - `ghview.js` — the look (owner's 3 pictures, our own version): the ground in 4 nested grids (2 m round you, 4 m, 16 m for the
     land + 960 m round it, 64 m far hills), each hiding its middle where a finer one is drawn (`uHole`, vertices dropped) and
-    skirted; the two near ones follow the camera (`follow`). Low graphics: smaller/coarser near grids. Grass: olive / yellow-green
+    skirted; the two near ones follow the camera (`follow`). Low graphics: smaller/coarser near grids. Grass: a darker green (owner)
     vertex colours + big soft patches (`patchTex`) + blade texture up close (`grassTex`) + faint mowing bands. Sky: washed-out
     blue, a bright hazy sun, a few soft puffy clouds and thin wisps (`cloudTex` on the dome); `FogExp2` haze (0.0014).
     Roads: dark asphalt ribbons with a worn yellow centre line and thin edge lines (`asphaltTex`), a low concrete kerb along
@@ -750,7 +779,10 @@ The only folder is `server/` (the optional home game server).
     don't count; from the front does; it shuts behind you and by itself), the results with level 4; closets (reach, floor,
     one each, never opened or walked into, held inside, no flashlight, the snapshot flag, out in front, freed by leaving /
     dying, late joiners told) and locks (inside only, shut only, outsiders can't open or unlock, opening from inside
-    unlocks, hiding counts as inside, empty house unlocks after 3 s, late joiners told).
+    unlocks, hiding counts as inside, empty house unlocks after 3 s, late joiners told); day and night (the clock on every
+    difficulty, ~50 landing on the ground, caught standing or sprinting, a closet safe all night and walked past, a locked
+    door holding them 3.0 s, the others in that house caught, one life a night twice, everyone caught = the level again,
+    a friend joining at night comes in by a teammate in the morning, the host's time per tick, the trip: 2 / 3 / 4 nights).
 - **Minigames and Volleyball are test-account only for now** (owner's request, v3.2): `PARTY_OPEN = false` / `PARTY_TESTERS` (`test123`) /
   `partyAllowed()` in `main.js` hide their buttons (lobby `data-mode`, Practice `data-pmode`) for everyone else, re-checked on login/logout in
   `hideBackrooms()`; a saved Practice choice of them falls back to the range. Client-side only (like the Backrooms' old lock); the server still
@@ -953,7 +985,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 `tailscale/tailscale` container (userspace, Funnel via TS_SERVE_CONFIG → http://game:8787). The same server can run on Render (build `cd server && npm install`, start `node server/server.mjs`; free plan sleeps,
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
-`brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, …).
+`brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
