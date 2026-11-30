@@ -44,7 +44,7 @@ function game(style, level, n = 1) {
   const msgs = [];
   const S = new Server({ send: (id, m) => { if (m.t !== 'snap' && m.t !== 'ping') msgs.push({ ...m, to: id, at: now() }); }, practice: n === 1, ownerId: 'a', localId: null });
   for (let i = 0; i < n; i++) S.addPlayer(IDS[i], NAMES[i]);
-  S.startBotGame({ kind: 'br', stage: style === 'galleries' ? 4 : 3, l3: true, level });
+  S.startBotGame({ kind: 'br', stage: style === 'galleries' ? 4 : 3, l3: true, cyGal: true, level });
   tick(S, 0.5);
   const P = [...IDS.slice(0, n)].map(id => S.players.get(id));
   for (const p of P) p.spawnedAt = -1e9;           // (no "just came back up" protection unless a test wants it)

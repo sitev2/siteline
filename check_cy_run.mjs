@@ -1,6 +1,7 @@
 // The Courtyard's place in the game (stage 4 of the owner's brief), on the real host code with pretend players:
-//   the room's settings (only the host; cyOk = the Courtyard exists for this host, l3 = the host may start in it;
-//   stage 3 / 4 only with l3; dropping l1 drops them); online it takes 2–6 players; the garage's lift carries the run
+//   the room's settings (only the host; cyOk = the Courtyard exists for this host, l3 = the host may start in it,
+//   cyGal = its galleries version (the test account only); stage 3 only with l3, stage 4 also with cyGal; dropping l1
+//   drops them); online it takes 2–6 players; the garage's lift carries the run
 //   on into the Courtyard where it exists (everyone alive again with 3 lives, the clock keeps going, the arrival plays),
 //   else into the Poolrooms as before; one whole run from Level 0 (Practice, alone): Level 0 → the garage → the
 //   Courtyard → "Run complete" with each level's time; leaving and coming back costs one life (back in the lift, no
@@ -38,7 +39,10 @@ const still = (S) => { const b = S.bots.get('monster'); if (b) b.update = () => 
   S.receive('a', { t: 'settings', stage: 3 }); ok(!S.settings.stage, 'the Courtyard was chosen without l3');
   S.receive('b', { t: 'settings', cyOk: true, l3: true, stage: 3 }); ok(!S.settings.cyOk && !S.settings.stage, 'someone who is not the host changed the Courtyard settings');
   S.receive('a', { t: 'settings', cyOk: true, l3: false, stage: 3 }); ok(S.settings.cyOk && !S.settings.stage, 'cyOk is not kept, or stage 3 taken without l3');
-  S.receive('a', { t: 'settings', l3: true, stage: 4 }); ok(S.settings.l3 && S.settings.stage === 4, 'the galleries Courtyard could not be chosen with l3');
+  S.receive('a', { t: 'settings', l3: true, stage: 4 }); ok(S.settings.l3 && S.settings.stage !== 4, 'the galleries Courtyard was chosen without cyGal (test account only)');
+  S.receive('a', { t: 'settings', cyGal: true, stage: 4 }); ok(S.settings.stage === 4, 'the galleries Courtyard could not be chosen with cyGal');
+  S.receive('a', { t: 'settings', cyGal: false }); ok(S.settings.stage === 3, 'dropping cyGal did not turn the galleries choice into the main Courtyard');
+  S.receive('a', { t: 'settings', cyGal: true, stage: 4 });
   S.receive('a', { t: 'settings', l3: false }); ok(!S.settings.stage, 'dropping l3 did not drop the Courtyard choice');
   S.receive('a', { t: 'settings', l3: true, stage: 3 }); ok(S.settings.stage === 3, 'stage 3 could not be chosen');
   S.receive('a', { t: 'settings', l1: false }); ok(!S.settings.cyOk && !S.settings.l3 && !S.settings.stage, 'dropping l1 did not drop the Courtyard');
@@ -54,10 +58,14 @@ const still = (S) => { const b = S.bots.get('monster'); if (b) b.update = () => 
   ok(st && st.cy && st.cy.total === keysFor(2), 'the lobby Courtyard has the wrong number of keys');
   const { S: S2 } = server();
   S2.addPlayer('a', 'Ann'); S2.addPlayer('b', 'Ben');
-  S2.receive('a', { t: 'settings', mode: 'br', l1: true, l2: true, cyOk: true, l3: true, stage: 4 });
+  S2.receive('a', { t: 'settings', mode: 'br', l1: true, l2: true, cyOk: true, l3: true, cyGal: true, stage: 4 });
   S2.receive('a', { t: 'startMatch' });
   ok(S2.cy && S2.world.def.cy.style === 'galleries', 'the galleries Courtyard did not start from the lobby');
-  console.log('settings: only the host; cyOk / l3 / stage 3–4 tied together; 2–6 online; both layouts from the lobby');
+  // Practice: the galleries version only with cyGal (the test account), otherwise the main Courtyard
+  const { S: S3 } = server(true);
+  S3.addPlayer('a', 'Ann'); S3.startBotGame({ kind: 'br', stage: 4, level: 'normal', l1: true, l2: true, cyOk: true, l3: true });
+  ok(S3.cy && S3.world.def.cy.style === 'photo', 'Practice: the galleries version started without cyGal');
+  console.log('settings: only the host; cyOk / l3 / cyGal / stage 3–4 tied together; galleries only with cyGal; 2–6 online; both layouts from the lobby');
 }
 
 // ---- the garage's lift: on into the Courtyard (where it exists), else into the Poolrooms as before ----
@@ -161,8 +169,8 @@ for (const cyOk of [true, false]) {
 function play(style, level, n) {
   const { S, msgs } = server(n === 1);
   for (let i = 0; i < n; i++) S.addPlayer(IDS[i], NAMES[i]);
-  if (n === 1) S.startBotGame({ kind: 'br', stage: style === 'galleries' ? 4 : 3, level, l1: true, l2: true, cyOk: true, l3: true });
-  else { S.receive('a', { t: 'settings', mode: 'br', level, l1: true, l2: true, cyOk: true, l3: true, stage: style === 'galleries' ? 4 : 3 }); S.receive('a', { t: 'startMatch' }); }
+  if (n === 1) S.startBotGame({ kind: 'br', stage: style === 'galleries' ? 4 : 3, level, l1: true, l2: true, cyOk: true, l3: true, cyGal: true });
+  else { S.receive('a', { t: 'settings', mode: 'br', level, l1: true, l2: true, cyOk: true, l3: true, cyGal: true, stage: style === 'galleries' ? 4 : 3 }); S.receive('a', { t: 'startMatch' }); }
   const plan = S.world.def.cy, T = plan.trap, nav = S.navGrid();
   S.world.doors.forEach((d, i) => { if (!d.lock) S.world.setDoor(i, true); });
   const W = new Map(), spawned = new Map(), seen = new Set();

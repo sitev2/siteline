@@ -379,9 +379,13 @@ export class Server {
         // the Poolrooms) and whether the host may start in it (l3: they have escaped Level 1). Test account only, for now.
         if (typeof msg.cyOk === 'boolean') this.settings.cyOk = msg.cyOk && !!this.settings.l1;
         if (typeof msg.l3 === 'boolean') this.settings.l3 = msg.l3 && !!this.settings.cyOk;
+        // (its galleries version, stage 4: only the test account's game says so: cyGal)
+        if (typeof msg.cyGal === 'boolean') this.settings.cyGal = msg.cyGal && !!this.settings.cyOk;
         if (!this.settings.l1) { this.settings.cyOk = false; this.settings.l3 = false; }
+        if (!this.settings.cyOk) this.settings.cyGal = false;
         if (!this.settings.l3 && (this.settings.stage === 3 || this.settings.stage === 4)) this.settings.stage = 0;
-        if (msg.stage === 0 || (msg.stage === 1 && this.settings.l1) || (msg.stage === 2 && this.settings.l2) || ((msg.stage === 3 || msg.stage === 4) && this.settings.l3)) this.settings.stage = msg.stage;
+        if (this.settings.stage === 4 && !this.settings.cyGal) this.settings.stage = 3;
+        if (msg.stage === 0 || (msg.stage === 1 && this.settings.l1) || (msg.stage === 2 && this.settings.l2) || (msg.stage === 3 && this.settings.l3) || (msg.stage === 4 && this.settings.l3 && this.settings.cyGal)) this.settings.stage = msg.stage;
         if (MAPS[msg.map]) this.settings.map = msg.map;
         this.broadcastRoster();
         return;
@@ -1013,7 +1017,7 @@ export class Server {
     if (cfg.kind === 'br') {
       this.settings.mode = 'br';
       this.settings.level = brLevel(cfg.level);
-      if ((cfg.stage === 3 || cfg.stage === 4) && cfg.l3) this.startCourtyard(false, false, cfg.stage === 4 ? 'galleries' : 'photo'); else if (cfg.stage === 2 && cfg.l2 !== false) this.startPool(); else if (cfg.stage === 1) this.startGarage(); else this.startBackrooms();
+      if ((cfg.stage === 3 || cfg.stage === 4) && cfg.l3) this.startCourtyard(false, false, cfg.stage === 4 && cfg.cyGal ? 'galleries' : 'photo'); else if (cfg.stage === 2 && cfg.l2 !== false) this.startPool(); else if (cfg.stage === 1) this.startGarage(); else this.startBackrooms();
       return;
     }
     if (cfg.kind === 'dm') {
@@ -2048,7 +2052,7 @@ export class Server {
       const n = this.humans().length, B = RULES.br;
       if (n < B.minPlayers || n > B.maxPlayers) { this.send(this.ownerId, { t: 'toast', text: n < B.minPlayers ? 'The Backrooms needs at least 2 players online. Alone, play it from Practice.' : `The Backrooms takes ${B.maxPlayers} players at most.` }); return; }
       if (this.settings.stage === 2 && this.settings.l2) return this.startPool();
-      if ((this.settings.stage === 3 || this.settings.stage === 4) && this.settings.l3) return this.startCourtyard(false, false, this.settings.stage === 4 ? 'galleries' : 'photo');
+      if ((this.settings.stage === 3 || this.settings.stage === 4) && this.settings.l3) return this.startCourtyard(false, false, this.settings.stage === 4 && this.settings.cyGal ? 'galleries' : 'photo');
       return this.settings.stage === 1 && this.settings.l1 ? this.startGarage() : this.startBackrooms();
     }
     if (this.settings.mode === 'dm' && !this.practice) return this.startDeathmatch();

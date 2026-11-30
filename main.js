@@ -77,15 +77,22 @@ function level1Allowed() {
   const p = acct.currentProfile();
   return !!(p && LEVEL1_TESTERS.includes(String(p.username || '').toLowerCase()));
 }
-// The Courtyard (the level after the garage) is still being built: only its tester account sees it, as a Level choice.
-// Friends who join that player's room play along (the lock is only in the page; the host's game tells its room it may:
-// settings.l3). Set COURTYARD_OPEN to true to open it to everyone (it is still unlocked by escaping Level 1).
-const COURTYARD_OPEN = false;
+// The Courtyard (the level after the garage): open to everyone (owner, v3.7), unlocked by escaping Level 1; the garage's
+// lift carries the run on into it. Set COURTYARD_OPEN to false to limit it to COURTYARD_TESTERS again (friends who join
+// their room play along: the lock is only in the page; the host's game tells its room: settings.cyOk / l3).
+const COURTYARD_OPEN = true;
 const COURTYARD_TESTERS = ['test123'];
 function courtyardAllowed() {
   if (COURTYARD_OPEN) return true;
   const p = acct.loggedIn() && acct.currentProfile();
   return !!(p && COURTYARD_TESTERS.includes(String(p.username || '').toLowerCase()));
+}
+// its first version, with galleries round the floors: only for the test account (owner, v3.7; friends in that room play
+// along: settings.cyGal)
+const GALLERIES_TESTERS = ['test123'];
+function galleriesAllowed() {
+  const p = acct.loggedIn() && acct.currentProfile();
+  return courtyardAllowed() && !!(p && GALLERIES_TESTERS.includes(String(p.username || '').toLowerCase()));
 }
 // may this player start in the Courtyard? (allowed, and Level 1 escaped — the test account always)
 function courtyardOpen() { return courtyardAllowed() && level2Unlocked(); }
@@ -732,9 +739,10 @@ function renderPracticeMenu() {
   // (two layouts while it is being built: as in the owner's photo, and the first version with galleries)
   for (const v of [3, 4]) {
     const o = $('p-stage').querySelector(`option[value="${v}"]`);
-    o.hidden = !courtyardAllowed(); o.disabled = !courtyardOpen(); o.textContent = stageName(v, courtyardOpen());
+    o.hidden = v === 4 ? !galleriesAllowed() : !courtyardAllowed(); o.disabled = !courtyardOpen(); o.textContent = stageName(v, courtyardOpen());
   }
   if ((P.stage === 3 || P.stage === 4) && !courtyardOpen()) P.stage = 0;
+  if (P.stage === 4 && !galleriesAllowed()) P.stage = 3;
   $('p-stage-note').textContent = !open ? 'Level 1 is locked: escape Level 0 first.' : `The Poolrooms${courtyardAllowed() ? ' and the Courtyard are' : ' are'} locked: escape Level 1 first.`;
   $('p-stage-note').classList.toggle('hidden', !l1 || open2);
   $('p-stage').value = String(P.stage || 0);
@@ -782,11 +790,12 @@ function bindPracticeMenu() {
     const side = p.side === 'random' ? (Math.random() < 0.5 ? 'atk' : 'def') : p.side;
     practice({
       kind: p.kind, map, level: p.level, behavior: p.behavior, side, night: !!p.night,
-      stage: p.kind === 'br' && level1Allowed() && ((p.stage === 1 && level1Unlocked()) || (p.stage === 2 && level2Unlocked()) || ((p.stage === 3 || p.stage === 4) && courtyardOpen())) ? p.stage : 0,
+      stage: p.kind === 'br' && level1Allowed() && ((p.stage === 1 && level1Unlocked()) || (p.stage === 2 && level2Unlocked()) || (p.stage === 3 && courtyardOpen()) || (p.stage === 4 && courtyardOpen() && galleriesAllowed())) ? p.stage : 0,
       l1: level1Allowed(),          // (escaping Level 0 then carries straight on into Level 1, and Level 1 into the Poolrooms)
       l2: level1Allowed() && level2Unlocked(),
-      l3: courtyardOpen(),          // (starting in the Courtyard: its tester, once Level 1 is escaped)
+      l3: courtyardOpen(),          // (starting in the Courtyard: once Level 1 is escaped)
       cyOk: level1Allowed() && courtyardAllowed(),      // (the garage's lift then carries the run on into the Courtyard)
+      cyGal: galleriesAllowed(),    // (its galleries version: the test account only)
       count: p.kind === 'dm' ? p.dmCount : (p.bots ? p.count : 0),
     });
   });
@@ -965,11 +974,11 @@ function renderLobby() {
   // the Backrooms level: the host tells the room whether Level 1 may be played at all (testers only for now),
   // and can only choose it once they have escaped Level 0 themselves
   // (and the Poolrooms only once the host has escaped Level 1: the host's game says so, the host checks it)
-  // (the Courtyard too, test account only for now: cyOk = it exists for this host, so the garage's lift carries the run on
-  // into it; l3 = the host may start in it)
+  // (the Courtyard too: cyOk = it exists for this host, so the garage's lift carries the run on into it; l3 = the host may
+  // start in it; cyGal = its galleries version, the test account only)
   const l1 = !!app.lobby.l1, st = $('lobby-stage'), l2 = level1Allowed() && level2Unlocked();
-  const cyOk = level1Allowed() && courtyardAllowed(), l3 = cyOk && courtyardOpen();
-  if (isLeader() && br && (l1 !== level1Allowed() || !!app.lobby.l2 !== l2 || !!app.lobby.cyOk !== cyOk || !!app.lobby.l3 !== l3)) sendToServer({ t: 'settings', l1: level1Allowed(), l2, cyOk, l3 });
+  const cyOk = level1Allowed() && courtyardAllowed(), l3 = cyOk && courtyardOpen(), cyGal = cyOk && galleriesAllowed();
+  if (isLeader() && br && (l1 !== level1Allowed() || !!app.lobby.l2 !== l2 || !!app.lobby.cyOk !== cyOk || !!app.lobby.l3 !== l3 || !!app.lobby.cyGal !== cyGal)) sendToServer({ t: 'settings', l1: level1Allowed(), l2, cyOk, l3, cyGal });
   document.querySelector('.br-stage').classList.toggle('hidden', !l1);
   const mayPick = isLeader() && level1Unlocked();
   st.options[1].disabled = !mayPick && app.lobby.stage !== 1;
@@ -978,7 +987,7 @@ function renderLobby() {
   st.options[2].textContent = isLeader() && !l2 ? 'Level 2: locked (escape Level 1 first)' : stageName(2, true);
   for (const v of [3, 4]) {
     const o = st.querySelector(`option[value="${v}"]`);
-    o.hidden = !app.lobby.cyOk;
+    o.hidden = !app.lobby.cyOk || (v === 4 && !app.lobby.cyGal);
     o.disabled = !(isLeader() && l3) && app.lobby.stage !== v;
     o.textContent = isLeader() && !l3 ? `${stageName(v, true).replace(/  ✓ escaped$/, '')}: locked (escape Level 1 first)` : stageName(v, true);
   }
@@ -1839,7 +1848,7 @@ function init() {
   $('lobby-vbsets').addEventListener('change', e => sendToServer({ t: 'settings', vbSets: Number(e.target.value) || 3 }));
   // the minigames to pick from (one list for the lobby and Practice)
   for (const sel of document.querySelectorAll('select.mg-games')) for (const id of MG_ORDER) { const o = document.createElement('option'); o.value = id; o.textContent = MG_GAMES[id].name; sel.appendChild(o); }
-  $('lobby-stage').addEventListener('change', e => { const v = Number(e.target.value) || 0; sendToServer({ t: 'settings', stage: (v === 1 && level1Unlocked()) || (v === 2 && level2Unlocked()) || ((v === 3 || v === 4) && courtyardOpen()) ? v : 0 }); });
+  $('lobby-stage').addEventListener('change', e => { const v = Number(e.target.value) || 0; sendToServer({ t: 'settings', stage: (v === 1 && level1Unlocked()) || (v === 2 && level2Unlocked()) || (v === 3 && courtyardOpen()) || (v === 4 && courtyardOpen() && galleriesAllowed()) ? v : 0 }); });
   $('btn-start').addEventListener('click', () => { initAudio(); tryFullscreen(); sendToServer({ t: 'startMatch' }); });
 
   $('btn-resume').addEventListener('click', resume);
