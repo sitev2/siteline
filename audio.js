@@ -64,6 +64,7 @@ const ROOMS = {
   backrooms: { decay: 0.8, wet: 0.2, damp: 2600 },   // carpet and ceiling tiles soak it up, but it goes on and on
   garage: { decay: 2.6, wet: 0.36, damp: 4600 },     // Backrooms Level 1: bare concrete decks, everything echoes
   courtyard: { decay: 2.1, wet: 0.3, damp: 3600 },   // the Courtyard: a tall roofed yard between stone walls, a long soft echo
+  greenhills: { decay: 0.5, wet: 0.08, damp: 3400 },  // Green Hills: open land, nothing to throw a sound back
 };
 let room = ROOMS.desert;
 export function setRoom(theme) {
@@ -374,6 +375,8 @@ const STEP = {
   snow: (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 300, 0.7, 0.025, 0.6, 0.004); grains(x, sr, 0, 0.1, 110, 3400, 1.4, 1.4); partials(x, sr, 0.02, [[1150 + Math.random() * 300, 0.04, 0.03]], 1); },
   hard: (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 700, 0.7, 0.012, 1); thump(x, sr, 0, 150, 100, 0.02, 0.5); noiseHit(x, sr, 0.045, 'bandpass', 2200, 2, 0.008, 0.6); },
   metal: (x, sr) => { thump(x, sr, 0, 140, 90, 0.03, 0.8); partials(x, sr, 0, [[420 + Math.random() * 40, 0.3, 0.07], [1030, 0.2, 0.05], [1870, 0.12, 0.035], [2950, 0.08, 0.025]], 1); noiseHit(x, sr, 0, 'bandpass', 3000, 2, 0.006, 0.5); },
+  // grass (Green Hills): a soft swish of a boot through short grass
+  grass: (x, sr) => { noiseHit(x, sr, 0, 'bandpass', 1500, 0.6, 0.05, 0.55, 0.012); grains(x, sr, 0.004, 0.09, 46, 3300, 0.8, 1.1); thump(x, sr, 0, 120, 90, 0.025, 0.22); },
   wood: (x, sr) => { thump(x, sr, 0, 210, 170, 0.05, 0.7); partials(x, sr, 0, [[430, 0.3, 0.035], [910, 0.12, 0.02]], 1); noiseHit(x, sr, 0, 'bandpass', 900, 1.5, 0.02, 0.5); },
   // wet tiles (the Poolrooms): a bare-ish slap of a damp boot sole on glazed tiles
   tile: (x, sr) => { noiseHit(x, sr, 0, 'highpass', 1800, 0.8, 0.006, 0.9); noiseHit(x, sr, 0, 'bandpass', 1100, 1.2, 0.02, 0.8); thump(x, sr, 0, 170, 110, 0.02, 0.45); noiseHit(x, sr, 0.03, 'bandpass', 3200, 2, 0.01, 0.25); },
@@ -1068,6 +1071,7 @@ const AMB = {
   pool: { hum: 0.35, water: 0.3, lap: 0.5, events: ['drip', 'drip', 'drip'] },      // the Poolrooms: a soft air hum, water lapping, drips
   courtyard: { wind: 0.22, windTone: 260, hum: 0.1, events: ['creak', 'thud', 'creak', 'drip', 'clank'] },      // the Courtyard at dusk: air moving under the roof, the building settling
   poolout: { wind: 0.4, windTone: 520, events: ['bird', 'bird', 'bird', 'gust'] },   // out through the hatch: soft wind and birds
+  greenhills: { wind: 0.42, windTone: 360, events: ['gust', 'gust', 'gust'] },      // Green Hills by day: only a soft wind over the grass (nothing alive: no birds)
 };
 function ambienceBed(a, night) {
   const secs = 10;

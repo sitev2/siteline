@@ -18,6 +18,7 @@ import { garageMap } from './garmap.js';
 import { courtyardMap, cyStyle } from './cymap.js';
 import { courtyardPhotoMap } from './cyphoto.js';
 import { poolMap } from './poolmap.js';
+import { greenHillsMap } from './ghmap.js';
 import { arenaMap } from './mgmap.js';
 import { VB_MAPS } from './vbmaps.js';
 import { brDmDef } from './brdm.js';
@@ -954,6 +955,8 @@ export function resolveMap(id, variant) {
   if (id === 'courtyard') return cyStyle(variant) === 'galleries' ? courtyardMap(variant) : courtyardPhotoMap(variant);
   // Level 2: the Poolrooms, one fixed layout too
   if (id === 'pool') return poolMap(variant);
+  // Green Hills (after the Poolrooms): one fixed layout of open hills; the variant is the difficulty (how many houses)
+  if (id === 'greenhills') return greenHillsMap(variant);
   // the Minigames' arena (mgmap.js): one small hall in the Poolrooms' look
   if (id === 'arena') return arenaMap();
   const d = MAPS[id] || MAPS.outpost;

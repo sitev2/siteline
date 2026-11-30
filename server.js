@@ -385,7 +385,14 @@ export class Server {
         if (!this.settings.cyOk) this.settings.cyGal = false;
         if (!this.settings.l3 && (this.settings.stage === 3 || this.settings.stage === 4)) this.settings.stage = 0;
         if (this.settings.stage === 4 && !this.settings.cyGal) this.settings.stage = 3;
-        if (msg.stage === 0 || (msg.stage === 1 && this.settings.l1) || (msg.stage === 2 && this.settings.l2) || (msg.stage === 3 && this.settings.l3) || (msg.stage === 4 && this.settings.l3 && this.settings.cyGal)) this.settings.stage = msg.stage;
+        // Green Hills (after the Poolrooms): whether it exists for this host (ghOk: only the test account's game says so,
+        // for now) and whether the host may start in it (l5: they have escaped the Poolrooms, or the test account)
+        if (typeof msg.ghOk === 'boolean') this.settings.ghOk = msg.ghOk && !!this.settings.l1;
+        if (typeof msg.l5 === 'boolean') this.settings.l5 = msg.l5 && !!this.settings.ghOk;
+        if (!this.settings.l1) this.settings.ghOk = false;
+        if (!this.settings.ghOk) this.settings.l5 = false;
+        if (!this.settings.l5 && this.settings.stage === 5) this.settings.stage = 0;
+        if (msg.stage === 0 || (msg.stage === 1 && this.settings.l1) || (msg.stage === 2 && this.settings.l2) || (msg.stage === 3 && this.settings.l3) || (msg.stage === 4 && this.settings.l3 && this.settings.cyGal) || (msg.stage === 5 && this.settings.l5)) this.settings.stage = msg.stage;
         if (MAPS[msg.map]) this.settings.map = msg.map;
         this.broadcastRoster();
         return;
@@ -900,7 +907,7 @@ export class Server {
       doors: (this.br || this.dm) && this.world && this.world.doors.length ? this.world.doors.map(d => (d.broken ? 2 : d.open ? 1 : 0)) : undefined,     // 2 = kicked in
       notes: this.br ? this.notes : undefined,
       key: this.br && this.brKey ? (this.brKey.holder ? 1 : 0) : undefined,      // the red key isn't on its shelf
-      crossed: this.br && !this.gar && !this.pool && !this.cy && this.brCrossed ? 1 : undefined,      // someone has crossed the pit hall
+      crossed: this.br && !this.gar && !this.pool && !this.cy && !this.gh && this.brCrossed ? 1 : undefined,      // someone has crossed the pit hall
       gar: this.gar && this.garSt ? this.garState() : undefined,      // Level 1's order so far: fuses, power, the shutter
       cy: this.cy && this.cySt ? this.cyState() : undefined,          // the Courtyard: the keys (where, who has one, how many in), the trapdoor
       arrive: this.cy && this.cyArrive ? 1 : undefined,               // (the Courtyard has just started: everyone's screen plays the lift coming up)
@@ -1017,7 +1024,7 @@ export class Server {
     if (cfg.kind === 'br') {
       this.settings.mode = 'br';
       this.settings.level = brLevel(cfg.level);
-      if ((cfg.stage === 3 || cfg.stage === 4) && cfg.l3) this.startCourtyard(false, false, cfg.stage === 4 && cfg.cyGal ? 'galleries' : 'photo'); else if (cfg.stage === 2 && cfg.l2 !== false) this.startPool(); else if (cfg.stage === 1) this.startGarage(); else this.startBackrooms();
+      if (cfg.stage === 5 && cfg.l5) this.startGreenHills(); else if ((cfg.stage === 3 || cfg.stage === 4) && cfg.l3) this.startCourtyard(false, false, cfg.stage === 4 && cfg.cyGal ? 'galleries' : 'photo'); else if (cfg.stage === 2 && cfg.l2 !== false) this.startPool(); else if (cfg.stage === 1) this.startGarage(); else this.startBackrooms();
       return;
     }
     if (cfg.kind === 'dm') {
@@ -1156,7 +1163,7 @@ export class Server {
     this.br = true;
     this.dm = false;
     this.brDone = false;
-    this.pool = false; this.gar = false; this.cy = false;
+    this.pool = false; this.gar = false; this.cy = false; this.gh = false;
     this.settings.map = 'backrooms';
     this.run = []; this.levelAt = 0; this.levelEnd = null;      // (one run: each level's time, for "Run complete")
     // the maze's seed and the difficulty ("12345:hard"): a new maze every game
@@ -1206,7 +1213,7 @@ export class Server {
     if (!this.humans().length) return;
     for (const id of [...this.bots.keys()]) { this.bots.delete(id); this.players.delete(id); }
     const fresh = !this.br;
-    this.br = true; this.gar = true; this.pool = false; this.cy = false; this.dm = false; this.brDone = false;
+    this.br = true; this.gar = true; this.pool = false; this.cy = false; this.gh = false; this.dm = false; this.brDone = false;
     this.settings.map = 'garage';
     this.variant = brLevel(this.settings.level);
     this.world = new World(resolveMap('garage', this.variant));
@@ -1251,7 +1258,7 @@ export class Server {
     if (!this.humans().length) return;
     for (const id of [...this.bots.keys()]) { this.bots.delete(id); this.players.delete(id); }
     const fresh = !this.br;
-    this.br = true; this.gar = false; this.pool = true; this.cy = false; this.dm = false; this.brDone = false;
+    this.br = true; this.gar = false; this.pool = true; this.cy = false; this.gh = false; this.dm = false; this.brDone = false;
     this.settings.map = 'pool';
     this.variant = brLevel(this.settings.level);
     this.world = new World(resolveMap('pool', this.variant));
@@ -1282,7 +1289,7 @@ export class Server {
     if (!this.humans().length) return;
     for (const id of [...this.bots.keys()]) { this.bots.delete(id); this.players.delete(id); }
     const fresh = !this.br;
-    this.br = true; this.gar = false; this.pool = false; this.cy = true; this.dm = false; this.brDone = false;
+    this.br = true; this.gar = false; this.pool = false; this.cy = true; this.gh = false; this.dm = false; this.brDone = false;
     this.settings.map = 'courtyard';
     this.cyStyle = style || this.cyStyle || 'photo';
     this.variant = cyVariant(this.cyStyle, this.settings.level);
@@ -1377,6 +1384,66 @@ export class Server {
       this.broadcast({ t: 'escaped', id: p.id, name: p.name, time: p.escapeTime, trap: 1 });
       this.brCheck();
     }
+  }
+
+  // ---------- Green Hills (ghmap.js): after the Poolrooms, a huge open land of green hills under a noon sky ----------
+  // (built in stages: so far the place itself and the door out — the houses' closets, the day and the night and what
+  // comes down out of the sky at night come next)
+  // carry: straight on from the Poolrooms, as one run; again: everyone died and it starts over (the clock keeps going)
+  startGreenHills(carry = false, again = false) {
+    if (!this.humans().length) return;
+    for (const id of [...this.bots.keys()]) { this.bots.delete(id); this.players.delete(id); }
+    const fresh = !this.br;
+    this.br = true; this.gar = false; this.pool = false; this.cy = false; this.gh = true; this.dm = false; this.brDone = false;
+    this.poolHost = null;
+    this.settings.map = 'greenhills';
+    this.variant = brLevel(this.settings.level);
+    this.world = new World(resolveMap('greenhills', this.variant));
+    this.round = (this.round || 0) + 1;
+    if (!carry && !again) this.timer = 0;
+    if (!again) this.levelStart(carry, 2);
+    this.bomb = this.freshBomb();
+    this.drops.clear();
+    for (const p of this.humans()) { if (fresh) p.lobbyTeam = p.team; this.brPrepare(p); this.brGone = null; p.kills = 0; p.deaths = 0; p.ghLast = null; }
+    this.world.doors.forEach((d, i) => this.world.setDoor(i, d.open));
+    this.doorAt = this.world.doors.map(() => 0);
+    this.corners = null; this.cornerUsed = true;
+    this.notes = []; this.noteSeq = 0;
+    this.keySpot = null; this.switchSpots = []; this.brKey = { holder: null }; this.switchDown = {}; this.switchAt = []; this.boost = null;
+    this.ghSt = { exit: this.world.doors.findIndex(d => d.role === 'exit'), openAt: 0, shutAt: 0 };
+    this.phase = 'br';
+    this.broadcast(this.startMsg());
+    this.broadcastRoster();
+    this.humans().forEach((p, i) => this.brSpawn(p, i));
+  }
+
+  // the door on the farthest hilltop: open it (E) and step through it from the front, and you are out (each on your own);
+  // it shuts behind you, and by itself when nobody has been near it for a while
+  ghTick() {
+    const st = this.ghSt, ex = this.world.exit, now = performance.now();
+    if (!st || !ex) return;
+    const d = this.world.doors[st.exit];
+    for (const p of this.humans()) {
+      // (where they were last time: going through means their path crossed the doorway itself, front to back)
+      const last = p.ghLast;
+      p.ghLast = p.alive && !p.escaped ? { x: p.x, z: p.z } : null;
+      if (!p.alive || p.escaped || !last || Math.abs(p.y - ex.y) > 1.2) continue;
+      const front = (p.x - ex.x) * ex.nx + (p.z - ex.z) * ex.nz, f0 = (last.x - ex.x) * ex.nx + (last.z - ex.z) * ex.nz;
+      if (!(f0 > 0 && front <= 0)) continue;
+      const k = f0 / (f0 - front), sx = last.x + (p.x - last.x) * k, sz = last.z + (p.z - last.z) * k;
+      const side = Math.abs((sx - ex.x) * -ex.nz + (sz - ex.z) * ex.nx);
+      if (d && d.open && side < 0.55 && f0 < 2.5) {
+        p.escaped = true; p.alive = false; p.escapeTime = Math.round(this.timer);
+        this.broadcast({ t: 'escaped', id: p.id, name: p.name, time: p.escapeTime, door: 1 });
+        st.shutAt = now + 900;
+        this.brCheck();
+      }
+    }
+    if (d && d.open) {
+      const near = this.humans().some(p => p.alive && !p.escaped && Math.hypot(p.x - ex.x, p.z - ex.z) < 4);
+      if (near && !st.shutAt) st.openAt = now;
+      if ((st.shutAt && now > st.shutAt) || (!near && now - (st.openAt || now) > 6000)) { this.doorAt[st.exit] = 0; this.toggleDoor(st.exit, false, null); st.shutAt = 0; }
+    } else { st.openAt = now; st.shutAt = 0; }
   }
 
   // ---------- the Minigames (mgmap.js: the arena; mghost.js: the rules, the floaties, the bots) ----------
@@ -1680,7 +1747,7 @@ export class Server {
   brSpawn(p, i = Math.floor(Math.random() * this.world.spawns.atk.length)) {
     if (!this.players.has(p.id) || this.phase !== 'br') return;
     const s = this.world.spawns.atk[i % this.world.spawns.atk.length];
-    const y = this.gar ? this.world.def.gar.start.y : this.pool ? POOL.G : 0;
+    const y = this.gar ? this.world.def.gar.start.y : this.pool ? POOL.G : this.gh ? s.y : 0;
     Object.assign(p, { x: s.x, y, z: s.z, yaw: s.yaw, pitch: 0, hp: 100, alive: true, escaped: false, moved: 0, spawnedAt: performance.now() / 1000 });
     this.send(p.id, { t: 'spawn', x: r2(s.x), y, z: r2(s.z), yaw: r2(s.yaw), rd: this.round });
   }
@@ -1689,6 +1756,7 @@ export class Server {
     if (this.gar) return this.garTick();
     if (this.pool) return this.poolTick();
     if (this.cy) return this.cyTick();
+    if (this.gh) return this.ghTick();
     const door = this.world.exit, now = performance.now();
     this.boostTick(now);
     // where everyone has been in the last second or so (for the corner snatch)
@@ -2009,7 +2077,7 @@ export class Server {
       this.later(9.5, () => { if (this.phase === 'br' && this.gar && this.humans().length) { if (cy) this.startCourtyard(true, false, 'photo'); else this.startPool(true); } });
       return;
     }
-    if (out && !this.gar && !this.pool && !this.cy && (this.botCfg ? this.botCfg.l1 : this.settings.l1)) {
+    if (out && !this.gar && !this.pool && !this.cy && !this.gh && (this.botCfg ? this.botCfg.l1 : this.settings.l1)) {
       this.later(7, () => { if (this.phase === 'br' && !this.gar && this.humans().length) this.startGarage(true); });
       return;
     }
@@ -2021,7 +2089,7 @@ export class Server {
         this.broadcast({ t: 'toast', text: 'Starting this level again in 5 seconds…' });
         this.later(5, () => {
           if (this.phase !== 'over' || !this.br || !this.humans().length) return;
-          if (this.pool) this.startPool(); else if (this.gar) this.startGarage(); else if (this.cy) this.startCourtyard(); else this.startBackrooms();
+          if (this.pool) this.startPool(); else if (this.gar) this.startGarage(); else if (this.cy) this.startCourtyard(); else if (this.gh) this.startGreenHills(); else this.startBackrooms();
         });
       }
     });
@@ -2030,7 +2098,7 @@ export class Server {
   brEnd() {
     this.bots.delete('monster'); this.players.delete('monster');
     for (const p of this.humans()) { p.team = p.lobbyTeam === 'def' ? 'def' : 'atk'; p.escaped = false; p.w = STARTER_PISTOL[p.team]; }
-    this.br = false; this.gar = false; this.pool = false; this.cy = false; this.poolHost = null;
+    this.br = false; this.gar = false; this.pool = false; this.cy = false; this.gh = false; this.poolHost = null; this.ghSt = null;
   }
 
   dmOver(reason) {
@@ -2052,6 +2120,7 @@ export class Server {
       const n = this.humans().length, B = RULES.br;
       if (n < B.minPlayers || n > B.maxPlayers) { this.send(this.ownerId, { t: 'toast', text: n < B.minPlayers ? 'The Backrooms needs at least 2 players online. Alone, play it from Practice.' : `The Backrooms takes ${B.maxPlayers} players at most.` }); return; }
       if (this.settings.stage === 2 && this.settings.l2) return this.startPool();
+      if (this.settings.stage === 5 && this.settings.l5) return this.startGreenHills();
       if ((this.settings.stage === 3 || this.settings.stage === 4) && this.settings.l3) return this.startCourtyard(false, false, this.settings.stage === 4 && this.settings.cyGal ? 'galleries' : 'photo');
       return this.settings.stage === 1 && this.settings.l1 ? this.startGarage() : this.startBackrooms();
     }
@@ -2269,7 +2338,7 @@ export class Server {
     const standings = this.mg && this.mgHost ? this.mgHost.standings().map(e => ({ id: e.id, name: e.name, pts: e.pts, bot: e.bot })) : undefined;
     const vb = this.mg && this.mgHost && this.mgHost.cfg.vb ? this.mgHost.summary : undefined;      // (the Volleyball mode: the sets, the teams)
     // (the Backrooms: each level of this run and its time, for "Run complete")
-    const run = this.br ? [...(this.run || []), { level: this.cy ? 3 : this.pool ? 2 : this.gar ? 1 : 0, time: Math.round((this.levelEnd ?? this.timer) - (this.levelAt || 0)) }] : undefined;
+    const run = this.br ? [...(this.run || []), { level: this.gh ? 4 : this.cy ? 3 : this.pool ? 2 : this.gar ? 1 : 0, time: Math.round((this.levelEnd ?? this.timer) - (this.levelAt || 0)) }] : undefined;
     this.broadcast({ t: 'over', winner, reason, score: this.score, stats, standings, vb, map: this.settings.map, mode: this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', time: this.br ? Math.round(this.timer) : undefined, run, runTotal: this.br ? Math.round(this.levelEnd ?? this.timer) : undefined });      // (runTotal: the run's clock when the last one got out, rides between levels included)
   }
 
