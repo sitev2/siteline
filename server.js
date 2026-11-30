@@ -375,7 +375,13 @@ export class Server {
         if (typeof msg.l1 === 'boolean') { this.settings.l1 = msg.l1; if (!msg.l1) this.settings.stage = 0; }
         // the Poolrooms (Level 2): only if the host's game says they have escaped Level 1 (the host checks it)
         if (typeof msg.l2 === 'boolean') { this.settings.l2 = msg.l2 && !!this.settings.l1; if (!this.settings.l2 && this.settings.stage === 2) this.settings.stage = 0; }
-        if (msg.stage === 0 || (msg.stage === 1 && this.settings.l1) || (msg.stage === 2 && this.settings.l2)) this.settings.stage = msg.stage;
+        // the Courtyard: whether it exists for this host (cyOk: then the garage's lift carries the run on into it, not into
+        // the Poolrooms) and whether the host may start in it (l3: they have escaped Level 1). Test account only, for now.
+        if (typeof msg.cyOk === 'boolean') this.settings.cyOk = msg.cyOk && !!this.settings.l1;
+        if (typeof msg.l3 === 'boolean') this.settings.l3 = msg.l3 && !!this.settings.cyOk;
+        if (!this.settings.l1) { this.settings.cyOk = false; this.settings.l3 = false; }
+        if (!this.settings.l3 && (this.settings.stage === 3 || this.settings.stage === 4)) this.settings.stage = 0;
+        if (msg.stage === 0 || (msg.stage === 1 && this.settings.l1) || (msg.stage === 2 && this.settings.l2) || ((msg.stage === 3 || msg.stage === 4) && this.settings.l3)) this.settings.stage = msg.stage;
         if (MAPS[msg.map]) this.settings.map = msg.map;
         this.broadcastRoster();
         return;
@@ -1992,8 +1998,11 @@ export class Server {
     if (out) this.levelEnd = this.timer;          // (when the last one got out: this level's time in the run)
     // Level 1 escaped (with Level 1 allowed here): the run carries straight on into the Poolrooms, everyone alive
     // again, once the lift's ending has played
+    // (where the Courtyard exists for this host — its test account, for now — the run goes on into the Courtyard instead;
+    // the Poolrooms are then only their own choice)
     if (out && this.gar && (this.botCfg ? this.botCfg.l1 : this.settings.l1)) {
-      this.later(9.5, () => { if (this.phase === 'br' && this.gar && this.humans().length) this.startPool(true); });
+      const cy = this.botCfg ? !!this.botCfg.cyOk : !!this.settings.cyOk;
+      this.later(9.5, () => { if (this.phase === 'br' && this.gar && this.humans().length) { if (cy) this.startCourtyard(true, false, 'photo'); else this.startPool(true); } });
       return;
     }
     if (out && !this.gar && !this.pool && !this.cy && (this.botCfg ? this.botCfg.l1 : this.settings.l1)) {
@@ -2039,6 +2048,7 @@ export class Server {
       const n = this.humans().length, B = RULES.br;
       if (n < B.minPlayers || n > B.maxPlayers) { this.send(this.ownerId, { t: 'toast', text: n < B.minPlayers ? 'The Backrooms needs at least 2 players online. Alone, play it from Practice.' : `The Backrooms takes ${B.maxPlayers} players at most.` }); return; }
       if (this.settings.stage === 2 && this.settings.l2) return this.startPool();
+      if ((this.settings.stage === 3 || this.settings.stage === 4) && this.settings.l3) return this.startCourtyard(false, false, this.settings.stage === 4 ? 'galleries' : 'photo');
       return this.settings.stage === 1 && this.settings.l1 ? this.startGarage() : this.startBackrooms();
     }
     if (this.settings.mode === 'dm' && !this.practice) return this.startDeathmatch();

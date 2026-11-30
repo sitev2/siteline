@@ -104,6 +104,8 @@ export class FigureBrain {
 
   update(dt, now) {
     this.now = now;
+    // the trapdoor swung open under it: it steps off the edge, to the nearest side
+    if (this.overTrap(this.p.x, this.p.y, this.p.z)) this.offTrap();
     this.step(dt, now);
     // what the players' screens animate (figmodel.js): idle, look, walk, search, run, notice (its head snaps onto
     // someone), force (a shut door), window (bent down at a window, looking out), catch
@@ -449,6 +451,13 @@ export class FigureBrain {
     return d > 0.01 ? [dx / d, dz / d] : null;
   }
 
+  offTrap() {
+    const p = this.p, T = this.plan.trap, r = PLAYER_RADIUS + 0.05;
+    const opts = [[T.x0 - r, p.z], [T.x1 + r, p.z], [p.x, T.z0 - r], [p.x, T.z1 + r]];
+    let best = null, bd = Infinity;
+    for (const [x, z] of opts) { const d = Math.hypot(x - p.x, z - p.z); if (d < bd && !this.world.blocked(x, z, PLAYER_RADIUS, 0)) { bd = d; best = [x, z]; } }
+    if (best) { p.x = best[0]; p.z = best[1]; p.y = 0; this.vel.x = this.vel.z = this.vel.y = 0; this.path = null; }
+  }
   // the open trapdoor's hole (with a little room round it)
   overTrap(x, y, z, pad = PLAYER_RADIUS) { return !!(this.s.cySt && this.s.cySt.open) && y < 0.5 && onTrap(this.plan, x, z, pad); }
   // a straight walk on the level from a to b? (standable all along, at this height, no shut door, not over the open trapdoor)

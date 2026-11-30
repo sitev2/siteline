@@ -51,7 +51,7 @@ The only folder is `server/` (the optional home game server).
   Only its owner sees a 10 s reminder ("[[spoon]] Press 3 for the spoon") the first time it turns up in a game. `reverseMap` ignores
   saved key settings for actions that no longer exist (an old one on key 3 used to block the spoon).
 - `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
-  `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`)
+  `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`, `check_cy_run.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
@@ -444,7 +444,8 @@ The only folder is `server/` (the optional home game server).
     the lift), then set `LEVEL1_OPEN = true` when the owner wants it public.
 - **Backrooms Level 2: The Poolrooms (all three stages done).** The end of the Backrooms run for now (no Level 3). Who can reach it:
   wherever Level 1 can be played (`level1Allowed()`: `LEVEL1_OPEN` or the tester account) — so today only `test123`, and everyone the day
-  `LEVEL1_OPEN` is set to true. Two ways in: (1) escaping Level 1 carries straight on into it as ONE run (`Server.brCheck` → `startPool(true)`
+  `LEVEL1_OPEN` is set to true. Two ways in: (1) escaping Level 1 carries straight on into it as ONE run where the Courtyard doesn't
+  exist for the host (`settings.cyOk` / `cfg.cyOk`: then the run goes on into the Courtyard instead) (`Server.brCheck` → `startPool(true)`
   9.5 s after the last one takes the lift: same players and room, the clock keeps going, everyone alive again); (2) its own choice
   "Level 2: The Poolrooms" in the Level chooser (Practice `#p-stage`, lobby `#lobby-stage`), locked ("escape Level 1 first") until the
   chooser has escaped Level 1 (`level2Unlocked()`; the tester account can always pick it). The host checks it: the host's game sends
@@ -541,14 +542,28 @@ The only folder is `server/` (the optional home game server).
     It also checks every slide tube runs inside solid wall, and plays the whole order on the real host code with pretend players (1 and 2,
     every difficulty): plates and bridges (solo hold, never onto a swimmer), wrong valves don't unlock, undo, the drain, the hatch, falls
     (deadly onto floor, safe into water), floaties, slides, everyone dead = start again.
-- **The Courtyard (being built in stages; v3.3 = stage 1: the place and its look; v3.4 = stage 2: the arrival, the keys, the trapdoor;
-  v3.5 = stage 3: the figure, and fewer rooms).** A Backrooms level after Level 1
-  (the garage): run order Level 0 → Level 1 → the Courtyard (the Poolrooms stay their own choice). **Test account only**:
-  `COURTYARD_OPEN = false` / `COURTYARD_TESTERS` (`test123`) / `courtyardAllowed()` / `courtyardOpen()` (allowed + Level 1 escaped) in
-  `main.js`. So far it is only a Practice choice ("The Courtyard" = stage 3, "The Courtyard (galleries)" = stage 4, hidden options in
-  `#p-stage`, `cfg.l3`); `Server.startCourtyard(carry, again, style)` (`this.cy`, `this.cyStyle`); no lobby choice or garage
-  handover yet (stage 4: the owner's brief). `this.cy` (server and `game.js`) must be excluded wherever code means "Level 0"
-  (`!this.gar && !this.pool && !this.cy`).
+- **The Courtyard (built in four stages from the owner's brief; v3.3 = stage 1: the place and its look; v3.4 = stage 2: the arrival,
+  the keys, the trapdoor; v3.5 = stage 3: the figure, and fewer rooms; v3.6 = stage 4: the lobby choice and the run).** A Backrooms
+  level after Level 1 (the garage): run order Level 0 → Level 1 → the Courtyard (the Poolrooms stay their own choice). **Test
+  account only**: `COURTYARD_OPEN = false` / `COURTYARD_TESTERS` (`test123`) / `courtyardAllowed()` / `courtyardOpen()` (allowed +
+  Level 1 escaped) in `main.js`; set `COURTYARD_OPEN = true` to open it to everyone (still unlocked by escaping Level 1).
+  Where to choose it: the Level choosers, Practice `#p-stage` and lobby `#lobby-stage`: "The Courtyard" = stage 3 (the photo layout),
+  "The Courtyard (galleries)" = stage 4; hidden unless allowed (lobby: unless the room's `settings.cyOk`), "locked (escape Level 1
+  first)" until `courtyardOpen()`. The room's settings (only the host's game sends them; friends in a tester's room play along):
+  `cyOk` = the Courtyard exists for this host, `l3` = the host may start in it (needs cyOk; cyOk needs l1; dropping l1 drops both;
+  the server takes stage 3 / 4 only with l3 and starts it from `startMatch`). Practice: `cfg.cyOk` / `cfg.l3`. THE RUN: where cyOk
+  is set, the garage's lift carries the run on into the Courtyard (`Server.brCheck` → `startCourtyard(true, false, 'photo')` 9.5 s
+  after the last one takes the lift: same players and room, the clock keeps going, everyone alive again with 3 lives, the arrival
+  plays); without it, into the Poolrooms as before. Escaping the Courtyard ends the run ("Run complete" with each level's time,
+  `showBrOver`); `Game.onEscape(3)` → a "✓ escaped" tick after its name (localStorage `siteline-cy-escaped`, this device only: the
+  account's `br_level` is untouched). `Server.startCourtyard(carry, again, style)` (`this.cy`, `this.cyStyle`). Online 2–6 players
+  (`RULES.br`, `roomMax()` 6), Practice alone; 3 lives, leaving costs one (back in the lift, no arrival); stats never reported.
+  `node check_cy_run.mjs` (~5 s, seeded): the room's settings, 2–6 online and both layouts from the lobby, the garage lift → the
+  Courtyard (and → the Poolrooms without cyOk), one whole run alone (Level 0 → garage → Courtyard → "Run complete", levels 0, 1, 3),
+  leaving and coming back, and 18 whole games with the figure loose (1, 2, 4 players × every difficulty × both layouts; pretend
+  players who just fetch the keys win about 3 in 4) checking nobody is caught in the lift car or just after coming back, the figure
+  never stands on the open trapdoor, no key stays in a caught hand. `this.cy` (server and `game.js`) must be excluded wherever code
+  means "Level 0" (`!this.gar && !this.pool && !this.cy`).
   THE ORDER (owner's design; stage 2): task list "Find the keys (x of N)" (x = carried or in the trapdoor) / "Take the keys to the
   trapdoor" / "Open the trapdoor" / "Get out". N = `keysFor(players)` = 2 per player at the start (a late joiner doesn't change it).
   The host (`startCourtyard`: `this.cySt = { keys, total, n, open }`, `pickKeys`) hides them in different rooms, the floors in turn in a
@@ -623,7 +638,7 @@ The only folder is `server/` (the optional home game server).
   (40 m) (`hearNoise`). THE LIFT CAR IS SAFE: it never goes in (route cost ∞) and can't see, hear or catch anyone inside; someone
   just back up (`p.spawnedAt`, set in `brSpawn`) is left alone `FIG.safe` s after stepping out, and after a catch it walks `FIG.leave`
   m away (state 'leave') — without that it camped the lift doors and caught people as they came back. It never goes onto the open
-  trapdoor (`overTrap`), and only grabs with a clear line at chest AND knee height (never through a window, over the sill).
+  trapdoor (`overTrap`; if it swings open under it, it steps off the nearest edge: `offTrap`), and only grabs with a clear line at chest AND knee height (never through a window, over the sill).
   Its mode travels in its weapon field `m:<idle|look|walk|search|run|notice|open|force|window|catch>:1`, its head angle in `pitch`.
   The catch: `Server.monsterKill` (cy branch) → `brain.startCatch` + kill weapon 'figure' with `{ rip: 1, yaw }` (a life lost as
   usual; `brCaught` = 6 s before the results if it was the last one). On every screen (`game.js` `ripStart` / `ripStep`, timings `RIP`):
@@ -843,7 +858,8 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 `server/docker-run.sh` (clones the repo, checks GitHub every 30 min, restarts for an update only when "Players online: 0") + a
 `tailscale/tailscale` container (userspace, Funnel via TS_SERVE_CONFIG → http://game:8787). The same server can run on Render (build `cd server && npm install`, start `node server/server.mjs`; free plan sleeps,
 the menu's Wake server row handles that). Say so whenever a change touches
-`server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`.
+`server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
+`brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
