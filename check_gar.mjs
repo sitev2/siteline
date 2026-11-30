@@ -90,6 +90,15 @@ for (const level of ['easy', 'normal', 'hard']) {
   for (let k = 0; k < q.length; k++) { const e = nav2.edges[q[k]]; for (let j = 0; j < e.length; j += 2) if (!sn[e[j]]) { sn[e[j]] = 1; q.push(e[j]); } }
   const li = nav2.nearest(3, GAR.FL, 3);
   if (li >= 0 && sn[li]) fail('the lift can be reached with the shutter down');
+  // a door on the other floor in the same cells (a store room's door is right under the shutter) must not take the
+  // shutter's solid part with it when it opens or shuts — nor the shutter going up take that door's
+  const shCells = new Set(w.doors[sh].cells), solidAt = (i) => w.doors[i].cells.every(c => w.spans[c].some(s => s.m === '_door' && Math.abs(s.y0 - (w.doors[i].y || 0)) < 0.01));
+  w.doors.forEach((d, i) => {
+    if (i === sh || !d.cells.some(c => shCells.has(c))) return;
+    for (const open of [false, true, false]) { w.setDoor(i, open); if (!solidAt(sh)) fail(`door ${i} (${open ? 'opened' : 'shut'}) leaves a hole in the shut shutter`); }
+    w.setDoor(sh, true); if (!solidAt(i)) fail(`the shutter going up leaves a hole in door ${i}`);
+    w.setDoor(sh, false); w.setDoor(i, true);
+  });
   // the monster's routes: a path from its start to the players' start and to both ends of the map on both floors
   const m = node(plan.monster);
   for (const [x, y, z] of [[plan.start.x, GAR.FL, plan.start.z], [60, 0, 5], [5, GAR.FL, 45], [30, GAR.FL, 9]]) {
