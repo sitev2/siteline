@@ -878,3 +878,13 @@ body.touch #fpv-touch { display: block; }
 
 /* the Courtyard's arrival (the lift comes up into the courtyard): no HUD for a few seconds, only the skip hint */
 body.cy-arrive #touch, body.cy-arrive #br-tasks, body.cy-arrive #crosshair, body.cy-arrive #br-mates, body.cy-arrive #br-carry, body.cy-arrive #center { visibility: hidden; }
+
+/* Green Hills: hidden in a closet — black, a thin gap by the door's edge you see out through, a hint of light between the slats */
+#gh-closet { position: fixed; inset: 0; z-index: 4; pointer-events: none;
+  background: linear-gradient(90deg, #000 0, #000 56.4%, rgba(0,0,0,.55) 57.1%, rgba(0,0,0,0) 57.7%, rgba(0,0,0,0) 58.5%, rgba(0,0,0,.55) 59.1%, #000 59.8%, #000 100%); }
+#gh-closet::after { content: ''; position: absolute; inset: 0;
+  background: repeating-linear-gradient(180deg, rgba(0,0,0,0) 0 13px, rgba(255,246,222,.035) 13px 15px); }
+#gh-closet.hidden { display: none; }
+/* (and the lock button on phones: lock / unlock the front door you are at, from inside) */
+#btn-lock { width: 60px; height: 60px; right: calc(196px + var(--sar)); bottom: calc(220px + var(--sab)); background: rgba(255,255,255,.16); font-size: 1.5rem; }
+#touch #btn-lock.hidden, body.layout-edit #touch #btn-lock { display: none !important; }

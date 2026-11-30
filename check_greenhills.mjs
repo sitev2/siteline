@@ -9,7 +9,13 @@
 //   the way out: shut it blocks; open, walking through it from the front gets you out (not from behind, not with it
 //   shut, not round its side); it shuts behind you;
 //   the room's settings (only the host; ghOk = Green Hills exists for this host — the test account, for now; l5 = the
-//   host may start in it; dropping l1 drops them), online 2–6 players, Practice alone; the run's time ("Run complete").
+//   host may start in it; dropping l1 drops them), online 2–6 players, Practice alone; the run's time ("Run complete");
+//   closets (stage 2): E at a free closet hides you in it (in reach, on its floor), one player a closet, nobody walks
+//   or opens their way in, you stay inside whatever your game says, no flashlight in there, out again in front of it;
+//   leaving, dying or going back to the start frees the closet; a late joiner is told who is where;
+//   locks (stage 2): a shut front door can be locked from inside only; locked, nobody outside can open or unlock it;
+//   from inside it unlocks (and opening it from inside unlocks it); hiding in its closets counts as inside; a locked
+//   house nobody is in unlocks itself after 3 s.
 //   node check_greenhills.mjs            (add `map` to print a picture of the land: map.png-like ASCII, 20 m a letter)
 let simNow = 0;
 globalThis.performance = { now: () => simNow };
@@ -260,6 +266,116 @@ const tick = (S, secs) => { for (let i = 0; i < Math.round(secs * 20); i++) { si
   const { S: S3 } = server(true);
   S3.addPlayer('a', 'Ann'); S3.startBotGame({ kind: 'br', level: 'normal', stage: 5, l1: true, ghOk: true, l5: false });
   ok(!S3.gh, 'Practice started Green Hills without l5');
+}
+
+// ---------- closets and locks (stage 2) ----------
+{
+  const msgs = [], snaps = [];
+  const S = new Server({ send: (id, m) => { if (m.t === 'snap') { if (id === 'b') snaps.push(m); } else if (m.t !== 'ping') msgs.push({ ...m, to: id }); }, practice: false, ownerId: 'a', localId: null });
+  S.addPlayer('a', 'Ann'); S.addPlayer('b', 'Ben'); S.addPlayer('c', 'Cal');
+  S.receive('a', { t: 'settings', mode: 'br', l1: true, ghOk: true, l5: true, stage: 5 });
+  S.receive('a', { t: 'startMatch' });
+  tick(S, 0.5);
+  ok(S.gh, 'Green Hills did not start for the closet checks');
+  const W = S.world, plan = W.def.gh, h = plan.houses[0], F = GH.storey;
+  const di = W.doors.findIndex(d => d.role === 'front' && d.house === h.id);
+  const c0 = W.doors.findIndex(d => d.role === 'closet' && d.house === h.id && d.floor === 0);
+  const c1 = W.doors.findIndex(d => d.role === 'closet' && d.house === h.id && d.floor === 1);
+  const [A, B, C] = ['a', 'b', 'c'].map(id => S.players.get(id));
+  const put = (p, u, w, fl = 0) => { p.x = hx(h, u, w); p.z = hz(h, u, w); p.y = h.b + fl * F; };
+  const since = () => msgs.length;
+  // hiding
+  put(A, 5, 1.5);
+  S.receive('a', { t: 'hide', i: c0 }); tick(S, 0.1);
+  ok(A.hide == null, 'hid in the closet from across the hall (out of reach)');
+  put(A, 6, 5.3);
+  S.receive('a', { t: 'hide', i: c1 }); tick(S, 0.1);
+  ok(A.hide == null, 'hid in the upstairs closet from downstairs');
+  A.light = true;
+  S.receive('a', { t: 'hide', i: c0 }); tick(S, 0.1);
+  ok(A.hide === c0 && msgs.some(m => m.t === 'hide' && m.id === 'a' && m.i === c0), 'could not hide in the closet downstairs');
+  ok(!A.light, 'the flashlight stayed on in the closet');
+  const cd = W.doors[c0];
+  ok(Math.hypot(A.x - cd.inside.x, A.z - cd.inside.z) < 0.01, 'not put inside the closet');
+  ok(!cd.open && W.blocked(hx(h, 6, 6.25), hz(h, 6, 6.25), 0.36, h.b), 'the closet door should stay shut (nobody walks in)');
+  S.receive('a', { t: 'light', on: true }); tick(S, 0.1);
+  ok(!A.light, 'turned the flashlight on inside a closet');
+  S.receive('a', { t: 'st', rd: S.round, x: A.x + 3, y: A.y, z: A.z + 3, yaw: 1, pitch: 0 }); tick(S, 0.1);
+  ok(Math.hypot(A.x - cd.inside.x, A.z - cd.inside.z) < 0.01, "a hidden player's own position moved them out of the closet");
+  ok(snaps.length && snaps.at(-1).p.some(e => e[0] === 'a' && (e[15] & 128)), 'the snapshot does not say who is hidden');
+  // one a closet
+  put(B, 6, 5.3);
+  let n = since();
+  S.receive('b', { t: 'hide', i: c0 }); tick(S, 0.1);
+  ok(B.hide == null && msgs.slice(n).some(m => m.t === 'toast' && m.to === 'b' && /already hiding/.test(m.text)), 'a second player got into an occupied closet');
+  n = since();
+  S.receive('b', { t: 'door', i: c0 }); tick(S, 0.6);
+  ok(!W.doors[c0].open && !msgs.slice(n).some(m => m.t === 'door' && m.i === c0), 'a closet door was opened from outside');
+  put(B, 6, 5.3, 1);
+  S.receive('b', { t: 'hide', i: c1 }); tick(S, 0.1);
+  ok(B.hide === c1, 'could not hide in the other closet (upstairs)');
+  // a late joiner is told who is hiding where
+  S.addPlayer('d', 'Dee');
+  const st = msgs.filter(m => m.t === 'start' && m.to === 'd').pop();
+  ok(st && st.gh && st.gh.hide.some(([i, id]) => i === c0 && id === 'a') && st.gh.hide.some(([i, id]) => i === c1 && id === 'b'), "a late joiner isn't told who is hiding where");
+  // out again: in front of it, the closet free
+  S.receive('a', { t: 'unhide' }); tick(S, 0.1);
+  ok(A.hide == null && !S.ghSt.hide.has(c0) && Math.hypot(A.x - hx(h, 6, 5.25), A.z - hz(h, 6, 5.25)) < 0.01 && Math.abs(A.y - h.b) < 0.01, 'coming out of the closet went wrong');
+  ok(!W.blocked(A.x, A.z, 0.36, A.y), 'came out of the closet into a wall');
+  // leaving the game frees it; dying frees it
+  S.removePlayer('b'); tick(S, 0.1);
+  ok(!S.ghSt.hide.has(c1) && msgs.some(m => m.t === 'unhide' && m.id === 'b' && m.gone), 'leaving the game did not free the closet');
+  S.receive('a', { t: 'hide', i: c0 }); tick(S, 0.1);
+  S.kill(A, null, 'test', false); tick(S, 0.1);
+  ok(!S.ghSt.hide.has(c0) && A.hide == null, 'dying did not free the closet');
+  tick(S, 8);       // (back at the start, alive again)
+  ok(A.alive && A.hide == null, 'not back after being caught');
+
+  // locks
+  const fd = W.doors[di];
+  put(A, 5, 1.2); put(C, 5, -1.6); C.y = h.b - GH.plinth;
+  S.receive('a', { t: 'lock', i: di }); tick(S, 0.1);
+  ok(fd.locked, 'could not lock the (shut) front door from inside');
+  S.receive('a', { t: 'lock', i: di }); tick(S, 0.1);
+  ok(!fd.locked, 'could not unlock it again');
+  S.receive('a', { t: 'door', i: di }); tick(S, 0.6);
+  ok(fd.open, 'the front door would not open from inside');
+  S.receive('a', { t: 'lock', i: di }); tick(S, 0.1);
+  ok(!fd.locked, 'locked the front door while it stood open');
+  S.receive('a', { t: 'door', i: di }); tick(S, 0.6);
+  ok(!fd.open, 'the front door would not shut');
+  S.receive('c', { t: 'lock', i: di }); tick(S, 0.1);
+  ok(!fd.locked, 'locked the front door from outside');
+  n = since();
+  S.receive('a', { t: 'lock', i: di }); tick(S, 0.1);
+  ok(fd.locked && msgs.slice(n).some(m => m.t === 'lock' && m.i === di && m.on === 1), 'could not lock the shut front door from inside');
+  n = since();
+  S.receive('c', { t: 'door', i: di }); tick(S, 0.6);
+  ok(!fd.open && fd.locked && msgs.slice(n).some(m => m.t === 'toast' && m.to === 'c' && /Locked from inside/.test(m.text)), 'someone outside opened a locked door');
+  S.receive('c', { t: 'lock', i: di }); tick(S, 0.1);
+  ok(fd.locked, 'someone outside unlocked the door');
+  ok(W.blocked(fd.cx, fd.cz, 0.36, fd.y), 'a locked door should block its doorway');
+  S.receive('a', { t: 'lock', i: di }); tick(S, 0.1);
+  ok(!fd.locked, 'could not unlock the door from inside');
+  S.receive('a', { t: 'lock', i: di }); tick(S, 0.6);
+  S.receive('a', { t: 'door', i: di }); tick(S, 0.6);
+  ok(fd.open && !fd.locked, 'opening the locked door from inside should unlock it');
+  S.receive('a', { t: 'door', i: di }); tick(S, 0.6);
+  S.receive('a', { t: 'lock', i: di }); tick(S, 0.1);
+  // hiding inside counts as being inside
+  put(A, 6, 5.3);
+  S.receive('a', { t: 'hide', i: c0 }); tick(S, 5);
+  ok(fd.locked, 'the lock came off while someone hid inside the house');
+  const st2 = (() => { S.addPlayer('e', 'Eve'); return msgs.filter(m => m.t === 'start' && m.to === 'e').pop(); })();
+  ok(st2 && st2.gh && st2.gh.locks.includes(di), "a late joiner isn't told which doors are locked");
+  // nobody inside any more: it unlocks itself after 3 s
+  S.receive('a', { t: 'unhide' }); tick(S, 0.1);
+  S.removePlayer('a');
+  tick(S, 2.5);
+  ok(fd.locked, 'the lock came off too soon after the house emptied');
+  tick(S, 1);
+  ok(!fd.locked, 'a locked house with nobody in it did not unlock itself');
+  console.log('closets and locks: hiding, one a closet, coming out, freed by leaving / dying; locks from inside only');
 }
 
 console.log(`${checks} checks, ${bad ? bad + ' FAILED' : 'all passed'} (${((Date.now() - T0) / 1000).toFixed(1)} s)`);

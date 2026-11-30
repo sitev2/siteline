@@ -595,6 +595,8 @@ const DOOR = {
     for (let i = 0; i < 0.7 * sr; i++) { const t = i / sr, f = 210 + 90 * Math.sin(t * 5) + 40 * t; x[Math.floor(0.08 * sr) + i] += Math.sign(Math.sin(6.283 * f * t)) * Math.sin(Math.PI * t / 0.7) * 0.12; }
     biquad(x, 'bandpass', 900, 1.5, sr); normalize(x, 0.6);
   }),
+  // a deadbolt shot home (or drawn back): a short metal slide and a clack (Green Hills' front doors)
+  bolt: () => buf(0.4, (x, sr) => { noiseHit(x, sr, 0, 'bandpass', 2600, 2, 0.06, 0.5, 0.01); click(x, sr, 0.07, 3200, 6, 0.8); partials(x, sr, 0.07, [[1850, 0.25, 0.05], [3900, 0.12, 0.03]], 1); thump(x, sr, 0.07, 180, 120, 0.03, 0.4); normalize(x, 0.7); }),
   shut: () => buf(0.7, (x, sr) => { thump(x, sr, 0, 110, 60, 0.12, 1); noiseHit(x, sr, 0, 'lowpass', 700, 0.7, 0.05, 0.6); click(x, sr, 0.03, 2200, 5, 0.5); normalize(x, 0.8); }),
   // a heavy kick against a shut door: a deep boom, the frame shaking
   kick: () => buf(0.9, (x, sr) => {

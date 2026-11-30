@@ -11,6 +11,7 @@ import { FigureBrain } from './figure.js';
 import { garLevel, crankRule, FUSES } from './garmap.js';
 import { cyVariant, keysFor, pickKeys, setTrapOpen, onTrap, KEY_REACH, TRAP_REACH, TRAP_DELAY } from './cymap.js';
 import { POOL } from './poolmap.js';
+import { GH, hx, hz } from './ghmap.js';
 import { PoolHost } from './poolhost.js';
 import { MiniHost, MiniBot } from './mghost.js';
 import { MG_GAMES } from './mgmap.js';
@@ -239,6 +240,7 @@ export class Server {
     if (this.pool && this.poolHost) this.poolHost.drop(p);
     if (this.gar && this.garSt) this.garDrop(p);
     if (this.cy && this.cySt) this.cyDrop(p);
+    if (this.gh && this.ghSt) this.ghRelease(p);
     if (this.mg && this.mgHost) this.mgHost.leave(p);
     this.bots.delete(id);
     // a friend left a practice game: a bot takes their place again
@@ -303,7 +305,7 @@ export class Server {
       case 'refund': return this.onRefund(p, String(msg.item || ''));
       case 'drop': return this.onDrop(p, msg);
       case 'chat': return this.onChat(p, msg);
-      case 'light': p.light = !!msg.on; return;
+      case 'light': p.light = !!msg.on && p.hide == null; return;      // (no flashlight inside a closet)
       case 'xh': {
         // their crosshair style (a share code from crosshair.js), so spectators can see it
         const c = typeof msg.c === 'string' && /^SL-[A-Za-z0-9+/]{4,60}$/.test(msg.c) ? msg.c : null;
@@ -320,6 +322,7 @@ export class Server {
       case 'note': return this.onNote(p, msg);
       case 'door':
         if (this.phase === 'br' && p.alive && !p.escaped && Number.isInteger(msg.i)) {      // (deathmatch doors are automatic: autoDoors)
+          if (this.gh) { this.ghDoor(p, msg.i); return; }        // (Green Hills: closets, locks)
           const d = this.world.doors[msg.i];
           if (d && Math.hypot(d.cx - p.x, d.cz - p.z) < 2.4 && Math.abs((d.y || 0) - p.y) < 1.5) { if (d.lock === 'shutter') return; if (d.lock) this.teamDoor(msg.i, p); else this.toggleDoor(msg.i, !d.open, p); }
         }
@@ -333,6 +336,10 @@ export class Server {
         return;
       case 'boost':
         if (this.phase === 'br' && p.alive && !p.escaped) this.tryBoost(p);
+        return;
+      // Green Hills: hide in a closet / come out of it; lock or unlock a house's front door from inside
+      case 'hide': case 'unhide': case 'lock':
+        if (this.phase === 'br' && this.gh && this.ghSt && p.alive && !p.escaped) this.ghMsg(p, msg);
         return;
       // the Courtyard: take a key, put it in the trapdoor
       case 'keyTake': case 'keyIn':
@@ -558,6 +565,7 @@ export class Server {
   onState(p, m) {
     if (m.rd !== this.round || !p.alive) return;
     if (![m.x, m.y, m.z, m.yaw, m.pitch].every(Number.isFinite)) return;
+    if (p.hide != null) { p.yaw = m.yaw; p.pitch = m.pitch; p.moved = 0; return; }      // (hidden in a closet: you stay in it)
     p.moved += Math.hypot(m.x - p.x, m.z - p.z);
     p.x = m.x; p.y = m.y; p.z = m.z; p.yaw = m.yaw; p.pitch = m.pitch;
     p.use = !!m.u;
@@ -821,6 +829,7 @@ export class Server {
     if (this.pool && this.poolHost) this.poolHost.drop(tgt);
     if (this.gar && this.garSt) this.garDrop(tgt);
     if (this.cy && this.cySt) this.cyDrop(tgt);
+    if (this.gh && this.ghSt) this.ghRelease(tgt);
     tgt.deaths++;
     tgt.use = false;
     if (attacker && attacker !== tgt) {
@@ -909,7 +918,8 @@ export class Server {
       key: this.br && this.brKey ? (this.brKey.holder ? 1 : 0) : undefined,      // the red key isn't on its shelf
       crossed: this.br && !this.gar && !this.pool && !this.cy && !this.gh && this.brCrossed ? 1 : undefined,      // someone has crossed the pit hall
       gar: this.gar && this.garSt ? this.garState() : undefined,      // Level 1's order so far: fuses, power, the shutter
-      cy: this.cy && this.cySt ? this.cyState() : undefined,          // the Courtyard: the keys (where, who has one, how many in), the trapdoor
+      cy: this.cy && this.cySt ? this.cyState() : undefined,
+      gh: this.gh && this.ghSt ? this.ghState() : undefined,          // Green Hills: who is hiding in which closet, which front doors are locked          // the Courtyard: the keys (where, who has one, how many in), the trapdoor
       arrive: this.cy && this.cyArrive ? 1 : undefined,               // (the Courtyard has just started: everyone's screen plays the lift coming up)
       pool: this.pool && this.poolHost ? this.poolHost.state() : undefined,      // Level 2: bridges, valves, heat, the drain, the floaties
       mg: this.mg && this.mgHost ? this.mgHost.state() : undefined,            // the Minigames: the round, the floaties, scores, standings
@@ -1410,11 +1420,82 @@ export class Server {
     this.corners = null; this.cornerUsed = true;
     this.notes = []; this.noteSeq = 0;
     this.keySpot = null; this.switchSpots = []; this.brKey = { holder: null }; this.switchDown = {}; this.switchAt = []; this.boost = null;
-    this.ghSt = { exit: this.world.doors.findIndex(d => d.role === 'exit'), openAt: 0, shutAt: 0 };
+    this.ghSt = { exit: this.world.doors.findIndex(d => d.role === 'exit'), openAt: 0, shutAt: 0, hide: new Map(), empty: new Map() };
     this.phase = 'br';
     this.broadcast(this.startMsg());
     this.broadcastRoster();
     this.humans().forEach((p, i) => this.brSpawn(p, i));
+  }
+
+  // ---- Green Hills: closets and locks (owner's design) ----
+  // Every house has two closets (one downstairs, one upstairs). E at a free closet's door hides you in it: the host puts
+  // you inside with the door shut (nobody walks into a closet: its doorway stays shut in the world), and nothing else can
+  // open it while you are in there (nobody else; it — stage 3 — never). One player a closet. E again, and you step back out.
+  // A house's front door can be locked from inside (R / the lock button) once it is shut: everyone outside is kept out;
+  // only someone inside can unlock it (opening it from inside unlocks it too). A locked house nobody is in any more
+  // unlocks itself after 3 s (someone who locked it and left the game can't keep everyone out for good).
+  ghState() {
+    const st = this.ghSt;
+    return { hide: [...st.hide].map(([i, id]) => [i, id]), locks: this.world.doors.map((d, i) => (d.locked ? i : -1)).filter(i => i >= 0) };
+  }
+  ghHouse(id) { return this.world.def.gh.houses.find(h => h.id === id) || null; }
+  // is this player inside this house (on either floor, hidden in one of its closets included)?
+  ghInside(p, id) {
+    const h = this.ghHouse(id);
+    return !!h && p.x > h.x0 && p.x < h.x1 && p.z > h.z0 && p.z < h.z1 && p.y > h.b - 0.25 && p.y < h.b + GH.wallTop;
+  }
+  ghDoor(p, i) {
+    const d = this.world.doors[i];
+    if (!d || p.hide != null || d.role === 'closet') return;          // (closets: hide / unhide)
+    if (Math.hypot(d.cx - p.x, d.cz - p.z) > 2.4 || Math.abs((d.y || 0) - p.y) > 1.5) return;
+    if (d.role === 'front' && d.locked) {
+      // locked: from outside it won't budge; from inside, opening it draws the bolt back first
+      if (!this.ghInside(p, d.house)) { this.send(p.id, { t: 'toast', text: 'Locked from inside' }); this.broadcast({ t: 'doorRattle', i }); return; }
+      this.ghLock(i, false, p);
+    }
+    this.toggleDoor(i, !d.open, p);
+  }
+  ghLock(i, on, by) {
+    const d = this.world.doors[i];
+    if (!d || !!d.locked === on) return;
+    d.locked = on;
+    this.ghSt.empty.delete(i);
+    this.broadcast({ t: 'lock', i, on: on ? 1 : 0, by: by ? by.id : null });
+  }
+  ghMsg(p, msg) {
+    const st = this.ghSt;
+    if (msg.t === 'unhide') {
+      const i = p.hide, d = this.world.doors[i];
+      if (i == null || !d) return;
+      // out in front of the closet door, in the hall
+      const h = this.ghHouse(d.house), x = h ? hx(h, 6, 5.25) : d.cx, z = h ? hz(h, 6, 5.25) : d.cz;
+      st.hide.delete(i); p.hide = null;
+      Object.assign(p, { x, y: d.y, z });
+      this.broadcast({ t: 'unhide', id: p.id, i, x: r2(x), y: d.y, z: r2(z) });
+      return;
+    }
+    if (p.hide != null || !Number.isInteger(msg.i)) return;
+    const d = this.world.doors[msg.i];
+    if (!d || Math.hypot(d.cx - p.x, d.cz - p.z) > (msg.t === 'hide' ? 1.8 : 2.4) || Math.abs((d.y || 0) - p.y) > 1.1) return;
+    if (msg.t === 'hide') {
+      if (d.role !== 'closet') return;
+      if (st.hide.has(msg.i)) { this.send(p.id, { t: 'toast', text: 'Someone is already hiding in there' }); return; }
+      st.hide.set(msg.i, p.id); p.hide = msg.i; p.light = false; p.use = false;
+      Object.assign(p, { x: d.inside.x, y: d.y, z: d.inside.z });
+      this.broadcast({ t: 'hide', id: p.id, i: msg.i });
+    } else if (msg.t === 'lock') {
+      // only from inside the house, with the door shut
+      if (d.role !== 'front' || d.open || !this.ghInside(p, d.house)) return;
+      this.ghLock(msg.i, !d.locked, p);
+    }
+  }
+  // someone hiding is gone (caught, out, left, back at the start): their closet is free again
+  ghRelease(p) {
+    const st = this.ghSt;
+    if (p.hide == null) return;
+    const i = p.hide;
+    p.hide = null;
+    if (st.hide.get(i) === p.id) { st.hide.delete(i); this.broadcast({ t: 'unhide', id: p.id, i, gone: 1 }); }
   }
 
   // the door on the farthest hilltop: open it (E) and step through it from the front, and you are out (each on your own);
@@ -1439,6 +1520,14 @@ export class Server {
         this.brCheck();
       }
     }
+    // a locked house that nobody is in any more unlocks itself after 3 s
+    this.world.doors.forEach((o, i) => {
+      if (!o.locked) return;
+      const anyone = this.humans().some(p => p.alive && !p.escaped && this.ghInside(p, o.house));
+      if (anyone) { st.empty.delete(i); return; }
+      if (!st.empty.has(i)) st.empty.set(i, now);
+      else if (now - st.empty.get(i) > 3000) this.ghLock(i, false, null);
+    });
     if (d && d.open) {
       const near = this.humans().some(p => p.alive && !p.escaped && Math.hypot(p.x - ex.x, p.z - ex.z) < 4);
       if (near && !st.shutAt) st.openAt = now;
@@ -1716,7 +1805,7 @@ export class Server {
   brPrepare(p) {
     Object.assign(p, {
       team: 'atk', w: 'none', inv: { primary: null, secondary: null }, ammo: {}, armor: 0, helmet: false, kit: false,
-      money: 0, alive: false, escaped: false, escapeTime: null, brDeath: null, use: false, lives: BR_LIVES, respawning: false,
+      money: 0, alive: false, escaped: false, escapeTime: null, brDeath: null, use: false, lives: BR_LIVES, respawning: false, hide: null,
     });
   }
 
@@ -1748,6 +1837,7 @@ export class Server {
     if (!this.players.has(p.id) || this.phase !== 'br') return;
     const s = this.world.spawns.atk[i % this.world.spawns.atk.length];
     const y = this.gar ? this.world.def.gar.start.y : this.pool ? POOL.G : this.gh ? s.y : 0;
+    if (this.gh && this.ghSt) this.ghRelease(p);
     Object.assign(p, { x: s.x, y, z: s.z, yaw: s.yaw, pitch: 0, hp: 100, alive: true, escaped: false, moved: 0, spawnedAt: performance.now() / 1000 });
     this.send(p.id, { t: 'spawn', x: r2(s.x), y, z: r2(s.z), yaw: r2(s.yaw), rd: this.round });
   }
@@ -2528,7 +2618,7 @@ export class Server {
     for (const p of this.players.values()) {
       ps.push([p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch), p.alive ? 1 : 0, p.hp, p.w, p.kills, p.deaths,
         p.team === 'atk' ? 0 : p.team === 'def' ? 1 : p.team === 'monster' ? 3 : 2, p.use ? 1 : 0, p.ping, p.armor | 0,
-        (p.helmet ? 1 : 0) | (p.kit ? 2 : 0) | (p.light ? 4 : 0) | (p.escaped ? 8 : 0) | (p.alive ? ((p.zm | 0) << 4) | (p.rl ? 64 : 0) : 0), p.money | 0]);
+        (p.helmet ? 1 : 0) | (p.kit ? 2 : 0) | (p.light ? 4 : 0) | (p.escaped ? 8 : 0) | (p.alive ? ((p.zm | 0) << 4) | (p.rl ? 64 : 0) | (p.hide != null ? 128 : 0) : 0), p.money | 0]);
     }
     const b = this.bomb;
     const timeLeft = this.phase === 'planted' || (this.practice && b.state === 'planted') ? b.timer : this.timer;
