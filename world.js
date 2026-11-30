@@ -295,10 +295,12 @@ export class World {
     if (!d) return;
     d.open = !!open;
     this.ver = (this.ver || 0) + 1;          // (something in the grid changed: flashlights' shadow rings are redone)
+    // (d.y: the floor the door stands on — the garage has doors upstairs; d.h: a taller gap, the roller shutter)
+    const y = d.y || 0;
     for (const c of d.cells) {
-      const list = this.spans[c].filter(s => s.m !== '_door');
-      // (d.y: the floor the door stands on — the garage has doors upstairs; d.h: a taller gap, the roller shutter)
-      const y = d.y || 0;
+      // only this door's own solid part: a door on another floor can share the cell (the garage's roller shutter is
+      // right over a store room's door, and opening or shutting that door used to wipe half the shutter out)
+      const list = this.spans[c].filter(s => s.m !== '_door' || Math.abs(s.y0 - y) > 0.01);
       if (!open) { list.push({ y0: y, y1: y + (d.lock === 'shutter' ? 2.35 : 2.15), m: '_door', pen: !!d.pen, prop: -1 }); list.sort((a, b) => a.y0 - b.y0); }
       this.spans[c] = list;
     }

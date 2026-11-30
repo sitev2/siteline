@@ -106,6 +106,15 @@ export class ShifterBrain {
     return Math.hypot(q.x - x, q.z - z) < range && Math.abs(q.y - y) < 3 && this.world.los(q.x, q.y + EYE, q.z, x, y + 1.2, z);
   }
   watched(x, y, z, except = null, range = SHIFTER.sight) { return this.copyable().some(q => q !== except && this.seenBy(q, x, y, z, range)); }
+  // can player q see it now, or in a moment, the way both of them are going? It only thinks every 0.12 s and walks
+  // ~0.4 m meanwhile: walking along the edge of a pillar's shadow (from q) it could step into q's view just after
+  // one look and be out of it again at the next, so it never noticed (seen 1.1 s by the one it copied, in a test)
+  seesMeSoon(q, ahead = 0.25) {
+    const p = this.p;
+    if (this.seenBy(q, p.x, p.y, p.z)) return true;
+    const tr = this.track.get(q.id) || { vx: 0, vz: 0 };
+    return this.seenBy({ x: q.x + tr.vx * ahead, y: q.y, z: q.z + tr.vz * ahead }, p.x + this.vel.x * ahead, p.y, p.z + this.vel.z * ahead);
+  }
   // the real player it is copying, while they are alive and inside (else null)
   original() {
     if (!this.ident || this.ident.id[0] === '~') return null;
@@ -217,7 +226,7 @@ export class ShifterBrain {
     this.lightStep(now);
     // never in view of the one it copies: close, it goes for them; further, it gets out of their sight
     const O = this.original();
-    if (O && (this.state === 'pretend' || this.state === 'stalk' || this.state === 'slip') && this.seenBy(O, p.x, p.y, p.z)) {
+    if (O && (this.state === 'pretend' || this.state === 'stalk' || this.state === 'slip') && this.seesMeSoon(O)) {
       const d = Math.hypot(O.x - p.x, O.z - p.z), t = this.target, close = Math.abs(O.y - p.y) < 1;
       if (this.state === 'stalk' && t === O) { if (d < 14 && close) { this.lunge(O, now); return; } }       // (it was coming for them anyway)
       else if (d < 6 && close) { this.lunge(O, now); return; }
@@ -405,7 +414,7 @@ export class ShifterBrain {
   }
 
   slipThink(now) {
-    const p = this.p, seen = this.watched(p.x, p.y, p.z);
+    const p = this.p, O = this.original(), seen = this.watched(p.x, p.y, p.z) || (O && this.seesMeSoon(O));
     if (seen) { this.unseenSince = null; if (!this.goal || now - this.slipSince > 12) { this.slipSince = now; this.pickHide(now); } return; }
     if (this.unseenSince == null) this.unseenSince = now;
     if (now - this.unseenSince < 0.6) return;
