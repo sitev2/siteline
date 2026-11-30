@@ -96,6 +96,7 @@ export class Game {
     this.gar = this.br && this.world.def.theme === 'garage';   // Backrooms Level 1: the garage, and the thing that copies you
     this.pool = this.br && this.world.def.theme === 'pool';    // Backrooms Level 2: the Poolrooms (no creature: water and falls)
     this.cy = this.br && this.world.def.theme === 'courtyard';   // the Courtyard (after Level 1): flats round a tall courtyard, the keys, the trapdoor
+    this.gh = this.br && this.world.def.theme === 'greenhills';  // Green Hills (after the Poolrooms): open hills, houses, the door on the farthest hill
     this.mg = mode === 'mg';   // the Minigames (mgplay.js): party games with the floaties, no guns, in the Pool Hall
     this.water = this.world.def.theme === 'pool';             // swimming in deep water (the Poolrooms and the Minigames' pool)
     this.hud = new Hud();
@@ -142,7 +143,8 @@ export class Game {
 
     this.scene = new THREE.Scene();
     const built = buildMapScene(this.world, this.renderer, G, this.night);
-    this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, Math.max(120, built.far + 40));
+    // (Green Hills' land is kilometres long: a nearer near plane keeps far-off roads off the grass in the depth buffer)
+    this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, this.gh ? 0.1 : 0.05, Math.max(120, built.far + 40));
     this.camera.rotation.order = 'YXZ';
     this.sky = [];
     built.group.traverse(o => { if (o.userData.sky) this.sky.push(o); });
@@ -228,7 +230,7 @@ export class Game {
     this.blast = null;
     this.remotes = new Map();
     this.ragdolls = new Ragdolls(this.scene, this.world);
-    if (this.br && !this.gar && !this.pool && !this.cy) this.ragdolls.setCeiling(BR.ceiling);       // (bodies swung about by the tall one stay under it)
+    if (this.br && !this.gar && !this.pool && !this.cy && !this.gh) this.ragdolls.setCeiling(BR.ceiling);       // (bodies swung about by the tall one stay under it)
     this.drops = new Map();     // id → { kind, w, model, ... }
     this.buyOpen = false;
     this.weaponKills = {};      // kills per gun this match (for account stats)
@@ -339,6 +341,7 @@ export class Game {
     } else if (this.br) {
       if (this.gar) this.hud.center('Level 1', 'The garage. Stay with the others.', '#e8b46a', 7);
       else if (this.cy) this.hud.center('The Courtyard', '', '#e9c79a', 6);
+      else if (this.gh) this.hud.center('Green Hills', '', '#d8f0b0', 6);
       else this.hud.center('The Backrooms', 'Heavy door, key, locked door, pits, levers, exit. Walking is quiet: it hears you sprint.', '#e8dc8a', 7);
       // the jump button becomes a hold-to-sprint button (no jumping in here)
       const jb = document.getElementById('btn-jump');
@@ -766,7 +769,7 @@ export class Game {
           sfx.playEscape();
           // the ending: you walk up to the door and into the white, then your time (updateCamera plays it)
           const ex = this.world.exit;
-          if (!this.gar && !this.pool && !this.cy && this.onEscape) this.onEscape(0);      // out of Level 0: Level 1 is unlocked for me
+          if (!this.gar && !this.pool && !this.cy && !this.gh && this.onEscape) this.onEscape(0);      // out of Level 0: Level 1 is unlocked for me
           if (m.hatch && this.pool) {
             // the Poolrooms' ending: up the last rungs into the white light; the water's sounds give way to wind and birds
             this.escapeScene = { t0: this.clock, x: this.me.pos.x, y: this.me.pos.y, z: this.me.pos.z, yaw: this.me.yaw, pitch: this.me.pitch, hatch: true, delay: 0.2, door: { x: this.me.pos.x, z: this.me.pos.z, nx: 0, nz: 1 } };
@@ -788,11 +791,17 @@ export class Game {
             this.escapeScene = { t0: this.clock, x: this.me.pos.x, y: Math.max(0, this.me.pos.y), z: this.me.pos.z, yaw: this.me.yaw, pitch: this.me.pitch, trap: true, delay: 0.4, door: { x: (T.x0 + T.x1) / 2, z: (T.z0 + T.z1) / 2, nx: 0, nz: 1 } };
             document.getElementById('br-escape-time').textContent = `${fmtClock(m.time)} in the Courtyard`;
             if (this.onEscape) this.onEscape(3);      // out of the Courtyard: its tick in the Level choosers
+          } else if (m.door && this.gh && ex) {
+            // Green Hills' ending: you step into the doorway on the hilltop, turn round for a last look back over the hills,
+            // then the white (the door shuts behind you on everyone else's screen)
+            this.escapeScene = { t0: this.clock, x: this.me.pos.x, z: this.me.pos.z, y: ex.y, yaw: this.me.yaw, pitch: this.me.pitch, door: ex };
+            document.getElementById('br-escape-time').textContent = `${fmtClock(m.time)} in Green Hills`;
+            if (this.onEscape) this.onEscape(5);      // out of Green Hills: its tick in the Level choosers
           } else if (ex) {
             this.escapeScene = { t0: this.clock, x: this.me.pos.x, z: this.me.pos.z, yaw: this.me.yaw, pitch: this.me.pitch, door: ex };
             document.getElementById('br-escape-time').textContent = `${fmtClock(m.time)} in the Backrooms`;
           } else this.hud.center('You escaped!', `${fmtClock(m.time)} in the Backrooms`, '#9dffb5', 5);
-        } else this.hud.center('', this.pool ? `${m.name} climbed out into the light` : this.gar ? `${m.name} took the lift` : this.cy ? `${m.name} dropped through the trapdoor` : `${m.name} found the exit and escaped!`, '#9dffb5', 3);
+        } else this.hud.center('', this.pool ? `${m.name} climbed out into the light` : this.gar ? `${m.name} took the lift` : this.cy ? `${m.name} dropped through the trapdoor` : this.gh ? `${m.name} went through the door` : `${m.name} found the exit and escaped!`, '#9dffb5', 3);
         return;
       case 'shot': return this.onRemoteShot(m);
       case 'swing': return this.onRemoteSwing(m);
@@ -1275,6 +1284,12 @@ export class Game {
   // what's underfoot at a spot: sand, snow, gravel, hard, metal, wood or water
   surfaceAt(x, y, z) {
     const theme = this.world.def.theme;
+    if (this.gh) {
+      // Green Hills: the houses' wooden floors and stairs, the roads, and grass everywhere else
+      const spans = this.world.cellSpans(Math.floor(x / CELL), Math.floor(z / CELL));
+      if (spans.some(sp => (sp.m === 'gh_floor' || sp.m === 'gh_stairs') && Math.abs(sp.y1 - y) < 0.25)) return 'wood';
+      return this.world.def.gh.roadNear(x, z).d < 2.7 ? 'hard' : 'grass';
+    }
     const ground = { desert: 'sand', industrial: 'hard', snow: 'snow', harbour: 'hard', quarry: 'gravel', railyard: 'gravel', village: 'hard', tuscan: 'hard' }[theme] || 'hard';
     if (this.water ? this.world.waterAt(x, z) > y + 0.05 : y < 0.3 && this.world.waterAt(x, z) > 0) return 'water';
     if (y < 0.1) return ground;
@@ -1830,7 +1845,7 @@ export class Game {
       // N / the note button: write or draw a note; nothing else happens while the note is open
       if (inp.consume('note') && this.fx) this.fx.openEditor();
       // M / the map button: the map you've drawn by walking (open or shut)
-      if (inp.consume('map') && this.fx && !this.gar && !this.pool && !this.cy) this.fx.toggleMap();      // (no self-drawn map in Levels 1 and 2, or the Courtyard)
+      if (inp.consume('map') && this.fx && !this.gar && !this.pool && !this.cy && !this.gh) this.fx.toggleMap();      // (no self-drawn map in Levels 1 and 2, the Courtyard or Green Hills)
       if (this.fx && this.fx.editing) { inp.consume('use'); inp.consume('inspect'); if (inp.consume('escape')) this.fx.closeEditor(); return; }
       // F (the inspect key) is the flashlight in here, as well as L
       if (inp.consume('inspect') && !this.pool) this.toggleFlashlight();
@@ -3243,6 +3258,15 @@ export class Game {
         { text: 'Get out', done: !!me.escaped },
       ]);
     }
+    else if (this.gh) {
+      // Green Hills: get across the hills to the door on the farthest one (stage 1: the place; more comes)
+      const ex = this.world.exit, seen = !!ex && me.alive && Math.hypot(ex.x - me.pos.x, ex.z - me.pos.z) < 160;
+      this.ghSeen = this.ghSeen || seen;
+      hud.setBackrooms([
+        { text: 'Cross the hills', done: !!this.ghSeen || !!me.escaped },
+        { text: 'Go through the door on the farthest hill', done: !!me.escaped },
+      ]);
+    }
     else if (this.cy) {
       // the Courtyard's order (owner's design): find the keys (found = carried or in the trapdoor), take them all to the
       // trapdoor (one at a time), it opens, get out through it
@@ -3405,6 +3429,8 @@ export class Game {
       const alone = (me.alive && !me.escaped ? 1 : 0) + [...this.remotes.values()].filter(r => r.team !== 'monster' && r.alive && !r.escaped).length < 2;
       if (this.ring) hint = touch ? 'Tap [[hand]] as the mark crosses the bright part' : `Press ${this.key('use')} or click as the mark crosses the bright part`;
       else if (this.arrive) hint = this.arrive.t > 2 ? (touch ? 'Tap to skip' : 'Press any key to skip') : '';
+      else if (this.gh && door && door.role === 'exit') hint = door.open ? 'Go through the door' : `${press} to open the door`;
+      else if (this.gh && door && door.role === 'closet') hint = `${press} to ${door.open ? 'shut' : 'open'} the closet`;
       else if (u && u.kind === 'ckey') hint = `${press} to take the key`;
       else if (u && u.kind === 'trap') hint = this.myKey() >= 0 ? `${press} to put the key in` : `Keys: ${this.cySt.n} of ${this.cySt.total}`;
       else if (u && u.kind === 'fuse') hint = `${press} to take the fuse`;
@@ -3418,6 +3444,8 @@ export class Game {
       else if (door && !door.lock) hint = `${press} to ${door.open ? 'shut' : 'open'} the door`;
       else if (me.alive && me.key && (this.world.doors || []).some(d => d.lock === 'red' && !d.open)) hint = 'You have the key: find the locked door';
       else if (me.alive && this.gar && this.liftOpen() && Math.abs(me.pos.y - this.world.def.gar.lift.y) < 1 && Math.hypot(me.pos.x - 3.5, me.pos.z - 7.5) < 7) hint = 'The lift! Get in';
+      else if (me.alive && this.gh && this.clock < (this.brHintUntil || 0)) hint = touch ? 'Hold [[run]] to sprint' : `Hold ${this.key('walk')} to sprint`;
+      else if (me.alive && this.gh) hint = '';
       else if (me.alive && this.clock < (this.brHintUntil || 0)) hint = touch ? 'Hold [[run]] to sprint, but it hears you' : `Hold ${this.key('walk')} to sprint, but it hears you`;
       else if (me.alive && this.gar) hint = '';
       else if (me.alive && this.clock < (this.brHintUntil || 0) + 9) hint = touch ? 'Tap [[note]] to leave a note for the others' : `Press ${this.key('note')} to leave a note for the others`;
@@ -3439,7 +3467,7 @@ export class Game {
     const lightBtn = document.getElementById('btn-light');
     lightBtn.classList.toggle('hidden', (!this.night && !this.br) || this.pool);
     document.getElementById('btn-note').classList.toggle('hidden', !this.br || !me.alive);
-    document.getElementById('btn-map').classList.toggle('hidden', !this.br || this.gar || this.pool || this.cy || !me.alive);
+    document.getElementById('btn-map').classList.toggle('hidden', !this.br || this.gar || this.pool || this.cy || this.gh || !me.alive);
     document.getElementById('btn-map').classList.toggle('on', !!(this.fx && this.fx.mapOpen));
     lightBtn.classList.toggle('on', !!me.light);
     document.getElementById('btn-drop').classList.toggle('hidden', !me.alive || this.dm || me.weapon === me.melee || (!!WEAPONS[me.weapon] && !(me.inv.primary && me.inv.secondary)));

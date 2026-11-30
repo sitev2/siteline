@@ -17,6 +17,30 @@ export function hash2(x, y) {
 
 const snap = v => Math.round(v / CELL);
 
+// Huge open maps (Green Hills, 3 km of hills): only the cells that hold something are kept, in chunks of
+// 32 × 32 cells; every other cell is open ground (EMPTY, never written to). world.spans still works as an array
+// for the builders (a cell read through it is made on the spot); cellSpans reads the chunks directly.
+const CHUNK = 32;
+const EMPTY = Object.freeze([]);
+function sparseSpans(w, h) {
+  const cw = Math.ceil(w / CHUNK), chunks = new Array(cw * Math.ceil(h / CHUNK)).fill(null);
+  const store = {
+    w, h, chunks,
+    at(ix, iz) { const c = chunks[Math.floor(iz / CHUNK) * cw + Math.floor(ix / CHUNK)]; return (c && c[(iz % CHUNK) * CHUNK + (ix % CHUNK)]) || EMPTY; },
+    list(i) {
+      const ix = i % w, iz = (i - ix) / w, k = Math.floor(iz / CHUNK) * cw + Math.floor(ix / CHUNK);
+      const c = chunks[k] || (chunks[k] = new Array(CHUNK * CHUNK).fill(null)), j = (iz % CHUNK) * CHUNK + (ix % CHUNK);
+      return c[j] || (c[j] = []);
+    },
+    set(i, v) { const ix = i % w, iz = (i - ix) / w, k = Math.floor(iz / CHUNK) * cw + Math.floor(ix / CHUNK); (chunks[k] || (chunks[k] = new Array(CHUNK * CHUNK).fill(null)))[(iz % CHUNK) * CHUNK + (ix % CHUNK)] = v; },
+    each(fn) { for (const c of chunks) if (c) for (const l of c) if (l) fn(l); },
+  };
+  return new Proxy(store, {
+    get(t, k) { if (typeof k === 'string') { const n = +k; if (n === n) return t.list(n); } return t[k]; },
+    set(t, k, v) { const n = +k; if (n === n) { t.set(n, v); return true; } t[k] = v; return true; },
+  });
+}
+
 // Collects primitives from a map's build() script and rasterises them.
 class Builder {
   constructor(world) { this.wd = world; }
@@ -158,14 +182,19 @@ export class World {
     const [W, D] = mapDef.size;
     this.w = Math.round(W / CELL);
     this.h = Math.round(D / CELL);
-    this.spans = new Array(this.w * this.h);
+    // (a huge open map starts as open ground: only what its script builds is stored)
+    this.sparse = !!mapDef.sparse;
+    this.spans = this.sparse ? sparseSpans(this.w, this.h) : new Array(this.w * this.h);
     // start fully solid: the map script carves the playable space out of it
-    for (let iz = 0; iz < this.h; iz++) {
+    if (!this.sparse) for (let iz = 0; iz < this.h; iz++) {
       for (let ix = 0; ix < this.w; ix++) {
         const hgt = mapDef.massHeight + Math.floor(hash2(Math.floor(ix / 8), Math.floor(iz / 8)) * 4) * 0.8;
         this.spans[iz * this.w + ix] = [{ y0: 0, y1: hgt, m: 'mass', pen: false, prop: -1 }];
       }
     }
+    // the ground's own height where it isn't flat (Green Hills: smooth hills): a function (x, z) → y; it is always
+    // under you (you can never fall through it) and too steep a rise stops you like a wall
+    this.ground = mapDef.ground || null;
     this.props = [];
     this.water = [];      // shallow canals: { x0, z0, x1, z1, y }
     this.bodies = [];     // the Poolrooms: bodies of water marked cell by cell (waterGrid), each with its own level
@@ -182,7 +211,8 @@ export class World {
     this.doors = [];      // Backrooms doors that open and shut (all start open in the grid; setDoor shuts them)
     mapDef.build(new Builder(this));
     if (mapDef.village) this.fillHouses(mapDef.village);
-    for (const list of this.spans) list.sort((a, b) => a.y0 - b.y0);
+    if (this.sparse) this.spans.each(list => list.sort((a, b) => a.y0 - b.y0));
+    else for (const list of this.spans) list.sort((a, b) => a.y0 - b.y0);
 
     this.sites = {};
     for (const r of this.siteRects) this.sites[r.name] = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 };
@@ -286,7 +316,7 @@ export class World {
 
   cellSpans(ix, iz) {
     if (ix < 0 || iz < 0 || ix >= this.w || iz >= this.h) return OUTSIDE;
-    return this.spans[iz * this.w + ix];
+    return this.sparse ? this.spans.at(ix, iz) : this.spans[iz * this.w + ix];
   }
 
   // open or shut a door: a shut doorway is solid from the floor to just under the top of the gap
@@ -390,6 +420,7 @@ export class World {
       for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) if (!this.pitCell(ix, iz)) return true;
     }
     if (this.solid && this.solid(x, z, r, y, step, height)) return true;
+    if (this.ground && this.ground(x, z) > y + step) return true;      // (a hillside too steep to walk up)
     return this.forCircle(x, z, r, spans => {
       for (const s of spans) if (s.y1 > y + step && s.y0 < y + height) return true;
       return false;
@@ -400,6 +431,7 @@ export class World {
   groundAt(x, z, r, y, step = STEP) {
     // over a hole (your middle, not just an edge of you): nothing to stand on
     let g = this.pitGrid && this.isPit(x, z) ? -60 : 0;
+    if (this.ground) g = Math.max(g, this.ground(x, z));      // (the hills: always underfoot, whatever y says)
     this.forCircle(x, z, r, spans => {
       for (const s of spans) if (s.y1 <= y + step && s.y1 > g) g = s.y1;
     });
@@ -454,7 +486,7 @@ export class World {
   // Trace a ray through the grid. dir must be normalised.
   // Returns { t, solid, nx, ny, nz, pen: [[t0, t1], ...] } — `t` is the first
   // solid hit (or maxT), `pen` lists stretches of bullet-penetrable cover crossed before it.
-  trace(ox, oy, oz, dx, dy, dz, maxT = 400) {
+  trace(ox, oy, oz, dx, dy, dz, maxT = 400, noGround = false) {
     const pen = [];
     const floorT = dy < -1e-6 ? -oy / dy : Infinity;
     let ix = Math.floor(ox / CELL), iz = Math.floor(oz / CELL);
@@ -464,8 +496,22 @@ export class World {
     let tMaxX = Math.abs(dx) > 1e-9 ? (dx > 0 ? (ix + 1) * CELL - ox : ox - ix * CELL) / Math.abs(dx) : Infinity;
     let tMaxZ = Math.abs(dz) > 1e-9 ? (dz > 0 ? (iz + 1) * CELL - oz : oz - iz * CELL) / Math.abs(dz) : Infinity;
     let tEnter = 0, axis = -1;
+    // (the hills: the ray is stopped where it dips under the ground; how far above it the ray was where it came in)
+    const G = noGround ? null : this.ground;
+    let gAbove = G ? oy - G(ox, oz) : 0;
+    const hills = G && gAbove > -0.05;
     for (let guard = 0; guard < 4000 && tEnter < maxT; guard++) {
       const tExit = Math.min(tMaxX, tMaxZ, maxT);
+      if (hills) {
+        const above = oy + dy * tExit - G(ox + dx * tExit, oz + dz * tExit);
+        if (above < 0) {
+          const tg = tEnter + (tExit - tEnter) * Math.max(0, Math.min(1, gAbove / Math.max(1e-6, gAbove - above)));
+          const r = this.trace(ox, oy, oz, dx, dy, dz, tg, true);
+          if (r.solid && r.t < tg) return r;
+          return { t: tg, nx: 0, ny: 1, nz: 0, solid: true, pen: r.pen };
+        }
+        gAbove = above;
+      }
       const spans = this.cellSpans(ix, iz);
       let best = null;
       for (const s of spans) {

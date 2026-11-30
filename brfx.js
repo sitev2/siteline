@@ -833,9 +833,9 @@ export class BackroomsFX {
     this.updateHeads(dt);
     this.updateBodies(dt);
     this.updateDread(dt);
-    if (!g.paused && !g.gar && !g.pool && !g.cy) this.hallucinate(dt);       // (no hallucinations in Levels 1 and 2, or the Courtyard)
+    if (!g.paused && !g.gar && !g.pool && !g.cy && !g.gh) this.hallucinate(dt);       // (no hallucinations in Levels 1 and 2, the Courtyard or Green Hills)
     this.readNote();
-    if (!g.gar && !g.pool && !g.cy) this.mapStep(dt);             // (and no self-drawn map)
+    if (!g.gar && !g.pool && !g.cy && !g.gh) this.mapStep(dt);             // (and no self-drawn map)
     // people (and it) are only as bright as the place you are in
     if (this.built.lightAt && this.built.dimPeople) {
       let l = this.built.lightAt(g.camera.position.x, g.camera.position.z, g.camera.position.y - 1.6);

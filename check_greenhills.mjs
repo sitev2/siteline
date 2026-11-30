@@ -1,0 +1,266 @@
+// Green Hills (the Backrooms level after the Poolrooms; built in stages) — checks with no graphics:
+//   the layout: the same every game, in every engine's maths; fewer houses on harder levels; the start on the road at
+//   the west edge, on the ground;
+//   reachability on the real collision (a 1 m walking grid over the whole land, fences in the way): from the start,
+//   the door on the farthest hilltop, every house's front door, the water tower's hill;
+//   every house, walked on the real movement code (World.move, stairs and all): in through the front door, the hall,
+//   both rooms downstairs, up the stairs, the landing, both bedrooms, and into BOTH closets (one player fits); shut
+//   doors keep you out of the house and out of a closet;
+//   the way out: shut it blocks; open, walking through it from the front gets you out (not from behind, not with it
+//   shut, not round its side); it shuts behind you;
+//   the room's settings (only the host; ghOk = Green Hills exists for this host — the test account, for now; l5 = the
+//   host may start in it; dropping l1 drops them), online 2–6 players, Practice alone; the run's time ("Run complete").
+//   node check_greenhills.mjs            (add `map` to print a picture of the land: map.png-like ASCII, 20 m a letter)
+let simNow = 0;
+globalThis.performance = { now: () => simNow };
+globalThis.setInterval = () => 0;
+const { greenHillsMap, GH, HOUSE, ghHouses, hx, hz, GH_LEVELS, baseAt } = await import('./ghmap.js');
+const { World, STEP, PLAYER_RADIUS: R, PLAYER_HEIGHT } = await import('./world.js');
+const { Server } = await import('./server.js');
+const { RULES } = await import('./config.js');
+let bad = 0, checks = 0;
+const ok = (c, t) => { checks++; if (!c) { bad++; console.log('  FAIL', t); } };
+const T0 = Date.now();
+
+// ---------- the layout ----------
+const counts = {};
+let t = Date.now();
+const def = greenHillsMap('normal');
+const buildMs = Date.now() - t;
+for (const lv of ['easy', 'normal', 'hard']) counts[lv] = greenHillsMap(lv).gh.houses.length;
+console.log(`houses: easy ${counts.easy}, normal ${counts.normal}, hard ${counts.hard} (first build ${buildMs} ms)`);
+ok(counts.easy > counts.normal && counts.normal > counts.hard && counts.hard >= 20, 'house counts should fall with difficulty (and Hard still have 20+)');
+const P = def.gh;
+// the same every game: a fingerprint of the heights, the houses, the door
+const print = (p) => { let h = 0; for (let i = 0; i < p.H.length; i += 53) h = (h * 31 + Math.round(p.H[i] * 1e4)) | 0; return [h, p.houses.map(o => `${o.ox},${o.oz},${o.b}`).join(';'), p.door.X, p.door.Z, p.door.y].join('|'); };
+ok(print(P) === print(greenHillsMap('normal').gh), 'the layout is not the same twice');
+let lowest = Infinity, highest = -Infinity;
+for (const v of P.H) { lowest = Math.min(lowest, v); highest = Math.max(highest, v); }
+ok(lowest > 0.5, 'the ground dips to (or under) 0, where the old flat floor is');
+// the door: on the highest ground for 60 m round, far in the east, facing west
+{
+  const D = P.door;
+  let higher = 0;
+  for (let z = D.z - 60; z <= D.z + 60; z += 4) for (let x = D.x - 60; x <= D.x + 60; x += 4) if (P.heightAt(x, z) > D.y + 0.3) higher++;
+  ok(!higher, 'the door is not on the hilltop');
+  ok(D.x > GH.W * 0.9 && D.nx === -1, 'the door should be in the far east, facing west');
+  ok(P.spawns.every(s => s.x < 80), 'the start should be at the west edge');
+  ok(P.spawns.every(s => P.roadNear(s.x, s.z).d < 2), 'the start should be on the road');
+  ok(D.y >= highest - 0.01, `the door's hill should be the highest (${D.y} vs ${highest.toFixed(1)})`);
+}
+
+// ---------- reachability on the real collision: a 1 m grid over the whole land ----------
+const world = new World(def);
+world.doors.forEach((d, i) => world.setDoor(i, d.open));      // (as the host does: every door starts shut)
+{
+  t = Date.now();
+  const nx = GH.W + 1, nz = GH.D + 1, free = new Uint8Array(nx * nz), seen = new Uint8Array(nx * nz);
+  // a spot is free if a player standing on the ground there touches nothing (fast: most of the land is empty)
+  const chunkHas = (x, z) => { for (const [ox, oz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const ix = Math.floor((x + ox) / 0.5), iz = Math.floor((z + oz) / 0.5); if (world.cellSpans(ix, iz).length) return true; } return false; };
+  const freeAt = (x, z) => {
+    if (x < R || z < R || x > GH.W - R || z > GH.D - R) return false;
+    if (!chunkHas(x, z)) return true;
+    const g = world.groundAt(x, z, R, P.heightAt(x, z) + 0.05);
+    return !world.blocked(x, z, R, g);
+  };
+  for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) free[iz * nx + ix] = freeAt(ix, iz) ? 1 : 0;
+  const s0 = P.spawns[0], start = Math.round(s0.z) * nx + Math.round(s0.x);
+  ok(free[start], 'the start spot is blocked');
+  const q = new Int32Array(nx * nz);
+  let qh = 0, qt = 0;
+  q[qt++] = start; seen[start] = 1;
+  while (qh < qt) {
+    const i = q[qh++], ix = i % nx, iz = (i - ix) / nx;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const jx = ix + dx, jz = iz + dz;
+      if (jx < 0 || jz < 0 || jx >= nx || jz >= nz) continue;
+      const j = jz * nx + jx;
+      if (seen[j] || !free[j]) continue;
+      // (the middle of the step must be clear too: a fence between two spots)
+      if (!freeAt(ix + dx / 2, iz + dz / 2)) continue;
+      if (dx && dz && (!free[iz * nx + jx] || !free[jz * nx + ix])) continue;
+      seen[j] = 1; q[qt++] = j;
+    }
+  }
+  const reach = (x, z, r = 1.5) => { for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) { const ix = Math.round(x + dx), iz = Math.round(z + dz); if (ix >= 0 && iz >= 0 && ix < nx && iz < nz && seen[iz * nx + ix]) return true; } return false; };
+  let total = 0; for (let i = 0; i < free.length; i++) total += free[i];
+  console.log(`walking grid: ${qt} of ${total} free spots reached from the start (${Date.now() - t} ms)`);
+  ok(qt > total * 0.97, `most of the land should be reachable (${(qt / total * 100).toFixed(1)} %)`);
+  const D = P.door;
+  ok(reach(D.x - 2.5, D.z), 'the door on the farthest hill cannot be reached from the start');
+  let missing = 0;
+  for (const h of P.houses) if (!reach(hx(h, 5, -1.6), hz(h, 5, -1.6))) { missing++; console.log(`    house ${h.id}: its front door can't be reached`); }
+  ok(!missing, `${missing} houses' front doors can't be reached`);
+  ok(reach(P.tower.x - 6, P.tower.z - 6, 3), "the water tower's hill can't be reached");
+  if (process.argv.includes('map')) {
+    const rows = [];
+    for (let z = 0; z < GH.D; z += 20) {
+      let line = '';
+      for (let x = 0; x < GH.W; x += 20) {
+        const hs = P.houses.find(h => x + 10 > h.x0 && x + 10 < h.x1 + 10 && z + 10 > h.z0 && z + 10 < h.z1 + 10);
+        line += Math.hypot(x - D.x, z - D.z) < 14 ? 'D' : hs ? 'H' : Math.hypot(x - P.tower.x, z - P.tower.z) < 14 ? 'T' : P.roadNear(x + 10, z + 10).d < 8 ? '#' : ' .:-=+*%@'[Math.min(8, Math.floor(P.heightAt(x + 10, z + 10) / 9))];
+      }
+      rows.push(line);
+    }
+    console.log(rows.join('\n'));
+  }
+}
+
+// ---------- every house, walked with the real movement code ----------
+// a walker that heads for each point in turn at walking pace (World.move: steps, stairs, walls, doors)
+function walk(w, p, pts, maxSecs = 25) {
+  const v = { x: 0, y: 0, z: 0 };
+  let onGround = true;
+  for (const pt of pts) {
+    let tt = 0;
+    for (;;) {
+      const dx = pt[0] - p.x, dz = pt[1] - p.z, d = Math.hypot(dx, dz);
+      if (d < 0.18) break;
+      if ((tt += 1 / 60) > maxSecs) return { ok: false, at: pt, p: { ...p } };
+      const sp = Math.min(2.7, d * 6);
+      v.x = dx / d * sp; v.z = dz / d * sp;
+      onGround = w.move(p, v, 1 / 60, R, onGround, PLAYER_HEIGHT);
+    }
+  }
+  return { ok: true, p: { ...p } };
+}
+{
+  t = Date.now();
+  const F = GH.storey;
+  let fails = 0;
+  for (const h of P.houses) {
+    const L = (u, w) => [hx(h, u, w), hz(h, u, w)];
+    const di = world.doors.findIndex(d => d.role === 'front' && d.house === h.id);
+    const cl = [0, 1].map(fl => world.doors.findIndex(d => d.role === 'closet' && d.house === h.id && d.floor === fl));
+    const outside = () => ({ x: hx(h, 5, -1.6), y: h.b - GH.plinth, z: hz(h, 5, -1.6) });
+    // shut: you can't get in
+    let p = outside();
+    let r = walk(world, p, [L(5, 1.5)], 4);
+    ok(!r.ok && p.y < h.b - 0.1, `house ${h.id}: got in with the front door shut`);
+    world.setDoor(di, true);
+    // in, round the ground floor (the kitchen, the living room behind the stairs), the closet downstairs
+    p = outside();
+    const steps = [
+      ['the hall', [L(5, 1.2), L(5.6, 3)]],
+      ['the kitchen', [L(5.6, 2.5), L(8.2, 2.5), L(8.2, 6.5), L(8.2, 2.5), L(5.6, 2.5)]],
+      ['the living room', [L(5.6, 5.4), L(4.2, 5.8), L(4.2, 6), L(1.8, 6), L(1.8, 1.5), L(1.8, 6), L(4.2, 6), L(5.6, 5.4)]],
+    ];
+    for (const [what, pts] of steps) { r = walk(world, p, pts); if (!r.ok) { fails++; ok(false, `house ${h.id}: can't walk to ${what} (stuck near ${r.p.x.toFixed(1)}, ${r.p.z.toFixed(1)})`); } }
+    ok(Math.abs(p.y - h.b) < 0.05, `house ${h.id}: not on the ground floor (${p.y.toFixed(2)} vs ${h.b})`);
+    // the closet downstairs: shut, you stay out; open, you fit inside
+    r = walk(world, { ...p }, [L(6, 5.5), L(6, 7)], 3);
+    ok(!r.ok, `house ${h.id}: walked into the closet downstairs with its door shut`);
+    world.setDoor(cl[0], true);
+    r = walk(world, p, [L(6, 5.5), L(6, 7)]);
+    ok(r.ok && !world.blocked(p.x, p.z, R, p.y), `house ${h.id}: can't get into the closet downstairs`);
+    r = walk(world, p, [L(6, 5.5), L(5.6, 4)]);
+    // up the stairs (from the front of the hall), the landing, both bedrooms, the closet upstairs
+    r = walk(world, p, [L(5, 0.9), L(4, 0.9), L(4, 1.4), L(4, 4.2), L(4, 5.1), L(4.6, 5.6)]);
+    ok(r.ok && Math.abs(p.y - (h.b + F)) < 0.05, `house ${h.id}: can't climb the stairs (y ${p.y.toFixed(2)}, should be ${h.b + F})`);
+    const up = [
+      ['the left bedroom', [L(3.9, 6), L(1.8, 6), L(1.8, 1.5), L(1.8, 6), L(3.9, 6), L(4.6, 5.6)]],
+      ['the walkway', [L(5.75, 5.6), L(5.75, 1.5)]],
+      ['the right bedroom', [L(5.75, 1.5), L(8.2, 1.5), L(8.2, 6.5), L(8.2, 1.5), L(5.75, 1.5)]],
+    ];
+    for (const [what, pts] of up) { r = walk(world, p, pts); if (!r.ok) { fails++; ok(false, `house ${h.id}: can't walk to ${what} upstairs (stuck near ${r.p.x.toFixed(1)}, ${r.p.z.toFixed(1)})`); } }
+    ok(Math.abs(p.y - (h.b + F)) < 0.05, `house ${h.id}: fell off the upper floor (${p.y.toFixed(2)})`);
+    r = walk(world, { ...p }, [L(5.75, 5.5), L(6, 5.5), L(6, 7)], 3);
+    ok(!r.ok, `house ${h.id}: walked into the closet upstairs with its door shut`);
+    world.setDoor(cl[1], true);
+    r = walk(world, p, [L(5.75, 5.5), L(6, 5.5), L(6, 7)]);
+    ok(r.ok && Math.abs(p.y - (h.b + F)) < 0.05 && !world.blocked(p.x, p.z, R, p.y), `house ${h.id}: can't get into the closet upstairs`);
+    // (a closet holds one: 1 × 1 m inside)
+    const C = HOUSE.closet;
+    ok(C.u1 - C.u0 >= 2 * R + 0.2 && C.w1 - C.w0 >= 2 * R + 0.2 && (C.u1 - C.u0) * (C.w1 - C.w0) < 4 * R * R * 3.5, 'a closet should hold one player and no more');
+    // and back down and out
+    r = walk(world, p, [L(6, 5.6), L(4.6, 5.6), L(4, 5.1), L(4, 4.2), L(4, 1.4), L(4, 0.9), L(5, 0.9), L(5, -1.6)]);
+    ok(r.ok && p.y < h.b - 0.1, `house ${h.id}: can't get back down and out`);
+    for (const i of [di, ...cl]) world.setDoor(i, false);
+  }
+  console.log(`walked through ${P.houses.length} houses: both floors, every room, both closets (${Date.now() - t} ms)`);
+  ok(!fails, `${fails} walks inside houses failed`);
+}
+
+// ---------- the host: the room's settings, starting, the way out ----------
+function server(practice = false) {
+  const msgs = [];
+  const S = new Server({ send: (id, m) => { if (m.t !== 'snap' && m.t !== 'ping') msgs.push({ ...m, to: id }); }, practice, ownerId: 'a', localId: practice ? 'a' : null });
+  return { S, msgs };
+}
+const tick = (S, secs) => { for (let i = 0; i < Math.round(secs * 20); i++) { simNow += 50; S.tick(); } };
+{
+  const { S, msgs } = server();
+  S.addPlayer('a', 'Ann'); S.addPlayer('b', 'Ben');
+  S.receive('a', { t: 'settings', mode: 'br', l1: true, l2: true, ghOk: false, l5: true });
+  ok(!S.settings.l5, 'l5 without ghOk was taken');
+  S.receive('a', { t: 'settings', stage: 5 }); ok(S.settings.stage !== 5, 'Green Hills was chosen without l5');
+  S.receive('b', { t: 'settings', ghOk: true, l5: true, stage: 5 }); ok(!S.settings.ghOk && S.settings.stage !== 5, 'someone who is not the host changed the Green Hills settings');
+  S.receive('a', { t: 'settings', ghOk: true, l5: false, stage: 5 }); ok(S.settings.ghOk && S.settings.stage !== 5, 'ghOk not kept, or stage 5 taken without l5');
+  S.receive('a', { t: 'settings', l5: true, stage: 5 }); ok(S.settings.stage === 5, 'Green Hills could not be chosen with ghOk + l5');
+  S.receive('a', { t: 'settings', l5: false }); ok(S.settings.stage !== 5, 'dropping l5 did not drop the Green Hills choice');
+  S.receive('a', { t: 'settings', l5: true, stage: 5 });
+  S.receive('a', { t: 'settings', l1: false }); ok(!S.settings.ghOk && !S.settings.l5 && S.settings.stage !== 5, 'dropping l1 did not drop Green Hills');
+  S.receive('a', { t: 'settings', l1: true, ghOk: true, l5: true, stage: 5 });
+  ok(S.roomMax() === 6, `the Backrooms room should take 6 (takes ${S.roomMax()})`);
+  S.removePlayer('b');
+  S.receive('a', { t: 'startMatch' });
+  ok(S.phase === 'lobby' && msgs.some(m => m.t === 'toast' && /at least 2/.test(m.text)), 'Green Hills started online with one player');
+  for (const [id, n] of [['b', 'Ben'], ['c', 'Cal'], ['d', 'Dee'], ['e', 'Eve'], ['f', 'Fay']]) S.addPlayer(id, n);
+  S.receive('a', { t: 'startMatch' });
+  const st = msgs.filter(m => m.t === 'start' && m.to === 'a').pop();
+  ok(S.phase === 'br' && S.gh && st && st.map === 'greenhills' && st.mode === 'br', 'Green Hills did not start from the lobby with 6 players');
+  ok(st && Array.isArray(st.doors) && st.doors.every(v => v === 0), 'every door should start shut');
+  tick(S, 1);
+  for (const p of S.humans()) ok(p.alive && P.roadNear(p.x, p.z).d < 2.5 && Math.abs(p.y - P.heightAt(p.x, p.z)) < 0.05, `${p.name} did not start on the road, on the ground`);
+}
+{
+  // Practice, alone: the whole way out (the door: shut, round the side, from behind, then properly)
+  const { S, msgs } = server(true);
+  S.addPlayer('a', 'test123');
+  S.startBotGame({ kind: 'br', level: 'hard', stage: 5, l1: true, ghOk: true, l5: true });
+  ok(S.gh && S.phase === 'br' && S.world.def.gh.houses.length === counts.hard, 'Practice did not start Green Hills (Hard)');
+  tick(S, 0.5);
+  const p = S.players.get('a'), ex = S.world.exit, di = S.world.doors.findIndex(d => d.role === 'exit'), d = S.world.doors[di];
+  const at = (x, z, secs = 0.3) => { p.x = x; p.z = z; p.y = S.world.groundAt(x, z, R, ex.y + 1); tick(S, secs); };
+  ok(!d.open && S.world.blocked(ex.x, ex.z, R, ex.y), 'the way out should start shut (and block its doorway)');
+  at(ex.x - 1.5, ex.z); at(ex.x + 0.6, ex.z);       // (through a shut door: a teleport, as a cheat would)
+  ok(!p.escaped, 'got out through the shut door');
+  // open, but walked round its side from the front to the back
+  at(ex.x - 1.2, ex.z);
+  S.receive('a', { t: 'door', i: di }); tick(S, 0.3);
+  ok(d.open, 'the door would not open from the front');
+  at(ex.x - 1.2, ex.z + 1.6, 0.1); at(ex.x + 0.4, ex.z + 1.6, 0.1); at(ex.x + 0.4, ex.z + 0.9, 0.1);
+  ok(!p.escaped, 'got out by walking round the side of the door');
+  // from behind: walk through it backwards
+  at(ex.x + 1.2, ex.z, 2);
+  at(ex.x + 0.4, ex.z, 0.1); at(ex.x - 0.8, ex.z, 0.1); at(ex.x - 2, ex.z, 0.5);
+  ok(!p.escaped, 'got out by walking through the door from behind');
+  // from the front, through the open door
+  at(ex.x - 1.2, ex.z, 0.2); if (!d.open) { S.receive('a', { t: 'door', i: di }); tick(S, 0.3); }
+  ok(d.open, 'the door would not open from the front (again)');
+  at(ex.x - 0.5, ex.z, 0.1); at(ex.x + 0.3, ex.z, 0.2);
+  ok(p.escaped && !p.alive, 'walking through the open door from the front did not get you out');
+  ok(msgs.some(m => m.t === 'escaped' && m.id === 'a' && m.door === 1), 'no "escaped" message for the door');
+  tick(S, 1.5);
+  ok(!d.open && msgs.some(m => m.t === 'door' && m.i === di && !m.open), 'the door did not shut behind you');
+  tick(S, 8);
+  const ov = msgs.find(m => m.t === 'over');
+  ok(ov && ov.winner === 'escaped' && ov.map === 'greenhills' && Array.isArray(ov.run) && ov.run.at(-1).level === 4, 'no results with Green Hills (level 4) in the run');
+  // the door shuts by itself when nobody is near it
+  const { S: S2 } = server(true);
+  S2.addPlayer('a', 'test123'); S2.startBotGame({ kind: 'br', level: 'normal', stage: 5, l1: true, ghOk: true, l5: true });
+  tick(S2, 0.5);
+  const p2 = S2.players.get('a'), e2 = S2.world.exit, i2 = S2.world.doors.findIndex(o => o.role === 'exit');
+  p2.x = e2.x - 1.2; p2.z = e2.z; p2.y = e2.y; tick(S2, 0.2);
+  S2.receive('a', { t: 'door', i: i2 }); tick(S2, 0.5);
+  ok(S2.world.doors[i2].open, 'the door would not open');
+  p2.x = e2.x - 20; p2.y = S2.world.groundAt(p2.x, p2.z, R, e2.y + 1); tick(S2, 7);
+  ok(!S2.world.doors[i2].open, 'the door stayed open with nobody near it');
+  // without l5 (not the tester, Poolrooms not escaped) Practice starts Level 0 instead
+  const { S: S3 } = server(true);
+  S3.addPlayer('a', 'Ann'); S3.startBotGame({ kind: 'br', level: 'normal', stage: 5, l1: true, ghOk: true, l5: false });
+  ok(!S3.gh, 'Practice started Green Hills without l5');
+}
+
+console.log(`${checks} checks, ${bad ? bad + ' FAILED' : 'all passed'} (${((Date.now() - T0) / 1000).toFixed(1)} s)`);
+process.exit(bad ? 1 : 0);

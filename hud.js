@@ -367,6 +367,8 @@ export class Hud {
 
   // ---------- radar ----------
   prepareRadar(world) {
+    // (a huge open map — Green Hills — has no radar: the Backrooms never show it, and drawing 3 km of cells takes long)
+    if (world.sparse) { this.radarBase = null; return; }
     const c = $('radar');
     const size = 320;
     c.width = c.height = size;

@@ -50,6 +50,7 @@ The only folder is `server/` (the optional home game server).
   Keep it secret: no buy-menu entry, no entry in the key settings (`w3` is a hidden fallback in `keys.js`).
   Only its owner sees a 10 s reminder ("[[spoon]] Press 3 for the spoon") the first time it turns up in a game. `reverseMap` ignores
   saved key settings for actions that no longer exist (an old one on key 3 used to block the spoon).
+- `ghmap.js`, `ghview.js` — Green Hills (see **Green Hills** below; `check_greenhills.mjs`)
 - `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
   `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`, `check_cy_run.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
@@ -577,7 +578,7 @@ The only folder is `server/` (the optional home game server).
   leaving and coming back, and 18 whole games with the figure loose (1, 2, 4 players × every difficulty × both layouts; pretend
   players who just fetch the keys win about 3 in 4) checking nobody is caught in the lift car or just after coming back, the figure
   never stands on the open trapdoor, no key stays in a caught hand. `this.cy` (server and `game.js`) must be excluded wherever code
-  means "Level 0" (`!this.gar && !this.pool && !this.cy`).
+  means "Level 0" (`!this.gar && !this.pool && !this.cy && !this.gh`).
   THE ORDER (owner's design; stage 2): task list "Find the keys (x of N)" (x = carried or in the trapdoor) / "Take the keys to the
   trapdoor" / "Open the trapdoor" / "Get out". N = `keysFor(players)` = 2 per player at the start (a late joiner doesn't change it).
   The host (`startCourtyard`: `this.cySt = { keys, total, n, open }`, `pickKeys`) hides them in different rooms, the floors in turn in a
@@ -671,6 +672,66 @@ The only folder is `server/` (the optional home game server).
   through a window, not behind its back; hearing; chase speed per difficulty; the catch (kill 'figure' + rip, a life, back in the lift);
   walking away after; the lift car safe; forcing a shut door to get someone; no catch through a window; the window warning; the open
   trapdoor; four wandering players for 6 min (never caught in the lift car or just after coming back); how long its thinking takes.
+- **Green Hills (a Backrooms level after the Poolrooms; owner's brief, built in 4 stages; v3.9 = stage 1: the place, its
+  look and the door out).** TEST ACCOUNT ONLY for now: `GREENHILLS_OPEN = false` / `GREENHILLS_TESTERS` (`test123`) /
+  `greenhillsAllowed()` / `greenhillsOpen()` (allowed + the Poolrooms escaped, the tester always) in `main.js`, the same pattern
+  as the Courtyard's galleries and the drones. Level choosers: stage **5** "Green Hills" (Practice `#p-stage`, lobby
+  `#lobby-stage`; hidden for everyone else, "locked (escape the Poolrooms first)" until `greenhillsOpen()`). The room's settings
+  (only the host's game sends them; friends in the tester's room play along): `ghOk` = Green Hills exists for this host (needs
+  l1), `l5` = the host may start in it (needs ghOk); the server takes stage 5 only with l5 (dropping l1 / ghOk / l5 drops it).
+  Practice: `cfg.ghOk` / `cfg.l5`. `Server.startGreenHills(carry, again)` (`this.gh`; run level **4** in "Run complete": NAMES[4]
+  in `showBrOver`); escaping it → `Game.onEscape(5)` → a "✓ escaped" tick (localStorage `siteline-gh-escaped`). Online 2–6
+  (`RULES.br`), Practice alone; stats never reported. Planned stages: 2 = closets (hide, one each, a gap in the door shows
+  what passes) + locking a house's door from inside; 3 = day and night (the sky's warning, ~50 red-eyed things from the sky at
+  night, one life a night); 4 = the run from the Poolrooms (only where ghOk) + full checks and tuning.
+  - `ghmap.js` — ONE fixed layout (seeded; `resolveMap('greenhills', difficulty)`, theme `greenhills`, `world.def.gh` = the plan).
+    The land is 3000 × 1000 m (x west → east). The ground is a height grid every 2 m (`plan.H`, `heightAt` = bilinear): round
+    bumps h·(1 − s)³ on a jittered 88 m grid (owner's pictures: rounder, closer hills) + a long swell; the west edge is a plain
+    where the hills begin, the door's hill in the far east is the highest. Then carved in: the roads (a main road winding east
+    from beyond the west edge to the foot of the door's hill, side roads off it ending among houses; a road's height = the hills
+    smoothed along it; flat to the kerb, then a bank back to the hillside), each house's pad, the water tower's and the door's
+    hilltops. Heights are quantised to 0.1 mm and only + − × ÷ sqrt decide where things go (`len2`, not Math.hypot): the same
+    map in every browser and on the home server. `def.ground` = heightAt and `def.sparse` (see world.js below). `baseAt` /
+    `plan.outsideAt` = the hills round the land (drawn, out of reach). Houses: hamlets of 2–4 along the main road (facing it),
+    2–3 at each side road's end, ~10 alone on the hills; each faces one of 4 ways on the 0.5 m grid; `rank` decides which stand
+    (`GH_LEVELS`: easy all ~49, normal ~41, hard ~30; the first of every hamlet always). `HOUSE` = the one plan for every house
+    (its own frame: u along the front 0…10, w front → back 0…8; `hx` / `hz` / `hrect`): two storeys (`GH.storey` 3 m), a hall
+    with the stairs on its left (8 steps of 0.375 m, w 1…5), living room / kitchen downstairs, landing + walkway (railing round
+    the stair hole) + two bedrooms upstairs, and exactly TWO closets (`HOUSE.closet`, 1 × 1 m inside, door 1 m wide facing the
+    front, `closetDoor`) at the back of the hall, one on each floor in the same spot. World doors per house: the front door
+    (`role: 'front'`) and the two closets (`role: 'closet'`, `floor`, `inside`), all start shut; `closetsOf(world)`. White
+    picket fences ('_fence' cells, 0.95 m: no stepping over, no jumping here) round about half the yards (a gate at the door) and
+    along stretches of the main road; stop signs where side roads meet the main road and at its end ('_post'); the water tower
+    (legs '_post'). The way out (`plan.door`, `world.exit`, `role: 'exit'` door, frame '_frame'): a door standing alone on the
+    farthest hilltop, facing west (n = −x). Spawns: 6 on the main road 34 m in from the west edge (with y).
+  - `ghview.js` — the look (owner's 3 pictures, our own version): the ground in 4 nested grids (2 m round you, 4 m, 16 m for the
+    land + 960 m round it, 64 m far hills), each hiding its middle where a finer one is drawn (`uHole`, vertices dropped) and
+    skirted; the two near ones follow the camera (`follow`). Low graphics: smaller/coarser near grids. Grass: olive / yellow-green
+    vertex colours + big soft patches (`patchTex`) + blade texture up close (`grassTex`) + faint mowing bands. Sky: washed-out
+    blue, a bright hazy sun, a few soft puffy clouds and thin wisps (`cloudTex` on the dome); `FogExp2` haze (0.0014).
+    Roads: dark asphalt ribbons with a worn yellow centre line and thin edge lines (`asphaltTex`), a low concrete kerb along
+    both edges (visual only, 16 cm). Picket fences = see-through textured panels + instanced posts. Houses: every part of the
+    plan is ONE InstancedMesh for all houses (walls with window holes + reveals, gables, roofs (two ridge directions), white
+    trim, glass, plinth, the insides: walls/ceilings (`indoor()` material: almost no sun, the sky's light grey) and wood
+    floors/stairs); near houses (≤ 240 m, ≤ 16) full, the rest a plain box with painted windows (`lod`). Doors: front doors
+    and closet doors are instanced leaves (front opens in, closets out), `setDoor(i, open, swing, instant)`; the way out is
+    its own group: open, its doorway shows white light (only from the front), the leaf swings away. `userData.update`
+    (from `Game.mapUpdate`): the near grids, the sun's shadow box round you, house LOD, doors swinging.
+  - world.js: `def.sparse` → `this.spans` is a chunked store (32 × 32 cells; the builders read/write through a Proxy,
+    `cellSpans` reads the chunks; empty cells share a frozen `EMPTY`); `def.ground(x, z)` → `groundAt` never lets you below
+    it, `blocked` stops you where it rises more than a step, `trace` stops rays at it. hud.js: no radar picture for sparse maps.
+  - Host: `startGreenHills` (doors shut, spawns at their y), `ghTick`: you are out when your path between two updates
+    crosses the doorway (within 0.55 m of its middle) from the front, with the door open (E opens it; reach 1.9 m) →
+    `{t:'escaped', door: 1}`; the door shuts 0.9 s after, and by itself after 6 s with nobody within 4 m. Client: `this.gh`,
+    camera near 0.1 (far 4200), task list "Cross the hills" (ticked within 160 m of the door) / "Go through the door on the
+    farthest hill", hints, footsteps grass / road ('hard') / wood (houses), the usual doorway ending (`escapeScene` with the
+    door's y), ambience `greenhills` = soft wind (no birds: nothing alive), reverb `greenhills`.
+  - `node check_greenhills.mjs` (~4 s): the layout (same twice, houses fewer by difficulty, the door the highest point, start on
+    the road); a 1 m walking grid over the whole land on the real collision (start → door, every house's front door, the
+    tower); every house walked with World.move (shut front door keeps you out; hall, kitchen, living room, up the stairs,
+    landing, both bedrooms, both closets (shut keeps you out, one fits), back down and out); the room's settings (ghOk / l5 /
+    stage 5, only the host, l1 drops them), 2–6 online, Practice alone (Hard), the way out (shut, round its side, from behind
+    don't count; from the front does; it shuts behind you and by itself), the results with level 4.
 - **Minigames and Volleyball are test-account only for now** (owner's request, v3.2): `PARTY_OPEN = false` / `PARTY_TESTERS` (`test123`) /
   `partyAllowed()` in `main.js` hide their buttons (lobby `data-mode`, Practice `data-pmode`) for everyone else, re-checked on login/logout in
   `hideBackrooms()`; a saved Practice choice of them falls back to the range. Client-side only (like the Backrooms' old lock); the server still
@@ -873,7 +934,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 `tailscale/tailscale` container (userspace, Funnel via TS_SERVE_CONFIG → http://game:8787). The same server can run on Render (build `cd server && npm install`, start `node server/server.mjs`; free plan sleeps,
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
-`brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, …).
+`brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
