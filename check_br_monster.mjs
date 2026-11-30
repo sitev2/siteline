@@ -2,32 +2,39 @@
 // checks where the monster goes (owner's rules, monster.js): it stays in the section of the current task, never
 // gets ahead of the players (a gate opened with the players still behind it: it stays put), follows them on once
 // they go through, can chase someone back through an open gate but then goes home again, and crosses the pit hall.
-//   node check_br_monster.mjs [easy|normal|hard] [seed]
+//   node check_br_monster.mjs [easy|normal|hard] [seed = 1]
+// (the same random numbers every run — the maze, the monster's choices, the pretend players' — so a failure can be
+// looked into; another seed gives another maze and another game)
+const [level = 'normal', seedArg = '1'] = process.argv.slice(2);
+let seed = Number(seedArg) | 0;
+Math.random = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 let simNow = 0;
 globalThis.performance = { now: () => simNow };
 globalThis.setInterval = () => 0;
 const { Server } = await import('./server.js');
 const { brSection } = await import('./brmap.js');
-const [level = 'normal', seedArg] = process.argv.slice(2);
 const S = new Server({ send: () => {}, practice: false, ownerId: 'a', localId: null });
 S.addPlayer('a', 'Ann'); S.addPlayer('b', 'Ben');
-if (seedArg) { const orig = Math.random; let k = 0; Math.random = () => (k++ ? orig() : (Number(seedArg) % 1000) / 1000); }
 S.startBotGame({ kind: 'br', stage: 0, level });
 S.brCheck = () => {};          // (the game never ends)
 // the pretend players can't be caught (this checks where the monster goes, not how well they hide): a catch is
 // counted and the player is put down again somewhere else in the section they want to be in, away from it
+// (picked from that section's own spots: nav.randomNode gives ANY spot on the map when none passes its filter, and a
+// pretend player dropped into D that way moved the monster's home on to D, quite rightly, and failed the check)
 let grabs = 0;
 S.monsterKill = (m, q) => {
   grabs++;
-  const w = walkers.find(o => o.p === q);
-  const i = nav.randomNode((x, y, z, k) => nodeSec[k] === w.want && nav.reach[k] && Math.hypot(x - m.x, z - m.z) > 25);
+  const w = walkers.find(o => o.p === q), list = secNodes[w.want];
+  const far = list.filter(k => Math.hypot(nav.x[k] - m.x, nav.z[k] - m.z) > 25);
+  const i = far.length ? pick(far) : list.reduce((a, k) => (Math.hypot(nav.x[k] - m.x, nav.z[k] - m.z) > Math.hypot(nav.x[a] - m.x, nav.z[a] - m.z) ? k : a));
   q.x = nav.x[i]; q.z = nav.z[i]; w.path = null;
 };
 S.world.def.br.holes = []; S.cornerUsed = true;      // (no snatches either)
 const plan = S.world.def.br, nav = S.navGrid(), brain = S.bots.get('monster'), mon = S.players.get('monster');
 const secOf = (x, z) => { const s = brSection(plan, x, z); return s === 4 ? 3 : s; };
-const nodeSec = new Int8Array(nav.n);
-for (let i = 0; i < nav.n; i++) nodeSec[i] = secOf(nav.x[i], nav.z[i]);
+const nodeSec = new Int8Array(nav.n), secNodes = [[], [], [], []];
+for (let i = 0; i < nav.n; i++) { nodeSec[i] = secOf(nav.x[i], nav.z[i]); if (nav.reach[i] && nodeSec[i] >= 0) secNodes[nodeSec[i]].push(i); }
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const walkers = ['a', 'b'].map((id, k) => ({ p: S.players.get(id), want: 0, path: null, i: 0, speed: 2.7, k }));
 for (const w of walkers) w.p.lives = 999;
 const gateOpen = (lock) => { const i = S.world.doors.findIndex(d => d.lock === lock); if (!S.world.doors[i].open) S.openTeamDoor(i, null, ''); };
@@ -41,8 +48,7 @@ const step = () => {
     const here = secOf(p.x, p.z);
     if (!w.path || w.i >= w.path.length) {
       // somewhere in the section they want to be in (walking there through the open gates)
-      let goal = nav.randomNode((x, y, z, i) => nodeSec[i] === w.want && nav.reach[i]);
-      if (nodeSec[goal] !== w.want) goal = nav.randomNode();
+      const goal = pick(secNodes[w.want]);
       w.path = nav.path(nav.nearest(p.x, p.y, p.z), goal, nav.n * 2) || []; w.i = 0;
       w.speed = Math.random() < 0.3 ? 4.5 : 2.7;
       if (!w.path.length && here !== w.want) w.path = null;
@@ -80,7 +86,7 @@ const run = (secs, home) => {
   return { share: time.map(v => Math.round(v / n * 100)), awayMax: idleAway.max / 20 };
 };
 const report = (name, r) => console.log(`  ${name}: monster in A/B/C/D ${r.share.join('/')} %, home ${'ABCD'[brain.home]}${r.awayMax ? `, longest away from home not hunting ${r.awayMax.toFixed(0)} s` : ''}`);
-console.log(`level ${level}:`);
+console.log(`level ${level}, seed ${seedArg}:`);
 // stage A: everyone in A
 let r = run(150, 0); report('stage A, players in A', r);
 if (r.share[1] || r.share[2] || r.share[3]) bad.push('left A while the heavy door was shut');

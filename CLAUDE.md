@@ -344,10 +344,14 @@ The only folder is `server/` (the optional home game server).
     racks '_shelf' h 1.85, desks '_desk' h 0.76 — invisible collision, drawn by garview — and hook boards, drawn only) and fuse spots
     (`r.spots`: { x, z, y above the floor, on: shelf | desk | hook }).
     Doors have a floor now: `door.y` (`World.setDoor`, `pushOutOfDoor`, the host's reach check and `Game.doorTarget` all use it).
+    Doors on different floors can share map cells (the roller shutter is right over store room 0's door; the Courtyard's flats are
+    stacked): `World.setDoor` only adds / removes the '_door' span on its own floor (v3.7; it used to clear every door's in those cells,
+    so opening that store room's door left half the shut shutter open: the creature walked into the lift and stood there for good).
     `node check_gar.mjs` (add `map` to print both floors): start, fuse box, crank, lift, every side room can be walked to; with every
     ordinary door shut the fuse box, the crank and every side room's door still can; with a room's door open each of its fuse spots is in
     reach from inside it (any 4 of the 7 rooms can hold the fuses); ramps alone and stairs alone both join the floors; the lift is shut
-    off while the shutter is down.
+    off while the shutter is down, and the shutter stays whole when the store room's door under it opens or shuts (and that door when the
+    shutter goes up).
   - `garview.js` (+ `garprops.js`: car / cone / pipe / rack / desk / hook board / fuse / fuse box shapes) — baked lighting like
     `brview.js`, per floor. Orange sodium lamps are baked into the vertex colours (always on); the white tubes' light is a separate
     attribute (`aTube`, one number per flicker group) switched by the `uTube` uniform, so tubes can be off / on / flickering with their
@@ -367,7 +371,9 @@ The only folder is `server/` (the optional home game server).
     preferably alone / back turned / close / in a side room, never required; walks up like a teammate) → `chase` (lunges at 4.5 m, Level
     0's chase speeds `BR_LEVELS`, ramps and stairs, side rooms and forcing shut doors in 1.5 s; it may strike in full view of others)
     → `pursue` / `search` → `slip` (out of everyone's sight) → `form` (1.2 s, re-forms as someone else nobody is watching) → `pretend`.
-    Rules: never in view of the player it copies (it lunges at them if they are within 6 m, else slips away); it moves off if someone can
+    Rules: never in view of the player it copies (it lunges at them if they are within 6 m, else slips away; `seesMeSoon` also looks
+    0.25 s ahead along both their ways, v3.7: it thinks every 0.12 s, and walking along a pillar's shadow edge it was in view between
+    its looks and out of it at each one); it moves off if someone can
     see it and the real one together; it only takes a NEW look from someone it may copy (alive, inside); after a take-over it keeps the
     victim's look (they are dead). Side rooms are out of bounds (route cost ∞) unless it is stalking / chasing. The goods lift is always
     out of bounds. It hears doors, the fuse box, the crank (`hearNoise(x, z, range, y, loud)`): a noise while it pretends makes it walk
@@ -379,10 +385,13 @@ The only folder is `server/` (the optional home game server).
     Solo (one player in the game): a made-up teammate (`FAKE_NAMES` in shifter.js: Mara, Jonah, Tess…, never the player's name, the same
     one all game) walks with you and strikes the same way; after taking you it re-forms straight back into that teammate. If a friend
     joins, it slips out of sight and becomes a copy of a real player.
-    `node check_shifter.mjs [easy|normal|hard] [minutes]` plays it fast (3 players, 2 players, solo) and checks: only real players
+    `node check_shifter.mjs [easy|normal|hard] [minutes = 40] [seed = 1]` plays it fast (3 players, 2 players, solo; seeded random
+    numbers, so a run can be repeated) and checks: only real players
     copied (made-up one only solo, never a real name), never long in view of the one it copies, strikes in view and out of view, take-overs
     last 3 s and it stands up as the victim, the victim back in the start room after 7 s, the HUD count unchanged, no side rooms while
-    pretending, both floors used, solo walks near you; and a player hiding in a side room with the door shut: it forces the door and takes them.
+    pretending, both floors used, solo walks near you, never stuck in one spot (2 min), never in the goods lift; and a player hiding in a side
+    room with the door shut: it forces the door and takes them. Short runs skip what needs a long one, and say so: how often it strikes (10+
+    min: on easy the 2nd strike can take 5 min), in view / out of view (15+ take-overs), how near the made-up teammate walks (a minute of it).
   - `shiftmodel.js` — how it looks (OUR OWN design): always `makePlayerModel('atk', name, false, 'hazmat')` animated by `animateModel`
     from the same movement as a real remote player (game.js `updateShifter` also plays its footsteps through the players' own
     `remoteSteps`, and its flashlight is drawn and lights the walls like anyone's). The take-over (`TAKE` timings, real clock, so a slow
@@ -818,7 +827,7 @@ The only folder is `server/` (the optional home game server).
   only way between its sections; C → D only across the pit hall (block the hall: D unreachable); no section a dead end; exit room an
   island; no dead end longer than 4 rooms; the monster starts in A, can only get into sections whose gates are open at each stage, reaches
   every room of the current section, and (doors shut) can follow players back into earlier sections; its home logic (`MonsterBrain`).
-- `check_br_monster.mjs` — `node check_br_monster.mjs [easy|normal|hard]` plays Level 0 fast with no graphics: two pretend (uncatchable)
+- `check_br_monster.mjs` — `node check_br_monster.mjs [easy|normal|hard] [seed = 1]` (seeded: the maze and every choice) plays Level 0 fast with no graphics: two pretend (uncatchable)
   players go through the stages; checks the monster stays in A when a gate opens with them still behind it, follows them into B, C, D (across
   the pit hall), never gets ahead of them, and walks home after chasing someone back.
 
