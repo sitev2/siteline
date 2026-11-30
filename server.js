@@ -7,6 +7,7 @@ import { RULES, CONFIG } from './config.js';
 import { NavGrid, BotBrain, BOT_NAMES } from './bots.js';
 import { MonsterBrain, outerCorners } from './monster.js';
 import { ShifterBrain } from './shifter.js';
+import { FigureBrain } from './figure.js';
 import { garLevel, crankRule, FUSES } from './garmap.js';
 import { cyVariant, keysFor, pickKeys, setTrapOpen, onTrap, KEY_REACH, TRAP_REACH, TRAP_DELAY } from './cymap.js';
 import { POOL } from './poolmap.js';
@@ -1282,6 +1283,15 @@ export class Server {
     this.bomb = this.freshBomb();
     this.drops.clear();
     for (const p of this.humans()) { if (fresh) p.lobbyTeam = p.team; this.brPrepare(p); this.brGone = null; p.kills = 0; p.deaths = 0; }
+    // the figure (figure.js): a tall black thing that roams every floor; it starts high up, far from the lift
+    const m = this.world.def.cy.monster;
+    const mp = {
+      id: 'monster', name: 'It', team: 'monster', x: m.x, y: m.y, z: m.z, yaw: 0, pitch: 0, w: 'm:idle:1', hp: 100, alive: true, light: false,
+      kills: 0, deaths: 0, lastShot: 0, use: false, moved: 0, dummy: false, bot: true, ping: 0, squad: 0, money: 0,
+      inv: { primary: null, secondary: null }, armor: 0, helmet: false, kit: false, hs: 0, dmg: 0, ammo: {},
+    };
+    this.players.set(mp.id, mp);
+    this.bots.set(mp.id, new FigureBrain(this, mp));         // (its walking grid is made with every door open)
     this.world.doors.forEach((d, i) => this.world.setDoor(i, d.open));
     this.doorAt = this.world.doors.map(() => 0);
     this.corners = null; this.cornerUsed = true;
@@ -1325,6 +1335,7 @@ export class Server {
       const k = st.keys[i];
       k.state = 2; k.holder = null; st.n++;
       this.broadcast({ t: 'keyIn', i, id: p.id, n: st.n });
+      const fig = this.bots.get('monster'); if (fig) fig.hearNoise(p.x, p.z, 16, 0);
       // every key in: the bolts go back and it swings up a moment later
       if (st.n >= st.total) this.later(TRAP_DELAY, () => { if (this.phase === 'br' && this.cy && this.cySt === st) this.cyOpen(); });
     }
@@ -1336,6 +1347,8 @@ export class Server {
     st.open = true;
     setTrapOpen(this.world, true);
     this.broadcast({ t: 'trap', open: 1 });
+    const T = this.world.def.cy.trap, fig = this.bots.get('monster');
+    if (fig) fig.hearNoise((T.x0 + T.x1) / 2, (T.z0 + T.z1) / 2, 40, 0);      // (the bolts and the lid are loud)
   }
 
   // whoever carried a key is gone (caught, out or left): it is back where it was found
@@ -1658,7 +1671,7 @@ export class Server {
     if (!this.players.has(p.id) || this.phase !== 'br') return;
     const s = this.world.spawns.atk[i % this.world.spawns.atk.length];
     const y = this.gar ? this.world.def.gar.start.y : this.pool ? POOL.G : 0;
-    Object.assign(p, { x: s.x, y, z: s.z, yaw: s.yaw, pitch: 0, hp: 100, alive: true, escaped: false, moved: 0 });
+    Object.assign(p, { x: s.x, y, z: s.z, yaw: s.yaw, pitch: 0, hp: 100, alive: true, escaped: false, moved: 0, spawnedAt: performance.now() / 1000 });
     this.send(p.id, { t: 'spawn', x: r2(s.x), y, z: r2(s.z), yaw: r2(s.yaw), rd: this.round });
   }
 
@@ -1923,6 +1936,15 @@ export class Server {
     if (!q.alive || this.phase !== 'br') return;
     q.brDeath = 'monster';
     q.hp = 0;
+    if (this.cy) {
+      // the Courtyard: the figure grabs them and tears them apart (every screen: the ragdoll, then its limbs come
+      // off; no blood). They lose a life (back in the lift after 7 s).
+      const b = this.bots.get('monster'); if (b) b.startCatch(q);
+      this.brCaught = true;
+      this.kill(q, m, 'figure', false, [r2(m.x), r2(m.y + 1.4), r2(m.z)], 'chest', { rip: 1, yaw: r2(m.yaw) });
+      this.brCaught = false;
+      return;
+    }
     if (this.gar) {
       // Level 1: the take-over. It pulls them inside (~3 s; every screen that can see it plays it) and stands up as
       // them. They lose a life (back in the start room after 7 s); no body, no kill feed.

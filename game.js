@@ -10,6 +10,7 @@ import { WEAPONS, SPOON, U, TOP_SPEED, ACCURATE_SPEED, STARTER_PISTOL, runSpeed,
 import { DEFAULT_CROSSHAIR, crosshairCode, parseCrosshairCode } from './crosshair.js';
 import { RULES } from './config.js';
 import { makePlayerModel, setModelWeapon, animateModel, modelRecoil, modelSwing, makeViewModel, makeBombModel, makeDropModel, setModelDetail, TEAM_COLORS, makeMonsterModel, animateMonster, hazmatMat } from './models.js';
+import { makeFigureModel, animateFigure } from './figmodel.js';
 import { fuseMesh } from './garprops.js';
 import { FlashShadow, FLASH_GLSL } from './flashshadow.js';
 import { Ragdolls } from './ragdoll.js';
@@ -70,6 +71,10 @@ const STEP_VOLUME = { outpost: 0.6, flame: 0.6 };
 // the Courtyard's arrival (arriveStep): the car starts `depth` m down the shaft and stops after `rise` s; its doors open
 // at `doors`; you step `out` m out of it from `step`; look up at the walls `lookUp`…`lookDown`; control at `end` (s)
 const ARRIVE = { depth: 8, rise: 2.5, doors: 2.75, step: 3.2, out: 2.8, lookUp: 3.6, lookDown: 4.8, end: 5.7 };
+// the Courtyard's figure pulling someone apart (s from the catch; figmodel.js's 'catch' pose keeps the same time):
+// lifted between its hands (the chest's middle `high` m up, `reach` m in front of it), torn; on the victim's own
+// screen black from `black` until `end`
+const RIP = { lift: 0.35, tear: 0.72, black: 0.68, end: 2.4, reach: 0.95, high: 1.55 };
 
 // the ending scene's spot: in the exit doorway
 const d0 = (esc) => ({ x: esc.door.x + esc.door.nx * 0.15, z: esc.door.z + esc.door.nz * 0.15 });
@@ -499,7 +504,7 @@ export class Game {
       rem.mapCol = r.mc;
       if (rem.xhCode !== r.xh) { rem.xhCode = r.xh; rem.xh = r.xh ? parseCrosshairCode(r.xh) : null; }
       if (!rem.model && r.team === 'monster') {
-        rem.model = this.gar ? makeShifterModel(this.builtMap.group.userData) : makeMonsterModel();
+        rem.model = this.gar ? makeShifterModel(this.builtMap.group.userData) : this.cy ? makeFigureModel() : makeMonsterModel();
         rem.model.root.visible = false;
         this.scene.add(rem.model.root);
       }
@@ -615,7 +620,8 @@ export class Game {
       case 'spotted':
         // the monster has seen you
         this.shake = Math.min(1.2, this.shake + 0.8);
-        if (!this.gar) for (const r of this.remotes.values()) if (r.id === 'monster') sfx.playScreech({ x: r.rp.x, y: r.rp.y + 2.4, z: r.rp.z }, this.occlusion(r.rp.x, r.rp.y + 2, r.rp.z));
+        if (this.cy) { for (const r of this.remotes.values()) if (r.id === 'monster') sfx.playBR('figSee', { x: r.rp.x, y: r.rp.y + 2.4, z: r.rp.z }, this.occlusion(r.rp.x, r.rp.y + 2, r.rp.z), 1.4); }
+        else if (!this.gar) for (const r of this.remotes.values()) if (r.id === 'monster') sfx.playScreech({ x: r.rp.x, y: r.rp.y + 2.4, z: r.rp.z }, this.occlusion(r.rp.x, r.rp.y + 2, r.rp.z));
         this.hud.center('', 'It has seen you — RUN', '#ff6b4a', 2);
         return;
       case 'snatch': case 'note': case 'lure': case 'dropBody': case 'hangBody':
@@ -743,7 +749,8 @@ export class Game {
         // it is kicking a shut door in: a boom, the door jumping in its frame
         const d = this.world.doors[m.i];
         if (!d) return;
-        sfx.playDoor({ x: d.cx, y: 1.2, z: d.cz }, 'kick', this.occlusion(d.cx, 1.2, d.cz));
+        const ky = (d.y || 0) + 1.2;
+        sfx.playDoor({ x: d.cx, y: ky, z: d.cz }, 'kick', this.occlusion(d.cx, ky, d.cz));
         if (this.builtMap && this.builtMap.group.userData.kickDoor) this.builtMap.group.userData.kickDoor(m.i, m.swing || 1);
         if (Math.hypot(d.cx - this.me.pos.x, d.cz - this.me.pos.z) < 7) this.shake = Math.min(1.2, this.shake + 0.5);
         return;
@@ -986,25 +993,69 @@ export class Game {
       this.me.zoom = 0;
       this.me.using = false;
       this.toggleBuy(false);
-      this.me.killedBy = m.w === 'monster' || m.w === 'shifter' ? 'It' : m.w === 'fall' || m.w === 'poolfall' ? 'the fall' : m.w === 'ceiling' ? 'the ceiling' : m.w === 'corner' ? 'something' : killer && m.killer !== this.myId ? `${killer.name} (${itemName(m.w)}${m.head ? ', headshot' : ''})` : (m.w === 'bomb' ? 'the bomb' : '');
+      this.me.killedBy = m.w === 'monster' || m.w === 'shifter' || m.w === 'figure' ? 'It' : m.w === 'fall' || m.w === 'poolfall' ? 'the fall' : m.w === 'ceiling' ? 'the ceiling' : m.w === 'corner' ? 'something' : killer && m.killer !== this.myId ? `${killer.name} (${itemName(m.w)}${m.head ? ', headshot' : ''})` : (m.w === 'bomb' ? 'the bomb' : '');
       if (m.w === 'monster') { sfx.playGrab(); this.shake = 2.5; this.hud.center('', 'It got you', '#ff4a3a', 3); }
+      // the Courtyard's figure: it lifts you up in front of it, then black (updateCamera); the usual death view after
+      if (m.w === 'figure') { sfx.playGrab(); this.shake = 2.2; this.ripMe = { t0: performance.now() }; this.hud.center('', 'It got you', '#ff4a3a', 3); }
       if (m.w === 'fall') this.hud.center('', 'You fell into the dark', '#cfc28a', 3);
       if (m.w === 'poolfall') this.hud.center('', 'You fell too far', '#cfe6e0', 3);
       if (m.w === 'ceiling' || m.w === 'corner') this.hud.center('', m.w === 'ceiling' ? 'Something in the ceiling took you' : 'Something took you', '#ff4a3a', 3);
       // Level 1: the take-over. It grabs you and opens up; you are pulled in, then nothing (updateCamera).
       if (m.w === 'shifter') { this.shake = 2.5; this.engulfMe = { t0: performance.now() }; this.hud.center('', 'It got you', '#ff4a3a', 3); this.closeRing(); }
-      if (m.w !== 'fall' && m.w !== 'ceiling' && m.w !== 'corner' && m.w !== 'shifter' && !m.fate) this.spawnRagdoll(this.myId, m);
+      if (m.w !== 'fall' && m.w !== 'ceiling' && m.w !== 'corner' && m.w !== 'shifter' && m.w !== 'figure' && !m.fate) this.spawnRagdoll(this.myId, m);
     } else {
       const r = this.remotes.get(m.victim);
       if (r) {
         r.alive = false; r.deadT = performance.now();
         if (m.w === 'shifter') r.engulf = performance.now() / 1000;        // (witnesses see them pulled into it: updateRemotes; real time, as the host)
-        if (r.model && r.buf.length && m.w !== 'fall' && m.w !== 'ceiling' && m.w !== 'corner' && m.w !== 'shifter' && !m.fate && !r.model.monster) this.spawnRagdoll(r.id, m);
+        if (r.model && r.buf.length && m.w !== 'fall' && m.w !== 'ceiling' && m.w !== 'corner' && m.w !== 'shifter' && m.w !== 'figure' && !m.fate && !r.model.monster) this.spawnRagdoll(r.id, m);
       }
     }
+    // caught by the Courtyard's figure: held up in front of it, then pulled apart (ripStart / ripStep)
+    if (m.rip) this.ripStart(m);
     // caught by the tall one: the body is a ragdoll in its hand (slammed, then dragged off, hung up or dropped)
     if (m.fate && this.fx) { this.fx.takeBody(m); if (m.victim === this.myId) this.fx.caughtMe(m); }
     else if (m.fate) this.spawnRagdoll(m.victim, m);
+  }
+
+  // ---------- the Courtyard's figure pulls the one it caught apart (owner's brief: the limbs come off, no blood) ----------
+  // On every screen that has them: their body becomes a ragdoll held up by the collar between its hands (RIP.lift),
+  // shaken, then the arms and legs are torn off and flung out (ragdoll.js dismember), and what is left drops.
+  ripStart(m) {
+    const id = m.victim;
+    if (id !== this.myId && !(this.remotes.get(id) && this.remotes.get(id).buf.length)) return;
+    this.spawnRagdoll(id, { ...m, from: null });
+    if (!this.ragdolls.grip(id)) return;
+    const c = this.ragdolls.chestOf(id);
+    (this.rips || (this.rips = new Map())).set(id, { t0: performance.now(), from: { x: c.x, y: c.y, z: c.z }, yaw: Number(m.yaw) || 0, at: m.from, torn: false, off: { x: 0, y: 0, z: 0 } });
+  }
+  ripStep(dt) {
+    if (!this.rips || !this.rips.size) return;
+    const mon = this.remotes.get('monster');
+    for (const [id, R] of this.rips) {
+      const t = (performance.now() - R.t0) / 1000;           // (real time, like the host)
+      if (!R.torn) {
+        // lifted stiff by the shoulders to in front of it at about its chest (its arms reach there: figmodel.js),
+        // shaken, ... (no faster than 4 m/s, so a slow frame does not throw it about)
+        const at = mon ? [mon.rp.x, mon.rp.y, mon.rp.z] : R.at ? [R.at[0], R.at[1] - 1.4, R.at[2]] : [R.from.x, 0, R.from.z];
+        const fx = -Math.sin(R.yaw), fz = -Math.cos(R.yaw);
+        const k = Math.min(1, t / RIP.lift), e = k * k * (3 - 2 * k), shake = t > RIP.lift ? Math.sin(t * 47) * 0.04 : 0;
+        const tx = (at[0] + fx * RIP.reach - R.from.x) * e + shake, ty = (at[1] + RIP.high - R.from.y) * e, tz = (at[2] + fz * RIP.reach - R.from.z) * e;
+        const O = R.off, step = 4 * Math.min(dt, 0.05), dx = tx - O.x, dy = ty - O.y, dz = tz - O.z, d = Math.hypot(dx, dy, dz), mv = d > step ? step / d : 1;
+        O.x += dx * mv; O.y += dy * mv; O.z += dz * mv;
+        this.ragdolls.carry(id, O.x, O.y, O.z, Math.sin(t * 31) * 0.05 * k, R.from.x, R.from.z);
+      }
+      // ... then pulled apart: the arms and legs come off and fly, what is left drops
+      if (!R.torn && t > RIP.tear) {
+        R.torn = true;
+        this.ragdolls.letGo(id);
+        this.ragdolls.dismember(id, R.yaw);
+        const p = this.ragdolls.chestOf(id) || R.from;
+        sfx.playBR('rip', { x: p.x, y: p.y, z: p.z }, this.occlusion(p.x, p.y, p.z), 1.3);
+        if (id !== this.myId && Math.hypot(p.x - this.me.pos.x, p.z - this.me.pos.z) < 9) this.shake = Math.min(1.6, this.shake + 0.8);
+      }
+      if (t > RIP.tear + 1) this.rips.delete(id);
+    }
   }
 
   // ---------- ragdolls ----------
@@ -2477,6 +2528,14 @@ export class Game {
           const along = (r.rp.x - d.cx) * d.nx + (r.rp.z - d.cz) * d.nz, lat = Math.abs(-(r.rp.x - d.cx) * d.nz + (r.rp.z - d.cz) * d.nx);
           if (lat < 1.2) duck = Math.max(duck, 1 - Math.max(0, Math.abs(along) - 0.4) / 1.1);
         }
+        // the Courtyard's figure (figmodel.js): its own walk, stare, window, doors and catch
+        if (m.figure) {
+          animateFigure(m, fdt, { speed: r.speed, mode: r.mode, duck: Math.max(0, duck), lookYaw: r.rp.pitch });
+          if (r.mode === 'notice' && r.lastMode !== 'notice') this.shake = Math.max(this.shake, Math.hypot(r.rp.x - this.me.pos.x, r.rp.z - this.me.pos.z) < 14 ? 0.4 : 0);
+          r.lastMode = r.mode;
+          this.monsterSounds(r, dt, speed);
+          continue;
+        }
         // its eyes: barely there in the light, two burning points in the dark or in your flashlight
         if (m.setGlow && this.fx) m.setGlow(this.fx.eyeGlow(r));
         // (its head: the host sends where its target is, as an angle from straight ahead, in the pitch field)
@@ -2840,6 +2899,14 @@ export class Game {
   monsterSounds(r, dt, speed) {
     const d = Math.hypot(r.rp.x - this.me.pos.x, r.rp.z - this.me.pos.z);
     this.monsterDist = Math.min(this.monsterDist ?? Infinity, r.alive ? d : Infinity);
+    if (r.model && r.model.figure) {
+      // the Courtyard's figure: a soft heavy step each time a foot comes down (its own step clock says when)
+      if (r.model.stepHit) {
+        r.model.stepHit = false;
+        if (r.alive && d < 30) sfx.playBR('figStep', { x: r.rp.x, y: r.rp.y + 0.05, z: r.rp.z }, this.occlusion(r.rp.x, r.rp.y + 0.5, r.rp.z), r.use ? 1.4 : 0.85);
+      }
+      return;
+    }
     if (r.model && r.model.tall) {
       // the tall one: a clank of metal each time a foot comes down (its own step clock says when)
       if (r.model.stepHit) {
@@ -2946,6 +3013,26 @@ export class Game {
           if (!eg.from) eg.from = { x: me.pos.x, y: me.pos.y + EYE, z: me.pos.z };
           x = eg.from.x + (look.x - eg.from.x) * k * 0.85; z = eg.from.z + (look.z - eg.from.z) * k * 0.85; y = eg.from.y + (look.y - eg.from.y) * k * 0.85 + (T < 0.5 ? 0.04 : 0);
           yaw = Math.atan2(-(look.x - x), -(look.z - z)); pitch = Math.atan2(look.y - y, Math.hypot(look.x - x, look.z - z) + 0.05); spec = null;
+        }
+      }
+    }
+    // the Courtyard: caught by the figure. You are lifted up in front of it, looking at its head; black as it pulls
+    // (RIP), then the usual death view
+    if (this.ripMe) {
+      const T = (performance.now() - this.ripMe.t0) / 1000, mon = this.remotes.get('monster'), black = document.getElementById('br-black');
+      const hp = this.ragdolls.partPos(this.myId, 'head');
+      if (T > RIP.end || !hp) {
+        this.ripMe = null; black.style.opacity = '0'; black.classList.add('hidden');
+        this.ragdolls.showPart(this.myId, 'head', true); me.deathTime = performance.now() - 2000;
+      } else {
+        black.classList.remove('hidden');
+        black.style.opacity = String(T < RIP.black ? 0 : T < RIP.end - 0.4 ? 1 : (RIP.end - T) / 0.4);
+        if (T < RIP.black + 0.1) {
+          this.ragdolls.showPart(this.myId, 'head', false);         // (your own hood would be in the way)
+          const look = mon && mon.model && mon.model.head ? mon.model.head.getWorldPosition(new THREE.Vector3()) : null;
+          x = hp.x; y = Math.max(0.3, hp.y + 0.05); z = hp.z;
+          if (look) { yaw = Math.atan2(-(look.x - x), -(look.z - z)); pitch = Math.atan2(look.y + 0.12 - y, Math.hypot(look.x - x, look.z - z) + 0.05); }
+          spec = null;
         }
       }
     }
@@ -3490,6 +3577,7 @@ export class Game {
     if (this.fx) this.fx.update(dt);
     if (this.poolc) this.poolc.update(dt);
     if (this.mgc) this.mgc.update(dt);
+    this.ripStep(dt);
     this.ragdolls.update(dt);
     this.updateDrops(dt);
     this.updateBomb(dt);

@@ -21,6 +21,9 @@ function game(level, names, style = 'photo') {
   const S = new Server({ send: (id, m) => { if (m.t !== 'snap' && m.t !== 'ping') msgs.push({ ...m, to: id }); }, practice: names.length === 1, ownerId: 'a', localId: null });
   names.forEach((n, i) => S.addPlayer(IDS[i], n));
   S.startBotGame({ kind: 'br', stage: style === 'galleries' ? 4 : 3, l3: true, level });
+  // (the figure is kept still here: this checks the order; check_figure.mjs checks the figure)
+  const fig = S.bots.get('monster');
+  if (fig) fig.update = () => {};
   tick(S, 0.5);
   return { S, msgs, plan: S.world.def.cy, P: names.map((n, i) => S.players.get(IDS[i])) };
 }

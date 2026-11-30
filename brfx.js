@@ -662,7 +662,8 @@ export class BackroomsFX {
     // (Level 1: while it is a copy of someone it is not felt at all: no heartbeat, no shake, no breathing)
     const here = !!(mon && mon.alive && mon.model && mon.model.root.visible && (!g.gar || mon.revealed));
     const mp = here ? mon.model.root.position : null;
-    const d = here ? Math.hypot(mp.x - cam.x, mp.z - cam.z) : Infinity;
+    // (a floor between counts too: the Courtyard has four of them)
+    const d = here ? Math.hypot(mp.x - cam.x, mp.z - cam.z) + Math.abs(mp.y - me.pos.y) * 0.8 : Infinity;
     // (the lights used to die round it; the owner asked for that darkness to go: it darkens nothing now)
     this.darkK = 0;
     FLASH.uDark.value.w = 0;
