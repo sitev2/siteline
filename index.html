@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '3.5';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '3.6';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -261,7 +261,7 @@
           <div class="lobby-row">
             <div class="match-rules" id="match-rules"><b>2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw</div>
             <label class="check night-toggle"><input type="checkbox" id="lobby-night"> <i data-icon="moon"></i> Night mode</label>
-            <label class="field br-level br-stage hidden"><span>Level</span><select id="lobby-stage"><option value="0">Level 0: the yellow rooms</option><option value="1">Level 1: the garage</option><option value="2">Level 2: The Poolrooms</option></select></label>
+            <label class="field br-level br-stage hidden"><span>Level</span><select id="lobby-stage"><option value="0">Level 0: the yellow rooms</option><option value="1">Level 1: the garage</option><option value="2">Level 2: The Poolrooms</option><option value="3" hidden>The Courtyard</option><option value="4" hidden>The Courtyard (galleries)</option></select></label>
             <label class="field br-level"><span>Difficulty</span><select id="lobby-level"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
             <label class="field mg-opt"><span>Play</span><select id="lobby-mgrun"><option value="party">Party run: 5 random games</option><option value="single">One game</option></select></label>
             <label class="field mg-opt mg-single"><span>Game</span><select id="lobby-mggame" class="mg-games"></select></label>

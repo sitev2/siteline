@@ -787,6 +787,7 @@ export class Game {
             const T = this.world.def.cy.trap;
             this.escapeScene = { t0: this.clock, x: this.me.pos.x, y: Math.max(0, this.me.pos.y), z: this.me.pos.z, yaw: this.me.yaw, pitch: this.me.pitch, trap: true, delay: 0.4, door: { x: (T.x0 + T.x1) / 2, z: (T.z0 + T.z1) / 2, nx: 0, nz: 1 } };
             document.getElementById('br-escape-time').textContent = `${fmtClock(m.time)} in the Courtyard`;
+            if (this.onEscape) this.onEscape(3);      // out of the Courtyard: its tick in the Level choosers
           } else if (ex) {
             this.escapeScene = { t0: this.clock, x: this.me.pos.x, z: this.me.pos.z, yaw: this.me.yaw, pitch: this.me.pitch, door: ex };
             document.getElementById('br-escape-time').textContent = `${fmtClock(m.time)} in the Backrooms`;
