@@ -22,7 +22,11 @@
 //   unlocked front door opened at once, a locked one holding them 3 s), anyone in a closet safe all night (and walked
 //   past), one life a night (caught: back where they fell in the morning, again the next night), everyone caught the
 //   same night = the level lost and started again, a friend joining at night comes in at morning by a teammate, and
-//   how many nights the trip along the road takes (3 on Normal). Seeded random numbers: a run can be repeated.
+//   how many nights the trip along the road takes (3 on Normal);
+//   the run (stage 4): out of the Poolrooms through the hatch, Green Hills follows 7 s later as one run (the clock going on,
+//   everyone in again, noon on the first day) — only where the host's game says Green Hills exists (ghOk); without it the
+//   run ends in the Poolrooms as before; out through the door, "Run complete" with the Poolrooms and Green Hills; online
+//   with two players too. Seeded random numbers: a run can be repeated.
 //   node check_greenhills.mjs            (add `map` to print a picture of the land: map.png-like ASCII, 20 m a letter)
 let simNow = 0;
 let seed = 2024;
@@ -527,6 +531,65 @@ const tick = (S, secs) => { for (let i = 0; i < Math.round(secs * 20); i++) { si
     console.log(`the trip: ${Math.round(dist)} m at a sprint → ${nights.easy} nights on Easy, ${nights.normal} on Normal, ${nights.hard} on Hard`);
     ok(nights.normal === 3, `the trip should take 3 nights on Normal (takes ${nights.normal})`);
   }
+}
+
+// ---------- the run from the Poolrooms (stage 4) ----------
+{
+  // out of the Poolrooms as poolhost.js counts it: the Great Pool drained, up the exit shaft past the hatch
+  const outOfPool = (S, p) => {
+    const PH = S.poolHost, pp = S.world.def.pool, sh = pp.exit.shaft, hh = pp.exit.hatch;
+    PH.drainAt = PH.drainAt || 1; PH.level = PH.great.bottom; PH.great.y = PH.great.bottom;
+    p.x = (sh.x0 + sh.x1) / 2; p.z = (sh.z0 + sh.z1) / 2; p.y = hh.out + 0.1;
+    tick(S, 0.2);
+  };
+  const throughDoor = (S, p) => {
+    const ex = S.world.exit, di = S.world.doors.findIndex(d => d.role === 'exit');
+    p.x = ex.x - 1.2; p.z = ex.z; p.y = ex.y; tick(S, 0.2);
+    if (!S.world.doors[di].open) { S.receive(p.id, { t: 'door', i: di }); tick(S, 0.3); }
+    p.x = ex.x - 0.4; tick(S, 0.1); p.x = ex.x + 0.4; tick(S, 0.2);
+  };
+  for (const ghOk of [true, false]) {
+    const msgs = [];
+    const S = new Server({ send: (id, m) => { if (!['snap', 'ping', 'ghm', 'pool'].includes(m.t)) msgs.push({ ...m, to: id, at: simNow / 1000 }); }, practice: true, ownerId: 'a', localId: 'a' });
+    S.addPlayer('a', 'test123');
+    S.startBotGame({ kind: 'br', level: 'normal', stage: 2, l1: true, l2: true, ghOk, l5: ghOk });
+    ok(S.pool, 'Practice did not start the Poolrooms');
+    tick(S, 40);
+    const A = S.players.get('a');
+    outOfPool(S, A);
+    ok(A.escaped, 'could not get out of the Poolrooms (the check set-up)');
+    const tOut = S.timer;
+    tick(S, 8);
+    if (ghOk) {
+      ok(S.gh && A.alive && !A.escaped, 'escaping the Poolrooms did not carry on into Green Hills');
+      ok(S.timer > tOut + 6, "the run's clock started again in Green Hills");
+      ok(S.run.length === 1 && S.run[0].level === 2, 'the Poolrooms are not in the run');
+      ok(!msgs.some(m => m.t === 'over'), 'results were shown between the Poolrooms and Green Hills');
+      ok(S.ghHost && S.ghHost.ph === 'day' && S.ghHost.n === 0, 'Green Hills did not start at noon on the first day');
+      ok(P.spawns.some(sp => Math.hypot(sp.x - A.x, sp.z - A.z) < 0.01), 'not at the start in Green Hills');
+      throughDoor(S, A);
+      tick(S, 8);
+      const ov = msgs.find(m => m.t === 'over');
+      ok(ov && ov.winner === 'escaped' && ov.map === 'greenhills' && ov.run.map(r => r.level).join() === '2,4' && ov.runTotal >= ov.run.reduce((a, r) => a + r.time, 0),
+        `no "Run complete" with the Poolrooms and Green Hills (${ov && JSON.stringify(ov.run)})`);
+    } else ok(!S.gh && msgs.some(m => m.t === 'over' && m.map === 'pool' && m.winner === 'escaped'), 'without Green Hills, escaping the Poolrooms should end the run as before');
+  }
+  // online, two players (the host's game says Green Hills exists): one out first, then the other; both go on together
+  for (const ghOk of [true, false]) {
+    const msgs = [];
+    const S = new Server({ send: (id, m) => { if (!['snap', 'ping', 'ghm', 'pool'].includes(m.t)) msgs.push({ ...m, to: id, at: simNow / 1000 }); }, practice: false, ownerId: 'a', localId: null });
+    S.addPlayer('a', 'Ann'); S.addPlayer('b', 'Ben');
+    S.receive('a', { t: 'settings', mode: 'br', l1: true, l2: true, ghOk, l5: ghOk, stage: 2 });
+    S.receive('a', { t: 'startMatch' });
+    ok(S.pool, 'the Poolrooms did not start online');
+    tick(S, 20);
+    const [A, B] = ['a', 'b'].map(id => S.players.get(id));
+    outOfPool(S, A); tick(S, 10);
+    ok(S.pool && !S.gh, 'the run went on with one player still in the Poolrooms');
+    outOfPool(S, B); tick(S, 8);
+    ok(ghOk ? S.gh && A.alive && B.alive : !S.gh, ghOk ? 'two players out of the Poolrooms: Green Hills did not follow' : 'a host without Green Hills got it as a run-on');
+  }
+  console.log('the run: out of the Poolrooms → Green Hills 7 s later (only where it is allowed), then "Run complete" with both');
 }
 
 console.log(`${checks} checks, ${bad ? bad + ' FAILED' : 'all passed'} (${((Date.now() - T0) / 1000).toFixed(1)} s)`);

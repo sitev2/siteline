@@ -2217,6 +2217,12 @@ export class Server {
       this.later(9.5, () => { if (this.phase === 'br' && this.gar && this.humans().length) { if (cy) this.startCourtyard(true, false, 'photo'); else this.startPool(true); } });
       return;
     }
+    // the Poolrooms escaped, where Green Hills exists for this host (its test account, for now): the run carries straight on
+    // into Green Hills, everyone alive again, once the hatch's ending has played (elsewhere the run ends here, as before)
+    if (out && this.pool && (this.botCfg ? !!this.botCfg.ghOk : !!this.settings.ghOk)) {
+      this.later(7, () => { if (this.phase === 'br' && this.pool && this.humans().length) this.startGreenHills(true); });
+      return;
+    }
     if (out && !this.gar && !this.pool && !this.cy && !this.gh && (this.botCfg ? this.botCfg.l1 : this.settings.l1)) {
       this.later(7, () => { if (this.phase === 'br' && !this.gar && this.humans().length) this.startGarage(true); });
       return;
