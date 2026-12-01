@@ -982,6 +982,49 @@ const DRS = {
   finish: () => buf(1.4, (x, sr) => { [1047, 1319, 1568, 2093].forEach((f, k) => partials(x, sr, k * 0.12, [[f, 0.55, 0.5], [f * 2, 0.15, 0.2]], 1)); normalize(x, 0.6); }),
   static: () => buf(0.6, (x, sr) => { for (let i = 0; i < x.length; i++) x[i] = rnd() * Math.min(1, (x.length - i) / (0.2 * sr)); biquad(x, 'highpass', 1200, 0.7, sr); normalize(x, 0.25); }),
 };
+// Green Hills' golf carts (ghcartview.js): a small petrol engine putt-putting, quicker with the speed and the pedal.
+// positional = someone else's cart (heard from where it is); false = the one I sit in
+export function cartVoice(positional = true) {
+  if (!ctx) return null;
+  const t0 = ctx.currentTime;
+  const osc = ctx.createOscillator(), sub = ctx.createOscillator(), lfo = ctx.createOscillator();
+  osc.type = 'sawtooth'; osc.frequency.value = 38; sub.type = 'square'; sub.frequency.value = 19; lfo.type = 'square'; lfo.frequency.value = 9;
+  const am = ctx.createGain(), lfoG = ctx.createGain(), gsub = ctx.createGain(), out = ctx.createGain();
+  am.gain.value = 0.5; lfoG.gain.value = 0.42; gsub.gain.value = 0.5; out.gain.value = 0;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 2;
+  lfo.connect(lfoG); lfoG.connect(am.gain);
+  osc.connect(am); sub.connect(gsub); gsub.connect(am); am.connect(lp); lp.connect(out);
+  let pan = null;
+  if (positional) {
+    pan = ctx.createPanner();
+    pan.panningModel = isTouch ? 'equalpower' : 'HRTF'; pan.distanceModel = 'inverse';
+    pan.refDistance = 3; pan.rolloffFactor = 1.2; pan.maxDistance = 200;
+    out.connect(pan); pan.connect(master);
+  } else out.connect(master);
+  for (const o of [osc, sub, lfo]) o.start(t0);
+  let alive = true;
+  return {
+    set(speed, pedal, p) {
+      if (!alive) return;
+      const t = ctx.currentTime, f = 34 + speed * 52 + pedal * 10;
+      osc.frequency.setTargetAtTime(f, t, 0.08); sub.frequency.setTargetAtTime(f / 2, t, 0.08); lfo.frequency.setTargetAtTime(f / 4.2, t, 0.08);
+      lp.frequency.setTargetAtTime(300 + speed * 700 + pedal * 350, t, 0.08);
+      out.gain.setTargetAtTime((positional ? 0.5 : 0.1) * (0.5 + 0.3 * pedal + 0.35 * speed), t, 0.1);
+      if (pan && p) {
+        if (pan.positionX) { pan.positionX.setTargetAtTime(p.x, t, 0.04); pan.positionY.setTargetAtTime(p.y, t, 0.04); pan.positionZ.setTargetAtTime(p.z, t, 0.04); }
+        else pan.setPosition(p.x, p.y, p.z);
+      }
+    },
+    stop() {
+      if (!alive) return;
+      alive = false;
+      const t = ctx.currentTime;
+      out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0, t, 0.08);
+      for (const o of [osc, sub, lfo]) { try { o.stop(t + 0.4); } catch (e) { /* stopped */ } }
+    },
+  };
+}
+
 export function playDrone(kind, pos = null, gain = 1) {
   if (!ctx || !DRS[kind]) return;
   const key = `fpv:${kind}`;
