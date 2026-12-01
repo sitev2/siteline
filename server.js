@@ -394,8 +394,8 @@ export class Server {
         if (!this.settings.cyOk) this.settings.cyGal = false;
         if (!this.settings.l3 && (this.settings.stage === 3 || this.settings.stage === 4)) this.settings.stage = 0;
         if (this.settings.stage === 4 && !this.settings.cyGal) this.settings.stage = 3;
-        // Green Hills (after the Poolrooms): whether it exists for this host (ghOk: only the test account's game says so,
-        // for now) and whether the host may start in it (l5: they have escaped the Poolrooms, or the test account)
+        // Green Hills (after the Poolrooms): whether it exists for this host (ghOk: the host's game says so; everyone's
+        // since v4.6) and whether the host may start in it (l5: they have escaped the Poolrooms, or the test account)
         if (typeof msg.ghOk === 'boolean') this.settings.ghOk = msg.ghOk && !!this.settings.l1;
         if (typeof msg.l5 === 'boolean') this.settings.l5 = msg.l5 && !!this.settings.ghOk;
         if (!this.settings.l1) this.settings.ghOk = false;
@@ -2217,7 +2217,7 @@ export class Server {
       this.later(9.5, () => { if (this.phase === 'br' && this.gar && this.humans().length) { if (cy) this.startCourtyard(true, false, 'photo'); else this.startPool(true); } });
       return;
     }
-    // the Poolrooms escaped, where Green Hills exists for this host (its test account, for now): the run carries straight on
+    // the Poolrooms escaped, where Green Hills exists for this host (ghOk; everyone's since v4.6): the run carries straight on
     // into Green Hills, everyone alive again, once the hatch's ending has played (elsewhere the run ends here, as before)
     if (out && this.pool && (this.botCfg ? !!this.botCfg.ghOk : !!this.settings.ghOk)) {
       this.later(7, () => { if (this.phase === 'br' && this.pool && this.humans().length) this.startGreenHills(true); });

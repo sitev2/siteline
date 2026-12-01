@@ -100,11 +100,10 @@ function courtyardOpen() { return courtyardAllowed() && level2Unlocked(); }
 // escaped the Courtyard: a small tick after its name in the Level choosers (this device only)
 const CY_ESCAPED = 'siteline-cy-escaped';
 function courtyardEscaped() { try { return localStorage.getItem(CY_ESCAPED) === '1'; } catch (e) { return false; } }
-// Green Hills (the level after the Poolrooms) is being built: only its tester account sees it, as a Level choice (and
-// as the run's next level after the Poolrooms). Friends who join that player's room play along (the lock is only in the
-// page; the host's game tells its room: settings.ghOk / l5). Set GREENHILLS_OPEN to true to open it to everyone (it is
-// still unlocked by escaping the Poolrooms).
-const GREENHILLS_OPEN = false;
+// Green Hills (the level after the Poolrooms): open to everyone (owner, v4.6), unlocked by escaping the Poolrooms; escaping
+// the Poolrooms carries the run on into it. Set GREENHILLS_OPEN to false to limit it to GREENHILLS_TESTERS again (friends
+// who join their room play along: the lock is only in the page; the host's game tells its room: settings.ghOk / l5).
+const GREENHILLS_OPEN = true;
 const GREENHILLS_TESTERS = ['test123'];
 const ghTester = () => { const p = acct.loggedIn() && acct.currentProfile(); return !!(p && GREENHILLS_TESTERS.includes(String(p.username || '').toLowerCase())); };
 function greenhillsAllowed() { return GREENHILLS_OPEN || ghTester(); }
@@ -759,7 +758,7 @@ function renderPracticeMenu() {
   }
   if ((P.stage === 3 || P.stage === 4) && !courtyardOpen()) P.stage = 0;
   if (P.stage === 4 && !galleriesAllowed()) P.stage = 3;
-  // Green Hills: only where it is allowed (its tester, for now), locked until the Poolrooms are escaped
+  // Green Hills: only where it is allowed (everyone since v4.6), locked until the Poolrooms are escaped
   { const o = $('p-stage').querySelector('option[value="5"]'); o.hidden = !greenhillsAllowed(); o.disabled = !greenhillsOpen(); o.textContent = stageName(5, greenhillsOpen()); }
   if (P.stage === 5 && !greenhillsOpen()) P.stage = 0;
   const ghLocked = l1 && open2 && greenhillsAllowed() && !greenhillsOpen();
@@ -816,7 +815,7 @@ function bindPracticeMenu() {
       l3: courtyardOpen(),          // (starting in the Courtyard: once Level 1 is escaped)
       cyOk: level1Allowed() && courtyardAllowed(),      // (the garage's lift then carries the run on into the Courtyard)
       cyGal: galleriesAllowed(),    // (its galleries version: the test account only)
-      ghOk: level1Allowed() && greenhillsAllowed(),      // (Green Hills: its tester, for now)
+      ghOk: level1Allowed() && greenhillsAllowed(),      // (escaping the Poolrooms carries the run on into Green Hills)
       l5: greenhillsOpen(),         // (starting in Green Hills: once the Poolrooms are escaped)
       count: p.kind === 'dm' ? p.dmCount : (p.bots ? p.count : 0),
     });
@@ -1000,7 +999,7 @@ function renderLobby() {
   // start in it; cyGal = its galleries version, the test account only)
   const l1 = !!app.lobby.l1, st = $('lobby-stage'), l2 = level1Allowed() && level2Unlocked();
   const cyOk = level1Allowed() && courtyardAllowed(), l3 = cyOk && courtyardOpen(), cyGal = cyOk && galleriesAllowed();
-  // (Green Hills: ghOk = it exists for this host — its tester, for now; l5 = the host may start in it)
+  // (Green Hills: ghOk = it exists for this host; l5 = the host may start in it)
   const ghOk = level1Allowed() && greenhillsAllowed(), l5 = ghOk && greenhillsOpen();
   if (isLeader() && br && (l1 !== level1Allowed() || !!app.lobby.l2 !== l2 || !!app.lobby.cyOk !== cyOk || !!app.lobby.l3 !== l3 || !!app.lobby.cyGal !== cyGal || !!app.lobby.ghOk !== ghOk || !!app.lobby.l5 !== l5)) sendToServer({ t: 'settings', l1: level1Allowed(), l2, cyOk, l3, cyGal, ghOk, l5 });
   document.querySelector('.br-stage').classList.toggle('hidden', !l1);
