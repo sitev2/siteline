@@ -328,13 +328,110 @@ const BOUNCE = [1.0, 0.9, 0.55];          // light bounced off yellow carpet and
 // ('red' is the door the key opens: an ordinary door now, the owner asked for normal colours; it gets a brass lock plate)
 const LOCK_TINT = { red: new THREE.Color(0.82, 0.74, 0.66), heavy: new THREE.Color(1, 1, 1), twin: new THREE.Color(1, 1, 1) };
 
+// ---------- the look: per-pixel shading (graphics "Effects" Medium and up; owner: "make it look like it has shaders") ----------
+// The baked light above is worked out at the corners of a 0.5 m grid, so on its own it is soft and flat. On top of it,
+// worked out for every pixel:
+//   dark corners: the floor, walls and ceiling darken where they meet (ambient occlusion from the cell grid: every
+//     full-height wall/pillar cell within 0.5 m, the floor and the ceiling; a surface is never darkened by itself);
+//   the wallpaper's pattern stands out a little, as if embossed (lit from above);
+//   a tight bright halo on the ceiling tiles round every lit panel;
+//   a filmic shoulder (bright light rolls off to white instead of clipping into flat yellow) + a faint fluorescent grade.
+// Low keeps the old, cheaper look.
+const LOOK_GLSL = /* glsl */`
+uniform sampler2D uOcc; uniform vec2 uOccSize; uniform float uCeilY;
+uniform sampler2D uPanels; uniform vec4 uRooms;
+float brSolid(ivec2 c) {
+  if (c.x < 0 || c.y < 0 || c.x >= int(uOccSize.x) || c.y >= int(uOccSize.y)) return 1.0;
+  return texelFetch(uOcc, c, 0).r;
+}
+// how much a surface at distance d from another one is shaded by it
+float brOccK(float d, float R, float k) { float f = 1.0 - smoothstep(0.0, R, d); return k * f * f; }
+// How much of the view round a point the walls take, close by (2D: walls go floor to ceiling). Each solid cell within
+// 0.5 m adds the angle it covers seen from here, weighted by how near it is; on a wall only what is in front of it counts.
+// The angles of neighbouring cells join up exactly, so the shade is smooth all along a wall and round its ends.
+float brAO(vec3 P, vec3 N) {
+  const float PI_ = 3.14159265, R = 0.5;
+  vec3 Q = P + N * 0.02;
+  vec2 q = Q.xz;
+  ivec2 c0 = ivec2(floor(q / 0.5));
+  float side = 1.0 - abs(N.y);                         // 1 on a wall, 0 on the floor / ceiling
+  float th = side > 0.5 ? atan(N.z, N.x) : 0.0;
+  float occ = 0.0;
+  for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+    ivec2 c = c0 + ivec2(dx, dz);
+    if (brSolid(c) < 0.5) continue;
+    vec2 b0 = vec2(c) * 0.5, b1 = b0 + 0.5;
+    float d = length(clamp(q, b0, b1) - q);
+    if (d >= R) continue;
+    vec2 cd = b0 + 0.25 - q;
+    float lo = 9.0, hi = -9.0;
+    vec2 k[4]; k[0] = b0 - q; k[1] = vec2(b1.x, b0.y) - q; k[2] = vec2(b0.x, b1.y) - q; k[3] = b1 - q;
+    for (int i = 0; i < 4; i++) { float a = atan(cd.x * k[i].y - cd.y * k[i].x, dot(cd, k[i])); lo = min(lo, a); hi = max(hi, a); }
+    float span = hi - lo;
+    if (side > 0.5) {
+      float rel = mod(atan(cd.y, cd.x) - th + PI_, 2.0 * PI_) - PI_;
+      span = max(0.0, min(hi + rel, PI_ * 0.5) - max(lo + rel, -PI_ * 0.5));
+    }
+    float f = 1.0 - d / R;
+    occ += span * f * f;
+  }
+  float a = 1.0 - 0.36 * min(occ / PI_, 1.5);
+  a *= 1.0 - side * brOccK(Q.y, 0.45, 0.42);              // the floor, at a wall's foot
+  a *= 1.0 - side * brOccK(uCeilY - Q.y, 0.4, 0.3);       // the ceiling, at a wall's top
+  return a;
+}
+// the halo round a lit ceiling panel (1.2 x 0.6 m, in the middle of its room)
+vec3 brGlow(vec3 P) {
+  vec2 r = (P.xz - uRooms.x) / uRooms.y;
+  ivec2 ri = ivec2(floor(r));
+  if (ri.x < 0 || ri.y < 0 || ri.x >= int(uRooms.z) || ri.y >= int(uRooms.w)) return vec3(0.0);
+  vec3 pc = texelFetch(uPanels, ri, 0).rgb;
+  vec2 c = uRooms.x + (vec2(ri) + 0.5) * uRooms.y;
+  float d = length(max(abs(P.xz - c) - vec2(0.6, 0.3), 0.0));
+  return pc * (0.75 * exp(-d * 9.0) + 0.22 * exp(-d * 2.6));
+}
+`;
+const TONE_GLSL = /* glsl */`
+vec3 brTone(vec3 c) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  const float T = 0.5;
+  float l2 = l < T ? l : T + (1.0 - T) * (1.0 - exp(-(l - T) / (1.0 - T)));
+  c *= l2 / max(l, 1e-5);
+  c = mix(c, vec3(l2), smoothstep(0.62, 1.0, l2) * 0.4);               // glare washes towards white
+  c *= mix(0.84, 1.0, smoothstep(0.0, 0.09, l2));                       // deeper shadows
+  c *= mix(vec3(0.95, 1.0, 0.97), vec3(1.0), smoothstep(0.03, 0.3, l2));// a faint fluorescent green in the shade
+  return c;
+}
+`;
+// kind: 'tone' (anything: just the tone curve), 'surf' (dark corners), 'ceil' (+ the panels' halo), 'wall' (+ embossed paper)
+function addLook(material, kind, U) {
+  const inner = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.onBeforeCompile = (sh, r) => {
+    inner.call(material, sh, r);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + TONE_GLSL)
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = brTone(gl_FragColor.rgb);');
+    if (kind === 'tone') return;
+    Object.assign(sh.uniforms, U);
+    let baked = 'reflectedLight.indirectDiffuse * brAO(vFlashPos, normalize(vFlashN))';
+    if (kind === 'wall') baked = `(${baked} * clamp(1.0 + 2.0 * (dot(texture2D(map, vMapUv + vec2(0.0, 0.005)).rgb, vec3(0.3, 0.59, 0.11)) - dot(texture2D(map, vMapUv - vec2(0.0, 0.005)).rgb, vec3(0.3, 0.59, 0.11))), 0.75, 1.25))`;
+    if (kind === 'ceil') baked = `(${baked} + flashAlbedo * brGlow(vFlashPos))`;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + LOOK_GLSL)
+      .replace('reflectedLight.indirectDiffuse * darkAt(vFlashPos)', baked + ' * darkAt(vFlashPos)');
+  };
+  material.customProgramCacheKey = () => key + '|brlook-' + kind;
+  return material;
+}
+
 export function buildBackroomsScene(world, renderer, gfx = {}) {
   const plan = world.def.br, H = BR.ceiling, Wc = world.w, Dc = world.h;
   FLASH.uFlashOn.value.fill(0);              // (no flashlight left on from an earlier game: brfx.js fills them in the Backrooms)
   // which section's look a point has (0 A … 3 D)
   const lookAt = (x, z) => { const s = brSection(plan, x, z); return LOOKS[s === 4 ? 3 : Math.max(0, s)]; };
   const group = new THREE.Group();
-  const soft = gfx.effects !== 'low';               // three samples per panel (soft shadow edges) or one
+  const soft = gfx.effects !== 'low';
+  const fancy = gfx.effects !== 'low';              // the per-pixel look (addLook)               // three samples per panel (soft shadow edges) or one
   // full-height solid cells (walls, pillars, the outer edge)
   const solid = new Uint8Array(Wc * Dc);
   const kind = new Uint8Array(Wc * Dc);           // 1 wallpaper / edge, 2 pillar
@@ -555,7 +652,8 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
   };
   const baked = (map) => addFlash(new THREE.MeshBasicMaterial({ map, vertexColors: true }));
   const surfaces = [];
-  surfaces.push(mesh(fPos, fUV, fCol, fIdx, baked(carpetTexture(renderer))));
+  const floorMat = baked(carpetTexture(renderer));
+  surfaces.push(mesh(fPos, fUV, fCol, fIdx, floorMat));
   const ceilMat = baked(ceilingTexture(renderer));
   surfaces.push(mesh(cPos, cUV, cCol, cIdx, ceilMat));
 
@@ -649,7 +747,9 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     }
   }
   const wallTex = wallpaperTexture(renderer);
-  surfaces.push(mesh(wPos, wUV, wCol, null, baked(wallTex)));
+  let skirtMat = null;
+  const wallMat = baked(wallTex);
+  surfaces.push(mesh(wPos, wUV, wCol, null, wallMat));
   surfaces[surfaces.length - 1].material.userData.base = 0.95;       // the wallpaper a touch darker (owner's request)
   if (bPos.length) {
     const g = new THREE.BufferGeometry();
@@ -658,6 +758,7 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, addFlash(new THREE.MeshBasicMaterial({ color: '#b9ae84', vertexColors: true, side: THREE.DoubleSide })));
     surfaces.push(m); group.add(m);
+    skirtMat = m.material;
   }
 
   // ---------- doors ----------
@@ -1081,6 +1182,41 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     for (const m of surfMats) m.color.setScalar(k * (m.userData.base || 1));
     panelMats.on.color.setRGB(1.6 * k, 1.55 * k, 1.38 * k);
   };
+
+  // ---------- the look (see addLook): Medium graphics and up ----------
+  if (fancy) {
+    const occ = new Uint8Array(Wc * Dc);
+    for (let i = 0; i < occ.length; i++) occ[i] = solid[i] ? 255 : 0;
+    const occTex = new THREE.DataTexture(occ, Wc, Dc, THREE.RedFormat, THREE.UnsignedByteType);
+    occTex.unpackAlignment = 1;                 // (one byte a cell: rows aren't a multiple of 4 long)
+    occTex.needsUpdate = true;
+    const pan = new Uint8Array(plan.W * plan.D * 4);
+    for (const L of lights) {
+      if (L.omni || L.state !== 'on') continue;             // (flickering ones would glow while they are off)
+      const rx = Math.floor((L.x - BR.border) / BR.cell), rz = Math.floor((L.z - BR.border) / BR.cell);
+      if (rx < 0 || rz < 0 || rx >= plan.W || rz >= plan.D) continue;
+      const k = (rz * plan.W + rx) * 4;
+      pan[k] = Math.round(L.col[0] * 255); pan[k + 1] = Math.round(L.col[1] * 255); pan[k + 2] = Math.round(L.col[2] * 255); pan[k + 3] = 255;
+    }
+    const panTex = new THREE.DataTexture(pan, plan.W, plan.D, THREE.RGBAFormat, THREE.UnsignedByteType);
+    panTex.needsUpdate = true;
+    const U = {
+      uOcc: { value: occTex }, uOccSize: { value: new THREE.Vector2(Wc, Dc) }, uCeilY: { value: H },
+      uPanels: { value: panTex }, uRooms: { value: new THREE.Vector4(BR.border, BR.cell, plan.W, plan.D) },
+    };
+    addLook(floorMat, 'surf', U); addLook(ceilMat, 'ceil', U); addLook(wallMat, 'wall', U);
+    if (skirtMat) addLook(skirtMat, 'tone', U);
+    // everything else in the place gets the same tone curve, so it sits in the same light (not the lit panels)
+    const done = new Set([floorMat, ceilMat, wallMat, skirtMat, panelMats.on, panelMats.flicker]);
+    group.traverse(o => {
+      for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
+        if (done.has(m) || !(m.isMeshBasicMaterial || m.isMeshStandardMaterial || m.isMeshLambertMaterial)) continue;
+        done.add(m); addLook(m, 'tone', U);
+      }
+    });
+    const prev = group.userData.dispose;
+    group.userData.dispose = () => { occTex.dispose(); panTex.dispose(); if (prev) prev(); };
+  }
 
   // the haze takes the colour of the section you are in (brfx.js blends it and dims it in the dark)
   const fogCols = LOOKS.map(l => new THREE.Color(l.fog[0] / 255, l.fog[1] / 255, l.fog[2] / 255));
