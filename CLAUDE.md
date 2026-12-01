@@ -453,7 +453,7 @@ The only folder is `server/` (the optional home game server).
   - Level 1 is public (`LEVEL1_OPEN = true`, the owner's choice). Never done: its stage 8, a full test on a real phone and PC with
     real players (two-player run from Level 0's exit to the lift).
 - **Backrooms Level 2: The Poolrooms (all three stages done).** Since the Courtyard went public (v3.7) the run ends in the Courtyard
-  instead, and the Poolrooms are their own choice. Where Green Hills exists for the host (`ghOk`, its tester for now), escaping the
+  instead, and the Poolrooms are their own choice. Where Green Hills exists for the host (`ghOk`: everyone since v4.6), escaping the
   Poolrooms carries the run on into Green Hills (see **Green Hills**). Who can reach it: wherever Level 1 can be played (`level1Allowed()`: `LEVEL1_OPEN`,
   which is true, so everyone). Two ways in: (1) escaping Level 1 carries straight on into it as ONE run ONLY where the Courtyard doesn't
   exist for the host (`settings.cyOk` / `cfg.cyOk` false, i.e. `COURTYARD_OPEN = false` and not its tester; otherwise the run goes on
@@ -675,11 +675,13 @@ The only folder is `server/` (the optional home game server).
   trapdoor; four wandering players for 6 min (never caught in the lift car or just after coming back); how long its thinking takes.
 - **Green Hills (a Backrooms level after the Poolrooms; owner's brief, built in 4 stages; v3.9 = stage 1: the place, its
   look and the door out; v4.0 = stage 2: closets and locks; v4.1 = stage 3: day and night, the things from the sky, one
-  life a night; v4.2 = stage 4: the run from the Poolrooms — all four stages done).** TEST ACCOUNT ONLY for now: `GREENHILLS_OPEN = false` / `GREENHILLS_TESTERS` (`test123`) /
-  `greenhillsAllowed()` / `greenhillsOpen()` (allowed + the Poolrooms escaped, the tester always) in `main.js`, the same pattern
-  as the Courtyard's galleries and the drones. Level choosers: stage **5** "Green Hills" (Practice `#p-stage`, lobby
-  `#lobby-stage`; hidden for everyone else, "locked (escape the Poolrooms first)" until `greenhillsOpen()`). The room's settings
-  (only the host's game sends them; friends in the tester's room play along): `ghOk` = Green Hills exists for this host (needs
+  life a night; v4.2 = stage 4: the run from the Poolrooms — all four stages done; v4.6 = released).** **PUBLIC since v4.6
+  (owner: "release green hills")**: `GREENHILLS_OPEN = true` / `greenhillsAllowed()` / `greenhillsOpen()` (allowed + the Poolrooms
+  escaped; the tester `GREENHILLS_TESTERS` = `test123` always) in `main.js`; still locked for each player until they have escaped
+  the Poolrooms. Setting `GREENHILLS_OPEN = false` limits it to the tester again (the same pattern as the Courtyard). Level
+  choosers: stage **5** "Green Hills" (Practice `#p-stage`, lobby `#lobby-stage`; "locked (escape the Poolrooms first)" until
+  `greenhillsOpen()`). The room's settings
+  (only the host's game sends them; friends in the host's room play along): `ghOk` = Green Hills exists for this host (needs
   l1), `l5` = the host may start in it (needs ghOk); the server takes stage 5 only with l5 (dropping l1 / ghOk / l5 drops it).
   Practice: `cfg.ghOk` / `cfg.l5`. `Server.startGreenHills(carry, again)` (`this.gh`; run level **4** in "Run complete": NAMES[4]
   in `showBrOver`); escaping it → `Game.onEscape(5)` → a "✓ escaped" tick (localStorage `siteline-gh-escaped`). Online 2–6
@@ -687,8 +689,8 @@ The only folder is `server/` (the optional home game server).
   (`settings.ghOk` / Practice `cfg.ghOk`), escaping the Poolrooms carries straight on into it as one run (`Server.brCheck` →
   `startGreenHills(true)` 7 s after the last one out of the hatch: same players and room, the clock keeps going, everyone in
   again, noon on the first day; the lobby's Poolrooms line says "then on into Green Hills"); without ghOk the run ends in the
-  Poolrooms as before. Out through the door → "Run complete" with the Poolrooms (2) and Green Hills (4). Never done: a full
-  test on a real phone and PC with real players. To open it to everyone: `GREENHILLS_OPEN = true` in `main.js`.
+  Poolrooms as before (now only if `GREENHILLS_OPEN` is set back to false). Out through the door → "Run complete" with the
+  Poolrooms (2) and Green Hills (4). Never done: a full test on a real phone and PC with real players.
   - Day and night (stage 3, owner's design): `ghhost.js` `GhHost` (host; made in `startGreenHills`, `Server.ghTick(dt)` ticks
     it): phases day → warn (the last `GH_CLOCK.warn` 20 s of a day: `GH_DAY` 300 / 240 / 180 s by difficulty, warning
     included) → dusk 2.5 s (the sun drops) → night 20 s → vanish 1.4 s (they go) → dawn 3.2 s (the sun comes back) → day;
