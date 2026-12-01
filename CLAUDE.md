@@ -50,7 +50,7 @@ The only folder is `server/` (the optional home game server).
   Keep it secret: no buy-menu entry, no entry in the key settings (`w3` is a hidden fallback in `keys.js`).
   Only its owner sees a 10 s reminder ("[[spoon]] Press 3 for the spoon") the first time it turns up in a game. `reverseMap` ignores
   saved key settings for actions that no longer exist (an old one on key 3 used to block the spoon).
-- `ghmap.js`, `ghview.js`, `ghhost.js`, `ghplay.js` — Green Hills (see **Green Hills** below; `check_greenhills.mjs`)
+- `ghmap.js`, `ghview.js`, `ghgrass.js`, `ghhost.js`, `ghplay.js` — Green Hills (see **Green Hills** below; `check_greenhills.mjs`)
 - `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
   `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`, `check_cy_run.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
@@ -764,11 +764,30 @@ The only folder is `server/` (the optional home game server).
     along u, faint blades, a few pale specks; sampled at 2.8 m and (coarser) 23 m, in two directions blended by `patchTex` (never
     stripes); far off its average (`uAvg`); `GH_SAT` 0.87 takes a little saturation off so the screen shows the owner's colours
     (on screen at High: mean ≈ 110,115,53, like the owner's picture). Vertex colours (`GRASS`) only lighten / darken it across the hills; big soft patches
-    (`patchTex`). No mowing bands any more. Sky: washed-out
-    blue, a bright hazy sun, a few soft puffy clouds (`cloudTex` on the dome; the thin streaks were removed: they looked like
-    plane trails); `FogExp2` haze (0.0014).
-    Roads: dark asphalt ribbons with a worn yellow centre line and thin edge lines (`asphaltTex`), a low concrete kerb along
-    both edges (visual only, 16 cm). Picket fences = see-through textured panels + instanced posts. Houses: every part of the
+    (`patchTex`). No mowing bands any more.
+    v4.5 (owner: "make it look really good like in the image", a picture of sunny grassy hills by a winding road):
+    - `ghgrass.js` — real grass blades round you (`buildGrass`, `RINGS` by `gfx.effects`: High 3 rings out to 60 m, ~100k blades
+      in view; Medium 2 rings to 30 m, ~40k; Low 2 rings to 22 m, ~20k). Each ring = one patch of blades (a tile 2 / 4 / 8 m
+      square, `InstancedBufferGeometry`) drawn once per tile the camera can see (CPU frustum test per tile every frame; tiles fixed
+      in the world, each flipped / turned its own way by a hash). Everything else in the vertex shader: height from a float picture
+      of the land (2 m, the same heights the ground is drawn with, `texelFetch` bilinear, + 128 m past the edges); one RGBA picture
+      with the ground's slope (rg) and how far it is from a road's / kerb's / house's edge (b: none within ~0.5 m, none inside
+      houses); the ground's own colour under it (the same sums as the ground's shader); long blades (0.3–0.6 m) bending over in
+      the same two directions as the ground's streaks, gusts running across the hills (`uTime`); darker at the root, sunlit
+      yellow tips; far ones melt into the ground's colour and are never thinner than ~2 px (thinner ones flickered as specks).
+      The geometry MUST have a `normal` attribute (zeros are fine: the shader sets it), or three.js lights it flat-shaded and half
+      the blades go black. Lambert, double-sided, receives the sun's shadows, no `faceDirection` flip. The ground under the blades
+      is darker near you (`uUnder` in the ground's shader: the shade between them, `grassReach`). `Game.mapUpdate` now also gets
+      the camera (4th argument).
+    - Light: the sun a little lower (~58°, `SUN`) and stronger, less sky light (`SUN_I` 2.5, `HEMI_I` 0.9), so slopes show their shape.
+    - Haze: plain exponential `1 − e^(−d/620)` (a quarter at 180 m, half at 430 m), patched into every material of the scene by
+      `hazeAll` (three.js' FogExp2 formula is squared: clear up close, then a wall); `fog.density` = 1/620.
+    - Sky: clouds drawn in the sky shader from layered noise on a cloud layer seen in perspective (puffy, lumpy "billow" edges,
+      greyer undersides, brighter towards the sun, slowly drifting; `OCT` 5 octaves on High, 4 otherwise); `cloudTex` is gone.
+    Sky: washed-out
+    blue, a bright hazy sun.
+    Roads: darker asphalt ribbons with a worn yellow centre line and thin edge lines (`asphaltTex`), a dark kerb along
+    both edges (visual only, 20 cm). Picket fences = see-through textured panels + instanced posts. Houses: every part of the
     plan is ONE InstancedMesh for all houses (walls with window holes + reveals, gables, roofs (two ridge directions), white
     trim, glass, plinth, the insides: walls/ceilings (`indoor()` material: almost no sun, the sky's light grey) and wood
     floors/stairs); near houses (≤ 240 m, ≤ 16) full, the rest a plain box with painted windows (`lod`). Doors: front doors

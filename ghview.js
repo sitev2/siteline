@@ -1,7 +1,8 @@
-// Green Hills' look (ghmap.js is the layout): plain smooth olive-green hills of longer grass, a bright noon sky
-// with a few thin clouds, winding grey roads, white picket fences, stop signs, a pale water tower on a hill, cream-walled
-// red-roofed houses with small windows in a grid, and one white door standing alone on the farthest hilltop.
-// Everything is made here in code (our own design after the owner's two reference photos; nothing copied).
+// Green Hills' look (ghmap.js is the layout): plain smooth hills of long yellow-green grass lying over in the wind
+// (real blades round you: ghgrass.js), a bright noon sky with soft heaped-up clouds, a milky summer haze, winding dark
+// roads with a dark kerb, white picket fences, stop signs, a pale water tower on a hill, cream-walled red-roofed houses
+// with small windows in a grid, and one white door standing alone on the farthest hilltop.
+// Everything is made here in code (our own design after the owner's reference pictures; nothing copied).
 //
 // The ground is drawn in four nested meshes, finer near you: 2 m (a 320 m square round you), 4 m (960 m), 16 m (the
 // whole land and 480 m round it) and 64 m (the far hills out to the horizon). Each one moves its middle out of the way
@@ -10,12 +11,14 @@
 // their insides, far ones a plain box with painted windows).
 import * as THREE from 'three';
 import { GH, HOUSE } from './ghmap.js';
+import { buildGrass, grassReach } from './ghgrass.js';
 
-const SUN = new THREE.Vector3(0.3, 0.92, 0.25).normalize();       // the sun, high at noon (towards it)
+const SUN = new THREE.Vector3(0.42, 0.85, 0.32).normalize();      // the sun, high at noon (towards it; ~58° up, so the hills have some shape)
+const SUN_I = 2.5, HEMI_I = 0.9;                                   // (more sun, less sky light than before: the slopes away from it darker)
 export const SUN_NOON = Math.asin(SUN.y);                           // (its height then; at dusk it drops below the hills: setSun)
 const PITCH = Math.tan(36 * Math.PI / 180);                         // the roofs' slope
 // (owner's picture: a washed-out summer sky, a bright hazy sun, a soft pale haze over the land)
-const SKY = { zenith: '#4f86cc', horizon: '#d3e2ea', haze: '#d6e0e2' };
+const SKY = { zenith: '#5a8bcb', horizon: '#d9e3ea', haze: '#dbe3e7' };
 
 // ---------- small helpers ----------
 const rngOf = (seed) => { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -163,8 +166,8 @@ function patchTex() {
 function asphaltTex() {
   // dark grey asphalt (owner's pictures) with a worn yellow line down the middle and a thin one near each edge
   const [c, g] = canvas(256, 256), R = rngOf(77);
-  g.fillStyle = '#505357'; g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 16000; i++) { const v = 62 + R() * 58; g.fillStyle = `rgba(${v},${v},${v + 3},0.55)`; g.fillRect(R() * 256, R() * 256, 1 + R() * 1.5, 1 + R() * 1.5); }
+  g.fillStyle = '#3e4043'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 16000; i++) { const v = 46 + R() * 52; g.fillStyle = `rgba(${v},${v},${v + 3},0.55)`; g.fillRect(R() * 256, R() * 256, 1 + R() * 1.5, 1 + R() * 1.5); }
   const line = (x0, w, a) => { for (let y = 0; y < 256; y += 2) { g.fillStyle = `rgba(214,176,52,${a * (0.75 + R() * 0.25)})`; g.fillRect(x0 + (R() - 0.5) * 0.6, y, w, 2); } };
   line(124.5, 7, 0.95); line(9, 2.2, 0.75); line(245, 2.2, 0.75);
   for (let i = 0; i < 2600; i++) { const v = 62 + R() * 50; g.fillStyle = `rgba(${v},${v},${v},0.5)`; g.fillRect(R() * 256, R() * 256, 1, 1); }      // (grit over the paint)
@@ -248,32 +251,6 @@ function doorTex(louvre) {
   }
   return tex(c, false);
 }
-function cloudTex() {
-  // a few soft clouds round the sky (u = round the horizon, v = up from it: one pixel
-  // across is about 2.5 pixels up, so a round puff is drawn narrow)
-  const [c, g] = canvas(2048, 512), R = rngOf(808);
-  g.clearRect(0, 0, 2048, 512);
-  const puff = (x, y, r, a) => {
-    for (const ox of [0, -2048, 2048]) {
-      const gr = g.createRadialGradient(x + ox, y, 0, x + ox, y, r);
-      gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(0.55, `rgba(255,255,255,${a * 0.75})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.save(); g.translate(x + ox, y); g.scale(0.42, 1); g.translate(-(x + ox), -y);
-      g.fillStyle = gr; g.beginPath(); g.arc(x + ox, y, r, 0, Math.PI * 2); g.fill(); g.restore();
-    }
-  };
-  for (let k = 0; k < 9; k++) {
-    const cx = R() * 2048, cy = 120 + R() * 300, size = 22 + R() * 34, n = 16 + Math.floor(R() * 12);
-    for (let i = 0; i < n; i++) {
-      const a = R() * Math.PI, d = Math.sqrt(R()) * size, big = i < 5;
-      // (a flat-ish bottom: the puffs sit on a line and heap up; small ones round the edge make it lumpy)
-      puff(cx + Math.cos(a) * d * 1.1, cy - Math.sin(a) * d * 0.9 + size * 0.2, size * (big ? 0.55 + R() * 0.35 : 0.18 + R() * 0.3), big ? 0.3 + R() * 0.25 : 0.35 + R() * 0.3);
-    }
-  }
-  const t = tex(c, false, false);
-  t.wrapS = THREE.RepeatWrapping;
-  return t;
-}
-
 // ---------- the ground ----------
 // the grass colour at a point (slow patches, the steep sides a touch darker)
 // (only a little lighter / yellower here, darker there: the grass picture has the colour)
@@ -286,11 +263,12 @@ function grassAt(x, z, slope, out) {
   return out;
 }
 
-function terrainMaterial(grass, patch, key) {
+function terrainMaterial(grass, patch, key, under) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.userData.uHole = { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uHole = m.userData.uHole;
+    sh.uniforms.uUnder = under;
     sh.uniforms.uGrass = { value: grass };
     sh.uniforms.uPatch = { value: patch };
     sh.uniforms.uAvg = { value: grass.userData.avg };
@@ -300,7 +278,7 @@ function terrainMaterial(grass, patch, key) {
         if (transformed.x > uHole.x + 0.05 && transformed.x < uHole.z - 0.05 && transformed.z > uHole.y + 0.05 && transformed.z < uHole.w - 0.05) transformed.y -= 900.0;
         vGW = transformed;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uGrass, uPatch; uniform vec3 uAvg; varying vec3 vGW;\n#define GH_SAT 0.87')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uGrass, uPatch; uniform vec3 uAvg; uniform vec4 uUnder; varying vec3 vGW;\n#define GH_SAT 0.87')
       .replace('#include <color_fragment>', `#include <color_fragment>
         // big soft patches: greener here, drier and more yellow there
         float pa = texture2D(uPatch, vGW.xz / 70.0).r * 0.45 + texture2D(uPatch, vGW.xz / 23.0 + 0.37).r * 0.35 + texture2D(uPatch, vGW.xz / 7.0 + 0.71).r * 0.2 - 0.5;
@@ -316,7 +294,9 @@ function terrainMaterial(grass, patch, key) {
         vec3 t2 = mix(texture2D(uGrass, gu * 0.12 + 0.5).rgb, texture2D(uGrass, gv * 0.12 + 0.5).rgb, wd);
         // (a little less saturated: the sun and the picture shaders make it more vivid on screen than the owner's colours)
         vec3 gcol = mix(uAvg, mix(t2, t1, gk), gk2);
-        diffuseColor.rgb *= mix(vec3(dot(gcol, vec3(0.2126, 0.7152, 0.0722))), gcol, GH_SAT);`);
+        diffuseColor.rgb *= mix(vec3(dot(gcol, vec3(0.2126, 0.7152, 0.0722))), gcol, GH_SAT);
+        // (under the blades near you: the shade between them)
+        diffuseColor.rgb *= mix(uUnder.w, 1.0, smoothstep(uUnder.y, uUnder.z, distance(vGW.xz, cameraPosition.xz)));`);
   };
   m.customProgramCacheKey = () => 'gh-ground-' + key;
   return m;
@@ -362,8 +342,8 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
   const grass = grassTex(), patch = patchTex();
 
   // --- light: the noon sun and the sky's light (the shadows follow you) ---
-  const hemi = new THREE.HemisphereLight('#dfe8f0', '#8c9070', 1.15);
-  const sun = new THREE.DirectionalLight('#fff2dc', 2.05);
+  const hemi = new THREE.HemisphereLight('#dfe8f0', '#8c9070', HEMI_I);
+  const sun = new THREE.DirectionalLight('#fff2dc', SUN_I);
   group.add(hemi, sun, sun.target);
   if (shadows) {
     sun.castShadow = true;
@@ -376,26 +356,42 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
     sun.shadow.normalBias = 0.04;
   }
 
-  // --- the sky: deep blue overhead, pale at the horizon, the sun's glow, a few thin clouds ---
+  // --- the sky: deep blue overhead, pale and hazy low down, the sun's glow, soft heaped-up clouds drifting over ---
+  // (owner's picture: puffy white clouds with greyer undersides all over the sky; made here from layered noise on a cloud
+  // layer seen in perspective, so they are big overhead and small and crowded towards the horizon)
+  const skyT = { value: 0 };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 40, 20), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uSun: { value: SUN.clone() }, uClouds: { value: cloudTex() }, uZen: { value: col(SKY.zenith) }, uHor: { value: col(SKY.horizon) }, uHaze: { value: col(SKY.haze) }, uDay: { value: 1 }, uWarm: { value: 0 } },
+    defines: { OCT: gfx.effects === 'high' ? 5 : 4 },
+    uniforms: { uSun: { value: SUN.clone() }, uZen: { value: col(SKY.zenith) }, uHor: { value: col(SKY.horizon) }, uHaze: { value: col(SKY.haze) }, uDay: { value: 1 }, uWarm: { value: 0 }, uTime: skyT },
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 uSun, uZen, uHor, uHaze; uniform sampler2D uClouds; uniform float uDay, uWarm; varying vec3 vDir;
+    fragmentShader: `uniform vec3 uSun, uZen, uHor, uHaze; uniform float uDay, uWarm, uTime; varying vec3 vDir;
+      float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h12(i), h12(i + vec2(1.0, 0.0)), f.x), mix(h12(i + vec2(0.0, 1.0)), h12(i + vec2(1.0, 1.0)), f.x), f.y); }
+      float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < OCT; i++) { s += a * vn(p); p = p * 2.07 + vec2(17.13, 9.71); a *= 0.5; } return s; }
       void main() {
         vec3 d = normalize(vDir);
         float e = max(d.y, 0.0);
-        vec3 c = mix(uHor, uZen, pow(e, 0.5));
-        c = mix(c, uHaze, smoothstep(0.06, -0.02, d.y));
+        vec3 c = mix(uHor, uZen, pow(e, 0.6));
+        c = mix(c, uHaze, smoothstep(0.08, -0.02, d.y));
         float s = max(dot(d, uSun), 0.0);
-        c += vec3(1.0, 0.97, 0.9) * (pow(s, 1800.0) * 6.0 + pow(s, 90.0) * 0.4 + pow(s, 6.0) * 0.16);
-        float el = asin(clamp(d.y, -1.0, 1.0));
-        if (el > 0.02) {
-          vec2 uv = vec2(atan(d.x, d.z) / 6.2831853 + 0.5, clamp(el / 0.62, 0.0, 1.0));
-          float a = texture2D(uClouds, uv).a * smoothstep(0.02, 0.1, el);
-          // (lit from above: their undersides a touch greyer)
-          float under = texture2D(uClouds, uv + vec2(0.0, 0.012)).a;
-          c = mix(c, mix(vec3(1.0, 1.0, 0.99), vec3(0.83, 0.85, 0.88), clamp(a - under * 0.6, 0.0, 1.0) * 0.6), min(1.0, a * 1.15));
+        c += vec3(1.0, 0.97, 0.9) * (pow(s, 1800.0) * 6.0 + pow(s, 90.0) * 0.45 + pow(s, 6.0) * 0.2);
+        if (d.y > 0.0) {
+          // the cloud layer: shapes, then their lumpy edges; a second look a little towards the sun shades them
+          vec2 cp = d.xz / (d.y + 0.2) * 1.5 + vec2(uTime * 0.006, uTime * 0.002);
+          float big = fbm(cp * 0.95), bil = 1.0 - abs(fbm(cp * 3.8 + 3.1) * 2.0 - 1.0);   // (billows: lumpy, heaped edges)
+          float v = big + (bil - 0.6) * 0.16;
+          float den = smoothstep(0.575, 0.645, v);
+          float thick = smoothstep(0.6, 0.82, v);
+          vec2 sd = normalize(uSun.xz + 1e-4) * 0.1;
+          float lit = smoothstep(0.56, 0.8, fbm((cp + sd) * 0.75));
+          vec3 cc = mix(vec3(1.0, 0.995, 0.985), vec3(0.74, 0.78, 0.85), thick * 0.7);
+          cc = mix(cc, vec3(1.04, 1.03, 1.0), (1.0 - lit) * 0.4 * den);           // the side towards the sun lit brighter
+          cc += vec3(1.0, 0.95, 0.85) * pow(s, 14.0) * 0.5 * den;                 // a bright rim near the sun
+          float fade = smoothstep(0.0, 0.16, d.y);
+          cc = mix(uHaze, cc, smoothstep(0.0, 0.35, d.y) * 0.7 + 0.3);               // (far ones fade into the haze)
+          c = mix(c, cc, den * fade * 0.95);
         }
         // (the sun dropping: a short red glow low down on its side of the sky, then nothing)
         float low = pow(1.0 - clamp(d.y + 0.05, 0.0, 1.0), 4.0), side = 0.35 + 0.65 * pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSun.x, 0.0, uSun.z))), 0.0), 2.0);
@@ -440,8 +436,10 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
     { sp: 16, fixed: E },
     { sp: 64, fixed: { x0: -4800, z0: -4800, x1: 7808, z1: 5824 } },
   ];
+  const gq = { low: 'low', medium: 'medium', high: 'high' }[gfx.effects || 'medium'] || 'medium', reach = grassReach(gq);
+  const under = { value: new THREE.Vector4(0, 6, Math.min(30, reach * 0.9), 0.66) };
   for (const L of levels) {
-    L.mat = terrainMaterial(grass, patch, L.sp);
+    L.mat = terrainMaterial(grass, patch, L.sp, under);
     if (L.fixed) {
       L.geo = gridGeometry(Math.round((L.fixed.x1 - L.fixed.x0) / L.sp) + 1, Math.round((L.fixed.z1 - L.fixed.z0) / L.sp) + 1);
       // (the far hills: inside the land's grid nothing of them is seen, so it needn't be worked out there)
@@ -466,6 +464,11 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
       levels[k + 1].mat.userData.uHole.value.set(cx - half, cz - half, cx + half, cz + half);
     }
   };
+
+  // --- the grass up close: real blades round you (ghgrass.js) ---
+  const blades = buildGrass(plan, gq, grass, patch, shadows);
+  group.add(blades.group);
+  disposers.push(() => blades.dispose());
 
   // --- the roads: grey ribbons laid on the ground ---
   {
@@ -496,8 +499,8 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
     const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: asphaltTex(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }));
     m.receiveShadow = shadows;
     group.add(m);
-    // a low concrete kerb along both edges (none where a side road comes in; visual only: 16 cm, you step over it)
-    const k = new Geo(), kc = col('#6a6d70'), kt = col('#8a8d90');
+    // a low dark kerb along both edges (none where a side road comes in; visual only: 20 cm, you step over it)
+    const k = new Geo(), kc = col('#4a4d51'), kt = col('#6f7276');
     const starts = plan.roads.filter(r => !r.main).map(r => r.pts[0]);
     for (const road of plan.roads) {
       const pts = road.pts;
@@ -509,7 +512,7 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
           const skip = road.main ? starts.some(s => Math.hypot(s[0] - p[0], s[1] - p[1]) < 9) : road.len[i] < 8;
           if (skip) { prev = null; continue; }
           const at = (o, up) => { const x = p[0] + nx * o, z = p[1] + nz * o; return [x, Hf(x, z) + up, z]; };
-          const cur = { i0: at(hw - 0.02, 0.03), i1: at(hw + 0.02, 0.15), t1: at(hw + 0.2, 0.17), o1: at(hw + 0.26, 0.12), o0: at(hw + 0.3, -0.06), n: [nx, 0, nz] };
+          const cur = { i0: at(hw - 0.02, 0.03), i1: at(hw + 0.02, 0.19), t1: at(hw + 0.2, 0.21), o1: at(hw + 0.27, 0.15), o0: at(hw + 0.3, -0.06), n: [nx, 0, nz] };
           if (prev) {
             k.quad(prev.i0, cur.i0, cur.i1, prev.i1, [-nx, 0.4, -nz], kc);
             k.quad(prev.i1, cur.i1, cur.t1, prev.t1, [0, 1, 0], kt);
@@ -646,9 +649,10 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
     if (v.d.role === 'exit') { exitDoor.target = v.target; if (instant) exitDoor.k = v.target; }
   };
 
-  // --- the haze far away (the far hills melt into the sky) ---
-  // (a soft summer haze: things a few hundred metres off go pale, the far hills melt into the sky)
-  const fog = new THREE.FogExp2(SKY.haze, 0.0014);
+  // --- the haze (owner's picture: a bright milky summer haze; houses a couple of hundred metres off already pale) ---
+  // Plain exponential haze (1 - e^(-d/620): a quarter at 180 m, half at 430 m, nine tenths at 1.4 km) instead of three.js'
+  // squared one, which is clear up close and then shuts like a wall. Every material here gets it (hazeAll, at the end).
+  const fog = new THREE.FogExp2(SKY.haze, 1 / 620);
 
   // day and night (ghplay.js drives it): elev = the sun's height (radians; below 0 it has gone), k = how much daylight
   // is left (1 noon … 0 pitch black), warm = the red of the sun going down or coming up
@@ -659,9 +663,9 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
     sky.material.uniforms.uSun.value.copy(sunDir);
     sky.material.uniforms.uDay.value = k;
     sky.material.uniforms.uWarm.value = warm;
-    sun.intensity = 2.05 * k * Math.max(0, Math.min(1, Math.sin(elev) * 1.4));
+    sun.intensity = SUN_I * k * Math.max(0, Math.min(1, Math.sin(elev) * 1.4));
     sun.color.copy(noonCol).lerp(warmCol, Math.min(1, warm * 1.4));
-    hemi.intensity = 1.15 * k;
+    hemi.intensity = HEMI_I * k;
     fog.color.copy(hazeCol).multiplyScalar(k).lerp(warmCol, warm * 0.25 * (1 - k * 0.5));
   };
   let last = null;
@@ -672,9 +676,11 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
     // (hidden in a closet: its door's leaf isn't drawn on your own screen, so you can see out through the gap)
     hideDoorLeaf(i, on) { const v = doorView[i]; if (v) { v.gone = !!on; houses.doorMoved(v); } },
     houses: houses.list,
-    update(dt, dread, cam) {
+    update(dt, dread, cam, camera) {
       if (!cam) return;
       follow(cam, false);
+      blades.update(dt, camera);
+      skyT.value = (skyT.value + dt) % 20000;
       // the sun's shadows round you (snapped to its texels so they don't shimmer)
       if (shadows) {
         const s = 96 / sun.shadow.mapSize.x, tx = Math.round(cam.x / s) * s, tz = Math.round(cam.z / s) * s, ty = Math.round(cam.y / s) * s;
@@ -699,8 +705,28 @@ export function buildGreenHillsScene(world, renderer, gfx = {}) {
   follow({ x: plan.spawns[0].x, z: plan.spawns[0].z }, true);
   houses.lod({ x: plan.spawns[0].x, z: plan.spawns[0].z });
   group.traverse(o => { const m = o.material; if (m && m.map && m.map.anisotropy !== aniso) { m.map.anisotropy = aniso; m.map.needsUpdate = true; } });
+  hazeAll(group);
   group.userData.buildMs = Math.round(performance.now() - T0);
   return { group, theme: { name: 'greenhills' }, fog, sky: null, sun, far: 4200 };
+}
+
+// the haze for every material of the scene (not the sky, not the eyes: they have their own): see the fog above
+const HAZE = `#ifdef USE_FOG
+  float fogFactor = 1.0 - exp( - fogDensity * vFogDepth );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+#endif`;
+function hazeAll(group) {
+  const done = new Set();
+  group.traverse(o => {
+    for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
+      if (done.has(m) || m.isShaderMaterial || m.fog === false) continue;
+      done.add(m);
+      const prev = m.onBeforeCompile, own = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey');
+      const prevKey = own ? m.customProgramCacheKey : null, key0 = own ? '' : prev.toString();
+      m.onBeforeCompile = function (sh, r) { prev.call(this, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', HAZE); };
+      m.customProgramCacheKey = () => 'ghhaze|' + (prevKey ? prevKey() : key0);
+    }
+  });
 }
 
 // ---------- the houses ----------
