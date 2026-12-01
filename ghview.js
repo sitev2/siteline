@@ -206,7 +206,7 @@ function doorTex(louvre) {
   return tex(c, false);
 }
 function cloudTex() {
-  // a few soft clouds round the sky, and a couple of thin wisps (u = round the horizon, v = up from it: one pixel
+  // a few soft clouds round the sky (u = round the horizon, v = up from it: one pixel
   // across is about 2.5 pixels up, so a round puff is drawn narrow)
   const [c, g] = canvas(2048, 512), R = rngOf(808);
   g.clearRect(0, 0, 2048, 512);
@@ -224,20 +224,6 @@ function cloudTex() {
       const a = R() * Math.PI, d = Math.sqrt(R()) * size, big = i < 5;
       // (a flat-ish bottom: the puffs sit on a line and heap up; small ones round the edge make it lumpy)
       puff(cx + Math.cos(a) * d * 1.1, cy - Math.sin(a) * d * 0.9 + size * 0.2, size * (big ? 0.55 + R() * 0.35 : 0.18 + R() * 0.3), big ? 0.3 + R() * 0.25 : 0.35 + R() * 0.3);
-    }
-  }
-  for (let k = 0; k < 2; k++) {
-    const cx = R() * 2048, cy = 90 + R() * 330, len = 30 + R() * 50, thick = 6 + R() * 8, tilt = (R() - 0.5) * 0.25;
-    for (let i = 0; i < 46; i++) {
-      const t = R() - 0.5, x = cx + t * len, y = cy + t * len * tilt + (R() - 0.5) * thick * 1.4;
-      const rx = 14 + R() * 34, ry = thick * (0.4 + R() * 0.7) * (1 - Math.abs(t) * 1.4);
-      if (ry <= 1) continue;
-      for (const ox of [0, -2048, 2048]) {
-        const gr = g.createRadialGradient(x + ox, y, 0, x + ox, y, rx);
-        gr.addColorStop(0, `rgba(255,255,255,${0.07 + R() * 0.08})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
-        g.save(); g.translate(x + ox, y); g.scale(1, ry / rx); g.translate(-(x + ox), -y);
-        g.fillStyle = gr; g.beginPath(); g.arc(x + ox, y, rx, 0, Math.PI * 2); g.fill(); g.restore();
-      }
     }
   }
   const t = tex(c, false, false);

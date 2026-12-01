@@ -453,7 +453,8 @@ The only folder is `server/` (the optional home game server).
   - Level 1 is public (`LEVEL1_OPEN = true`, the owner's choice). Never done: its stage 8, a full test on a real phone and PC with
     real players (two-player run from Level 0's exit to the lift).
 - **Backrooms Level 2: The Poolrooms (all three stages done).** Since the Courtyard went public (v3.7) the run ends in the Courtyard
-  instead, and the Poolrooms are their own choice. Who can reach it: wherever Level 1 can be played (`level1Allowed()`: `LEVEL1_OPEN`,
+  instead, and the Poolrooms are their own choice. Where Green Hills exists for the host (`ghOk`, its tester for now), escaping the
+  Poolrooms carries the run on into Green Hills (see **Green Hills**). Who can reach it: wherever Level 1 can be played (`level1Allowed()`: `LEVEL1_OPEN`,
   which is true, so everyone). Two ways in: (1) escaping Level 1 carries straight on into it as ONE run ONLY where the Courtyard doesn't
   exist for the host (`settings.cyOk` / `cfg.cyOk` false, i.e. `COURTYARD_OPEN = false` and not its tester; otherwise the run goes on
   into the Courtyard) (`Server.brCheck` → `startPool(true)`
@@ -674,7 +675,7 @@ The only folder is `server/` (the optional home game server).
   trapdoor; four wandering players for 6 min (never caught in the lift car or just after coming back); how long its thinking takes.
 - **Green Hills (a Backrooms level after the Poolrooms; owner's brief, built in 4 stages; v3.9 = stage 1: the place, its
   look and the door out; v4.0 = stage 2: closets and locks; v4.1 = stage 3: day and night, the things from the sky, one
-  life a night).** TEST ACCOUNT ONLY for now: `GREENHILLS_OPEN = false` / `GREENHILLS_TESTERS` (`test123`) /
+  life a night; v4.2 = stage 4: the run from the Poolrooms — all four stages done).** TEST ACCOUNT ONLY for now: `GREENHILLS_OPEN = false` / `GREENHILLS_TESTERS` (`test123`) /
   `greenhillsAllowed()` / `greenhillsOpen()` (allowed + the Poolrooms escaped, the tester always) in `main.js`, the same pattern
   as the Courtyard's galleries and the drones. Level choosers: stage **5** "Green Hills" (Practice `#p-stage`, lobby
   `#lobby-stage`; hidden for everyone else, "locked (escape the Poolrooms first)" until `greenhillsOpen()`). The room's settings
@@ -682,7 +683,12 @@ The only folder is `server/` (the optional home game server).
   l1), `l5` = the host may start in it (needs ghOk); the server takes stage 5 only with l5 (dropping l1 / ghOk / l5 drops it).
   Practice: `cfg.ghOk` / `cfg.l5`. `Server.startGreenHills(carry, again)` (`this.gh`; run level **4** in "Run complete": NAMES[4]
   in `showBrOver`); escaping it → `Game.onEscape(5)` → a "✓ escaped" tick (localStorage `siteline-gh-escaped`). Online 2–6
-  (`RULES.br`), Practice alone; stats never reported. Still to come: 4 = the run from the Poolrooms (only where ghOk) + tuning.
+  (`RULES.br`), Practice alone; stats never reported. THE RUN (stage 4): where the host's game says Green Hills exists
+  (`settings.ghOk` / Practice `cfg.ghOk`), escaping the Poolrooms carries straight on into it as one run (`Server.brCheck` →
+  `startGreenHills(true)` 7 s after the last one out of the hatch: same players and room, the clock keeps going, everyone in
+  again, noon on the first day; the lobby's Poolrooms line says "then on into Green Hills"); without ghOk the run ends in the
+  Poolrooms as before. Out through the door → "Run complete" with the Poolrooms (2) and Green Hills (4). Never done: a full
+  test on a real phone and PC with real players. To open it to everyone: `GREENHILLS_OPEN = true` in `main.js`.
   - Day and night (stage 3, owner's design): `ghhost.js` `GhHost` (host; made in `startGreenHills`, `Server.ghTick(dt)` ticks
     it): phases day → warn (the last `GH_CLOCK.warn` 20 s of a day: `GH_DAY` 300 / 240 / 180 s by difficulty, warning
     included) → dusk 2.5 s (the sun drops) → night 20 s → vanish 1.4 s (they go) → dawn 3.2 s (the sun comes back) → day;
@@ -753,7 +759,8 @@ The only folder is `server/` (the optional home game server).
     land + 960 m round it, 64 m far hills), each hiding its middle where a finer one is drawn (`uHole`, vertices dropped) and
     skirted; the two near ones follow the camera (`follow`). Low graphics: smaller/coarser near grids. Grass: a darker green (owner)
     vertex colours + big soft patches (`patchTex`) + blade texture up close (`grassTex`) + faint mowing bands. Sky: washed-out
-    blue, a bright hazy sun, a few soft puffy clouds and thin wisps (`cloudTex` on the dome); `FogExp2` haze (0.0014).
+    blue, a bright hazy sun, a few soft puffy clouds (`cloudTex` on the dome; the thin streaks were removed: they looked like
+    plane trails); `FogExp2` haze (0.0014).
     Roads: dark asphalt ribbons with a worn yellow centre line and thin edge lines (`asphaltTex`), a low concrete kerb along
     both edges (visual only, 16 cm). Picket fences = see-through textured panels + instanced posts. Houses: every part of the
     plan is ONE InstancedMesh for all houses (walls with window holes + reveals, gables, roofs (two ridge directions), white
@@ -782,7 +789,9 @@ The only folder is `server/` (the optional home game server).
     unlocks, hiding counts as inside, empty house unlocks after 3 s, late joiners told); day and night (the clock on every
     difficulty, ~50 landing on the ground, caught standing or sprinting, a closet safe all night and walked past, a locked
     door holding them 3.0 s, the others in that house caught, one life a night twice, everyone caught = the level again,
-    a friend joining at night comes in by a teammate in the morning, the host's time per tick, the trip: 2 / 3 / 4 nights).
+    a friend joining at night comes in by a teammate in the morning, the host's time per tick, the trip: 2 / 3 / 4 nights);
+    the run (out of the Poolrooms → Green Hills 7 s later only with ghOk, Practice and online with two, then "Run complete"
+    with levels 2 and 4; without ghOk the Poolrooms end the run as before).
 - **Minigames and Volleyball are test-account only for now** (owner's request, v3.2): `PARTY_OPEN = false` / `PARTY_TESTERS` (`test123`) /
   `partyAllowed()` in `main.js` hide their buttons (lobby `data-mode`, Practice `data-pmode`) for everyone else, re-checked on login/logout in
   `hideBackrooms()`; a saved Practice choice of them falls back to the range. Client-side only (like the Backrooms' old lock); the server still

@@ -1078,7 +1078,7 @@ function renderLobby() {
     : br
     ? (app.lobby.stage === 5 && app.lobby.l5 ? '<b>The Backrooms: Green Hills</b> · 2–6 players together · endless green hills under a noon sky · nothing alive · find the door on the farthest hill'
       : (app.lobby.stage === 3 || app.lobby.stage === 4) && app.lobby.l3 ? '<b>The Backrooms: The Courtyard</b> · 2–6 players together · a tall courtyard at dusk · find the keys, open the trapdoor · something tall walks the floors'
-      : app.lobby.stage === 2 && app.lobby.l2 ? '<b>The Backrooms, Level 2: The Poolrooms</b> · 2–6 players together · bright tiled halls and still water · nothing lives here'
+      : app.lobby.stage === 2 && app.lobby.l2 ? `<b>The Backrooms, Level 2: The Poolrooms</b> · 2–6 players together · bright tiled halls and still water · nothing lives here${app.lobby.ghOk ? ' · then on into Green Hills' : ''}`
       : app.lobby.stage === 1 && app.lobby.l1 ? '<b>The Backrooms, Level 1</b> · 2–6 players together · the garage · find the fuses, wind the shutter up, take the lift'
       : '<b>The Backrooms</b> · 2–6 players together · a new random maze every game · no guns · find the exit before it finds you')
     : dm ? `<b>Deathmatch</b> · everyone for themselves · first to <b>${D.killLimit}</b> kills or <b>${D.timeLimit / 60}</b> minutes · ${n === 3 ? 'played on a 2v2 map with 3 players' : 'small map for 2, large for 4 to ${D.maxPlayers}'}`
