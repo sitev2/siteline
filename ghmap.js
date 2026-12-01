@@ -36,8 +36,9 @@ export const HOUSE = {
   door: { u0: 4.5, u1: 5.5 },                                       // the front door, in the front wall (w 0 … 0.5)
   closet: { u0: 5.5, u1: 6.5, w0: 6.5, w1: 7.5 },                   // inside a closet
   closetDoor: { u0: 5.5, u1: 6.5, w0: 6, w1: 6.5 },                 // its door (faces the front: −w)
-  stairs: { u0: 3.5, u1: 4.5, w0: 1, w1: 5, steps: 8 },             // up towards the back
-  hole: { u0: 3.5, u1: 4.5, w0: 1, w1: 4.5 },                       // the stair hole in the upper floor
+  stairs: { u0: 3.5, u1: 5, w0: 1, w1: 5, steps: 8 },               // up towards the back (1.5 m wide)
+  hole: { u0: 3.5, u1: 5, w0: 0.5, w1: 4.5 },                       // the stair hole in the upper floor (starts before the
+                                                                    // first step: head room all the way up)
   // the inside walls of each floor (solid stretches; the gaps between them are doorways)
   walls: [
     [{ u0: 3, u1: 3.5, w0: 0.5, w1: 5.5 }, { u0: 3, u1: 3.5, w0: 6.5, w1: 7.5 },          // hall | living room (doorway w 5.5 … 6.5)
@@ -47,7 +48,7 @@ export const HOUSE = {
       { u0: 6.5, u1: 7, w0: 0.5, w1: 1 }, { u0: 6.5, u1: 7, w0: 2, w1: 7.5 },              // walkway | right bedroom (doorway w 1 … 2)
       { u0: 5, u1: 5.5, w0: 6, w1: 7.5 }],
   ],
-  rails: [{ u0: 4.5, u1: 5, w0: 1, w1: 4.5 }, { u0: 3.5, u1: 4.5, w0: 0.5, w1: 1 }],      // round the stair hole (upstairs)
+  rails: [{ u0: 5, u1: 5.5, w0: 0.5, w1: 4.5 }],                                         // beside the stair hole (upstairs)
   // small windows in a grid (their middles; 0.6 m wide, 0.8 m tall, sill 1 m over the floor): front / back by u,
   // the two sides by w; [ground floor, upper floor]
   windows: {

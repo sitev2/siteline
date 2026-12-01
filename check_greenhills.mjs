@@ -161,9 +161,9 @@ function walk(w, p, pts, maxSecs = 25) {
     // in, round the ground floor (the kitchen, the living room behind the stairs), the closet downstairs
     p = outside();
     const steps = [
-      ['the hall', [L(5, 1.2), L(5.6, 3)]],
-      ['the kitchen', [L(5.6, 2.5), L(8.2, 2.5), L(8.2, 6.5), L(8.2, 2.5), L(5.6, 2.5)]],
-      ['the living room', [L(5.6, 5.4), L(4.2, 5.8), L(4.2, 6), L(1.8, 6), L(1.8, 1.5), L(1.8, 6), L(4.2, 6), L(5.6, 5.4)]],
+      ['the hall', [L(5, 0.75), L(5.75, 1.3), L(5.75, 3)]],
+      ['the kitchen', [L(5.75, 2.5), L(8.2, 2.5), L(8.2, 6.5), L(8.2, 2.5), L(5.75, 2.5)]],
+      ['the living room', [L(5.75, 5.6), L(4.2, 5.8), L(4.2, 6), L(1.8, 6), L(1.8, 1.5), L(1.8, 6), L(4.2, 6), L(5.75, 5.6)]],
     ];
     for (const [what, pts] of steps) { r = walk(world, p, pts); if (!r.ok) { fails++; ok(false, `house ${h.id}: can't walk to ${what} (stuck near ${r.p.x.toFixed(1)}, ${r.p.z.toFixed(1)})`); } }
     ok(Math.abs(p.y - h.b) < 0.05, `house ${h.id}: not on the ground floor (${p.y.toFixed(2)} vs ${h.b})`);
@@ -175,12 +175,12 @@ function walk(w, p, pts, maxSecs = 25) {
     ok(r.ok && !world.blocked(p.x, p.z, R, p.y), `house ${h.id}: can't get into the closet downstairs`);
     r = walk(world, p, [L(6, 5.5), L(5.6, 4)]);
     // up the stairs (from the front of the hall), the landing, both bedrooms, the closet upstairs
-    r = walk(world, p, [L(5, 0.9), L(4, 0.9), L(4, 1.4), L(4, 4.2), L(4, 5.1), L(4.6, 5.6)]);
+    r = walk(world, p, [L(5, 0.9), L(4.25, 1.3), L(4.25, 4.2), L(4.25, 5.1), L(4.6, 5.6)]);
     ok(r.ok && Math.abs(p.y - (h.b + F)) < 0.05, `house ${h.id}: can't climb the stairs (y ${p.y.toFixed(2)}, should be ${h.b + F})`);
     const up = [
       ['the left bedroom', [L(3.9, 6), L(1.8, 6), L(1.8, 1.5), L(1.8, 6), L(3.9, 6), L(4.6, 5.6)]],
-      ['the walkway', [L(5.75, 5.6), L(5.75, 1.5)]],
-      ['the right bedroom', [L(5.75, 1.5), L(8.2, 1.5), L(8.2, 6.5), L(8.2, 1.5), L(5.75, 1.5)]],
+      ['the walkway', [L(6, 5.6), L(6, 1.5)]],
+      ['the right bedroom', [L(6, 1.5), L(8.2, 1.5), L(8.2, 6.5), L(8.2, 1.5), L(6, 1.5)]],
     ];
     for (const [what, pts] of up) { r = walk(world, p, pts); if (!r.ok) { fails++; ok(false, `house ${h.id}: can't walk to ${what} upstairs (stuck near ${r.p.x.toFixed(1)}, ${r.p.z.toFixed(1)})`); } }
     ok(Math.abs(p.y - (h.b + F)) < 0.05, `house ${h.id}: fell off the upper floor (${p.y.toFixed(2)})`);
