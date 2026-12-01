@@ -4,7 +4,7 @@
 // RC radio over USB, and two touch sticks whose layout you choose (Settings → Drones).
 import * as THREE from 'three';
 import { loadDroneMap, spawnFor, gateRespawn } from './dronemaps.js';
-import { makeDrone, stepDrone, FLIGHT_NAMES, DRONE, qrot, qmul, qaxis, qslerp, gateCross, droneHeading, qypr, THROTTLE } from './dronephys.js';
+import { makeDrone, stepDrone, FLIGHT_NAMES, DRONE, qrot, qmul, qaxis, qslerp, gateCross, droneHeading, qypr, THROTTLE, shapeStick } from './dronephys.js';
 // the throttle stick's middle is about a hover (with the throttle curve's mid at 0.5, as the drone hovers at ~half throttle)
 const HOVER_STICK = 0.5;
 import { buildDroneScene, paintGates, makeDroneModel, DRONE_COLORS } from './droneview.js';
@@ -37,7 +37,9 @@ export function droneSettings(settings) {
 export function stickAxes(ds) { return ds.sticks === 'custom' ? ds.axes : STICK_MODES[ds.sticks] || STICK_MODES.mode2; }
 
 const SEND_EVERY = 0.04;
-const INTERP = 0.12;          // s behind the newest snapshot others are drawn at
+const INTERP = 0.1;           // s behind (their own clock, see onMessage) others are drawn at
+const STEP = 1 / 120;         // the flight model's fixed step (s): the same feel at any frame rate
+const MAX_STEPS = 10;         // (a very slow frame: at most this many steps, the rest is dropped)
 const RESPAWN_AFTER = 1.6;    // s of "signal lost" after a crash
 const fmt = (s) => { if (!(s >= 0)) return '--:--.--'; const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`; };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -52,6 +54,7 @@ class DroneInput {
     this.ms = { pitch: 0, roll: 0 };                    // the mouse as a stick (Angle mode)
     this.thrHeld = 0;                                   // touch throttle that stays where you leave it (-1…1)
     this.sticks = { l: null, r: null };                 // touches on the left / right half: { id, bx, by, x, y }
+    this.ts = { pitch: 0, roll: 0, yaw: 0 };            // the touch sticks' turning values, smoothed
     this.handlers = [];
     this.locked = false;
     this.bind();
@@ -126,7 +129,9 @@ class DroneInput {
     this.on(root, 'pointerup', end);
     this.on(root, 'pointercancel', end);
   }
-  radius() { return 62 * (droneSettings(this.g.settings).size || 1); }
+  // the sticks' size: about a fifth of the screen's height (62 px was small on a phone: a few pixels of thumb wobble
+  // made the drone twitch), times the player's Stick size
+  radius() { return clamp(Math.min(window.innerWidth, window.innerHeight) * 0.19, 58, 110) * (droneSettings(this.g.settings).size || 1); }
   // the knob's resting place when a stick is let go: the middle, except a throttle that stays put
   heldValue(side, ax) {
     const keep = this.g.keepThrottle();
@@ -202,10 +207,12 @@ class DroneInput {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const p of pads) {
       if (!p || !p.connected || p.axes.length < 4) continue;
-      const dz = (v) => (Math.abs(v) < 0.06 ? 0 : v);
+      // (a controller: a dead zone big enough for one that never quite centres, and a gentle curve; a radio is precise
+      // and has its own curves, so only a tiny dead zone)
+      const dz = (v) => shapeStick(v || 0, 0.12, easy ? 0.35 : 0.25), rdz = (v) => shapeStick(v || 0, 0.03, 0);
       let yaw, thr, roll, pitch, abs = false;
-      if (ds.pad === 'radio') { roll = dz(p.axes[0]); pitch = -dz(p.axes[1]); thr = p.axes[2]; yaw = dz(p.axes[3]); abs = true; }
-      else { yaw = dz(p.axes[0]); thr = -dz(p.axes[1]); roll = dz(p.axes[2]); pitch = -dz(p.axes[3]); }
+      if (ds.pad === 'radio') { roll = rdz(p.axes[0]); pitch = -rdz(p.axes[1]); thr = p.axes[2]; yaw = rdz(p.axes[3]); abs = true; }
+      else { yaw = dz(p.axes[0]); thr = shapeStick(-(p.axes[1] || 0), 0.12, easy ? 0.2 : 0); roll = dz(p.axes[2]); pitch = -dz(p.axes[3]); }
       for (const [i, a] of [[0, 'reset'], [3, 'cam'], [9, 'menu']]) { if (p.buttons[i] && p.buttons[i].pressed) { if (!this['pb' + i]) this.pressed.add(a); this['pb' + i] = true; } else this['pb' + i] = false; }
       if (Math.abs(yaw) + Math.abs(roll) + Math.abs(pitch) + Math.abs(thr) < 0.01 && !abs) continue;
       out.yaw = yaw || out.yaw; out.roll = roll || out.roll; out.pitch = pitch || out.pitch;
@@ -213,9 +220,11 @@ class DroneInput {
       else out.thr = abs ? (thr + 1) / 2 : thr !== 0 ? (thr + 1) / 2 : (this.g.me.air ? mid : out.thr);
       break;
     }
-    // the touch sticks
+    // the touch sticks: a dead zone in the middle (a resting thumb does nothing), a gentle curve (fine control near the
+    // middle, still full at the edge) and a little smoothing (a thumb on glass wobbles; the drone shouldn't)
     const ax = this.g.axes();
     let touched = false;
+    const want = {};
     for (const side of ['l', 'r']) {
       const s = this.sticks[side];
       for (const dir of ['x', 'y']) {
@@ -228,9 +237,21 @@ class DroneInput {
           if (!s && this.g.keepThrottle()) v = this.thrHeld;
           else if (s && this.g.keepThrottle()) this.thrHeld = v;
           if (!s && !this.g.keepThrottle()) continue;
-          out.thr = easy ? v : (v + 1) / 2;
+          // (Casual: up / down speed, with a dead zone so it holds its height; a throttle that springs back: a small
+          // dead zone round the middle, about a hover; one that stays where you leave it: as it is, like a radio's)
+          const tv = easy ? shapeStick(v, 0.1, 0.25) : this.g.keepThrottle() ? v : shapeStick(v, 0.06, 0);
+          out.thr = easy ? tv : (tv + 1) / 2;
           touched = true;
-        } else if (s) out[role] = clamp(v, -1, 1);
+        } else if (s) want[role] = shapeStick(clamp(v, -1, 1), 0.08, easy ? 0.4 : 0.3);
+      }
+    }
+    if (this.g.settings.touch) {
+      const k = 1 - Math.exp(-dt / 0.045);
+      for (const role of ['pitch', 'roll', 'yaw']) {
+        const tgt = want[role] ?? 0;
+        this.ts[role] += (tgt - this.ts[role]) * k;
+        if (Math.abs(this.ts[role]) < 1e-3 && want[role] == null) this.ts[role] = 0;
+        else out[role] = this.ts[role];
       }
     }
     if (this.g.settings.touch && !touched && !easy && !this.g.keepThrottle()) out.thr = this.g.me.air ? mid : 0;
@@ -255,7 +276,10 @@ export class DroneGame {
     const usePost = G.ao || G.bloom || G.look || G.aa === 'fxaa';
     this.nativeAA = G.aa === 'msaa' && !usePost;
     this.renderer = new THREE.WebGLRenderer({ antialias: this.nativeAA, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.max(0.5, Math.min(3, Math.min(window.devicePixelRatio || 1, 2) * (G.renderScale || 1))));
+    // (fewer pixels when the frames come too slowly: perfStep)
+    const base = this.basePR(G);
+    this.perf = { t: 0, n: 0, scale: 1, min: Math.min(1, (settings.touch ? Math.max(1, base * 0.5) : Math.max(0.7, base * 0.6)) / base) };
+    this.renderer.setPixelRatio(base);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.shadowMap.enabled = G.shadows !== 'off';
     this.renderer.shadowMap.type = G.shadows === 'high' || G.shadows === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
@@ -282,6 +306,13 @@ export class DroneGame {
     const s = spawnFor(this.md, this.slot);
     this.me = makeDrone(s.x, s.y, s.z, s.yaw);
     this.me.ground = true;
+    // the flight model's fixed steps: the time not yet stepped, the state before the last step, and what is drawn
+    // (between the two), plus mouse turns waiting for a step
+    this.acc = 0;
+    this.prevP = [...this.me.p]; this.prevQ = [...this.me.q];
+    this.rp = [...this.me.p]; this.rq = [...this.me.q];
+    this.pendTurn = [0, 0, 0];
+    this.gim = { p: 0, r: 0 };       // Casual's steadied camera (its pitch and roll, smoothed)
     this.myModel = makeDroneModel(this.colorOf(this.myId));
     this.myModel.root.scale.setScalar(1.4);
     this.scene.add(this.myModel.root);
@@ -371,11 +402,27 @@ export class DroneGame {
   }
   onLoaded() { this.loadedAt = performance.now(); }
 
+  basePR(G = this.gfx) { return Math.max(0.5, Math.min(3, Math.min(window.devicePixelRatio || 1, 2) * (G.renderScale || 1))); }
+  // dynamic resolution: if the frames come too slowly for a while (a phone struggling with a big map), draw fewer
+  // pixels, a step at a time, down to perf.min; back up again when there is room. raw: s since the last drawn frame
+  perfStep(raw) {
+    const P = this.perf;
+    if (this.paused || document.hidden || raw > 1) return;      // (a pause or a switched-away tab is no measure)
+    P.t += raw; P.n++;
+    if (P.t < 2) return;
+    const avg = P.t / P.n, target = 1 / Math.min(60, this.gfx.fpsCap || 60);
+    P.t = 0; P.n = 0;
+    let k = P.scale;
+    if (avg > target * 1.3) k = Math.max(P.min, k * 0.85);
+    else if (avg < target * 1.08) k = Math.min(1, k * 1.08);
+    if (Math.abs(k - P.scale) > 1e-3) { P.scale = k; this.renderer.setPixelRatio(this.basePR() * k); }
+  }
+
   applyGraphics(G) {
     const old = this.gfx || {}, R = this.renderer;
     const changed = (k) => String(old[k]) !== String(G[k]);
     this.gfx = G;
-    if (changed('renderScale')) R.setPixelRatio(Math.max(0.5, Math.min(3, Math.min(window.devicePixelRatio || 1, 2) * (G.renderScale || 1))));
+    if (changed('renderScale')) R.setPixelRatio(this.basePR(G) * this.perf.scale);
     if (['ao', 'bloom', 'look', 'aa'].some(changed)) {
       if (this.post) this.post.dispose();
       const usePost = G.ao || G.bloom || G.look || G.aa === 'fxaa' || (G.aa === 'msaa' && !this.nativeAA);
@@ -430,7 +477,9 @@ export class DroneGame {
     this.input.thrHeld = s.air ? HOVER_STICK * 2 - 1 : -1;
     this.input.k.thr = s.air ? HOVER_STICK : 0;
     this.crashAt = 0;
-    this.prevP = [...d.p];
+    d.yr = 0;
+    // (a jump to the pad or a gate: nothing to draw in between)
+    this.prevP = [...d.p]; this.prevQ = [...d.q]; this.rp = [...d.p]; this.rq = [...d.q]; this.acc = 0;
     this.input.drawStick('l'); this.input.drawStick('r');
   }
   respawn() {
@@ -448,15 +497,35 @@ export class DroneGame {
         for (const [id, r] of this.remotes) if (!this.roster.some(p => p.id === id)) this.dropRemote(id, r);
         return;
       case 'dsnap': {
+        // Each drone's state is placed in time by its pilot's own clock (e[10], ms), not by when it got here: it comes
+        // through the host, which passes it on 20 times a second, so arrival times jump about and the others' drones
+        // stuttered. off = the shortest trip seen (arrival − sent), creeping up very slowly. A sample the host passes
+        // on twice is used once. (Older hosts don't send the time: then the arrival time, skipping repeats.)
         const now = performance.now() / 1000;
         for (const e of m.d) {
           const id = e[0];
           if (id === this.myId) continue;
           let r = this.remotes.get(id);
           if (!r) r = this.addRemote(id);
-          r.buf.push([now, [e[1], e[2], e[3]], [e[4], e[5], e[6], e[7]], e[8] / 100, e[9]]);
-          if (r.buf.length > 12) r.buf.shift();
           r.seen = now;
+          let t = now;
+          const ts = e[10];
+          if (Number.isFinite(ts) && ts >= 0) {
+            if (ts === r.lastTs) continue;
+            if (r.lastTs != null && ts < r.lastTs) {
+              if (r.lastTs - ts < 5000) continue;           // (an old one arriving late)
+              r.off = null; r.buf.length = 0;               // (their game started again: a new clock)
+            }
+            r.lastTs = ts;
+            const trip = now - ts / 1000;
+            r.off = r.off == null ? trip : Math.min(trip, r.off + 0.0003);
+            t = ts / 1000 + r.off;
+          } else {
+            const L = r.buf[r.buf.length - 1];
+            if (L && L[1][0] === e[1] && L[1][1] === e[2] && L[1][2] === e[3] && L[2][3] === e[7]) continue;
+          }
+          r.buf.push([t, [e[1], e[2], e[3]], [e[4], e[5], e[6], e[7]], e[8] / 100, e[9]]);
+          if (r.buf.length > 16) r.buf.shift();
         }
         return;
       }
@@ -562,8 +631,10 @@ export class DroneGame {
     if (!this.running) return;
     requestAnimationFrame(this.loop);
     if (this.gfx.fpsCap && now - this.last < 1000 / this.gfx.fpsCap - 1.5) return;
-    const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000));
+    const raw = Math.max(0, (now - this.last) / 1000);
+    const dt = Math.min(0.1, raw);
     this.last = now;
+    this.perfStep(raw);
     this.clock += dt;
     this.ds = droneSettings(this.settings);
     this.sizeCheck = (this.sizeCheck || 0) - dt;
@@ -624,30 +695,51 @@ export class DroneGame {
     const ds = this.ds;
     inp.mid = clamp(+ds.thrMid || THROTTLE.mid, 0.2, 0.8); inp.texpo = clamp(+ds.thrExpo, 0, 1);
     inp.rate = clamp(+ds.rate || 600, 200, 1400) * Math.PI / 180; inp.expo = clamp(+ds.expo, 0, 1);
-    const before = [...d.p];
-    const ev = stepDrone(d, inp, dt, mode, this.md.col, this.clock);
-    // gates (race): the straight line from where it was to where it is now
-    if (this.race && !d.crashed && !this.locked() && !this.finished && this.raceSt && (this.raceSt.ph === 'race')) {
-      const G = this.md.gates, g = G[this.n % G.length];
-      if (gateCross(g, before, d.p, 0.2)) this.passGate();
+    // The flight model runs in fixed steps of 1/120 s whatever the frame rate, so it flies the same on a 30 fps phone
+    // and a 144 Hz screen (before, one step a frame: slow or uneven frames made it lurch); the picture is drawn between
+    // the last two steps (rp / rq), so it moves smoothly. Mouse turns are shared out over the steps.
+    const pend = this.pendTurn;
+    pend[0] += inp.dYaw || 0; pend[1] += inp.dPitch || 0; pend[2] += inp.dRoll || 0;
+    this.acc = Math.min(this.acc + dt, STEP * MAX_STEPS);
+    const n = Math.floor(this.acc / STEP);
+    const racing = this.race && !this.locked() && !this.finished && this.raceSt && this.raceSt.ph === 'race';
+    const pp = this.prevP, pq = this.prevQ;
+    let crash = null, bump = 0;
+    for (let i = 0; i < n; i++) {
+      inp.dYaw = pend[0] / n; inp.dPitch = pend[1] / n; inp.dRoll = pend[2] / n;
+      pp[0] = d.p[0]; pp[1] = d.p[1]; pp[2] = d.p[2];
+      pq[0] = d.q[0]; pq[1] = d.q[1]; pq[2] = d.q[2]; pq[3] = d.q[3];
+      const ev = stepDrone(d, inp, STEP, mode, this.md.col, this.clock - (n - 1 - i) * STEP);
+      // gates (race): the straight line from where it was to where it is now
+      if (racing && !d.crashed && !this.finished) {
+        const G = this.md.gates;
+        if (gateCross(G[this.n % G.length], pp, d.p, 0.2)) this.passGate();
+      }
+      if (ev.crash && !crash) crash = ev.crash;
+      if (ev.bump) bump = Math.max(bump, ev.bump);
     }
-    if (ev.crash) {
+    if (n) { this.acc -= n * STEP; pend[0] = pend[1] = pend[2] = 0; }
+    const al = this.acc / STEP;
+    this.rp[0] = pp[0] + (d.p[0] - pp[0]) * al; this.rp[1] = pp[1] + (d.p[1] - pp[1]) * al; this.rp[2] = pp[2] + (d.p[2] - pp[2]) * al;
+    this.rq = qslerp(pq, d.q, al);
+    if (crash) {
       this.crashAt = this.clock;
       this.shake = 1;
-      this.burst({ x: ev.crash.x, y: ev.crash.y, z: ev.crash.z }, ev.crash.water);
+      this.burst({ x: crash.x, y: crash.y, z: crash.z }, crash.water);
       sfx.playDrone('crash', null, 0.8);
-      if (ev.crash.water) sfx.playPool('splash', null, 0, 0.7);
+      if (crash.water) sfx.playPool('splash', null, 0, 0.7);
       sfx.playDrone('static', null, 0.6);
-      this.transport.send({ t: 'crash', x: r2(ev.crash.x), y: r2(ev.crash.y), z: r2(ev.crash.z), w: ev.crash.water ? 1 : 0 });
+      this.transport.send({ t: 'crash', x: r2(crash.x), y: r2(crash.y), z: r2(crash.z), w: crash.water ? 1 : 0 });
       if (navigator.vibrate && this.settings.touch) { try { navigator.vibrate(60); } catch (e) { /* not allowed */ } }
-    } else if (ev.bump) { this.shake = Math.min(1, this.shake + ev.bump / 10); sfx.playDrone('bump', null, Math.min(1, ev.bump / 6)); }
+    } else if (bump) { this.shake = Math.min(1, this.shake + bump / 10); sfx.playDrone('bump', null, Math.min(1, bump / 6)); }
     if (d.crashed) { d.crashed += dt; if (d.crashed > RESPAWN_AFTER) this.respawn(); }
     const speed = Math.hypot(d.v[0], d.v[1], d.v[2]);
     if (d.air && !d.crashed) { this.flightTime += dt; this.topSpeed = Math.max(this.topSpeed, speed); }
     if (this.voice) this.voice.set(d.f, speed, null);
-    sfx.setListener(d.p[0], d.p[1], d.p[2], d.hd, 0);
-    this.myModel.root.position.set(d.p[0], d.p[1], d.p[2]);
-    this.myModel.root.quaternion.set(d.q[0], d.q[1], d.q[2], d.q[3]);
+    const P = this.rp, Q = this.rq;
+    sfx.setListener(P[0], P[1], P[2], d.hd, 0);
+    this.myModel.root.position.set(P[0], P[1], P[2]);
+    this.myModel.root.quaternion.set(Q[0], Q[1], Q[2], Q[3]);
     this.myModel.animate(d.f, d.spin, 3);
     this.myModel.glow.visible = false;
   }
@@ -668,7 +760,8 @@ export class DroneGame {
     if (this.sendT > 0) return;
     this.sendT = SEND_EVERY;
     const d = this.me;
-    this.transport.send({ t: 'ds', s: [r2(d.p[0]), r2(d.p[1]), r2(d.p[2]), r3(d.q[0]), r3(d.q[1]), r3(d.q[2]), r3(d.q[3]), Math.round(d.f * 100), (d.crashed ? 1 : 0) | (d.armed ? 2 : 0)] });
+    // (the last number: when this was, on this screen's clock in ms; the others use it to place it in time exactly)
+    this.transport.send({ t: 'ds', s: [r2(d.p[0]), r2(d.p[1]), r2(d.p[2]), r3(d.q[0]), r3(d.q[1]), r3(d.q[2]), r3(d.q[3]), Math.round(d.f * 100), (d.crashed ? 1 : 0) | (d.armed ? 2 : 0), Math.round(performance.now())] });
   }
 
   updateRemotes(dt) {
@@ -680,12 +773,19 @@ export class DroneGame {
       if (now - r.seen > 3) { r.model.root.visible = false; if (r.voice) { r.voice.stop(); r.voice = null; } continue; }
       const b = r.buf;
       if (!b.length) continue;
-      let a = b[0], c = b[b.length - 1];
-      for (let i = 0; i < b.length - 1; i++) if (b[i][0] <= rt && b[i + 1][0] >= rt) { a = b[i]; c = b[i + 1]; break; }
-      const t = c[0] > a[0] ? clamp((rt - a[0]) / (c[0] - a[0]), 0, 1) : 1;
+      let a = b[0], c = b[b.length - 1], t;
+      if (b.length > 1 && rt >= c[0]) {
+        // (the next one is late: carry on along its last move for a moment rather than stop dead)
+        a = b[b.length - 2];
+        t = 1 + Math.min(0.12, rt - c[0]) / Math.max(0.02, c[0] - a[0]);
+      } else {
+        for (let i = 0; i < b.length - 1; i++) if (b[i][0] <= rt && b[i + 1][0] >= rt) { a = b[i]; c = b[i + 1]; break; }
+        t = c[0] > a[0] ? clamp((rt - a[0]) / (c[0] - a[0]), 0, 1) : 1;
+      }
+      if (c[4] & 1) t = Math.min(t, 1);          // (crashed: no guessing)
       const p = [a[1][0] + (c[1][0] - a[1][0]) * t, a[1][1] + (c[1][1] - a[1][1]) * t, a[1][2] + (c[1][2] - a[1][2]) * t];
-      const q = qslerp(a[2], c[2], t);
-      r.f = a[3] + (c[3] - a[3]) * t;
+      const q = qslerp(a[2], c[2], Math.min(1, t));
+      r.f = a[3] + (c[3] - a[3]) * Math.min(1, t);
       r.p.set(p[0], p[1], p[2]);
       r.model.root.visible = true;
       r.model.root.position.copy(r.p);
@@ -703,33 +803,43 @@ export class DroneGame {
   }
 
   updateCamera(dt) {
-    const d = this.me, cam = this.camera;
+    const d = this.me, cam = this.camera, P = this.rp, Q = this.rq;
     const fov = clamp(this.ds.fov || 90, 60, 120);
     if (Math.abs(cam.fov - fov) > 0.1) { cam.fov = fov; cam.updateProjectionMatrix(); }
     this.shake = Math.max(0, this.shake - dt * 2.5);
     const sh = this.shake * 0.04;
     if (this.ds.cam === 'chase') {
       // behind and a little above, along the way it is heading
-      const hd = d.hd, back = new THREE.Vector3(Math.sin(hd), 0, Math.cos(hd));
-      const want = new THREE.Vector3(d.p[0], d.p[1], d.p[2]).addScaledVector(back, 1.6).add(new THREE.Vector3(0, 0.5, 0));
+      const hd = d.hd, bx = Math.sin(hd), bz = Math.cos(hd);
+      const want = this.camWant || (this.camWant = new THREE.Vector3()), home = this.camHome || (this.camHome = new THREE.Vector3());
+      want.set(P[0] + bx * 1.6, P[1] + 0.5, P[2] + bz * 1.6);
+      home.set(P[0], P[1] + 0.3, P[2]);
       // don't end up inside a wall
-      for (let k = 0; k < 6 && !this.md.col.free(want.x, want.y, want.z, 0.15); k++) want.lerp(new THREE.Vector3(d.p[0], d.p[1] + 0.3, d.p[2]), 0.3);
+      for (let k = 0; k < 6 && !this.md.col.free(want.x, want.y, want.z, 0.15); k++) want.lerp(home, 0.3);
       this.camPos.lerp(want, 1 - Math.exp(-10 * dt));
       cam.position.copy(this.camPos);
-      cam.lookAt(d.p[0] - back.x * 3, d.p[1] + 0.2, d.p[2] - back.z * 3);
+      cam.lookAt(P[0] - bx * 3, P[1] + 0.2, P[2] - bz * 3);
+      if (sh > 0) cam.position.y += Math.sin(this.clock * 43) * sh;
       this.myModel.root.visible = true;
     } else {
       const tilt = (this.mode === 'easy' ? 0.6 : 1) * clamp(this.ds.tilt ?? 25, 0, 50) * Math.PI / 180;
-      const q = qmul(d.q, qaxis(1, 0, 0, tilt));
-      const off = qrot(d.q, [0, 0.03, -0.06]);
-      cam.position.set(d.p[0] + off[0], d.p[1] + off[1], d.p[2] + off[2]);
+      let q;
+      if (this.mode === 'easy') {
+        // Casual: steadied like a camera drone's gimbal (owner: "very clanky": the view swung down every time it sped up
+        // and up every time it braked). It turns with the drone but takes only a little of its tilt, smoothed
+        const f = qrot(Q, [0, 0, -1]), rt = qrot(Q, [1, 0, 0]), up = qrot(Q, [0, 1, 0]);
+        const pitch = Math.asin(clamp(f[1], -1, 1)), roll = Math.atan2(rt[1], up[1]);
+        const k = 1 - Math.exp(-dt / 0.15);
+        this.gim.p += (pitch - this.gim.p) * k; this.gim.r += (roll - this.gim.r) * k;
+        q = qypr(droneHeading(Q), tilt + this.gim.p * 0.25, this.gim.r * 0.3);
+      } else q = qmul(Q, qaxis(1, 0, 0, tilt));      // Angle / Acro: fixed to the drone, like a real FPV camera
+      const off = qrot(Q, [0, 0.03, -0.06]);
+      cam.position.set(P[0] + off[0], P[1] + off[1], P[2] + off[2]);
       cam.quaternion.set(q[0], q[1], q[2], q[3]);
-      // a little vibration from the motors (the "jello" of a real FPV camera), more after a hit
-      const j = (d.f > 0.05 ? 0.0012 * d.f : 0) + sh * 0.3;
-      if (j > 0) { cam.rotateX((Math.random() - 0.5) * j); cam.rotateZ((Math.random() - 0.5) * j); }
+      // a hit shakes it (smoothly; no more random flicker every frame while flying)
+      if (sh > 0) { cam.rotateX(Math.sin(this.clock * 47) * sh * 0.3); cam.rotateZ(Math.sin(this.clock * 39 + 1.3) * sh * 0.3); }
       this.myModel.root.visible = false;
     }
-    if (sh > 0 && this.ds.cam === 'chase') cam.position.add(new THREE.Vector3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
   }
 
   // ---------- the goggles' display (OSD) ----------
@@ -767,7 +877,9 @@ export class DroneGame {
     if (this.ds.cam === 'fpv' && !d.crashed) {
       c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 2;
       c.beginPath(); c.moveTo(cx - 9, cy); c.lineTo(cx - 3, cy); c.moveTo(cx + 3, cy); c.lineTo(cx + 9, cy); c.moveTo(cx, cy - 7); c.lineTo(cx, cy - 3); c.stroke();
-      const up = qrot(d.q, [0, 1, 0]), rt = qrot(d.q, [1, 0, 0]);
+      // (the horizon as the camera sees it: in Casual the camera keeps itself nearly level)
+      const cq = this.camera.quaternion, cqa = [cq.x, cq.y, cq.z, cq.w];
+      const up = qrot(cqa, [0, 1, 0]), rt = qrot(cqa, [1, 0, 0]);
       const roll = Math.atan2(rt[1], up[1]);
       c.save(); c.translate(cx, cy); c.rotate(roll);
       c.strokeStyle = 'rgba(255,255,255,0.45)'; c.lineWidth = 2;
@@ -906,4 +1018,3 @@ export class DroneGame {
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 function ord(n) { return n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`; }
-void qypr;

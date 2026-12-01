@@ -16,7 +16,7 @@ globalThis.performance = { now: () => simNow };
 globalThis.setInterval = () => 0;
 const { Server } = await import('./server.js');
 const { loadDroneMap, DRONE_MAPS, existingMaps, spawnFor, gateRespawn } = await import('./dronemaps.js');
-const { makeDrone, stepDrone, DRONE, gateCross, qaxis, qrot, qypr, throttleCurve } = await import('./dronephys.js');
+const { makeDrone, stepDrone, DRONE, gateCross, qaxis, qrot, qypr, throttleCurve, shapeStick } = await import('./dronephys.js');
 const { FPV } = await import('./dronehost.js');
 const { RULES } = await import('./config.js');
 
@@ -190,6 +190,24 @@ function len(path) { let s = 0; for (let i = 1; i < path.length; i++) s += Math.
   for (let k = 0; k < 1200; k++) stepDrone(fast, { thr: 1 }, 1 / 120, 'acro', null, 0);
   const vmax = Math.hypot(fast.v[0], fast.v[2]) * 3.6;
   ok(vmax > 80 && vmax < 125, `flat out it does ${vmax.toFixed(0)} km/h (should be about 100)`);
+  // v4.7 (owner: "very clanky, the joysticks don't work well"): the sticks' dead zone and curve, and turning that eases in
+  ok(shapeStick(0.05) === 0 && shapeStick(-0.07) === 0, 'a stick resting near the middle still does something (no dead zone)');
+  ok(shapeStick(1) === 1 && shapeStick(-1) === -1, 'a stick pushed all the way isn\'t full');
+  ok(shapeStick(0.3) > 0 && shapeStick(0.3) < 0.3 * 0.8, `a small push isn't gentler than linear (${shapeStick(0.3).toFixed(2)})`);
+  let mono = true; for (let v = 0; v < 1; v += 0.02) if (shapeStick(v + 0.02) < shapeStick(v)) mono = false;
+  ok(mono, 'the stick curve goes down somewhere');
+  for (const mode of ['easy', 'angle']) {
+    const y = makeDrone(100, 40, 100, 0); y.air = true; y.f = DRONE.hover;
+    const hd0 = y.hd;
+    stepDrone(y, { thr: 0, yaw: 1 }, 1 / 120, mode, null, 0);
+    const first = Math.abs(y.hd - hd0) * 120;
+    for (let k = 0; k < 120; k++) stepDrone(y, { thr: 0, yaw: 1 }, 1 / 120, mode, null, 0);
+    const full = Math.abs(y.yr);
+    ok(first < full * 0.25, `${mode}: turning snaps to full speed at once (${first.toFixed(2)} of ${full.toFixed(2)} rad/s in the first step)`);
+    ok(full > 1.9, `${mode}: a full stick never reaches its turning speed (${full.toFixed(2)} rad/s after 1 s)`);
+    for (let k = 0; k < 120; k++) stepDrone(y, { thr: 0, yaw: 0 }, 1 / 120, mode, null, 0);
+    ok(Math.abs(y.yr) < 0.01, `${mode}: it keeps turning after the stick is let go (${y.yr.toFixed(3)} rad/s)`);
+  }
   // a race restart point is just past the gate and facing the next one
   const rp = gateRespawn(md, 3);
   ok(md.col.free(rp.x, rp.y, rp.z, DRONE.r), 'the restart point past gate 3 is blocked');
@@ -377,8 +395,12 @@ for (const id of Object.keys(routes)) {
   tick(srv, 0.2);
   const snap = lastOf('dsnap', 'p2');
   ok(snap && snap.d.some(e => e[0] === 'host' && e[1] === 100 && e[2] === 20), 'the other pilot doesn\'t get my drone in the snapshots');
+  ok(snap && snap.d.some(e => e[0] === 'host' && e[10] === -1), 'a drone state with no time on it should go out with -1');
   srv.receive('host', { t: 'ds', s: [NaN, 1, 2, 0, 0, 0, 1, 0, 0] });
   ok(srv.players.get('host').x === 100, 'a broken position was taken');
+  srv.receive('host', { t: 'ds', s: [101, 20, 100, 0, 0, 0, 1, 40, 2, 123456] });
+  tick(srv, 0.2);
+  ok(lastOf('dsnap', 'p2').d.some(e => e[0] === 'host' && e[10] === 123456), 'the pilot\'s own time on a drone state isn\'t passed on to the others');
   tick(srv, 120);
   ok(srv.phase === 'fpv', 'free flight ended by itself');
   srv.receive('p2', { t: 'fpvEnd' });

@@ -74,6 +74,8 @@ export class DroneHost {
         p.q = [s[3], s[4], s[5], s[6]];
         p.f = Math.max(0, Math.min(100, s[7] | 0));
         p.fl = s[8] | 0;
+        // (when the pilot's game made it, on its own clock in ms: passed on so the others can place it in time exactly)
+        p.ts = Number.isFinite(s[9]) && s[9] >= 0 ? Math.round(s[9]) : -1;
         const now = performance.now() / 1000;
         p.hist.push([now, p.x, p.y, p.z]);
         while (p.hist.length && p.hist[0][0] < now - 2) p.hist.shift();
@@ -159,7 +161,7 @@ export class DroneHost {
     const d = [];
     for (const p of this.s.players.values()) {
       if (p.dummy || p.bot || !p.q) continue;
-      d.push([p.id, r2(p.x), r2(p.y), r2(p.z), p.q[0], p.q[1], p.q[2], p.q[3], p.f | 0, p.fl | 0]);
+      d.push([p.id, r2(p.x), r2(p.y), r2(p.z), p.q[0], p.q[1], p.q[2], p.q[3], p.f | 0, p.fl | 0, p.ts ?? -1]);
     }
     if (d.length) this.s.broadcast({ t: 'dsnap', d });
   }
