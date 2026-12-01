@@ -23,6 +23,7 @@ import { MG_GAMES, MG_ORDER } from './mgmap.js';
 import { DroneGame, droneSettings, DRONE_DEFAULTS, STICK_MODES } from './drone.js';
 import { DRONE_MAPS, existingMaps, droneMapName, droneKind } from './dronemaps.js';
 import { FLIGHT_NAMES } from './dronephys.js';
+import { initPadNav } from './padnav.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin'];
@@ -1922,6 +1923,15 @@ function init() {
 }
 
 window.__debug = new URLSearchParams(location.search).has('debug');
+// a game controller works the menus too (padnav.js)
+initPadNav({
+  active: () => !app.game || app.game.paused || !$('over').classList.contains('hidden'),
+  onStart: (inMenu) => {
+    if (inMenu) { if (app.game && !$('pause').classList.contains('hidden')) resume(); }
+    else if (app.game && !app.game.fpvMode) { if (document.pointerLockElement) document.exitPointerLock(); showPause(); }
+  },
+});
+
 window.__app = { deliver: (m) => deliver(m), get game() { return app.game; }, get state() { return app; } };
 if (window.__debug) window.__app.practice = (cfg) => practice(cfg);      // (tests start any practice game straight away)
 init();

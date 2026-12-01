@@ -888,3 +888,6 @@ body.cy-arrive #touch, body.cy-arrive #br-tasks, body.cy-arrive #crosshair, body
 /* (and the lock button on phones: lock / unlock the front door you are at, from inside) */
 #btn-lock { width: 60px; height: 60px; right: calc(196px + var(--sar)); bottom: calc(220px + var(--sab)); background: rgba(255,255,255,.16); font-size: 1.5rem; }
 #touch #btn-lock.hidden, body.layout-edit #touch #btn-lock { display: none !important; }
+
+/* the highlight a game controller moves round the menus (padnav.js) */
+.pad-focus { outline: 3px solid #fff !important; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(255,255,255,.25) !important; }
