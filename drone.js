@@ -213,7 +213,8 @@ class DroneInput {
       let yaw, thr, roll, pitch, abs = false;
       if (ds.pad === 'radio') { roll = rdz(p.axes[0]); pitch = -rdz(p.axes[1]); thr = p.axes[2]; yaw = rdz(p.axes[3]); abs = true; }
       else { yaw = dz(p.axes[0]); thr = shapeStick(-(p.axes[1] || 0), 0.12, easy ? 0.2 : 0); roll = dz(p.axes[2]); pitch = -dz(p.axes[3]); }
-      for (const [i, a] of [[0, 'reset'], [3, 'cam'], [9, 'menu']]) { if (p.buttons[i] && p.buttons[i].pressed) { if (!this['pb' + i]) this.pressed.add(a); this['pb' + i] = true; } else this['pb' + i] = false; }
+      // buttons (standard layout): A / Cross reset · X / Square flight mode · Y / Triangle camera · Start / Options menu
+      for (const [i, a] of [[0, 'reset'], [2, 'fly'], [3, 'cam'], [9, 'menu']]) { if (p.buttons[i] && p.buttons[i].pressed) { if (!this['pb' + i]) this.pressed.add(a); this['pb' + i] = true; } else this['pb' + i] = false; }
       if (Math.abs(yaw) + Math.abs(roll) + Math.abs(pitch) + Math.abs(thr) < 0.01 && !abs) continue;
       out.yaw = yaw || out.yaw; out.roll = roll || out.roll; out.pitch = pitch || out.pitch;
       if (easy) out.thr = abs ? thr : (thr || out.thr);
@@ -950,8 +951,8 @@ export class DroneGame {
       return [`Left stick: ${say[ax.ly]} ↕  ${say[ax.lx]} ↔   ·   Right stick: ${say[ax.ry]} ↕  ${say[ax.rx]} ↔`, 'Change what each stick does in Settings → Drones'];
     }
     if (m === 'easy') return [`CASUAL: ${L('moveF')}/${L('moveB')} forward/back · ${L('moveL')}/${L('moveR')} sideways · mouse or ←→ turn · ${L('jump')}/${L('walk')} up/down`, `${L('reload')} reset · C camera · ${L('inspect')} flight mode (Casual / Angle / Acro)`];
-    if (m === 'angle') return [`ANGLE: ${L('moveF')}/${L('jump')} throttle up, ${L('moveB')}/${L('walk')} down (let go = mid-stick, about a hover) · ${L('moveL')}/${L('moveR')} turn · arrows or mouse tilt`, `${L('reload')} reset · C camera · ${L('inspect')} flight mode · a game controller or RC radio works too`];
-    return [`ACRO: ${L('moveF')}/${L('jump')} throttle up, ${L('moveB')}/${L('walk')} down · ${L('moveL')}/${L('moveR')} yaw · mouse rolls and pitches (it stays where you leave it)`, `${L('reload')} reset · C camera · ${L('inspect')} flight mode · a game controller or RC radio works too`];
+    if (m === 'angle') return [`ANGLE: ${L('moveF')}/${L('jump')} throttle up, ${L('moveB')}/${L('walk')} down (let go = mid-stick, about a hover) · ${L('moveL')}/${L('moveR')} turn · arrows or mouse tilt`, `${L('reload')} reset · C camera · ${L('inspect')} flight mode · a game controller (A reset, X mode, Y camera, Start menu) or RC radio works too`];
+    return [`ACRO: ${L('moveF')}/${L('jump')} throttle up, ${L('moveB')}/${L('walk')} down · ${L('moveL')}/${L('moveR')} yaw · mouse rolls and pitches (it stays where you leave it)`, `${L('reload')} reset · C camera · ${L('inspect')} flight mode · a game controller (A reset, X mode, Y camera, Start menu) or RC radio works too`];
   }
   drawGateMark(c, W, H, g, txt, big) {
     if (!g) return;

@@ -25,10 +25,10 @@ export const ghPhaseLen = (ph, level) => (ph === 'day' ? (GH_DAY[level] || 240) 
 // how they get about inside a house: places in the house's own frame (u, w, floor) and the straight walks between them
 export const HOUSE_NAV = {
   nodes: [
-    [5, -2.2, 0], [5, 0.25, 0], [5.3, 1.2, 0], [5.8, 3, 0], [6.75, 2.5, 0], [8.2, 4.5, 0],      // 0 outside the door … 5 the kitchen
+    [5, -2.2, 0], [5, 0.25, 0], [5.75, 1.2, 0], [5.8, 3, 0], [6.75, 2.5, 0], [8.2, 4.5, 0],      // 0 outside the door … 5 the kitchen
     [6, 5.2, 0], [4.3, 5.9, 0], [3.25, 6, 0], [1.8, 4, 0],                                     // 6 by the closet, 7–9 the living room
-    [4, 0.85, 0], [4, 2.9, 0.5], [4, 4.75, 1], [4.4, 5.7, 1], [3.25, 6, 1], [1.8, 4, 1],         // 10–12 the stairs, 13 the landing, 14–15 bedroom
-    [5.75, 4.4, 1], [5.75, 1.5, 1], [6.75, 1.5, 1], [8.2, 4, 1], [6, 5.35, 1],                  // 16–17 the walkway, 18–19 bedroom, 20 by the closet
+    [4.25, 1.0, 0], [4.25, 2.9, 0.5], [4.25, 4.75, 1], [4.4, 5.7, 1], [3.25, 6, 1], [1.8, 4, 1],         // 10–12 the stairs, 13 the landing, 14–15 bedroom
+    [6, 4.4, 1], [6, 1.5, 1], [6.75, 1.5, 1], [8.2, 4, 1], [6, 5.35, 1],                  // 16–17 the walkway, 18–19 bedroom, 20 by the closet
   ],
   edges: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [3, 6], [6, 7], [7, 8], [8, 9], [2, 10], [10, 11], [11, 12], [12, 13], [13, 14], [14, 15],
     [13, 16], [16, 17], [17, 18], [18, 19], [16, 20], [13, 20]],

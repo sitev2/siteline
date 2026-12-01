@@ -766,7 +766,7 @@ The only folder is `server/` (the optional home game server).
     2–3 at each side road's end, ~10 alone on the hills; each faces one of 4 ways on the 0.5 m grid; `rank` decides which stand
     (`GH_LEVELS`: easy all ~49, normal ~41, hard ~30; the first of every hamlet always). `HOUSE` = the one plan for every house
     (its own frame: u along the front 0…10, w front → back 0…8; `hx` / `hz` / `hrect`): two storeys (`GH.storey` 3 m), a hall
-    with the stairs on its left (8 steps of 0.375 m, w 1…5), living room / kitchen downstairs, landing + walkway (railing round
+    with the stairs on its left (v5.0: 1.5 m wide, u 3.5…5, 8 steps of 0.375 m, w 1…5; the stair hole runs from the front wall, w 0.5…4.5, so there is head room all the way up — players got stuck between the ceiling and the stairs; the upstairs walkway is u 5.5…6.5 beside a rail at u 5…5.5), living room / kitchen downstairs, landing + walkway (railing round
     the stair hole) + two bedrooms upstairs, and exactly TWO closets (`HOUSE.closet`, 1 × 1 m inside, door 1 m wide facing the
     front, `closetDoor`) at the back of the hall, one on each floor in the same spot. World doors per house: the front door
     (`role: 'front'`) and the two closets (`role: 'closet'`, `floor`, `inside`), all start shut; `closetsOf(world)`. White
@@ -917,8 +917,7 @@ The only folder is `server/` (the optional home game server).
   - `check_minigames.mjs` also checks: the same flat, clear court on the Pool Hall and all three maps; the serve, re-toss, reach, in / out
     / under / net / touches / twice, side-outs and servers, set scoring and the cap, the spike and the lift, uneven teams, best of 3 ending
     at 2 sets with the same teams, Practice evening the bots and a bot set finishing, the Minigames' 4-minute limit.
-- **FPV drones** (owner's request, v3.0; `settings.mode = 'fpv'`, server phase `'fpv'`, `this.fpv`, `this.droneHost`): **only the account `test123`
-  has access for now** (`DRONES_OPEN = false` / `DRONE_TESTERS` / `dronesAllowed()` in `main.js`: the mode buttons in the lobby and Practice
+- **FPV drones** (owner's request, v3.0; `settings.mode = 'fpv'`, server phase `'fpv'`, `this.fpv`, `this.droneHost`): **PUBLIC since v5.0** (owner's request; `DRONES_OPEN = true`; set it false to limit them to `test123` again / `DRONE_TESTERS` / `dronesAllowed()` in `main.js`: the mode buttons in the lobby and Practice
   and the Settings → Drones tab are hidden for everyone else, re-checked on login/logout in `hideBackrooms()`). Friends who join a tester's
   room fly along (the lock is in the page, like the Backrooms' was): the host's game tells the room `{t:'settings', fpvOk}` and `Server`
   only accepts mode 'fpv' / starts it with `settings.fpvOk` (Practice: always). Set `DRONES_OPEN = true` to open it to everyone.
@@ -982,7 +981,7 @@ The only folder is `server/` (the optional home game server).
     the ground = motors off), A/D yaw, arrows (or the mouse: Acro turns directly, Angle moves a stick that springs back) pitch/roll; R reset,
     C camera, F (inspect key) cycles the flight mode, Y chat, Tab pilots. Every throttle (keys, gamepad, touch) is a stick position 0…1
     that goes through the player's throttle curve (`fly()` passes `mid` / `texpo` / `rate` / `expo` from `settings.drone`).
-    Game controller (Gamepad API: 'pad' Mode 2, centre = mid-stick) or an RC radio over USB ('radio', AETR axes). **Touch: two floating sticks
+    Game controller (Gamepad API: buttons A reset, X flight mode, Y camera, Start menu; 'pad' Mode 2, centre = mid-stick) or an RC radio over USB ('radio', AETR axes). **Touch: two floating sticks
     (left / right half of the screen) whose jobs the player chooses (owner's request): Settings → Drones → Layout Mode 1/2/3/4 or Custom
     (each of the four directions: throttle / turn / tilt / roll / nothing, + Invert; picking a job moves the axis that had it), a picture
     of the sticks (`drawStickPreview` in main.js), "throttle springs back" (Angle/Acro; else it stays where you leave it, like a radio),
