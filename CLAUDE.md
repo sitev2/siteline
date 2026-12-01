@@ -104,7 +104,16 @@ The only folder is `server/` (the optional home game server).
   / top), embossed wallpaper (two texture samples up/down), a halo on the ceiling round each steadily lit panel (`brGlow`, `uPanels` = a
   room-sized texture; flickering ones get none), and `brTone` on every material in the place except the lit panels (bright light rolls off
   to white instead of clipping, deeper shadows, a faint green in the shade). The solid-cell texture needs `unpackAlignment = 1`.
-  The garage (Level 1) is next (owner's order: Level 0, the garage, the Courtyard, the Poolrooms on Low).
+  `lookUniforms({ solids, Wc, Dc, upper, clear, emboss })` builds the uniforms (floors stacked in one texture, `uLevels`); `LOOK_GLSL` /
+  `TONE_GLSL` are exported for garview.js.
+- Garage look (v4.9, Level 1, Medium up, `soft` in `garview.js`): the same `addLook` (dark corners on both floors, rough concrete walls:
+  emboss on 'conc' only, tone on all but the lamps) + wet concrete (`addWet`, `WET_GLSL`): the 12 lamps nearest you on your floor
+  (`uLampP` / `uLampC`, picked every frame in `update`; tubes as bright as they are now) shine on the deck as view-dependent highlights,
+  blocked by walls/pillars (`garSeen`: exact cell walk, stops by distance; a tube checks both ends + middle; faint ones skipped smoothly).
+  Puddles (owner: "fix the puddles"): the deck is drawn over them and `pudSdf` (a noisy rounded box inside each puddle's rectangle)
+  cuts the hole (`discard`), so the edges are uneven and round; a dark wet band round them (no rim decals); the water plane is dark
+  (more see-through when looked at low) with sharp lamp reflections + the same soft glow as the wet band. Low keeps the old rectangles.
+  Next (owner's order): the Courtyard, then the Poolrooms on Low.
 - Backrooms Levels 0 and 1: the camera is kept 15 cm under the ceiling over it (`updateCamera`, after `fx.camera`; owner saw the screen go
   into the ceiling, e.g. lifted by the tall one, `caughtCamera`). Not during a ceiling-hole snatch (`fx.mine`, on purpose) or in the Poolrooms.
 - Spectating shows the watched player's view: their gun in first person (`this.specTarget` / `this.view` in `updateCamera`; the

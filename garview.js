@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { CELL } from './world.js';
 import { rng } from './brmap.js';
 import { GAR, floorY, FUSE_SLOTS } from './garmap.js';
-import { addFlash } from './brview.js';
+import { addFlash, addLook, lookUniforms, TONE_GLSL, LOOK_GLSL } from './brview.js';
 import { mergeParts, carGeometry, coneGeometry, riserGeometry, CAR_PAINTS, shelfGeometry, deskGeometry, boardGeometry, fuseGeometry, fuseBoxGeometry, SHELF_TOPS } from './garprops.js';
 
 const { FL, clear: CLEAR, top: TOP } = GAR;
@@ -37,6 +37,115 @@ export function garMaterial(params = {}, alb = false) {
   };
   m.customProgramCacheKey = () => (alb ? 'garflash-alb' : 'garflash');
   return m;
+}
+
+// ---------- wet concrete (Medium graphics and up) ----------
+// The sealed deck catches the nearest lamps as soft, view-dependent highlights (they slide over the floor as you walk);
+// the puddles have uneven, rounded edges (a noisy rounded box inside each puddle's rectangle: the floor is cut away
+// there and shows the upside-down copy below), a dark wet band round them, and sharp lamp reflections on the water.
+// uLampP / uLampC: the 12 lamps nearest you on your floor, picked every frame in update() (colour 0 = none).
+export const SPEC_N = 12;
+const WET = {
+  uLampP: { value: Array.from({ length: SPEC_N }, () => new THREE.Vector4(0, -100, 0, 0)) },
+  uLampC: { value: Array.from({ length: SPEC_N }, () => new THREE.Vector3()) },
+  uPud: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+  uWetTime: { value: 0 },
+};
+const WET_GLSL = /* glsl */`
+uniform vec4 uLampP[${SPEC_N}]; uniform vec3 uLampC[${SPEC_N}]; uniform vec4 uPud[6]; uniform float uWetTime;
+float garHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float garNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(garHash(i), garHash(i + vec2(1.0, 0.0)), f.x), mix(garHash(i + vec2(0.0, 1.0)), garHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// < 0 inside a puddle's water, in metres
+float pudSdf(vec2 p) {
+  float d = 1e3;
+  for (int i = 0; i < 6; i++) {
+    vec4 r = uPud[i];
+    if (r.z <= r.x) continue;
+    vec2 c = (r.xy + r.zw) * 0.5, h = (r.zw - r.xy) * 0.5 - 0.35;
+    vec2 q = abs(p - c) - max(h - 0.9, vec2(0.05));
+    d = min(d, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - min(0.9, min(h.x, h.y)));
+  }
+  return d + (garNoise(p * 0.8) - 0.5) * 0.5 + (garNoise(p * 2.7 + 7.3) - 0.5) * 0.16;
+}
+// is a lamp in sight from P? (2D: walks the solid cells of P's floor exactly, cell by cell; only asked when its highlight shows)
+float garSeen(vec3 P, vec3 L) {
+  vec2 a = P.xz / 0.5, d = L.xz / 0.5 - a;
+  ivec2 c = ivec2(floor(a));
+  vec2 st = vec2(d.x >= 0.0 ? 1.0 : -1.0, d.y >= 0.0 ? 1.0 : -1.0), inv = 1.0 / max(abs(d), vec2(1e-6));
+  vec2 tm = vec2(d.x >= 0.0 ? floor(a.x) + 1.0 - a.x : a.x - floor(a.x), d.y >= 0.0 ? floor(a.y) + 1.0 - a.y : a.y - floor(a.y)) * inv;
+  for (int i = 0; i < 64; i++) {
+    if (min(tm.x, tm.y) >= 1.0) return 1.0;             // (the next cell edge is past the lamp: by distance, not by cell, so rounding can't run past it)
+    if (tm.x < tm.y) { c.x += int(st.x); tm.x += inv.x; } else { c.y += int(st.y); tm.y += inv.y; }
+    if (brSolid(c) > 0.5) return 0.0;
+  }
+  return 1.0;
+}
+vec3 garSpec(vec3 P, vec3 N, float gloss, float shin) {
+  brFloor = P.y > uLevels.x - 0.21 ? 1 : 0;
+  vec3 V = normalize(cameraPosition - P), s = vec3(0.0);
+  float k = gloss * (0.34 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0));
+  for (int i = 0; i < ${SPEC_N}; i++) {
+    if (uLampC[i].r + uLampC[i].g + uLampC[i].b < 0.001) continue;
+    vec3 L = uLampP[i].xyz - P;
+    float d2 = dot(L, L);
+    L *= inversesqrt(d2);
+    if (d2 > 256.0) continue;
+    float sp = k * pow(max(dot(N, normalize(L + V)), 0.0), shin) * (shin * 0.03 + 1.0) / (1.0 + d2 * 0.05) * (1.0 - smoothstep(144.0, 256.0, d2));
+    // too faint to see: no need to look for walls (faded out, not cut off, or it leaves a hard edge)
+    float m = sp * max(uLampC[i].r, max(uLampC[i].g, uLampC[i].b));
+    if (m < 0.004) continue;
+    vec3 Lp = uLampP[i].xyz, o = vec3(uLampP[i].w, 0.0, 0.0);
+    float seen = uLampP[i].w > 0.0 ? (garSeen(P, Lp - o) + garSeen(P, Lp) + garSeen(P, Lp + o)) / 3.0 : garSeen(P, Lp);   // (a tube: both ends and the middle)
+    s += uLampC[i] * sp * smoothstep(0.004, 0.012, m) * seen;
+  }
+  return s;
+}
+`;
+// kind 'deck' (the floors, ramps, painted lines: dry sheen, wet round the puddles, cut away in them) or 'water'
+function addWet(material, kind, U) {
+  const inner = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.onBeforeCompile = (sh, r) => {
+    inner.call(material, sh, r);
+    Object.assign(sh.uniforms, U);
+    // (after everything addLook put in: it uses brSolid / uLevels; the water has no addLook, so it brings them itself)
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', (kind === 'water' ? LOOK_GLSL + TONE_GLSL : '') + WET_GLSL + '\nvoid main() {');
+    if (kind === 'deck') {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
+        vec3 Nw = normalize(vFlashN);
+        float wet = 0.0;
+        if (Nw.y > 0.9 && vFlashPos.y < 0.1) { float d = pudSdf(vFlashPos.xz); if (d < 0.0) discard; wet = 1.0 - smoothstep(0.0, 0.75, d); }
+        outgoingLight *= 1.0 - 0.5 * wet;                                  // wet concrete is darker
+        float lum = dot(flashAlbedo, vec3(0.3, 0.59, 0.11));
+        float gloss = mix(0.12 * clamp(1.25 - lum * 0.9, 0.7, 1.0), 0.9, wet);   // (dark, oily patches shine a little more)
+        outgoingLight += garSpec(vFlashPos, Nw, gloss, mix(14.0, 70.0, wet));
+      }
+      #include <opaque_fragment>`);
+    } else {
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <opaque_fragment>', `{
+        float d = pudSdf(vFlashPos.xz);
+        if (d > 0.0) discard;
+        // a faint, slow stir on the surface, so the lamps' reflections shimmer
+        vec2 p = vFlashPos.xz * 3.1;
+        float t = uWetTime;
+        vec3 Nw = normalize(vec3((garNoise(p + vec2(t * 0.35, 0.0)) - 0.5) * 0.05, 1.0, (garNoise(p.yx + vec2(0.0, t * 0.3)) - 0.5) * 0.05));
+        vec3 V = normalize(cameraPosition - vFlashPos);
+        float F = pow(1.0 - max(V.y, 0.0), 2.0);
+        float a = mix(0.72, 0.4, F) * smoothstep(0.0, -0.05, d);            // (looking straight down: dark water; low: the reflection)
+        // a sharp reflection of each lamp, and the same soft glow round it as the wet rim has (so it carries on over the water)
+        vec3 sp = garSpec(vFlashPos, Nw, 1.0, 260.0) + garSpec(vFlashPos, vec3(0.0, 1.0, 0.0), 0.9, 70.0);
+        sp = brTone(sp);
+        vec3 c = diffuseColor.rgb * a + sp;
+        float A = clamp(a + max(sp.r, max(sp.g, sp.b)), 0.0, 1.0);
+        gl_FragColor = vec4(c / max(A, 0.001), A);
+      }`);
+    }
+  };
+  material.customProgramCacheKey = () => key + '|wet-' + kind;
+  return material;
 }
 
 // ---------- textures (canvas) ----------
@@ -312,7 +421,7 @@ export function buildGarageScene(world, renderer, gfx = {}) {
     const drawn = spans.filter(vis_);
     if (!mass) {
       // the ground, and the top floor's ceiling
-      if (!drawn.some(s => s.y0 <= 0.01) && !puddleCell[iz * Wc + ix]) flat('deck', x0, z0, x1, z1, 0, 1, 4);
+      if (!drawn.some(s => s.y0 <= 0.01) && (soft || !puddleCell[iz * Wc + ix])) flat('deck', x0, z0, x1, z1, 0, 1, 4);      // (Medium up: the deck's shader cuts the puddles out)
       if (spans.some(s => s.m === '_ceiling') && !drawn.some(s => s.y0 < TOP && s.y1 >= TOP)) flat('ceil', x0, z0, x1, z1, TOP, -1, 3);
     }
     for (const s of drawn) {
@@ -405,11 +514,11 @@ export function buildGarageScene(world, renderer, gfx = {}) {
     group.add(mesh);
     return mesh;
   };
-  makeMesh('conc', garMaterial({ map: wallTexture(renderer) }));
-  makeMesh('deck', garMaterial({ map: deckTexture(renderer) }));
-  makeMesh('ceil', garMaterial({ map: ceilTexture(renderer) }));
-  makeMesh('pillar', garMaterial({ map: pillarTexture(renderer) }));
+  const concMesh = makeMesh('conc', garMaterial({ map: wallTexture(renderer) }));
+  const surfMeshes = [makeMesh('deck', garMaterial({ map: deckTexture(renderer) })), makeMesh('ceil', garMaterial({ map: ceilTexture(renderer) })),
+    makeMesh('pillar', garMaterial({ map: pillarTexture(renderer) }))];
   const paint = makeMesh('paint', garMaterial({ color: '#8f8c80', polygonOffset: true, polygonOffsetFactor: -2 }));
+  surfMeshes.push(paint);
   if (paint) paint.renderOrder = 1;
 
   // ---------- the light a thing standing at (x, y, z) gets (for props, fuses, people) ----------
@@ -654,15 +763,18 @@ export function buildGarageScene(world, renderer, gfx = {}) {
     }
   }
 
+  let waterMat = null;
   // ---------- puddles (lower floor): the floor is cut away there, and an upside-down copy of what stands round
   // it lies underneath, seen through dark water: a cheap true reflection of the ceiling, lamps, pillars and cars. ----------
   {
     const mirror = [], dark = '#0b0d0e';
-    const water = new THREE.MeshBasicMaterial({ color: '#0c1113', transparent: true, opacity: 0.42, depthWrite: false });
+    const water = soft ? addFlash(new THREE.MeshBasicMaterial({ color: '#0a0e10', transparent: true, depthWrite: false }))
+      : new THREE.MeshBasicMaterial({ color: '#0c1113', transparent: true, opacity: 0.42, depthWrite: false });
+    if (soft) waterMat = water;
     const mm = new THREE.Matrix4();
     for (const p of plan.puddles) {
       const cx = (p.x0 + p.x1) / 2, cz = (p.z0 + p.z1) / 2, w = p.x1 - p.x0, l = p.z1 - p.z0;
-      const surf = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), water); surf.position.set(cx, 0.002, cz); surf.renderOrder = 2; group.add(surf);
+      const surf = new THREE.Mesh(new THREE.PlaneGeometry(w + (soft ? 1 : 0), l + (soft ? 1 : 0)).rotateX(-Math.PI / 2), water); surf.position.set(cx, 0.002, cz); surf.renderOrder = 2; group.add(surf);
       // the upside-down ceiling, a long way round
       const L = propLight(cx, 0, cz), cl = 0.07;
       mirror.push({ geo: new THREE.PlaneGeometry(w + 44, l + 44).rotateX(-Math.PI / 2), color: new THREE.Color((L[0] + L[3]) * cl + 0.02, (L[1] + L[3]) * cl + 0.02, (L[2] + L[3]) * cl + 0.02), m: new THREE.Matrix4().makeTranslation(cx, -CLEAR, cz), flat: 1 });
@@ -689,7 +801,7 @@ export function buildGarageScene(world, renderer, gfx = {}) {
     const [rc, rg] = canvas(64);
     const gr = rg.createRadialGradient(32, 32, 14, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); rg.fillStyle = gr; rg.fillRect(0, 0, 64, 64);
     const rimT = tex(rc, renderer, false);
-    for (const p of plan.puddles) {
+    for (const p of soft ? [] : plan.puddles) {          // (Medium up: the deck's shader draws the wet band)
       const rim = new THREE.Mesh(new THREE.PlaneGeometry((p.x1 - p.x0) * 1.5, (p.z1 - p.z0) * 1.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: rimT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
       rim.position.set((p.x0 + p.x1) / 2, 0.004, (p.z0 + p.z1) / 2); rim.renderOrder = 1; group.add(rim);
     }
@@ -753,8 +865,23 @@ export function buildGarageScene(world, renderer, gfx = {}) {
 
   // ---------- runtime ----------
   let t = 0;
+  const lampOrder = lights.map((L, i) => i), dists = new Float32Array(lights.length);
   group.userData.update = (dt, dread = 0, cam = null) => {
     t += dt;
+    // the lamps nearest you on your floor, for the wet floor's reflections (tubes as bright as they are now)
+    if (soft && cam) {
+      WET.uWetTime.value = t;
+      const f = cam.y > FL - 0.6 ? 1 : 0;
+      for (let i = 0; i < lights.length; i++) { const L = lights[i]; dists[i] = L.f === f ? (L.x - cam.x) ** 2 + (L.z - cam.z) ** 2 : 1e9; }
+      lampOrder.sort((a, b) => dists[a] - dists[b]);
+      for (let k = 0; k < SPEC_N; k++) {
+        const L = lights[lampOrder[k]], P = WET.uLampP.value[k], C = WET.uLampC.value[k];
+        if (!L || dists[lampOrder[k]] >= 1e9) { C.set(0, 0, 0); continue; }
+        P.set(L.x, L.y - 0.05, L.z, L.kind === 'tube' ? 0.55 : 0);
+        if (L.kind === 'tube') { const v = power * flick[L.grp] * 1.5; C.set(TUBE_COL[0] * v, TUBE_COL[1] * v, TUBE_COL[2] * v); }
+        else C.set(SODIUM[0] * 1.6, SODIUM[1] * 1.6, SODIUM[2] * 1.6);
+      }
+    }
     if (crankSpin !== crankTo) { const d = crankTo - crankSpin, st = dt * (d > 0 ? 14 : 20); crankSpin = Math.abs(d) <= st ? crankTo : crankSpin + Math.sign(d) * st; crank.rotation.z = crankSpin; }
     for (const list of leaves) for (const L of list || []) {
       if (L.jolt > 0) { L.jolt = Math.max(0, L.jolt - dt * 5); L.pivot.rotation.x = L.joltSign * 0.07 * Math.sin(L.jolt * Math.PI); }
@@ -799,6 +926,27 @@ export function buildGarageScene(world, renderer, gfx = {}) {
     }
     dGeo.attributes.position.needsUpdate = true;
   };
+  // ---------- the look (brview.js addLook; Medium graphics and up): dark corners on both floors, rough concrete
+  // walls, and Level 0's tone curve on everything but the lamps themselves ----------
+  if (soft) {
+    const U = lookUniforms({ solids: block, Wc, Dc, upper: FL, clear: CLEAR, emboss: [0.002, 1.6] });
+    Object.assign(U, WET);
+    plan.puddles.slice(0, 6).forEach((p, i) => WET.uPud.value[i].set(p.x0, p.z0, p.x1, p.z1));
+    const done = new Set();
+    if (concMesh) { addLook(concMesh.material, 'wall', U); done.add(concMesh.material); }
+    for (const m of [...surfMeshes.filter(Boolean).map(x => x.material), propMat]) { addLook(m, 'surf', U); done.add(m); }
+    for (const m of [surfMeshes[0], paint].filter(Boolean).map(x => x.material)) addWet(m, 'deck', U);      // (the deck and its painted lines)
+    if (waterMat) { addWet(waterMat, 'water', U); done.add(waterMat); }
+    group.traverse(o => {
+      for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
+        if (done.has(m) || !(m.isMeshBasicMaterial || m.isMeshStandardMaterial || m.isMeshLambertMaterial)) continue;
+        done.add(m);
+        if (m.color && Math.max(m.color.r, m.color.g, m.color.b) > 1.2) continue;     // (the lamps: they stay full white / orange)
+        addLook(m, 'tone', U);
+      }
+    });
+  }
+
   TUBE.uTube.value.set(1, 1, 1);
   return { group, theme: { name: 'garage' }, fog: null, sky: null, sun: null, far: Math.min(gfx.viewDistance || 140, 100) };
 }

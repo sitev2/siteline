@@ -337,15 +337,18 @@ const LOCK_TINT = { red: new THREE.Color(0.82, 0.74, 0.66), heavy: new THREE.Col
 //   a tight bright halo on the ceiling tiles round every lit panel;
 //   a filmic shoulder (bright light rolls off to white instead of clipping into flat yellow) + a faint fluorescent grade.
 // Low keeps the old, cheaper look.
-const LOOK_GLSL = /* glsl */`
-uniform sampler2D uOcc; uniform vec2 uOccSize; uniform float uCeilY;
+export const LOOK_GLSL = /* glsl */`
+uniform sampler2D uOcc; uniform vec2 uOccSize; uniform vec4 uLevels; uniform vec2 uEmboss;
 uniform sampler2D uPanels; uniform vec4 uRooms;
+// uOcc: one byte a 0.5 m cell, 255 = solid from knee to head height; a second floor's rows follow the first's
+// uLevels: (the upper floor's height, or far up when there is none; floor to ceiling; rows a floor; -)
+int brFloor;
 float brSolid(ivec2 c) {
-  if (c.x < 0 || c.y < 0 || c.x >= int(uOccSize.x) || c.y >= int(uOccSize.y)) return 1.0;
-  return texelFetch(uOcc, c, 0).r;
+  if (c.x < 0 || c.y < 0 || c.x >= int(uOccSize.x) || c.y >= int(uLevels.z)) return 1.0;
+  return texelFetch(uOcc, ivec2(c.x, c.y + brFloor * int(uLevels.z)), 0).r;
 }
-// how much a surface at distance d from another one is shaded by it
-float brOccK(float d, float R, float k) { float f = 1.0 - smoothstep(0.0, R, d); return k * f * f; }
+// how much a surface at distance d from another one is shaded by it (none from behind it)
+float brOccK(float d, float R, float k) { if (d < 0.0) return 0.0; float f = 1.0 - smoothstep(0.0, R, d); return k * f * f; }
 // How much of the view round a point the walls take, close by (2D: walls go floor to ceiling). Each solid cell within
 // 0.5 m adds the angle it covers seen from here, weighted by how near it is; on a wall only what is in front of it counts.
 // The angles of neighbouring cells join up exactly, so the shade is smooth all along a wall and round its ends.
@@ -354,6 +357,8 @@ float brAO(vec3 P, vec3 N) {
   vec3 Q = P + N * 0.02;
   vec2 q = Q.xz;
   ivec2 c0 = ivec2(floor(q / 0.5));
+  brFloor = Q.y > uLevels.x - 0.21 ? 1 : 0;
+  float base = brFloor == 1 ? uLevels.x : 0.0;
   float side = 1.0 - abs(N.y);                         // 1 on a wall, 0 on the floor / ceiling
   float th = side > 0.5 ? atan(N.z, N.x) : 0.0;
   float occ = 0.0;
@@ -376,8 +381,8 @@ float brAO(vec3 P, vec3 N) {
     occ += span * f * f;
   }
   float a = 1.0 - 0.36 * min(occ / PI_, 1.5);
-  a *= 1.0 - side * brOccK(Q.y, 0.45, 0.42);              // the floor, at a wall's foot
-  a *= 1.0 - side * brOccK(uCeilY - Q.y, 0.4, 0.3);       // the ceiling, at a wall's top
+  a *= 1.0 - side * brOccK(Q.y - base, 0.45, 0.42);                 // the floor, at a wall's foot
+  a *= 1.0 - side * brOccK(base + uLevels.y - Q.y, 0.4, 0.3);       // the ceiling, at a wall's top
   return a;
 }
 // the halo round a lit ceiling panel (1.2 x 0.6 m, in the middle of its room)
@@ -391,7 +396,7 @@ vec3 brGlow(vec3 P) {
   return pc * (0.75 * exp(-d * 9.0) + 0.22 * exp(-d * 2.6));
 }
 `;
-const TONE_GLSL = /* glsl */`
+export const TONE_GLSL = /* glsl */`
 vec3 brTone(vec3 c) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   const float T = 0.5;
@@ -404,7 +409,8 @@ vec3 brTone(vec3 c) {
 }
 `;
 // kind: 'tone' (anything: just the tone curve), 'surf' (dark corners), 'ceil' (+ the panels' halo), 'wall' (+ embossed paper)
-function addLook(material, kind, U) {
+// (garview.js uses it too: the garage's two floors)
+export function addLook(material, kind, U) {
   const inner = material.onBeforeCompile, key = material.customProgramCacheKey();
   material.onBeforeCompile = (sh, r) => {
     inner.call(material, sh, r);
@@ -414,7 +420,7 @@ function addLook(material, kind, U) {
     if (kind === 'tone') return;
     Object.assign(sh.uniforms, U);
     let baked = 'reflectedLight.indirectDiffuse * brAO(vFlashPos, normalize(vFlashN))';
-    if (kind === 'wall') baked = `(${baked} * clamp(1.0 + 2.0 * (dot(texture2D(map, vMapUv + vec2(0.0, 0.005)).rgb, vec3(0.3, 0.59, 0.11)) - dot(texture2D(map, vMapUv - vec2(0.0, 0.005)).rgb, vec3(0.3, 0.59, 0.11))), 0.75, 1.25))`;
+    if (kind === 'wall') baked = `(${baked} * clamp(1.0 + uEmboss.y * (1.0 - abs(normalize(vFlashN).y)) * (dot(texture2D(map, vMapUv + vec2(0.0, uEmboss.x)).rgb, vec3(0.3, 0.59, 0.11)) - dot(texture2D(map, vMapUv - vec2(0.0, uEmboss.x)).rgb, vec3(0.3, 0.59, 0.11))), 0.75, 1.25))`;
     if (kind === 'ceil') baked = `(${baked} + flashAlbedo * brGlow(vFlashPos))`;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + LOOK_GLSL)
@@ -422,6 +428,21 @@ function addLook(material, kind, U) {
   };
   material.customProgramCacheKey = () => key + '|brlook-' + kind;
   return material;
+}
+
+// the look's uniforms: solids = one Uint8Array (1 = solid) a floor, Wc x Dc cells each; upper = the upper floor's height
+// (none: far up); clear = floor to ceiling; emboss = (uv offset, strength) for 'wall'; panels / rooms: Level 0's halo
+export function lookUniforms({ solids, Wc, Dc, upper = 1e4, clear, emboss = [0.005, 2.0], panels = null, rooms = null }) {
+  const occ = new Uint8Array(Wc * Dc * solids.length);
+  solids.forEach((a, f) => { for (let i = 0; i < Wc * Dc; i++) occ[f * Wc * Dc + i] = a[i] ? 255 : 0; });
+  const occTex = new THREE.DataTexture(occ, Wc, Dc * solids.length, THREE.RedFormat, THREE.UnsignedByteType);
+  occTex.unpackAlignment = 1;                 // (one byte a cell: rows aren't a multiple of 4 long)
+  occTex.needsUpdate = true;
+  return {
+    uOcc: { value: occTex }, uOccSize: { value: new THREE.Vector2(Wc, Dc * solids.length) },
+    uLevels: { value: new THREE.Vector4(upper, clear, Dc, 0) }, uEmboss: { value: new THREE.Vector2(emboss[0], emboss[1]) },
+    uPanels: { value: panels || NO_RING }, uRooms: { value: rooms || new THREE.Vector4(0, 1, 0, 0) },
+  };
 }
 
 export function buildBackroomsScene(world, renderer, gfx = {}) {
@@ -1185,11 +1206,6 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
 
   // ---------- the look (see addLook): Medium graphics and up ----------
   if (fancy) {
-    const occ = new Uint8Array(Wc * Dc);
-    for (let i = 0; i < occ.length; i++) occ[i] = solid[i] ? 255 : 0;
-    const occTex = new THREE.DataTexture(occ, Wc, Dc, THREE.RedFormat, THREE.UnsignedByteType);
-    occTex.unpackAlignment = 1;                 // (one byte a cell: rows aren't a multiple of 4 long)
-    occTex.needsUpdate = true;
     const pan = new Uint8Array(plan.W * plan.D * 4);
     for (const L of lights) {
       if (L.omni || L.state !== 'on') continue;             // (flickering ones would glow while they are off)
@@ -1200,10 +1216,8 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     }
     const panTex = new THREE.DataTexture(pan, plan.W, plan.D, THREE.RGBAFormat, THREE.UnsignedByteType);
     panTex.needsUpdate = true;
-    const U = {
-      uOcc: { value: occTex }, uOccSize: { value: new THREE.Vector2(Wc, Dc) }, uCeilY: { value: H },
-      uPanels: { value: panTex }, uRooms: { value: new THREE.Vector4(BR.border, BR.cell, plan.W, plan.D) },
-    };
+    const U = lookUniforms({ solids: [solid], Wc, Dc, clear: H, panels: panTex, rooms: new THREE.Vector4(BR.border, BR.cell, plan.W, plan.D) });
+    const occTex = U.uOcc.value;
     addLook(floorMat, 'surf', U); addLook(ceilMat, 'ceil', U); addLook(wallMat, 'wall', U);
     if (skirtMat) addLook(skirtMat, 'tone', U);
     // everything else in the place gets the same tone curve, so it sits in the same light (not the lit panels)
