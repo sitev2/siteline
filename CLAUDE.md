@@ -757,8 +757,13 @@ The only folder is `server/` (the optional home game server).
     farthest hilltop, facing west (n = −x). Spawns: 6 on the main road 34 m in from the west edge (with y).
   - `ghview.js` — the look (owner's 3 pictures, our own version): the ground in 4 nested grids (2 m round you, 4 m, 16 m for the
     land + 960 m round it, 64 m far hills), each hiding its middle where a finer one is drawn (`uHole`, vertices dropped) and
-    skirted; the two near ones follow the camera (`follow`). Low graphics: smaller/coarser near grids. Grass: a darker green (owner)
-    vertex colours + big soft patches (`patchTex`) + blade texture up close (`grassTex`) + faint mowing bands. Sky: washed-out
+    skirted; the two near ones follow the camera (`follow`). Low graphics: smaller/coarser near grids. Grass (v4.3, owner's photo + five
+    colours): `grassTex` is a real colour picture in the owner's colours (`GRASS_PAL`: #3a7326 / #317326 mid, #30520d dark green,
+    #383b1c dark olive, #719934 yellow-green sheen) with the photo's look: longer grass lying over one way = soft streaky clumps
+    along u, faint blades, a few pale specks; sampled at 2.8 m and (coarser) 23 m, in two directions blended by `patchTex` (never
+    stripes); far off its average (`uAvg`); `GH_SAT` 0.87 takes a little saturation off so the screen shows the owner's colours
+    (median on screen ≈ #3a7326 at High). Vertex colours (`GRASS`) only lighten / darken it across the hills; big soft patches
+    (`patchTex`). No mowing bands any more. Sky: washed-out
     blue, a bright hazy sun, a few soft puffy clouds (`cloudTex` on the dome; the thin streaks were removed: they looked like
     plane trails); `FogExp2` haze (0.0014).
     Roads: dark asphalt ribbons with a worn yellow centre line and thin edge lines (`asphaltTex`), a low concrete kerb along
