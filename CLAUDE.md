@@ -832,6 +832,14 @@ The only folder is `server/` (the optional home game server).
     → `cartLeave`). No doors, closets or locks from a cart. Others sit on its seat (`animateModel` `sit`). HUD: `#gh-fuel` (icon
     `fuel` + bar, `hud.setFuel`). Start message `gh.carts`. `node check_carts.mjs` checks the spots, driving (onto a road from every
     spot, top speeds, brakes/reverse, houses, fences, the 2-minute tank) and the host rules.
+    The owner's joke (v5.5): a player called FDD (any capitals; `CART_BOOM` / `isCartJinx` in ghcart.js) who takes the wheel has a
+    1 in 10 chance (`p.cartJinx`, rolled as they get in as driver) that the cart blows up the moment they put their foot down
+    (`Server.cartBoom` → `{t:'cartBoom', i, x, y, z}`): the cart is a burnt-out wreck for good (row flag 9, nobody can get in), the
+    driver is killed (weapon 'cartboom', thrown by the blast) and by day is back on his feet beside the wreck 6 s later (`ghWait 'boom'`;
+    at night, in the morning as usual); whoever sat beside him is thrown clear, unhurt. The owner asked for "a real explosion, big and
+    boom": `GhCarts.boom` (white flash, ~8 m fireball, ground shockwave ring, a column of black smoke, burning chunks + the roof flung
+    into the air, a scorched patch; the game's `blastLight`, never a new light: that rebuilds every material), `playBigBoom` in audio.js,
+    a shake felt out to ~130 m. Checked in `check_carts.mjs`.
   - Host: `startGreenHills` (doors shut, spawns at their y), `ghTick`: you are out when your path between two updates
     crosses the doorway (within 0.55 m of its middle) from the front, with the door open (E opens it; reach 1.9 m) →
     `{t:'escaped', door: 1}`; the door shuts 0.9 s after, and by itself after 6 s with nobody within 4 m. Client: `this.gh`,
