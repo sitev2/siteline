@@ -3745,7 +3745,7 @@ export class Game {
       const d = this.monsterDist ?? Infinity;
       this.monsterDist = Infinity;
       this.dread = Math.max(0, Math.min(1, (16 - d) / 12));
-      this.mapUpdate(dt, this.dread, this.camera.position);
+      this.mapUpdate(dt, this.dread, this.camera.position, this.camera);
     }
     // the sky follows the camera (so a short view distance never cuts it off)
     const skyK = (this.camera.far * 0.9) / 500;
