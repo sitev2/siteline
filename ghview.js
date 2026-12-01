@@ -90,12 +90,13 @@ function indoor(mat, key) {
 // ---------- textures ----------
 // the grass: the owner's photo for the look (longer grass lying over one way, so it shows as soft streaks combed along u,
 // darker clumps, a paler sheen where the blades catch the light, thin blades the same way, a few bright specks: seed heads,
-// dew) and the owner's five colours for its colour (GRASS_PAL). A real colour picture; the ground's vertex colours only make
+// dew); its colour (GRASS_PAL) from the owner's later picture of sunny hills by a road: a light yellow-green, sage-green in
+// places, bright yellow where the sun catches it, darker olive in the clumps. A real colour picture; the ground's vertex colours only make
 // it a little lighter or darker across the hills, and far off, where the picture is too fine to see, its average is used.
-const GRASS_PAL = { mid: '58,115,38', mid2: '49,115,38', dark: '48,82,13', olive: '56,59,28', light: '113,153,52' };
+const GRASS_PAL = { mid: '110,116,56', mid2: '106,120,66', dark: '82,90,40', olive: '74,76,36', light: '152,152,58' };
 function grassTex() {
   const S = 512, [c, g] = canvas(S, S), R = rngOf(31), P = GRASS_PAL;
-  g.fillStyle = 'rgb(54,112,37)'; g.fillRect(0, 0, S, S);
+  g.fillStyle = 'rgb(108,117,58)'; g.fillRect(0, 0, S, S);
   // (everything near an edge is drawn again on the other side, so the tiles meet without a seam)
   const wrap = (x, y, r, fn) => {
     for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) if (x + ox > -r && x + ox < S + r && y + oy > -r && y + oy < S + r) fn(x + ox, y + oy);
