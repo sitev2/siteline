@@ -1925,7 +1925,7 @@ function init() {
 window.__debug = new URLSearchParams(location.search).has('debug');
 // a game controller works the menus too (padnav.js)
 initPadNav({
-  active: () => !app.game || app.game.paused || !$('over').classList.contains('hidden'),
+  active: () => !app.game || app.game.paused || app.game.buyOpen || !$('over').classList.contains('hidden'),
   onStart: (inMenu) => {
     if (inMenu) { if (app.game && !$('pause').classList.contains('hidden')) resume(); }
     else if (app.game && !app.game.fpvMode) { if (document.pointerLockElement) document.exitPointerLock(); showPause(); }

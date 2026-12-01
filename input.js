@@ -6,6 +6,15 @@ import { reverseMap } from './keys.js';
 
 const TURN_RATE = 2.5;        // keyboard turning, radians a second at sensitivity 1
 const TURN_KEYS = new Set(['turnL', 'turnR', 'lookU', 'lookD']);
+// a game controller (v5.2, owner's request; the standard layout — Xbox names, PlayStation in brackets):
+//   left stick move · right stick look · RT [R2] fire · LT [L2] / RB [R1] scope · A [Cross] jump · X [Square] reload
+//   B [Circle] use (plant / defuse / pick up / doors) · Y [Triangle] next weapon · LB [L1] flashlight / inspect
+//   L3 walk quietly (sprint in the Backrooms) · R3 inspect · View [Share] scoreboard (held) · Start [Options] menu
+//   D-pad: up buy menu · down drop · left map / note-free · right last weapon
+const PAD_LOOK = 3.6;         // radians a second at full tilt, sensitivity 1
+const PAD_DEAD = 0.14;
+const PAD_PRESS = { 0: 'jump', 2: 'reload', 3: 'next', 4: 'flashlight', 5: 'alt', 6: 'alt', 11: 'inspect', 12: 'buy', 13: 'drop', 14: 'map', 15: 'prev' };
+const padAxis = (v) => { const a = Math.abs(v || 0); if (a < PAD_DEAD) return 0; const t = (a - PAD_DEAD) / (1 - PAD_DEAD); return Math.sign(v) * t * t; };
 
 export class Input {
   constructor(canvas, touchRoot, settings) {
@@ -22,6 +31,8 @@ export class Input {
     this.scoreHeld = false;
     this.pressed = new Set();     // one-shot actions consumed each frame
     this.touchMove = { x: 0, y: 0 };
+    this.padMove = { x: 0, y: 0 };
+    this.padPrev = [];
     this.pointers = new Map();
     this.locked = false;
     this.lockUnavailable = false; // the browser refused pointer lock (cleared again once a lock works)
@@ -60,6 +71,7 @@ export class Input {
 
   // dt: seconds since the last frame, for keyboard turning (0 = just empty what the mouse gave)
   takeLook(dt = 0) {
+    if (dt > 0) this.pollPad(dt);
     if (dt > 0 && this.turn.size && this.enabled) {
       const r = TURN_RATE * (this.settings.sens || 1) * dt, t = this.turn;
       this.lookX += ((t.has('turnR') ? 1 : 0) - (t.has('turnL') ? 1 : 0)) * r;
@@ -84,7 +96,7 @@ export class Input {
     // (tell the HUD a moment later, and only if the lock still isn't there: a refused first try is often
     //  followed by a plain one that works, e.g. where unadjustedMovement isn't supported)
     clearTimeout(this.lockErrTimer);
-    this.lockErrTimer = setTimeout(() => { if (!this.locked && this.lockUnavailable && this.onLockError) this.onLockError(this.everLocked); }, 500);
+    this.lockErrTimer = setTimeout(() => { if (!this.padOn && !this.locked && this.lockUnavailable && this.onLockError) this.onLockError(this.everLocked); }, 500);
   }
 
   requestLock() {
@@ -110,10 +122,38 @@ export class Input {
     if (k.has('moveB')) y -= 1;
     if (k.has('moveR')) x += 1;
     if (k.has('moveL')) x -= 1;
-    x += this.touchMove.x; y += this.touchMove.y;
+    x += this.touchMove.x + this.padMove.x; y += this.touchMove.y + this.padMove.y;
     const len = Math.hypot(x, y);
     if (len > 1) { x /= len; y /= len; }
     this.move.x = x; this.move.y = y;
+  }
+
+  // the first connected game controller, read once a frame
+  pollPad(dt) {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let p = null;
+    for (const q of pads) if (q && q.connected && q.axes.length >= 4) { p = q; break; }
+    if (!p || !this.enabled) {
+      if (this.padOn) { this.padOn = false; this.padMove.x = this.padMove.y = 0; this.updateMove(); if (this.padFire) { this.padFire = false; this.fire = false; } }
+      this.padPrev = []; return;
+    }
+    const b = p.buttons.map(x => !!(x && (x.pressed || x.value > 0.5)));
+    const down = (i) => b[i] && !this.padPrev[i], up = (i) => !b[i] && this.padPrev[i];
+    if (!this.padOn) { this.padOn = true; this.padPrev = b.slice(); return; }     // (buttons already held don't count)
+    const mx = padAxis(p.axes[0]), my = -padAxis(p.axes[1]);
+    if (mx !== this.padMove.x || my !== this.padMove.y) { this.padMove.x = mx; this.padMove.y = my; this.updateMove(); }
+    const r = PAD_LOOK * (this.settings.sens || 1) * dt;
+    this.lookX += padAxis(p.axes[2]) * r; this.lookY += padAxis(p.axes[3]) * r;
+    const now = performance.now();
+    if (down(7)) { this.fire = true; this.padFire = true; this.press('click', now); }
+    if (up(7)) { this.fire = false; this.padFire = false; }
+    if (down(1)) { this.useHeld = true; this.press('use', now); } if (up(1)) this.useHeld = false;
+    if (down(0)) this.jumpHeld = true; if (up(0)) this.jumpHeld = false;
+    if (down(10)) this.walk = !this.walk;
+    if (down(8)) this.scoreHeld = true; if (up(8)) this.scoreHeld = false;
+    if (down(4)) this.runHeld = true; if (up(4)) this.runHeld = false;
+    for (const i in PAD_PRESS) if (down(i)) this.press(PAD_PRESS[i], now);
+    this.padPrev = b;
   }
 
   bind() {
