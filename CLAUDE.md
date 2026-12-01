@@ -97,6 +97,14 @@ The only folder is `server/` (the optional home game server).
   shadows (renderer + lamps + every material `needsUpdate`), effects. 2v2 / deathmatch maps: shadows, textures, view distance, model detail
   or effects rebuild the map picture (`Game.rebuildMap`, collision untouched). Backrooms levels keep their baked look (only texture
   sharpness changes live; their state lives in the scene).
+- Backrooms Level 0 look (v4.8, owner: "make it look like it has shaders", like the Poolrooms): `addLook` in `brview.js`, Effects
+  Medium and up (`fancy`; Low keeps the old look), also on the Backrooms deathmatch map. Per pixel on top of the baked light: dark corners
+  (`brAO`: each full-height solid cell within 0.5 m adds the angle it covers, so the shade is smooth along walls and round their ends —
+  sorting cells into 4 directions made zig-zag triangles; on a wall only what is in front counts; plus the floor / ceiling at a wall's foot
+  / top), embossed wallpaper (two texture samples up/down), a halo on the ceiling round each steadily lit panel (`brGlow`, `uPanels` = a
+  room-sized texture; flickering ones get none), and `brTone` on every material in the place except the lit panels (bright light rolls off
+  to white instead of clipping, deeper shadows, a faint green in the shade). The solid-cell texture needs `unpackAlignment = 1`.
+  The garage (Level 1) is next (owner's order: Level 0, the garage, the Courtyard, the Poolrooms on Low).
 - Backrooms Levels 0 and 1: the camera is kept 15 cm under the ceiling over it (`updateCamera`, after `fx.camera`; owner saw the screen go
   into the ceiling, e.g. lifted by the tall one, `caughtCamera`). Not during a ceiling-hole snatch (`fx.mine`, on purpose) or in the Poolrooms.
 - Spectating shows the watched player's view: their gun in first person (`this.specTarget` / `this.view` in `updateCamera`; the
