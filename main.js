@@ -1211,6 +1211,7 @@ function startGame(msg) {
   if (msg.mode === 'fpv') {
     // FPV drones: their own game (drone.js)
     app.game = new DroneGame({ transport: { send: sendToServer }, myId: app.myId, roster: msg.roster, map: msg.map, practice: !!msg.practice, settings, quality: resolvedQuality(), isHost: app.mode !== 'client', onPause: showPause, fpv: msg.fpv });
+    app.game.mapId = msg.map;
     if (window.__debug) window.__game = app.game;
     if (!settings.touch) showPause(true);
     activityChanged();
@@ -1262,6 +1263,10 @@ function showPause(first = false) {
   $('btn-fpv-end').classList.toggle('hidden', !(fpv && !app.game.race && isLeader() && app.mode !== 'practice'));
   $('pause-fpv').classList.toggle('hidden', !fpv);
   if (fpv) $('pause-fly').value = droneSettings(settings).fly;
+  // change map without leaving (the leader, or you in Practice): the game restarts on the new map
+  const canMap = fpv && (isLeader() || app.mode === 'practice');
+  $('pause-fpvmap-row').classList.toggle('hidden', !canMap);
+  if (canMap) { fillDroneMaps($('pause-fpvmap')); $('pause-fpvmap').value = app.game.mapId || app.lobby.fpvMap || 'meadow'; }
   $('pause-title').textContent = first === true ? (titles[app.botGame] || 'Ready?') : 'Paused';
   $('pause-sub').textContent = fpv ? (first === true ? 'Click Play, then fly. Change the controls in Settings → Drones. Press Esc any time for this menu.' : 'Your drone keeps hovering while you\'re in this menu.')
     : first === true
@@ -1865,6 +1870,7 @@ function init() {
   for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' ? { t: 'settings', fpvOk: dronesAllowed(), mode: 'fpv' } : { t: 'settings', mode: b.dataset.mode }));
   $('lobby-fpvlaps').addEventListener('change', e => sendToServer({ t: 'settings', fpvLaps: Number(e.target.value) || 3 }));
   $('lobby-fpvother').addEventListener('change', e => { if (e.target.value) sendToServer({ t: 'settings', fpvMap: e.target.value }); });
+  $('pause-fpvmap').addEventListener('change', e => { const m = e.target.value; if (!m) return; if (app.mode === 'practice') { settings.practice.fpvMap = m; saveSettings(); } $('pause').classList.add('hidden'); sendToServer({ t: 'fpvMap', map: m }); });
   $('btn-fpv-end').addEventListener('click', () => sendToServer({ t: 'fpvEnd' }));
   $('lobby-night').addEventListener('change', e => sendToServer({ t: 'settings', night: e.target.checked }));
   $('lobby-level').addEventListener('change', e => sendToServer({ t: 'settings', level: e.target.value }));

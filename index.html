@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '5.2';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '5.3';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -550,7 +550,7 @@
           <div><span class="eyebrow">Invite friends</span><b id="pause-code">-----</b></div>
           <button id="btn-pause-invite" class="secondary">Copy invite link</button>
         </div>
-        <div id="pause-fpv" class="hidden"><label class="field"><span>Flight mode</span><select id="pause-fly"><option value="easy">Casual: levels itself, holds its height and stops when you let go</option><option value="angle">Angle: levels itself, you hold the throttle</option><option value="acro">Acro: full manual, like a real FPV drone</option></select></label></div>
+        <div id="pause-fpv" class="hidden"><label class="field"><span>Flight mode</span><select id="pause-fly"><option value="easy">Casual: levels itself, holds its height and stops when you let go</option><option value="angle">Angle: levels itself, you hold the throttle</option><option value="acro">Acro: full manual, like a real FPV drone</option></select></label><label id="pause-fpvmap-row" class="field"><span>Map</span><select id="pause-fpvmap"></select></label></div>
         <button id="btn-resume" class="primary">Resume</button>
         <button id="btn-fullscreen" class="secondary">Full screen</button>
         <button id="btn-pause-settings" class="ghost">Settings</button>

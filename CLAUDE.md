@@ -990,7 +990,7 @@ The only folder is `server/` (the optional home game server).
     stick size.** Settings → Drones also has Throttle mid / expo and Acro rate / expo (`thrMid`, `thrExpo`, `rate` °/s, `expo`); camera
     tilt default 25° (Bodycam's guides: 15 for beginners, 25–35 for a real FPV feel), Casual uses 60 % of it (~15°).
     Buttons top right: reset, camera, pilots, chat, menu. `settings.drone` (`DRONE_DEFAULTS`, synced to the account);
-    changes apply at once; the pause menu has a Flight mode picker (`#pause-fly`), and Settings opens on the Drones tab while flying.
+    changes apply at once; the pause menu has a Flight mode picker (`#pause-fly`) and a Map picker (`#pause-fpvmap`, v5.3, owner's request: change map without leaving; the leader online or you in Practice → `{t:'fpvMap', map}` → the host's `startDrones()` again on that map, same room), and Settings opens on the Drones tab while flying.
   - `dronehost.js` — `DroneHost` (made in `Server.startDrones`): pads (`slots`), passes everyone's drone on (`dsnap` every tick), crashes
     (`fpvfx`). Races: 'wait' (until every pilot's game has loaded, `fpvReady`, at most 12 s) → 'count' (5 s) → 'race' → over. A pilot's
     progress is `n` gates passed in order (gate = (n−1) % gates; passing gate 0 again after all the others = a lap). The host takes a
