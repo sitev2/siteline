@@ -631,6 +631,7 @@ export class Game {
       // Green Hills' golf carts: someone got in or out; where the moving ones are now
       case 'cartSeat': if (this.carts) this.carts.onSeat(m); return;
       case 'carts': if (this.carts) this.carts.onMove(m.c); return;
+      case 'cartBoom': return this.cartBoom(m);
       case 'lock': {
         const d = this.world.doors[m.i];
         if (!d) return;
@@ -1033,7 +1034,7 @@ export class Game {
       this.me.zoom = 0;
       this.me.using = false;
       this.toggleBuy(false);
-      this.me.killedBy = m.w === 'ghmon' ? 'them' : m.w === 'monster' || m.w === 'shifter' || m.w === 'figure' ? 'It' : m.w === 'fall' || m.w === 'poolfall' ? 'the fall' : m.w === 'ceiling' ? 'the ceiling' : m.w === 'corner' ? 'something' : killer && m.killer !== this.myId ? `${killer.name} (${itemName(m.w)}${m.head ? ', headshot' : ''})` : (m.w === 'bomb' ? 'the bomb' : '');
+      this.me.killedBy = m.w === 'ghmon' ? 'them' : m.w === 'monster' || m.w === 'shifter' || m.w === 'figure' ? 'It' : m.w === 'fall' || m.w === 'poolfall' ? 'the fall' : m.w === 'cartboom' ? 'the golf cart' : m.w === 'ceiling' ? 'the ceiling' : m.w === 'corner' ? 'something' : killer && m.killer !== this.myId ? `${killer.name} (${itemName(m.w)}${m.head ? ', headshot' : ''})` : (m.w === 'bomb' ? 'the bomb' : '');
       if (m.w === 'monster') { sfx.playGrab(); this.shake = 2.5; this.hud.center('', 'It got you', '#ff4a3a', 3); }
       // the Courtyard's figure: it lifts you up in front of it, then black (updateCamera); the usual death view after
       if (m.w === 'figure') { sfx.playGrab(); this.shake = 2.2; this.ripMe = { t0: performance.now() }; this.hud.center('', 'It got you', '#ff4a3a', 3); }
@@ -1041,6 +1042,7 @@ export class Game {
       // Green Hills: one of them at night (back in the morning)
       if (m.w === 'ghmon') { sfx.playGrab(); this.shake = 2.2; this.hud.center('', 'They got you', '#ff4a3a', 3.5); if (this.me.light) { this.me.light = false; } }
       if (m.w === 'poolfall') this.hud.center('', 'You fell too far', '#cfe6e0', 3);
+      if (m.w === 'cartboom') { this.hud.center('', 'The golf cart exploded', '#ffb347', 3.5); this.boomAt = this.clock; }
       if (m.w === 'ceiling' || m.w === 'corner') this.hud.center('', m.w === 'ceiling' ? 'Something in the ceiling took you' : 'Something took you', '#ff4a3a', 3);
       // Level 1: the take-over. It grabs you and opens up; you are pulled in, then nothing (updateCamera).
       if (m.w === 'shifter') { this.shake = 2.5; this.engulfMe = { t0: performance.now() }; this.hud.center('', 'It got you', '#ff4a3a', 3); this.closeRing(); }
@@ -1123,12 +1125,12 @@ export class Game {
     model.root.rotation.set(0, yaw, 0);
     let push = null;
     const def = itemDef(m.w);
-    const force = m.w === 'bomb' ? 150 : !def ? 40
+    const force = m.w === 'bomb' || m.w === 'cartboom' ? 150 : !def ? 40
       : def.type === 'sniper' ? 120 : def.type === 'shotgun' ? 95 : def.type === 'rifle' ? 60 : def.type === 'smg' ? 45 : 40;
     if (m.from) {
       const cy = pos.y + 1.1;
       let dx = pos.x - m.from[0], dy = cy - m.from[1], dz = pos.z - m.from[2];
-      if (m.w === 'bomb') dy = Math.max(dy, 0) + 2.5;
+      if (m.w === 'bomb' || m.w === 'cartboom') dy = Math.max(dy, 0) + 2.5;
       const len = Math.hypot(dx, dy, dz) || 1;
       push = { dir: [dx / len, dy / len, dz / len], force, part: m.head ? 'head' : m.part };
     }
@@ -1726,6 +1728,14 @@ export class Game {
     sfx.playExplosion({ x: m.x, y: m.y + 1, z: m.z });
     this.shake = Math.min(2.5, this.shake + 2.5 * Math.max(0.2, 1 - d / 60));
     this.hud.blastPreview(null);
+  }
+
+  // Green Hills: a golf cart blew up (FDD at the wheel: server.js cartBoom) — a small fireball, smoke, the bang, a shake
+  cartBoom(m) {
+    if (this.carts) { this.carts.wreck(m.i); this.carts.boom(m); }
+    sfx.playBigBoom({ x: m.x, y: m.y + 1, z: m.z });
+    const d = Math.hypot(m.x - this.me.pos.x, m.z - this.me.pos.z);
+    this.shake = Math.min(3, this.shake + 3 * Math.max(0, 1 - d / 130));
   }
 
   updateBlast(dt) {
@@ -3588,6 +3598,7 @@ export class Game {
       else if (me.alive && me.key && (this.world.doors || []).some(d => d.lock === 'red' && !d.open)) hint = 'You have the key: find the locked door';
       else if (me.alive && this.gar && this.liftOpen() && Math.abs(me.pos.y - this.world.def.gar.lift.y) < 1 && Math.hypot(me.pos.x - 3.5, me.pos.z - 7.5) < 7) hint = 'The lift! Get in';
       else if (me.alive && this.gh && this.ghc && this.ghc.k < 0.05 && !me.light && this.ghMine == null) hint = touch ? 'Pitch black: tap [[light]] for your flashlight' : `Pitch black: press ${this.key('inspect')} for your flashlight`;
+      else if (!me.alive && this.gh && !me.escaped && this.clock - (this.boomAt ?? -99) < 8 && !(this.ghc && this.ghc.darkPh())) hint = 'Back on your feet in a moment';
       else if (!me.alive && this.gh && !me.escaped) hint = "They got you. You'll be back in the morning";
       else if (me.alive && this.gh && this.clock < (this.brHintUntil || 0)) hint = touch ? 'Hold [[run]] to sprint' : `Hold ${this.key('walk')} to sprint`;
       else if (me.alive && this.gh) hint = '';

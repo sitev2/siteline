@@ -1104,6 +1104,17 @@ export function playExplosion(pos) {
   if (pos) play(b, { pos, gain: 0.9, ref: 10, roll: 0.4, lowpass: 380, wet: 2, when: ctx.currentTime + 0.25 + Math.hypot(pos.x - L.x, pos.z - L.z) / 160, rate: 0.85 });
 }
 
+// Green Hills: a golf cart blowing up (ghcartview.js boom) — the bomb's bang, plus a deeper, longer boom under it,
+// and the crackle of things coming down after it
+export function playBigBoom(pos) {
+  if (!ctx) return;
+  playExplosion(pos);
+  const b = sound('explosion');
+  play(b, { pos, gain: 3, ref: 12, roll: 0.35, air: 200, wet: 1.8, important: true, rate: 0.62 });
+  play(b, { pos, gain: 1.4, ref: 14, roll: 0.3, lowpass: 260, wet: 2.4, important: true, rate: 0.5, when: ctx.currentTime + 0.12 });
+  for (let i = 0; i < 6; i++) play(sound('drop'), { pos: { x: pos.x + (Math.random() - 0.5) * 16, y: pos.y, z: pos.z + (Math.random() - 0.5) * 16 }, gain: 0.9, ref: 3, roll: 0.9, air: 60, wet: 0.5, rate: 0.6 + Math.random() * 0.5, when: ctx.currentTime + 1.1 + Math.random() * 1.6 });
+}
+
 // ---------- menus / round events ----------
 export function playBuy() { play(sound('buy'), { gain: 0.45, wet: 0 }); }
 export function playDeny() { play(sound('deny'), { gain: 0.45, wet: 0 }); }

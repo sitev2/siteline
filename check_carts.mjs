@@ -223,5 +223,65 @@ const tick = (S, secs) => { for (let i = 0; i < Math.round(secs * 20); i++) { si
   ok(k0.seats[0] == null, 'leaving the game did not free the seat');
 }
 
+// ---------- the owner's joke: FDD at the wheel, 1 in 10 the cart blows up ----------
+{
+  const msgs = [];
+  const S = new Server({ send: (id, m) => { if (!['snap', 'ping', 'ghm'].includes(m.t)) msgs.push({ ...m, to: id }); }, practice: false, ownerId: 'a', localId: null });
+  S.addPlayer('a', 'fDd'); S.addPlayer('b', 'Ben');
+  S.receive('a', { t: 'settings', mode: 'br', l1: true, ghOk: true, l5: true, stage: 5 });
+  S.receive('a', { t: 'startMatch' });
+  tick(S, 0.5);
+  const [A, B] = ['a', 'b'].map(id => S.players.get(id));
+  const k = S.ghSt.carts[0];
+  const near = (p) => { p.x = k.x + 1.5; p.z = k.z; p.y = k.y; };
+  // how often the roll comes up: 2000 times in and out
+  let jinx = 0, benJinx = 0;
+  for (let n = 0; n < 2000; n++) {
+    near(A); S.receive('a', { t: 'cartIn', i: 0 }); if (A.cartJinx) jinx++; S.receive('a', { t: 'cartOut' });
+    near(B); S.receive('b', { t: 'cartIn', i: 0 }); if (B.cartJinx) benJinx++; S.receive('b', { t: 'cartOut' });
+  }
+  console.log(`FDD's carts blow up ${(jinx / 20).toFixed(1)} % of the time (anyone else: ${benJinx})`);
+  ok(jinx > 140 && jinx < 260, `FDD's roll came up ${jinx} times in 2000 (want about 200)`);
+  ok(benJinx === 0, 'a cart blew up for someone not called FDD');
+  // as a passenger: never
+  near(B); S.receive('b', { t: 'cartIn', i: 0 });
+  let pj = 0;
+  for (let n = 0; n < 300; n++) { near(A); S.receive('a', { t: 'cartIn', i: 0 }); if (A.cartJinx) pj++; S.receive('a', { t: 'cartOut' }); }
+  ok(pj === 0, 'FDD riding beside someone made the cart blow up');
+  S.receive('b', { t: 'cartOut' });
+  // a doomed one: nothing until the pedal goes down
+  const real = Math.random;
+  Math.random = () => 0.01;
+  near(B); S.receive('b', { t: 'cartIn', i: 0 });        // (Ben sits down first: he will be the passenger)
+  S.receive('b', { t: 'cartOut' }); near(A); S.receive('a', { t: 'cartIn', i: 0 }); near(B); S.receive('b', { t: 'cartIn', i: 0 });
+  Math.random = real;
+  ok(A.cart && A.cart.seat === 0 && A.cartJinx && B.cart && B.cart.seat === 1, 'could not set up FDD at the wheel with Ben beside him');
+  for (let n = 0; n < 10; n++) { simNow += 50; S.receive('a', { t: 'cart', x: k.x, y: k.y, z: k.z, yaw: k.yaw, v: 0, g: 0 }); }
+  ok(!k.wreck && A.alive, 'it blew up before the pedal went down');
+  let m0 = msgs.length;
+  simNow += 50; S.receive('a', { t: 'cart', x: k.x, y: k.y, z: k.z, yaw: k.yaw, v: 0.1, g: 1 });
+  const got = msgs.slice(m0);
+  ok(k.wreck && got.some(m => m.t === 'cartBoom' && m.i === 0 && m.to === 'b'), 'the cart did not blow up (or nobody was told)');
+  ok(!A.alive && got.some(m => m.t === 'kill' && m.victim === 'a' && m.w === 'cartboom'), 'FDD survived the blast');
+  ok(B.alive && !B.cart && got.some(m => m.t === 'cartSeat' && m.out && m.out.id === 'b'), 'Ben was not thrown clear, unhurt');
+  ok(k.seats[0] == null && k.seats[1] == null, 'someone is still sitting in the wreck');
+  ok(S.phase === 'br' && S.gh, 'the level ended');
+  // a wreck for good
+  near(B); m0 = msgs.length; S.receive('b', { t: 'cartIn', i: 0 });
+  ok(!B.cart && msgs.slice(m0).some(m => m.t === 'toast' && m.to === 'b'), 'got into the wreck');
+  S.addPlayer('c', 'Cal');
+  const st = msgs.filter(m => m.t === 'start' && m.to === 'c').pop();
+  ok(st && st.gh.carts[0][8] === 1, 'a late joiner is not told the cart is a wreck');
+  // by day: back on his feet beside the wreck 6 s later
+  tick(S, 5);
+  ok(!A.alive, 'FDD was back too soon');
+  tick(S, 1.5);
+  ok(A.alive && Math.hypot(A.x - k.x, A.z - k.z) < 4.5 && !S.world.blocked(A.x, A.z, 0.36, A.y), 'FDD was not back beside the wreck after 6 s');
+  // (on the cart's side of anything: nothing solid on the way from the wreck to him)
+  let between = false;
+  for (let t = 0.3; t < 1; t += 0.05) { const x = k.x + (A.x - k.x) * t, z = k.z + (A.z - k.z) * t; if (S.world.blocked(x, z, 0.1, k.y)) between = true; }
+  ok(!between, 'FDD came back on the far side of a fence or wall');
+}
+
 console.log(`\n${bad ? `${bad} of ${checks} checks FAILED` : `All ${checks} checks passed`} (${((Date.now() - T0) / 1000).toFixed(1)} s)`);
 process.exit(bad ? 1 : 0);

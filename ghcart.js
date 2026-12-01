@@ -25,6 +25,12 @@ export const CART = {
   eye: 1.3,                // a seated player's eyes over the ground
 };
 
+// the owner's joke: a player called FDD (any capitals) who takes the wheel has a 1 in 10 chance that the cart blows up
+// the moment they put their foot down (server.js cartBoom). By day they are back on their feet beside the wreck after
+// `back` s; the wreck can't be used again.
+export const CART_BOOM = { name: 'fdd', chance: 0.1, back: 6 };
+export const isCartJinx = (name) => String(name || '').trim().toLowerCase() === CART_BOOM.name;
+
 export const cartFwd = (yaw) => ({ x: -Math.sin(yaw), z: -Math.cos(yaw) });
 // a point of the cart's frame in the world
 export function cartPoint(c, u, w) {
@@ -102,12 +108,17 @@ export function cartStep(world, plan, c, inp, dt) {
 }
 
 // where someone getting out of a seat stands: beside their seat, else the other side, behind, in front; null if
-// it is boxed in on every side (they stay where they are)
-export function exitSpot(world, c, seat) {
-  const side = seat === 1 ? 1 : -1;
-  for (const [u, w] of [[side * 1.35, 0], [-side * 1.35, 0], [side * 1.35, 0.7], [side * 1.35, -0.7], [0, -2.05], [0, 2.05]]) {
+// it is boxed in on every side (they stay where they are); far = that much further out
+export function exitSpot(world, c, seat, far = 0) {
+  const side = seat === 1 ? 1 : -1, a = 1.35 + far, b = 2.05 + far;
+  for (const [u, w] of [[side * a, 0], [-side * a, 0], [side * a, 0.7], [side * a, -0.7], [0, -b], [0, b]]) {
     const p = cartPoint(c, u, w), y = world.groundAt(p.x, p.z, 0.36, c.y + 0.3);
-    if (!world.blocked(p.x, p.z, 0.36, y)) return { x: p.x, y, z: p.z };
+    if (world.blocked(p.x, p.z, 0.36, y)) continue;
+    // (and nothing between the cart's side and there: never out on the far side of a fence)
+    const L = Math.hypot(u, w), e = Math.abs(u) > 0 ? CART.wid / 2 : CART.len / 2;
+    let clear = true;
+    for (let d = e; d < L && clear; d += 0.25) { const q = cartPoint(c, u * d / L, w * d / L); clear = !world.blocked(q.x, q.z, 0.2, world.groundAt(q.x, q.z, 0.2, c.y + 0.3)); }
+    if (clear) return { x: p.x, y, z: p.z };
   }
   return null;
 }

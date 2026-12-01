@@ -13,7 +13,7 @@ import { cyVariant, keysFor, pickKeys, setTrapOpen, onTrap, KEY_REACH, TRAP_REAC
 import { POOL } from './poolmap.js';
 import { GH, hx, hz } from './ghmap.js';
 import { GhHost } from './ghhost.js';
-import { CART, seatPos, exitSpot } from './ghcart.js';
+import { CART, seatPos, exitSpot, isCartJinx, CART_BOOM } from './ghcart.js';
 import { PoolHost } from './poolhost.js';
 import { MiniHost, MiniBot } from './mghost.js';
 import { MG_GAMES } from './mgmap.js';
@@ -856,7 +856,18 @@ export class Server {
     if (this.br && this.gh) {
       // Green Hills: one life a night. Caught, you watch the others until morning, then you come back where you fell
       // (ghhost.js morning). Everyone left caught in the same night: the level is lost (ghhost.js tick → brCheck).
-      if (!tgt.dummy && !tgt.bot) {
+      if (!tgt.dummy && !tgt.bot && weapon === 'cartboom' && !(this.ghHost && this.ghHost.dark())) {
+        // blown up in a golf cart by day: back on your feet beside the wreck a few seconds later
+        tgt.respawning = true; tgt.ghWait = 'boom'; tgt.ghBack = { x: tgt.x, y: tgt.y, z: tgt.z, yaw: tgt.yaw };
+        const c = this.ghSt.carts[tgt.cartBoomed], round = this.round;
+        this.later(CART_BOOM.back, () => {
+          if (tgt.ghWait !== 'boom' || tgt.alive || !this.players.has(tgt.id) || this.round !== round || !this.gh) return;
+          if (this.ghHost && this.ghHost.dark()) { tgt.ghWait = 'night'; return; }      // (dusk came first: back in the morning)
+          tgt.ghWait = null;
+          const at = (c && (exitSpot(this.world, c, 0, 1.4) || exitSpot(this.world, c, 0))) || { x: tgt.x, y: tgt.y, z: tgt.z };
+          this.ghRespawn(tgt, { ...at, yaw: tgt.yaw });
+        });
+      } else if (!tgt.dummy && !tgt.bot) {
         tgt.respawning = true; tgt.ghWait = 'night'; tgt.ghBack = { x: tgt.x, y: tgt.y, z: tgt.z, yaw: tgt.yaw };
         this.send(tgt.id, { t: 'toast', text: "They got you. You'll be back in the morning." });
       }
@@ -1526,7 +1537,7 @@ export class Server {
   // E by one: the first one in drives, the next rides beside them. The driver's game drives it (ghcart.js cartStep) and
   // sends where it is ({t:'cart'}); the host keeps both riders on their seats, counts the fuel down while the
   // accelerator is down (2 minutes in a tank) and tells everyone. E again: out beside your seat.
-  cartRow(c) { return [r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), r2(c.v), Math.round(c.fuel * 10) / 10, c.seats[0], c.seats[1]]; }
+  cartRow(c) { return [r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), r2(c.v), Math.round(c.fuel * 10) / 10, c.seats[0], c.seats[1], c.wreck ? 1 : 0]; }
   cartSeats(i, out) {
     const c = this.ghSt.carts[i];
     this.broadcast({ t: 'cartSeat', i, s: [c.seats[0], c.seats[1]], f: Math.round(c.fuel * 10) / 10, ...(out ? { out } : {}) });
@@ -1536,10 +1547,14 @@ export class Server {
     if (msg.t === 'cartIn') {
       const c = carts[msg.i];
       if (!c || p.cart || p.hide != null) return;
+      if (c.wreck) { this.send(p.id, { t: 'toast', text: 'It is a burnt-out wreck' }); return; }
       if (Math.hypot(c.x - p.x, c.z - p.z) > CART.reach + 0.6 || Math.abs(c.y - p.y) > 1.6) return;
       const seat = c.seats[0] == null ? 0 : c.seats[1] == null ? 1 : -1;
       if (seat < 0) { this.send(p.id, { t: 'toast', text: 'The golf cart is full' }); return; }
       c.seats[seat] = p.id; p.cart = { i: msg.i, seat };
+      // (owner's joke: a player called FDD has a 1 in 10 chance that the cart blows up as they try to drive it;
+      // rolled as they take the wheel, it goes off the moment they put their foot down)
+      p.cartJinx = seat === 0 && isCartJinx(p.name) && Math.random() < CART_BOOM.chance;
       if (seat === 0) { c.at = performance.now(); c.v = 0; }
       Object.assign(p, seatPos(c, seat));
       this.cartSeats(msg.i);
@@ -1556,8 +1571,21 @@ export class Server {
     if (Math.hypot(msg.x - c.x, msg.z - c.z) > Math.max(1.5, (CART.road + 2) * dt * 1.6) || Math.abs(msg.y - c.y) > 3) return;
     c.x = msg.x; c.y = msg.y; c.z = msg.z; c.yaw = msg.yaw; c.v = Math.max(-CART.back - 1, Math.min(CART.road + 1, msg.v));
     if (msg.g && c.fuel > 0) c.fuel = Math.max(0, c.fuel - dt);
+    if (msg.g && p.cartJinx) { this.cartBoom(i); return; }
     c.dirty = true;
     for (let s = 0; s < 2; s++) { const q = c.seats[s] && this.players.get(c.seats[s]); if (q) Object.assign(q, seatPos(c, s)); }
+  }
+  // the cart blows up (FDD at the wheel, 1 in 10): a burnt-out wreck for good; the driver is killed by the blast
+  // (by day back on their feet beside it a few seconds later; in the dark, in the morning as usual), whoever sat
+  // beside them is thrown clear, unhurt
+  cartBoom(i) {
+    const c = this.ghSt.carts[i];
+    if (!c || c.wreck) return;
+    c.wreck = true; c.v = 0; c.dirty = true;
+    this.broadcast({ t: 'cartBoom', i, x: r2(c.x), y: r2(c.y), z: r2(c.z) });
+    const [d, q] = c.seats.map(id => (id ? this.players.get(id) : null));
+    if (q) this.cartLeave(q, true);
+    if (d) { d.cartJinx = false; d.cartBoomed = i; this.kill(d, null, 'cartboom', false, [r2(c.x), r2(c.y + 0.2), r2(c.z)], 'chest'); }
   }
   // out of the cart: E (beside your seat), or caught / gone / back at the start (just the seat freed)
   cartLeave(p, step) {
