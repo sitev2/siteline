@@ -938,8 +938,24 @@ The only folder is `server/` (the optional home game server).
     a glowing tube; `paintGates`: next = orange with a pulsing halo, passed = green, the rest blue-white; chequered banner on the start),
     and `makeDroneModel(colour, name)` (a 5-inch quad: X frame, motors, props that blur into discs, camera, battery, LEDs, a coloured dot
     and name tag for others). The other maps are drawn by `buildMapScene` as usual (garage with its power on, Poolrooms' water mirror).
-  - `drone.js` — `DroneGame`: flies your drone (sends `{t:'ds', s:[x,y,z,qx,qy,qz,qw,f%,flags]}` every 40 ms), draws the others 0.12 s
-    behind the host's `dsnap` (interpolated), camera FPV (`settings.drone.tilt` uptilt, `fov`) or behind the drone (C), a goggles-style
+  - **Smoothness pass (v4.7, owner: "the game is very clanky and the joysticks don't work well"):** the flight model runs in FIXED
+    steps of 1/120 s (`STEP`, at most `MAX_STEPS` 10 a frame; `DroneGame.fly`: `acc`, mouse turns shared out over the steps,
+    gates checked per step) and the picture is drawn between the last two steps (`prevP` / `prevQ` → `rp` / `rq`: model, camera,
+    listener, OSD); before, one step a frame made it lurch on uneven frames. Casual's FPV camera is steadied like a camera drone's
+    gimbal (`gim`: it turns with the drone but takes 25 % of its pitch and 30 % of its roll, smoothed over 0.15 s; the view used to swing
+    ~40° every time it sped up or braked); Angle / Acro stay fixed to the drone. No more random camera flicker every frame (a hit
+    shakes it smoothly). Turning eases in and out (`FLIGHT.yawLag` 0.12 / 0.08 s, `d.yr`; a mouse turn is still direct). Sticks go
+    through `shapeStick(v, dead, expo)` (dronephys.js): touch 8 % dead zone + curve (0.4 Casual / 0.3) + 45 ms smoothing
+    (`DroneInput.ts`), Casual's up/down 10 % dead zone, a springing throttle 6 % round the hover; game controllers 12 % (they drift)
+    + curve; radios 3 %, no curve. Touch sticks are bigger: radius = 19 % of the screen's short side (58–110 px) × Stick size. Others'
+    drones are placed in time by their pilot's own clock: `ds` carries `performance.now()` ms as its 10th number, the host passes it on
+    as each `dsnap` entry's 11th (`p.ts`, −1 if none); clients keep `off` = the shortest trip seen (creeping up 0.3 ms a sample), skip a
+    sample the host sends twice, draw 0.1 s behind (`INTERP`) and carry a drone on along its last move for up to 0.12 s if the next is
+    late (before: arrival times, which jump about through the host's 20 Hz relay: they stopped and jumped). Older hosts: arrival times,
+    repeats skipped. Dynamic resolution (`perfStep`): frames slower than 1.3× the target for 2 s → 15 % fewer pixels a step, down to
+    `perf.min` (phones: 1× pixel ratio), back up 8 % a step when there is room.
+  - `drone.js` — `DroneGame`: flies your drone (sends `{t:'ds', s:[x,y,z,qx,qy,qz,qw,f%,flags,ms]}` every 40 ms), draws the others 0.1 s
+    behind (their pilot's clock, see the smoothness pass), camera FPV (`settings.drone.tilt` uptilt, `fov`) or behind the drone (C), a goggles-style
     OSD on `#fpv-osd` (mode, throttle bar with the hover mark, speed, height, artificial horizon, lap / race time / place / best lap,
     the next gate boxed or an arrow towards it, standings, countdown, "SIGNAL LOST" + `#fpv-static` after a crash, then back after 1.6 s:
     in a race just past your last gate, otherwise on your pad; R any time), crash sparks, chat (#chat-box, `#fpv-feed`), sounds
@@ -971,7 +987,8 @@ The only folder is `server/` (the optional home game server).
     the next (roomy where there is room); a Casual-mode autopilot flies a lap of each circuit with the real flight model, no crash (it
     follows the route by distance along it, slows for bends and gates, lines up and settles in front of a gate before going through, goes
     back round if it misses one); the flight model (height hold, braking, soft/hard landings, a post at 16 m/s, a glancing wall, the lake,
-    Acro rates and stopping, turtle; the Bodycam-like feel: hover at ~half throttle, mid-stick ≈ hover, the throttle curve, ~100 km/h); full races on the real host code with
+    Acro rates and stopping, turtle; the Bodycam-like feel: hover at ~half throttle, mid-stick ≈ hover, the throttle curve, ~100 km/h;
+    v4.7: the stick dead zone and curve, turning that eases in and stops when let go, the pilot's time passed on in `dsnap`); full races on the real host code with
     pretend pilots (countdown, out-of-order / far-away gates turned down, laps, places, the 45 s, late joiners, leaving, Play again, free
     flight online, fpvOk, the room size, ending free flight). Changes to `server.js`, `config.js` or the drone files need the home server updated.
 - `check_map.mjs` — `node check_map.mjs outpost` / `node check_map.mjs quarry large` checks every area and spawn is reachable

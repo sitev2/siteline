@@ -36,8 +36,10 @@ export function throttleCurve(t, mid = THROTTLE.mid, expo = THROTTLE.expo) {
 }
 
 export const FLIGHT = {
-  easy: { level: true, tilt: 0.7, yaw: 2.2, snap: 7.5, climb: 6, speed: 20, side: 12, brake: 1.5 },     // (Casual: the beginners' mode, it holds its place)
-  angle: { level: true, tilt: 0.95, yaw: 2.6, snap: 8 },
+  // (yawLag: how fast its turning follows the stick, s — it eases into a turn and out of it instead of snapping (v4.7,
+  // owner: "very clanky"); a mouse turn (dYaw) is still direct)
+  easy: { level: true, tilt: 0.7, yaw: 2.2, yawLag: 0.12, snap: 7.5, climb: 6, speed: 20, side: 12, brake: 1.5 },     // (Casual: the beginners' mode, it holds its place)
+  angle: { level: true, tilt: 0.95, yaw: 2.6, yawLag: 0.08, snap: 8 },
   acro: { level: false, rate: 600 * Math.PI / 180, yaw: 5, expo: 0.55 },     // (rate and expo: Settings → Drones can change them)
 };
 // ('easy' is shown as "Casual", Bodycam's name for its self-levelling mode; the settings keep the key 'easy')
@@ -83,7 +85,17 @@ export function droneHeading(q) {
 
 // ---------- the drone ----------
 export function makeDrone(x = 0, y = 0, z = 0, yaw = 0) {
-  return { p: [x, y, z], v: [0, 0, 0], q: qaxis(0, 1, 0, yaw), w: [0, 0, 0], f: 0, hd: yaw, armed: false, crashed: 0, ground: false, air: false, spin: 0 };
+  return { p: [x, y, z], v: [0, 0, 0], q: qaxis(0, 1, 0, yaw), w: [0, 0, 0], f: 0, hd: yaw, yr: 0, armed: false, crashed: 0, ground: false, air: false, spin: 0 };
+}
+
+// A stick's position (-1…1) as the drone gets it: nothing inside the dead zone (a thumb resting on a touch stick, a worn
+// game controller that never quite centres), then a gentle curve (expo) so small moves near the middle are fine and the
+// end of the stick is still full. Used for the touch sticks and game controllers (drone.js).
+export function shapeStick(v, dead = 0.08, expo = 0.3) {
+  const a = Math.abs(v);
+  if (!(a > dead)) return 0;
+  const n = Math.min(1, (a - dead) / (1 - dead));
+  return Math.sign(v) * n * (1 - expo + expo * n * n);
 }
 
 // a stick's curve: fine near the middle, full rate at the end
@@ -100,7 +112,8 @@ export function stepDrone(d, inp, dt, mode, col, t = 0) {
   // orientation (not while crashed: it tumbles)
   if (!d.crashed) {
     if (F.level) {
-      d.hd -= ((inp.yaw || 0) * F.yaw * dt) + (inp.dYaw || 0);
+      d.yr = (d.yr || 0) + ((inp.yaw || 0) * F.yaw - (d.yr || 0)) * (1 - Math.exp(-dt / (F.yawLag || 0.05)));
+      d.hd -= d.yr * dt + (inp.dYaw || 0);
       if (d.hd > Math.PI) d.hd -= Math.PI * 2; else if (d.hd < -Math.PI) d.hd += Math.PI * 2;
       let tp = (inp.pitch || 0) * F.tilt, tr = (inp.roll || 0) * F.tilt;
       if (F.speed) {
