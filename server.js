@@ -296,6 +296,8 @@ export class Server {
     // FPV drones: where your drone is, gates, crashes go to dronehost.js; the room's leader can end free flight
     if (this.fpv) {
       if (msg.t === 'ds' || msg.t === 'gate' || msg.t === 'crash' || msg.t === 'reset' || msg.t === 'fpvReady') { if (this.phase === 'fpv' && this.droneHost) this.droneHost.msg(p, msg); return; }
+      // the leader changes map from the pause menu: the drone game starts again on the new map, same room
+      if (msg.t === 'fpvMap') { if (id === this.ownerId && this.phase === 'fpv' && isDroneMapId(msg.map)) { this.settings.fpvMap = msg.map; this.droneHost = null; this.startDrones(); } return; }
       if (msg.t === 'fpvEnd') { if (id === this.ownerId && this.phase === 'fpv' && this.droneHost) this.droneHost.end(); return; }
       if (['shot', 'melee', 'buy', 'refund', 'drop', 'pick', 'note', 'door', 'switch', 'boost', 'fell', 'slide', 'valve', 'drain', 'ring', 'throw', 'st'].includes(msg.t)) return;
     }
