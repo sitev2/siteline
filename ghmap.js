@@ -444,6 +444,32 @@ function layout() {
     flush();
   }
 
+  // 5b. golf carts (v5.4, owner's request): only a few, parked beside houses that stand at every difficulty (the
+  //     first of a hamlet), at least 330 m apart, none near the start; beside the house's left (else right) wall —
+  //     outside its yard's fence if it has one — facing the way its front door faces (ghcart.js drives them)
+  const carts = [];
+  const fencePts = fences.map(f => sampleLine(f.pts, 0.5));
+  const clearSpot = (x, z, yaw) => {
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    for (const k of [-1.1, 0, 1.1]) {
+      const cx = x + fx * k, cz = z + fz * k;
+      if (roadNear(cx, cz).d < hw + 1.5) return false;
+      if (houses.some(o => cx > o.x0 - 1.2 && cx < o.x1 + 1.2 && cz > o.z0 - 1.2 && cz < o.z1 + 1.2)) return false;
+      if (fencePts.some(P => P.some(p => len2(p[0] - cx, p[1] - cz) < 1.3))) return false;
+      if (len2(cx - tower.x, cz - tower.z) < 6) return false;
+    }
+    return true;
+  };
+  for (const h of [...houses].sort((p, q) => p.x0 - q.x0)) {
+    if (h.rank !== 0 || h.why === 'lone' || h.x0 < 320 || h.x0 > W - 260) continue;
+    const yaw = Math.atan2(-h.f[0], -h.f[1]), out = h.yard ? 5.6 : 2.3;
+    for (const u of [-out, HW + out]) {
+      const x = h.ox + u * h.ud[0] + 3.5 * h.wd[0], z = h.oz + u * h.ud[1] + 3.5 * h.wd[1];
+      if (carts.some(c => len2(c.x - x, c.z - z) < 330) || !clearSpot(x, z, yaw)) continue;
+      carts.push({ x, z, yaw, house: h.id });
+      break;
+    }
+  }
   // 6. stop signs: where each side road meets the main road (on its right, facing the cars coming out) and at the main
   //    road's end, below the door's hill
   const signs = [];
@@ -467,6 +493,7 @@ function layout() {
   };
   for (const s of signs) s.y = heightAt(s.x, s.z);
   for (const s of spawns) s.y = heightAt(s.x, s.z);
+  for (const c of carts) c.y = heightAt(c.x, c.z);
   for (const f of fences) f.ys = f.pts.map(([x, z]) => heightAt(x, z));
   // (out past the land's edge, for the picture: the natural hills with the main road's last stretch carved in)
   const outsideAt = (x, z) => {
@@ -475,7 +502,7 @@ function layout() {
     if (r.d < 34) { const dh = r.y - y, bank = Math.min(26, 6 + Math.abs(dh) * 1.9); y += dh * (r.d <= hw + 0.6 ? 1 : 1 - smooth(hw + 0.6, hw + 0.6 + bank, r.d)); }
     return y;
   };
-  LAYOUT = { nx, nz, H, roads, junctions, houses, hamlets, fences, signs, tower, door, spawns, heightAt, outsideAt, roadNear, towerHill, ms: Date.now() - T0 };
+  LAYOUT = { nx, nz, H, roads, junctions, houses, hamlets, fences, signs, tower, door, spawns, carts, heightAt, outsideAt, roadNear, towerHill, ms: Date.now() - T0 };
   return LAYOUT;
 }
 // points every `d` m along a closed-or-open polyline
@@ -520,6 +547,7 @@ export function greenHillsMap(variant) {
     level, W, D, step: GH.step, nx: L.nx, nz: L.nz, H: L.H, heightAt: L.heightAt, outsideAt: L.outsideAt, roadNear: L.roadNear,
     roads: L.roads, houses, fences: L.fences.filter(f => f.yard == null || houses.some(h => h.id === f.yard)),
     signs: L.signs, tower: L.tower, door: L.door, spawns: L.spawns, closets: [],
+    carts: L.carts.filter(c => houses.some(h => h.id === c.house)),
   };
   return {
     name: 'Green Hills', theme: 'greenhills', size: [W, D], massHeight: 0, sparse: true,

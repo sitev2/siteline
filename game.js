@@ -30,6 +30,8 @@ import { FUSES, GAR } from './garmap.js';
 import { CY, floorY, floorOf as cyFloorOf, setTrapOpen } from './cymap.js';
 import { houseAt as ghHouseAt, hx as ghx, hz as ghz } from './ghmap.js';
 import { GhClient } from './ghplay.js';
+import { GhCarts } from './ghcartview.js';
+import { CART } from './ghcart.js';
 import { keyMesh } from './cyview.js';
 import { POOL, poolUnstickSpot } from './poolmap.js';
 import { PoolHands, PoolClient, poolTint } from './poolplay.js';
@@ -328,6 +330,8 @@ export class Game {
       for (const i of (gh && gh.locks) || []) if (this.world.doors[i]) this.world.doors[i].locked = true;
       // the day and the night, and what comes at night (ghplay.js; the host's clock: ghhost.js)
       this.ghc = new GhClient(this, gh && gh.time);
+      // the golf carts (ghcartview.js): where they are, who sits in them, their fuel
+      this.carts = new GhCarts(this, gh && gh.carts);
     }
     document.body.classList.toggle('pool-mode', this.pool);
     if (this.pool) {
@@ -429,7 +433,7 @@ export class Game {
     // (Level 1's own HUD bits)
     if (this.gar) { this.closeRing(false); for (const id of ['br-mates', 'br-carry']) document.getElementById(id).classList.add('hidden'); }
     if (this.cy) { this.arriveListen(false); document.body.classList.remove('cy-arrive'); document.getElementById('br-carry').classList.add('hidden'); }
-    if (this.gh) { document.getElementById('gh-closet').classList.add('hidden'); document.getElementById('btn-lock').classList.add('hidden'); if (this.ghc) this.ghc.destroy(); }
+    if (this.gh) { document.getElementById('gh-closet').classList.add('hidden'); document.getElementById('btn-lock').classList.add('hidden'); if (this.ghc) this.ghc.destroy(); if (this.carts) this.carts.destroy(); document.getElementById('gh-fuel').classList.add('hidden'); }
     if (this.pool) { const rb = document.getElementById('btn-inspect'); rb.innerHTML = icon('search'); rb.setAttribute('aria-label', 'Inspect weapon'); }
     if (this.builtMap && this.builtMap.group.userData.dispose) this.builtMap.group.userData.dispose();
     if (this.br && !this.pool) { const jb = document.getElementById('btn-jump'); jb.innerHTML = icon('jump'); jb.setAttribute('aria-label', 'Jump'); }
@@ -624,6 +628,9 @@ export class Game {
       case 'hide': case 'unhide': return this.ghHideMsg(m);
       case 'ghTime': if (this.ghc) this.ghc.onTime(m); return;
       case 'ghm': if (this.ghc) this.ghc.onMons(m.m); return;
+      // Green Hills' golf carts: someone got in or out; where the moving ones are now
+      case 'cartSeat': if (this.carts) this.carts.onSeat(m); return;
+      case 'carts': if (this.carts) this.carts.onMove(m.c); return;
       case 'lock': {
         const d = this.world.doors[m.i];
         if (!d) return;
@@ -1891,6 +1898,8 @@ export class Game {
         else if (u && u.kind === 'ckey') this.transport.send({ t: 'keyTake', i: u.i });
         else if (u && u.kind === 'closet') { if (this.ghHides.has(u.i)) this.hud.center('', 'Someone is hiding in there', '#cfd6c0', 1.6); else this.transport.send({ t: 'hide', i: u.i }); }
         else if (u && u.kind === 'unhide') this.transport.send({ t: 'unhide' });
+        else if (u && u.kind === 'cart') { if (this.carts.full(u.i)) this.hud.center('', 'The golf cart is full', '#cfd6c0', 1.6); else this.transport.send({ t: 'cartIn', i: u.i }); }
+        else if (u && u.kind === 'cartOut') this.transport.send({ t: 'cartOut' });
         else if (u && u.kind === 'trap') {
           if (this.myKey() >= 0) this.transport.send({ t: 'keyIn' });
           else { const T = this.world.def.cy.trap; sfx.playBR('fuseEmpty', { x: (T.x0 + T.x1) / 2, y: 0.2, z: (T.z0 + T.z1) / 2 }, 0, 0.6); }
@@ -1916,7 +1925,10 @@ export class Game {
       }
       // (hidden in a closet: you stay where you are)
       if (this.gh && this.ghMine != null) { this.ghHold(); this.updateMovement(dt, true); this.ghHold(); return; }
+      // (in a golf cart: the driver drives it with the move keys / the left stick; the one beside them rides along)
+      if (this.gh && this.carts && this.carts.mine) { inp.consume('jump'); this.carts.drive(dt, inp); return; }
       this.updateMovement(dt, false);
+      if (this.gh && this.carts) this.carts.pushOut(me.pos);      // (walking into a cart: you stop against it)
       return;
     }
     const use = this.eligibleUse();
@@ -2600,6 +2612,15 @@ export class Game {
       else if (itemDef(r.w)) setModelWeapon(m, r.w);
       if (this.gar) this.setHandFuse(m, r.alive && this.fuseHeldBy(r.id));
       if (this.cy) this.setHandKey(m, r.alive && this.keyHeldBy(r.id));
+      // Green Hills: sitting in a golf cart (drawn on its seat, where the cart is drawn, not where the last update said)
+      const seat = r.alive && this.carts ? this.carts.seatOf(r.id) : null;
+      if (seat) {
+        m.root.position.set(seat.x, seat.y, seat.z);
+        m.root.rotation.set(0, seat.yaw, 0);
+        animateModel(m, dt, { speed: 0, pitch: r.rp.pitch, sit: CART.seatY });
+        if (m.label) m.label.visible = true;
+        continue;
+      }
       if (r.alive) {
         m.root.rotation.set(0, r.rp.yaw, 0);
         const fx = -Math.sin(r.rp.yaw), fz = -Math.cos(r.rp.yaw);
@@ -2913,9 +2934,12 @@ export class Game {
     if (this.gh) {
       // Green Hills: hidden in a closet, E brings you out; a closet's door hides you in it; other doors open and shut
       if (this.ghMine != null) return { kind: 'unhide' };
+      if (this.carts && this.carts.mine) return { kind: 'cartOut' };          // (in a golf cart: E gets you out)
       const di = this.doorTarget();
       if (di >= 0 && this.world.doors[di].role === 'closet') return { kind: 'closet', i: di };
-      return di >= 0 ? { kind: 'door', i: di } : null;
+      if (di >= 0) return { kind: 'door', i: di };
+      const ci = this.carts ? this.carts.target(me.pos) : -1;
+      return ci >= 0 ? { kind: 'cart', i: ci } : null;
     }
     if (this.cy) {
       // the Courtyard: a key in reach (one at a time), the trapdoor (until it is open), then doors
@@ -2956,7 +2980,7 @@ export class Game {
   // the front door I can lock or unlock: one within reach, shut, and I am inside its house (-1 if none)
   lockTarget() {
     const me = this.me, plan = this.world.def.gh;
-    if (!this.gh || !me.alive || this.ghMine != null) return -1;
+    if (!this.gh || !me.alive || this.ghMine != null || (this.carts && this.carts.mine)) return -1;
     const at = ghHouseAt(plan, me.pos.x, me.pos.z, me.pos.y);
     if (!at) return -1;
     const i = this.world.doors.findIndex(d => d.role === 'front' && d.house === at.h.id);
@@ -3038,6 +3062,7 @@ export class Game {
   updateCamera(dt) {
     const me = this.me, cam = this.camera;
     let x = me.pos.x, y = me.pos.y + me.eyeOff, z = me.pos.z;
+    if (this.gh && this.carts && this.carts.mine && me.alive) y = me.pos.y + CART.eye;      // (sitting in a golf cart)
     if (this.arrive) y += this.arrive.carY;      // (the Courtyard's arrival: in the car, coming up the shaft)
     // you see about half of the recoil; bullets go where the full recoil puts them
     let yaw = me.yaw - me.recY * 0.5 + me.hurtY, pitch = me.pitch + me.recP * 0.5 + me.hurtP;
@@ -3535,6 +3560,13 @@ export class Game {
       else if (this.arrive) hint = this.arrive.t > 2 ? (touch ? 'Tap to skip' : 'Press any key to skip') : '';
       else if (this.gh && door && door.role === 'exit') hint = door.open ? 'Go through the door' : `${press} to open the door`;
       else if (this.gh && this.ghMine != null) hint = `Hidden in the closet · ${press} to come out`;
+      else if (this.gh && u && u.kind === 'cartOut') {
+        // (the driver: how to drive; with the tank empty it only says so)
+        const f = this.carts.fuel(), out = `${press} to get out`;
+        hint = this.carts.mine.seat !== 0 ? out : f <= 0 ? `Out of fuel · ${out}`
+          : touch ? `Left stick to drive and steer · ${out}` : `${this.key('moveF')} / ${this.key('moveB')} to drive · ${this.key('moveL')} / ${this.key('moveR')} to steer · ${out}`;
+      }
+      else if (this.gh && u && u.kind === 'cart') hint = this.carts.full(u.i) ? 'The golf cart is full' : `${press} to get in the golf cart`;
       else if (this.gh && u && u.kind === 'closet') hint = this.ghHides.has(u.i) ? 'Someone is hiding in there' : `${press} to hide in the closet`;
       else if (this.gh && door && door.role === 'front') {
         // (from inside: lock it; from outside a locked one won't open)
@@ -3584,6 +3616,8 @@ export class Game {
       // (Green Hills: lock / unlock the front door you are at, from inside)
       const lb = document.getElementById('btn-lock'), li = me.alive ? this.lockTarget() : -1, on = li >= 0 && this.world.doors[li].locked;
       lb.classList.toggle('hidden', li < 0);
+      // (in a golf cart: how much fuel is left)
+      hud.setFuel(me.alive && this.carts && this.carts.mine ? this.carts.fuel() / CART.fuel : null);
       if (li >= 0 && lb.dataset.icon !== (on ? 'unlock' : 'lock')) { lb.dataset.icon = on ? 'unlock' : 'lock'; lb.innerHTML = icon(on ? 'unlock' : 'lock'); lb.setAttribute('aria-label', on ? 'Unlock the door' : 'Lock the door'); }
     }
     document.getElementById('btn-map').classList.toggle('hidden', !this.br || this.gar || this.pool || this.cy || this.gh || !me.alive);
@@ -3721,6 +3755,7 @@ export class Game {
     if (this.paused) { this.input.takeLook(); }
     else this.updateLocal(dt);
     this.sendState(dt);
+    if (this.carts) this.carts.update(dt);
     this.updateRemotes(dt);
     if (this.fx) this.fx.update(dt);
     if (this.poolc) this.poolc.update(dt);

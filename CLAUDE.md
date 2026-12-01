@@ -818,6 +818,20 @@ The only folder is `server/` (the optional home game server).
   - world.js: `def.sparse` → `this.spans` is a chunked store (32 × 32 cells; the builders read/write through a Proxy,
     `cellSpans` reads the chunks; empty cells share a frozen `EMPTY`); `def.ground(x, z)` → `groundAt` never lets you below
     it, `blocked` stops you where it rises more than a step, `trace` stops rays at it. hud.js: no radar picture for sparse maps.
+  - Golf carts (v5.4, owner's request: "scarcely golf carts that can carry 2 people, drive on road and grass, fuel for 2 min of
+    driving"): `ghcart.js` (no three.js: `CART` numbers, `cartStep` driving, `cartBlocked` (three circles on the World's collision:
+    houses, fences, banks steeper than ~0.6 stop it), `exitSpot`, `pushOutOfCart`) + `ghcartview.js` (`GhCarts`, `game.carts`: our own
+    cart model, others' carts drawn 0.1 s behind the host, my driving, engine sound `cartVoice` in audio.js). `plan.carts` (ghmap.js
+    step 5b): 6, beside rank-0 houses (outside a fenced yard), ≥ 330 m apart, none near the start; the same on every difficulty.
+    Road top speed 10 m/s, grass 7.2, reverse 3.5. E within 2.4 m: `{t:'cartIn', i}` → first in drives (seat 0, left), second rides
+    (seat 1), a third is told it is full; `p.cart = { i, seat }`. The driver's game steps it and sends `{t:'cart', x, y, z, yaw, v, g}`
+    20×/s (g = pedal down); the host (`cartMsg`) takes it if it isn't a jump too far, puts both riders on their seats (their own `st`
+    positions are ignored, like a closet), counts fuel down only while g (`CART.fuel` 120 s), and `ghTick` broadcasts moved carts
+    `{t:'carts', c:[[i, x, y, z, yaw, v, fuel, driver, passenger]]}`. Empty tank: the pedal does nothing, it rolls to a stop. E again
+    → `{t:'cartOut'}` → out beside your seat (`cartSeat` with `out`). Caught / leaving / back at the start frees the seat (`ghRelease`
+    → `cartLeave`). No doors, closets or locks from a cart. Others sit on its seat (`animateModel` `sit`). HUD: `#gh-fuel` (icon
+    `fuel` + bar, `hud.setFuel`). Start message `gh.carts`. `node check_carts.mjs` checks the spots, driving (onto a road from every
+    spot, top speeds, brakes/reverse, houses, fences, the 2-minute tank) and the host rules.
   - Host: `startGreenHills` (doors shut, spawns at their y), `ghTick`: you are out when your path between two updates
     crosses the doorway (within 0.55 m of its middle) from the front, with the door open (E opens it; reach 1.9 m) →
     `{t:'escaped', door: 1}`; the door shuts 0.9 s after, and by itself after 6 s with nobody within 4 m. Client: `this.gh`,

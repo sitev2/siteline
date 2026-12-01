@@ -13,6 +13,7 @@ import { cyVariant, keysFor, pickKeys, setTrapOpen, onTrap, KEY_REACH, TRAP_REAC
 import { POOL } from './poolmap.js';
 import { GH, hx, hz } from './ghmap.js';
 import { GhHost } from './ghhost.js';
+import { CART, seatPos, exitSpot } from './ghcart.js';
 import { PoolHost } from './poolhost.js';
 import { MiniHost, MiniBot } from './mghost.js';
 import { MG_GAMES } from './mgmap.js';
@@ -342,7 +343,8 @@ export class Server {
         if (this.phase === 'br' && p.alive && !p.escaped) this.tryBoost(p);
         return;
       // Green Hills: hide in a closet / come out of it; lock or unlock a house's front door from inside
-      case 'hide': case 'unhide': case 'lock':
+      // (and golf carts: get in, drive (the driver's game sends where it is), get out)
+      case 'hide': case 'unhide': case 'lock': case 'cartIn': case 'cartOut': case 'cart':
         if (this.phase === 'br' && this.gh && this.ghSt && p.alive && !p.escaped) this.ghMsg(p, msg);
         return;
       // the Courtyard: take a key, put it in the trapdoor
@@ -569,7 +571,7 @@ export class Server {
   onState(p, m) {
     if (m.rd !== this.round || !p.alive) return;
     if (![m.x, m.y, m.z, m.yaw, m.pitch].every(Number.isFinite)) return;
-    if (p.hide != null) { p.yaw = m.yaw; p.pitch = m.pitch; p.moved = 0; return; }      // (hidden in a closet: you stay in it)
+    if (p.hide != null || p.cart) { p.yaw = m.yaw; p.pitch = m.pitch; p.moved = 0; return; }      // (hidden in a closet: you stay in it; in a golf cart: you sit in it)
     p.moved += Math.hypot(m.x - p.x, m.z - p.z);
     p.x = m.x; p.y = m.y; p.z = m.z; p.yaw = m.yaw; p.pitch = m.pitch;
     p.use = !!m.u;
@@ -1435,6 +1437,9 @@ export class Server {
     this.notes = []; this.noteSeq = 0;
     this.keySpot = null; this.switchSpots = []; this.brKey = { holder: null }; this.switchDown = {}; this.switchAt = []; this.boost = null;
     this.ghSt = { exit: this.world.doors.findIndex(d => d.role === 'exit'), openAt: 0, shutAt: 0, hide: new Map(), empty: new Map() };
+    // the golf carts (ghcart.js), each with a full tank, nobody in them
+    this.ghSt.carts = this.world.def.gh.carts.map(c => ({ x: c.x, y: c.y, z: c.z, yaw: c.yaw, v: 0, fuel: CART.fuel, seats: [null, null], at: 0, dirty: false }));
+    for (const p of this.humans()) p.cart = null;
     for (const p of this.humans()) { p.ghWait = null; p.ghBack = null; }
     this.ghHost = new GhHost(this);           // (it starts at noon on the first day)
     this.phase = 'br';
@@ -1452,7 +1457,7 @@ export class Server {
   // unlocks itself after 3 s (someone who locked it and left the game can't keep everyone out for good).
   ghState() {
     const st = this.ghSt;
-    return { hide: [...st.hide].map(([i, id]) => [i, id]), locks: this.world.doors.map((d, i) => (d.locked ? i : -1)).filter(i => i >= 0) };
+    return { hide: [...st.hide].map(([i, id]) => [i, id]), locks: this.world.doors.map((d, i) => (d.locked ? i : -1)).filter(i => i >= 0), carts: (st.carts || []).map(c => this.cartRow(c)) };
   }
   ghHouse(id) { return this.world.def.gh.houses.find(h => h.id === id) || null; }
   // is this player inside this house (on either floor, hidden in one of its closets included)?
@@ -1462,7 +1467,7 @@ export class Server {
   }
   ghDoor(p, i) {
     const d = this.world.doors[i];
-    if (!d || p.hide != null || d.role === 'closet') return;          // (closets: hide / unhide)
+    if (!d || p.hide != null || p.cart || d.role === 'closet') return;          // (closets: hide / unhide; in a golf cart: no doors)
     if (Math.hypot(d.cx - p.x, d.cz - p.z) > 2.4 || Math.abs((d.y || 0) - p.y) > 1.5) return;
     if (d.role === 'front' && d.locked) {
       // locked: from outside it won't budge; from inside, opening it draws the bolt back first
@@ -1480,6 +1485,8 @@ export class Server {
   }
   ghMsg(p, msg) {
     const st = this.ghSt;
+    if (msg.t === 'cartIn' || msg.t === 'cartOut' || msg.t === 'cart') return this.cartMsg(p, msg);
+    if (p.cart) return;                  // (in a golf cart: no closets, no locks)
     if (msg.t === 'unhide') {
       const i = p.hide, d = this.world.doors[i];
       if (i == null || !d) return;
@@ -1508,10 +1515,65 @@ export class Server {
   // someone hiding is gone (caught, out, left, back at the start): their closet is free again
   ghRelease(p) {
     const st = this.ghSt;
+    if (p.cart) this.cartLeave(p, false);
     if (p.hide == null) return;
     const i = p.hide;
     p.hide = null;
     if (st.hide.get(i) === p.id) { st.hide.delete(i); this.broadcast({ t: 'unhide', id: p.id, i, gone: 1 }); }
+  }
+
+  // ---- Green Hills: golf carts (ghcart.js; v5.4, owner's request) ----
+  // E by one: the first one in drives, the next rides beside them. The driver's game drives it (ghcart.js cartStep) and
+  // sends where it is ({t:'cart'}); the host keeps both riders on their seats, counts the fuel down while the
+  // accelerator is down (2 minutes in a tank) and tells everyone. E again: out beside your seat.
+  cartRow(c) { return [r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), r2(c.v), Math.round(c.fuel * 10) / 10, c.seats[0], c.seats[1]]; }
+  cartSeats(i, out) {
+    const c = this.ghSt.carts[i];
+    this.broadcast({ t: 'cartSeat', i, s: [c.seats[0], c.seats[1]], f: Math.round(c.fuel * 10) / 10, ...(out ? { out } : {}) });
+  }
+  cartMsg(p, msg) {
+    const carts = this.ghSt.carts || [];
+    if (msg.t === 'cartIn') {
+      const c = carts[msg.i];
+      if (!c || p.cart || p.hide != null) return;
+      if (Math.hypot(c.x - p.x, c.z - p.z) > CART.reach + 0.6 || Math.abs(c.y - p.y) > 1.6) return;
+      const seat = c.seats[0] == null ? 0 : c.seats[1] == null ? 1 : -1;
+      if (seat < 0) { this.send(p.id, { t: 'toast', text: 'The golf cart is full' }); return; }
+      c.seats[seat] = p.id; p.cart = { i: msg.i, seat };
+      if (seat === 0) { c.at = performance.now(); c.v = 0; }
+      Object.assign(p, seatPos(c, seat));
+      this.cartSeats(msg.i);
+      return;
+    }
+    if (!p.cart) return;
+    const i = p.cart.i, c = carts[i];
+    if (msg.t === 'cartOut') { this.cartLeave(p, true); return; }
+    // the driver's game: where the cart is now
+    if (p.cart.seat !== 0 || ![msg.x, msg.y, msg.z, msg.yaw, msg.v].every(Number.isFinite)) return;
+    const now = performance.now(), dt = Math.min(0.5, Math.max(0.01, (now - (c.at || now)) / 1000));
+    c.at = now;
+    // (no further than it could have gone; a jump too far is not taken)
+    if (Math.hypot(msg.x - c.x, msg.z - c.z) > Math.max(1.5, (CART.road + 2) * dt * 1.6) || Math.abs(msg.y - c.y) > 3) return;
+    c.x = msg.x; c.y = msg.y; c.z = msg.z; c.yaw = msg.yaw; c.v = Math.max(-CART.back - 1, Math.min(CART.road + 1, msg.v));
+    if (msg.g && c.fuel > 0) c.fuel = Math.max(0, c.fuel - dt);
+    c.dirty = true;
+    for (let s = 0; s < 2; s++) { const q = c.seats[s] && this.players.get(c.seats[s]); if (q) Object.assign(q, seatPos(c, s)); }
+  }
+  // out of the cart: E (beside your seat), or caught / gone / back at the start (just the seat freed)
+  cartLeave(p, step) {
+    if (!p.cart || !this.ghSt || !this.ghSt.carts) { p.cart = null; return; }
+    const i = p.cart.i, c = this.ghSt.carts[i], seat = p.cart.seat;
+    p.cart = null;
+    if (!c || c.seats[seat] !== p.id) return;
+    c.seats[seat] = null;
+    if (seat === 0) { c.v = 0; c.dirty = true; }
+    let out = null;
+    if (step) {
+      const at = exitSpot(this.world, c, seat) || seatPos(c, seat);
+      Object.assign(p, { x: at.x, y: at.y, z: at.z });
+      out = { id: p.id, x: r2(at.x), y: r2(at.y), z: r2(at.z) };
+    }
+    this.cartSeats(i, out);
   }
 
   // ---- Green Hills: the night (ghhost.js) ----
@@ -1554,6 +1616,9 @@ export class Server {
     if (!st || !ex) return;
     if (this.ghHost) this.ghHost.tick(dt);      // (the day and the night, and what comes at night: ghhost.js)
     if (this.phase !== 'br' || !this.gh) return;
+    // the golf carts that moved: where they are now and how much fuel is left (to everyone)
+    const moved = (st.carts || []).map((c, i) => (c.dirty ? [i, ...this.cartRow(c)] : null)).filter(Boolean);
+    if (moved.length) { for (const c of st.carts) c.dirty = false; this.broadcast({ t: 'carts', c: moved }); }
     const d = this.world.doors[st.exit];
     for (const p of this.humans()) {
       // (where they were last time: going through means their path crossed the doorway itself, front to back)

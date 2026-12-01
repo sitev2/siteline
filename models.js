@@ -1149,6 +1149,16 @@ export function animateModel(model, dt, state) {
     T[1].rotation.x = mix(T[1].rotation.x, 0.25); S[1].rotation.x = mix(S[1].rotation.x, -1.65);
     T[0].rotation.x = mix(T[0].rotation.x, 1.4); S[0].rotation.x = mix(S[0].rotation.x, -1.4);
   }
+  // sitting (Green Hills' golf carts; state.sit = the seat's height over the feet): thighs level, shins down, upright
+  model.sitW = (model.sitW || 0) + ((state.sit ? 1 : 0) - (model.sitW || 0)) * Math.min(1, dt * 10);
+  const stw = smooth01(model.sitW);
+  if (stw > 0.001) {
+    const mix = (a, b) => a + (b - a) * stw;
+    model.hips.position.y = mix(model.hips.position.y, (state.sit || 0.6) + 0.08);
+    model.hips.rotation.set(mix(model.hips.rotation.x, 0), mix(model.hips.rotation.y, 0), mix(model.hips.rotation.z, 0));
+    model.spine.rotation.y = mix(model.spine.rotation.y, 0);
+    for (let i = 0; i < 2; i++) { model.thighs[i].rotation.x = mix(model.thighs[i].rotation.x, 1.5); model.shins[i].rotation.x = mix(model.shins[i].rotation.x, -1.45); }
+  }
   // the Poolrooms: swimming (breaststroke, head up: the body nearly flat just under the surface, a frog kick)
   // and climbing a ladder (hands on the rails, feet stepping up) blend in over the rest
   model.swimW = (model.swimW || 0) + ((state.swim ? 1 : 0) - (model.swimW || 0)) * Math.min(1, dt * 5);

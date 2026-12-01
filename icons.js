@@ -26,6 +26,8 @@ const PATHS = {
   team: `<circle ${S} cx="9" cy="7" r="3"/><path ${S} d="M3 20v-1.5A5 5 0 0 1 8 13.5h2a5 5 0 0 1 5 5V20"/><path ${S} d="M15.5 4.3a3 3 0 0 1 0 5.4M17.5 13.7a5 5 0 0 1 3.5 4.8V20"/>`,
   // a cartridge fuse: a body with a band, end caps and blades (the garage's fuses)
   fuse: `<rect ${S} x="7.5" y="8" width="9" height="8" rx="1"/><path ${F} d="M4 6.5h3.5v11H4zM16.5 6.5H20v11h-3.5zM11 8h2v8h-2z"/><path ${L(2.4)} d="M1.5 12H4M20 12h2.5"/>`,
+  // a fuel pump (Green Hills: the golf cart's fuel gauge)
+  fuel: `<rect ${S} x="4" y="3" width="10" height="18" rx="1.5"/><path ${S} d="M6.5 6.5h5v4h-5zM14 9h2.5a1.5 1.5 0 011.5 1.5V17a1.5 1.5 0 003 0V8l-2.5-2.5M2.5 21h13"/>`,
   // a padlock, shut and open (Green Hills: lock / unlock a front door)
   lock: `<rect ${S} x="5" y="10.5" width="14" height="10" rx="1.6"/><path ${S} d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/>`,
   unlock: `<rect ${S} x="5" y="10.5" width="14" height="10" rx="1.6"/><path ${S} d="M8 10.5V7.5a4 4 0 0 1 7.6-1.8M12 14.5v2.5"/>`,
