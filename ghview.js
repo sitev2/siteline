@@ -1,4 +1,4 @@
-// Green Hills' look (ghmap.js is the layout): plain smooth green hills with faint mowing stripes, a bright noon sky
+// Green Hills' look (ghmap.js is the layout): plain smooth olive-green hills of longer grass, a bright noon sky
 // with a few thin clouds, winding grey roads, white picket fences, stop signs, a pale water tower on a hill, cream-walled
 // red-roofed houses with small windows in a grid, and one white door standing alone on the farthest hilltop.
 // Everything is made here in code (our own design after the owner's two reference photos; nothing copied).
@@ -88,20 +88,62 @@ function indoor(mat, key) {
 }
 
 // ---------- textures ----------
-// short grass seen from above: blades in olive, yellow-green and dark green on a mid tone (its average is about
-// neutral, so it changes the look up close, not the colour from afar)
+// the grass: the owner's photo for the look (longer grass lying over one way, so it shows as soft streaks combed along u,
+// darker clumps, a paler sheen where the blades catch the light, thin blades the same way, a few bright specks: seed heads,
+// dew) and the owner's five colours for its colour (GRASS_PAL). A real colour picture; the ground's vertex colours only make
+// it a little lighter or darker across the hills, and far off, where the picture is too fine to see, its average is used.
+const GRASS_PAL = { mid: '58,115,38', mid2: '49,115,38', dark: '48,82,13', olive: '56,59,28', light: '113,153,52' };
 function grassTex() {
-  const [c, g] = canvas(512, 512), R = rngOf(31);
-  g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, 512, 512);
-  const tones = [[96, 112, 84], [150, 150, 112], [118, 128, 96], [170, 160, 110], [84, 100, 80], [140, 146, 118]];
-  for (let i = 0; i < 26000; i++) {
-    const x = R() * 512, y = R() * 512, t = tones[Math.floor(R() * tones.length)], l = 2 + R() * 5, a = (R() - 0.5) * 1.2;
-    g.strokeStyle = `rgba(${t[0]},${t[1]},${t[2]},${0.55 + R() * 0.45})`; g.lineWidth = 0.8 + R() * 0.9;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.sin(a) * l, y - Math.cos(a) * l); g.stroke();
+  const S = 512, [c, g] = canvas(S, S), R = rngOf(31), P = GRASS_PAL;
+  g.fillStyle = 'rgb(54,112,37)'; g.fillRect(0, 0, S, S);
+  // (everything near an edge is drawn again on the other side, so the tiles meet without a seam)
+  const wrap = (x, y, r, fn) => {
+    for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) if (x + ox > -r && x + ox < S + r && y + oy > -r && y + oy < S + r) fn(x + ox, y + oy);
+  };
+  // irregular clumps: a few soft blobs in a row along u, each a little off the last, so the edges wander like the photo's
+  const clump = (n, len0, len1, wid0, wid1, tones, a0, a1) => {
+    for (let i = 0; i < n; i++) {
+      let x = R() * S, y = R() * S;
+      const len = len0 + R() * (len1 - len0), wid = wid0 + R() * (wid1 - wid0), t = tones[Math.floor(R() * tones.length)], al = a0 + R() * (a1 - a0);
+      const k = 2 + Math.floor(R() * 4);
+      for (let j = 0; j < k; j++) {
+        const rx = len * (0.35 + R() * 0.35), ry = wid * (0.6 + R() * 0.6), rot = (R() - 0.5) * 0.5;
+        wrap(x, y, rx, (px, py) => {
+          g.save(); g.translate(px, py); g.rotate(rot); g.scale(1, ry / rx);
+          const gr = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+          gr.addColorStop(0, `rgba(${t},${al})`); gr.addColorStop(0.5, `rgba(${t},${al * 0.6})`); gr.addColorStop(1, `rgba(${t},0)`);
+          g.fillStyle = gr; g.fillRect(-rx, -rx, rx * 2, rx * 2);
+          g.restore();
+        });
+        x += len * (0.25 + R() * 0.3); y += (R() - 0.5) * wid * 0.9;
+      }
+    }
+  };
+  clump(70, 70, 170, 12, 30, [P.dark, P.dark, P.olive], 0.35, 0.65);      // dark clumps: dark green, some dark olive
+  clump(60, 60, 150, 10, 26, [P.mid, P.mid2], 0.4, 0.7);                   // the two mid greens, so the ground isn't one flat tone
+  clump(70, 50, 130, 8, 20, [P.light], 0.25, 0.5);                         // yellow-green sheen
+  clump(240, 18, 50, 4, 10, [P.dark, P.olive, P.light, P.mid], 0.3, 0.55); // small ones
+  // thin blades, nearly all lying the same way (faint: the clumps make the look, these only keep it crisp up close)
+  const tones = [P.dark, P.olive, P.light, P.mid, P.mid2, P.light];
+  for (let i = 0; i < 12000; i++) {
+    const x = R() * S, y = R() * S, t = tones[Math.floor(R() * tones.length)], l = 3 + R() * 9, an = (R() - 0.5) * 0.5;
+    const dx = Math.cos(an) * l, dy = Math.sin(an) * l;
+    g.strokeStyle = `rgba(${t},${0.2 + R() * 0.3})`; g.lineWidth = 0.7 + R() * 0.8;
+    wrap(x, y, l, (px, py) => { g.beginPath(); g.moveTo(px, py); g.lineTo(px + dx, py + dy); g.stroke(); });
   }
-  // now and then a pale dry blade or a tiny white flower
-  for (let i = 0; i < 260; i++) { g.fillStyle = R() < 0.5 ? 'rgba(200,190,140,0.9)' : 'rgba(235,235,225,0.9)'; g.fillRect(R() * 512, R() * 512, 1.6, 1.6); }
-  return tex(c, true, false);
+  // bright specks: seed heads and dew catching the sun
+  for (let i = 0; i < 110; i++) {
+    const x = R() * S, y = R() * S, r = 0.6 + R() * 0.9, v = 170 + R() * 40;
+    g.fillStyle = `rgba(${v - 4},${v},${v - 50},${0.35 + R() * 0.35})`;
+    g.beginPath(); g.ellipse(x, y, r * 1.4, r, 0, 0, Math.PI * 2); g.fill();
+  }
+  const t = tex(c, true, true);
+  // its average colour (linear), for far off
+  const d = g.getImageData(0, 0, S, S).data, lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const L = new Float32Array(256).map((_, i) => lin(i)), avg = [0, 0, 0];
+  for (let i = 0; i < d.length; i += 4) { avg[0] += L[d[i]]; avg[1] += L[d[i + 1]]; avg[2] += L[d[i + 2]]; }
+  t.userData.avg = new THREE.Vector3(avg[0], avg[1], avg[2]).multiplyScalar(4 / d.length);
+  return t;
 }
 // big soft patches across the fields (sampled tens of metres wide): a little greener here, drier there
 function patchTex() {
@@ -233,9 +275,8 @@ function cloudTex() {
 
 // ---------- the ground ----------
 // the grass colour at a point (slow patches, the steep sides a touch darker)
-// (natural, a little olive: the owner's colour)
-// (owner: a darker green)
-const GRASS = [col('#4a7a2c'), col('#5a8a33'), col('#3b6625')];
+// (only a little lighter / yellower here, darker there: the grass picture has the colour)
+const GRASS = [new THREE.Color(1, 1, 1), new THREE.Color(1.1, 1.08, 0.9), new THREE.Color(0.84, 0.88, 0.9)];
 function grassAt(x, z, slope, out) {
   const n = Math.sin(x * 0.011 + Math.sin(z * 0.007) * 2.1) * 0.5 + Math.sin(z * 0.013 + x * 0.004) * 0.5;
   const m = Math.sin(x * 0.051 + 1.7) * Math.sin(z * 0.043 + 0.3);
@@ -251,27 +292,30 @@ function terrainMaterial(grass, patch, key) {
     sh.uniforms.uHole = m.userData.uHole;
     sh.uniforms.uGrass = { value: grass };
     sh.uniforms.uPatch = { value: patch };
+    sh.uniforms.uAvg = { value: grass.userData.avg };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec4 uHole; varying vec3 vGW;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         if (transformed.x > uHole.x + 0.05 && transformed.x < uHole.z - 0.05 && transformed.z > uHole.y + 0.05 && transformed.z < uHole.w - 0.05) transformed.y -= 900.0;
         vGW = transformed;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uGrass, uPatch; varying vec3 vGW;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uGrass, uPatch; uniform vec3 uAvg; varying vec3 vGW;\n#define GH_SAT 0.87')
       .replace('#include <color_fragment>', `#include <color_fragment>
         // big soft patches: greener here, drier and more yellow there
         float pa = texture2D(uPatch, vGW.xz / 70.0).r * 0.45 + texture2D(uPatch, vGW.xz / 23.0 + 0.37).r * 0.35 + texture2D(uPatch, vGW.xz / 7.0 + 0.71).r * 0.2 - 0.5;
         diffuseColor.rgb *= vec3(1.0 + pa * 0.4, 1.0 + pa * 0.36, 1.0 - pa * 0.05);
-        // faint mowing bands across the hills (fading out where they would be too fine to see)
-        float sc = dot(vGW.xz, vec2(0.62, 0.78)) / 3.2 + vGW.y * 0.09;
-        float fw = fwidth(sc);
-        diffuseColor.rgb *= 1.0 + 0.035 * (1.0 - smoothstep(0.12, 0.45, fw)) * sin(sc * 6.2831853);
-        // the grass itself: blades close up, the same blades seen from further off (a coarser copy) in between
-        vec2 gu = vGW.xz * 0.36;
+        // the grass itself (it lies over, combed one way: two ways, blended across the fields, so it never looks like
+        // stripes): blades and clumps close up, the same seen from further off (a coarser copy) in between
+        float wd = smoothstep(0.47, 0.53, texture2D(uPatch, vGW.xz / 61.0 + 0.61).r);
+        vec2 pa1 = mat2(0.94, 0.34, -0.34, 0.94) * vGW.xz, pa2 = mat2(0.88, -0.48, 0.48, 0.88) * vGW.xz;
+        vec2 gu = pa1 * 0.36, gv = pa2 * 0.36;
         float gk = 1.0 - smoothstep(0.05, 0.3, length(fwidth(gu)));
         float gk2 = 1.0 - smoothstep(0.05, 0.3, length(fwidth(gu * 0.12)));
-        vec3 gc = 1.0 + (texture2D(uGrass, gu).rgb * 2.0 - 1.0) * 1.8, gc2 = 1.0 + (texture2D(uGrass, gu * 0.12 + 0.5).rgb * 2.0 - 1.0) * 1.7;
-        diffuseColor.rgb *= mix(vec3(1.0), mix(gc2, gc, gk), gk2) ;`);
+        vec3 t1 = mix(texture2D(uGrass, gu).rgb, texture2D(uGrass, gv).rgb, wd);
+        vec3 t2 = mix(texture2D(uGrass, gu * 0.12 + 0.5).rgb, texture2D(uGrass, gv * 0.12 + 0.5).rgb, wd);
+        // (a little less saturated: the sun and the picture shaders make it more vivid on screen than the owner's colours)
+        vec3 gcol = mix(uAvg, mix(t2, t1, gk), gk2);
+        diffuseColor.rgb *= mix(vec3(dot(gcol, vec3(0.2126, 0.7152, 0.0722))), gcol, GH_SAT);`);
   };
   m.customProgramCacheKey = () => 'gh-ground-' + key;
   return m;
