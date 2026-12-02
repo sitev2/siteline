@@ -1090,8 +1090,12 @@ The only folder is `server/` (the optional home game server).
     round (role 'w'); leaving and coming back by the same name keeps your points (`gone`). Messages: client → `dst` (25/s: x y z yaw pitch
     vx vy vz flags ms), `drFire {i}` (host checks Killer, reach, cooldown, phase), `drDie {i, pit, v}` (the runner's own screen decides its
     death; the host checks the trap really went off then; pits always believed), `drFin` (host checks you are at the line), `drTele`,
-    `drReady`; host → `dr {s, fresh}` (state: roles, spots, alive, dead, fin, score, times, press…), `drs` (snapshots 20/s with the host clock
-    `hc`), `drTrap {i, at, hc}` (go-off time on the host clock; screens map it with the shortest-trip offset `hoff`), `drKill`, `drFin`,
+    `drReady`; host → `dr {s, fresh}` (state: roles, spots, alive, dead, fin, score, times, press…), `drs` (snapshots every tick, 20/s, with the
+    host clock `hc`), `drTrap {i, at, hc}` (go-off time on the host clock; screens map it with `hoff` = the shortest (arrival − hc) over
+    the LAST 3 s only (`clockSample`): an all-time minimum got stuck when the host's clock stalled (it starts at the host's creation:
+    `realAt`), which made the others freeze and jump ("5 fps", v6.0) and could show a trap already going off with no warning click).
+    Others are drawn `r.delay` in the past, adapting to their update gaps and lateness (0.06–0.4 s), carried on up to 0.25 s if an
+    update is late, eased (no pops), legs from their real speed; per-remote clocks use the same 3 s minimum (`r.offS`), `drKill`, `drFin`,
     `drFx` (tele), `drSec` (to the Killer: runners reached a new section → a ping). Bots (Practice): the bot Killer walks the walkway to
     the next ready trap ahead of the leading runner and fires when a runner will be in it (`BOT_LEVEL` easy / normal / hard = how often it
     tries and how good its timing is); bot runners (0–4, Practice option) run the route with the real physics on the host, wait out traps at

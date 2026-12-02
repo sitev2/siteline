@@ -47,6 +47,7 @@ export class DeathrunHost {
     this.queue = []; this.lastKiller = null; this.killer = null;
     this.brains = new Map();    // bot id → its brain
     this.snapT = 0; this.stateT = 0;
+    this.realAt = performance.now() / 1000;      // (the clock follows real time from now: tick)
     this.seed = 12345;
     this.useMap(isDrMap(cfg.map) ? cfg.map : this.pickMap());
     for (const p of this.people()) this.addStats(p);
@@ -191,7 +192,8 @@ export class DeathrunHost {
       // (no Killer, no rounds: just run the course; your screen keeps your time)
     }
     this.snapT += dt;
-    if (this.snapT >= 0.05) { this.snapT = 0; this.snapshot(); }
+    // (every tick: 20 a second. A 0.05 s threshold missed every other tick when a tick came a hair early)
+    if (this.snapT >= 0.04) { this.snapT = 0; this.snapshot(); }
     this.stateT += dt;
     if (this.stateT >= 1) this.broadcastState();
   }
