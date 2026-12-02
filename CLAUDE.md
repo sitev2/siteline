@@ -54,7 +54,7 @@ The only folder is `server/` (the optional home game server).
 - `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
   `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`, `check_cy_run.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
-- `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (test account only; see **Deathrun** below; `check_deathrun.mjs`)
+- `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
@@ -1038,10 +1038,11 @@ The only folder is `server/` (the optional home game server).
     v4.7: the stick dead zone and curve, turning that eases in and stops when let go, the pilot's time passed on in `dsnap`); full races on the real host code with
     pretend pilots (countdown, out-of-order / far-away gates turned down, laps, places, the 45 s, late joiners, leaving, Play again, free
     flight online, fpvOk, the room size, ending free flight). Changes to `server.js`, `config.js` or the drone files need the home server updated.
-- **Deathrun** (owner's brief, Dec 2026; `settings.mode = 'dr'`, server phase `'dr'`, `this.dr`, `this.drHost`): **TEST ACCOUNT ONLY**:
-  `DEATHRUN_OPEN = false` / `DEATHRUN_TESTERS` (`test123`) / `deathrunAllowed()` in `main.js` hide the lobby + Practice buttons (named just
-  "Deathrun", no subtitle) for everyone else (re-checked on login/logout in `hideBackrooms()`); the host's game tells its room `{t:'settings', drOk}`
-  and `Server` only takes mode 'dr' with `settings.drOk` (Practice: always). Set `DEATHRUN_OPEN = true` to release it (the owner's stage 4).
+- **Deathrun** (owner's brief, Dec 2026; `settings.mode = 'dr'`, server phase `'dr'`, `this.dr`, `this.drHost`): **PUBLIC since v5.9**
+  (owner: "release it"; built in stages: v5.7 Steelworks + the Killer, rounds, points; v5.8 the other two courses): `DEATHRUN_OPEN = true`
+  in `main.js`. Setting it to false hides the lobby + Practice buttons (named just "Deathrun", no subtitle) from everyone but
+  `DEATHRUN_TESTERS` (`test123`) again (`deathrunAllowed()`, re-checked on login/logout in `hideBackrooms()`); the host's game tells its room
+  `{t:'settings', drOk}` and `Server` only takes mode 'dr' with `settings.drOk` (Practice: always).
   Runners race a trap course; each round ONE player is the Killer, up on a walkway, firing the traps. Its own client like the drones: `main.js
   startGame` makes a `DeathrunGame` (drgame.js, `drMode`) for `msg.mode === 'dr'`; it reuses `Input` (input.js) and the `#touch` root
   (`body.dr-mode` shows only jump, `#btn-slide`, `#btn-trigger` (the Killer at a button), chat, scoreboard, menu, and in Learn mode
