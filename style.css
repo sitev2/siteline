@@ -961,3 +961,28 @@ body.touch #dr-chat { bottom: auto; top: calc(130px + var(--sat)); }
 #dr-spec button { width: 52px; height: 44px; border-radius: 10px; border: 2px solid rgba(255,255,255,.45); background: rgba(10,11,13,.7); color: #fff; cursor: pointer; display: grid; place-items: center; }
 #dr-spec button .ico { width: 22px; height: 22px; }
 #dr-spec button:active { background: rgba(240,160,64,.45); border-color: var(--accent); }
+
+/* ---------- Laser drones (dronelaser.js, laserhost.js) ---------- */
+.lobby-row .lz-opt { display: none; margin: 0; }
+#lobby.lz .lobby-row .lz-opt { display: grid; }
+#lobby.lz .ffa-list { display: block; }
+#lobby.lz .teams, #lobby.lz #btn-shuffle, #lobby.lz #map-cards, #lobby.lz .night-toggle, #lobby.lz .lobby-settings > .eyebrow { display: none; }
+.p-lz { display: none; }
+#practice.m-lz .p-lz, #practice.m-lz .p-botopt { display: grid; }
+#practice.m-lz p.p-lz { display: block; }
+#practice.m-lz .p-map, #practice.m-lz .p-nightopt, #practice.m-lz #p-note { display: none; }
+#pause-fpv .hidden { display: none; }
+/* the touch buttons: a big fire button on the right; while out of a round, the next pilot and the waiting room / watch */
+.lz-btn { display: none; pointer-events: auto; }
+#fpv-fire { position: absolute; right: calc(26px + var(--sar)); bottom: calc(42% + var(--sab)); width: 82px; height: 82px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, rgba(255,80,90,.75), rgba(160,20,40,.6)); border: 2px solid rgba(255,200,205,.8);
+  box-shadow: 0 0 18px rgba(255,60,80,.55); color: #fff; place-items: center; }
+#fpv-fire .ico { width: 54%; height: 54%; }
+#fpv-fire.down { background: radial-gradient(circle at 50% 45%, rgba(255,220,220,.95), rgba(255,80,90,.8)); }
+#fpv.lz #fpv-fire { display: grid; }
+#fpv.lz.lz-spec #fpv-fire { display: none; }
+.lz-spec-btns { position: absolute; left: 50%; bottom: calc(76px + var(--sab)); transform: translateX(-50%); display: flex; gap: 12px; }
+.lz-spec-btns button { width: 60px; height: 60px; border-radius: 14px; place-items: center; background: rgba(20,21,25,.55); border: 1px solid rgba(255,255,255,.25); color: #fff; }
+.lz-spec-btns button .ico { width: 56%; height: 56%; }
+.lz-spec-btns button.down { background: rgba(240,160,64,.45); border-color: var(--accent); }
+#fpv.lz.lz-spec #fpv-next, #fpv.lz.lz-spec #fpv-room, #fpv.lz.lz-room.lz-out #fpv-watch { display: grid; }

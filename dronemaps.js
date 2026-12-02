@@ -597,8 +597,155 @@ function canyon() {
   return m;
 }
 
+// ---------- Laser Arena: Laser drones' own map (laserhost.js, dronelaser.js) ----------
+// A neon-lit stadium at dusk (our own design). The arena (x 0–100, z 0–100): 6 m walls with an energy barrier above them up
+// to the sky's edge (26 m), and cover to dodge round — a glowing core tower with a wide top and a ring above it to fly
+// through, two bridges, container stacks, pylons, an open concrete frame, hovering platforms, goal arches, low barriers.
+// Its east side is a building with a big screen on the roof and, behind a long glass window, the WAITING ROOM (x 102–140,
+// z 30–70, ceiling 10 m): where you fly while you wait for a round, when you're out and don't want to watch, and between
+// rounds. Lasers stop at the glass and the barrier. Outside, drawn only: crowd stands under canopies, floodlight towers and
+// a city skyline in the haze.
+export const LZ_ARENA = { x0: 0, x1: 100, z0: 0, z1: 100 };
+const NEON = { cyan: '#38f2ff', orange: '#ff8a2a', pink: '#ff3fb4', lime: '#a8ff4a' };
+const neon = (m, a, b, c, r = 0.06) => { if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 0.05) deco(m, 'neon', { a, b, c, r }); };
+const ring = (m, x, y, z, R, c, o = {}) => deco(m, 'torus', { x, y, z, R, r: o.r || 0.07, c, ax: o.ax || 'y', spin: o.spin || 0 });
+const neonRect = (m, x0, z0, x1, z1, y, c, r) => { neon(m, [x0, y, z0], [x1, y, z0], c, r); neon(m, [x1, y, z0], [x1, y, z1], c, r); neon(m, [x1, y, z1], [x0, y, z1], c, r); neon(m, [x0, y, z1], [x0, y, z0], c, r); };
+function laserarena() {
+  const look = { sky: ['#131a3e', '#f08a5c'], fog: '#3b3352', fogFar: 520, sun: '#ffb27a', sunI: 1.6, sunDir: [-0.5, 0.42, 0.55], hemi: ['#a9b6ff', '#4a3a44', 1.45], amb: 'industrial' };
+  const m = begin({ id: 'laserarena', name: 'Laser Arena', kind: 'laser', seed: 97, size: [140, 100], ceil: 26, look, groundMat: 'arena',
+    desc: 'A neon stadium at dusk: cover to dodge round, a ring to fly through, and a waiting room behind glass.' });
+  const W = 6;              // the arena walls' height (the barrier above them goes on up to the sky's edge)
+  // ---- the arena's walls: panels, a hazard band at the foot, neon along the top, the barrier above ----
+  box(m, -1, 0, 50, 2, W, 104, 'arenapanel'); box(m, 50, 0, -1, 104, W, 2, 'arenapanel'); box(m, 50, 0, 101, 104, W, 2, 'arenapanel');
+  box(m, 0.05, 0, 50, 0.1, 0.9, 100, 'hazard', 0, { nocol: true }); box(m, 50, 0, 0.05, 100, 0.9, 0.1, 'hazard', 0, { nocol: true }); box(m, 50, 0, 99.95, 100, 0.9, 0.1, 'hazard', 0, { nocol: true });
+  neon(m, [0.12, W - 0.1, 0], [0.12, W - 0.1, 100], NEON.cyan); neon(m, [0, W - 0.1, 0.12], [100, W - 0.1, 0.12], NEON.cyan); neon(m, [0, W - 0.1, 99.88], [100, W - 0.1, 99.88], NEON.cyan);
+  neon(m, [0.12, 1.05, 0], [0.12, 1.05, 100], NEON.orange, 0.04); neon(m, [0, 1.05, 0.12], [100, 1.05, 0.12], NEON.orange, 0.04); neon(m, [0, 1.05, 99.88], [100, 1.05, 99.88], NEON.orange, 0.04);
+  deco(m, 'field', { x0: 0.02, z0: 0, x1: 0.02, z1: 100, y0: W, y1: 26 });
+  deco(m, 'field', { x0: 0, z0: 0.02, x1: 100, z1: 0.02, y0: W, y1: 26 });
+  deco(m, 'field', { x0: 0, z0: 99.98, x1: 100, z1: 99.98, y0: W, y1: 26 });
+  // ---- the east building: two solid blocks, the waiting room between them, a roof, the window, a big screen ----
+  box(m, 120, 0, 15, 40, 10.6, 30, 'arenapanel'); box(m, 120, 0, 85, 40, 10.6, 30, 'arenapanel');
+  box(m, 101, 0, 32, 2, 10.6, 4, 'arenapanel'); box(m, 101, 0, 68, 2, 10.6, 4, 'arenapanel');
+  box(m, 101, 0, 50, 2, 2, 32, 'arenapanel'); box(m, 101, 8, 50, 2, 2.6, 32, 'arenapanel');
+  box(m, 121, 10, 50, 42, 0.6, 42, 'arenapanel'); box(m, 141, 0, 50, 2, 10.6, 104, 'arenapanel');
+  box(m, 101, 2, 50, 0.3, 6, 32, 'glass', 0, { novis: true });
+  deco(m, 'glass', { x: 101, y0: 2, y1: 8, z0: 34, z1: 66 });
+  box(m, 101, 10.6, 50, 2, 26 - 10.6, 100, 'glass', 0, { novis: true });      // (the barrier above the building)
+  deco(m, 'field', { x0: 99.98, z0: 0, x1: 99.98, z1: 100, y0: 10.6, y1: 26 });
+  box(m, 99.95, 0, 15, 0.1, 0.9, 30, 'hazard', 0, { nocol: true }); box(m, 99.95, 0, 85, 0.1, 0.9, 30, 'hazard', 0, { nocol: true });
+  neon(m, [99.88, 10.45, 0], [99.88, 10.45, 100], NEON.cyan);
+  for (const z of [30, 70]) neon(m, [99.88, 0, z], [99.88, 10.45, z], NEON.cyan, 0.05);
+  neonRect(m, 99.86, 34, 99.86, 66, 2, NEON.pink, 0.07); neonRect(m, 99.86, 34, 99.86, 66, 8, NEON.pink, 0.07);
+  neon(m, [99.86, 2, 34], [99.86, 8, 34], NEON.pink, 0.07); neon(m, [99.86, 2, 66], [99.86, 8, 66], NEON.pink, 0.07);
+  deco(m, 'screen', { x: 99.85, y: 9.25, z: 50, w: 13, h: 1.5, ry: -Math.PI / 2, title: 'WAITING ROOM', small: true });
+  // the big screen on the roof (above the barrier's foot: out of reach)
+  box(m, 106, 10.6, 50, 1.2, 1.6, 24, 'steel'); box(m, 105, 12, 50, 0.8, 9.4, 33, 'arenapanel');
+  deco(m, 'screen', { x: 104.55, y: 16.7, z: 50, w: 32, h: 8.6, ry: -Math.PI / 2, title: 'LASER ARENA', sub: 'LAST DRONE FLYING WINS' });
+  neonRect(m, 104.5, 33.5, 104.5, 66.5, 12, NEON.orange, 0.08); neonRect(m, 104.5, 33.5, 104.5, 66.5, 21.4, NEON.orange, 0.08);
+  neon(m, [104.5, 12, 33.5], [104.5, 21.4, 33.5], NEON.orange, 0.08); neon(m, [104.5, 12, 66.5], [104.5, 21.4, 66.5], NEON.orange, 0.08);
+  for (const [x, z] of [[112, 6], [134, 6], [112, 94], [134, 94]]) { cap(m, [x, 10.6, z], [x, 17, z], 0.08, 'steel'); deco(m, 'beacon', { x, y: 17.2, z }); }
+  // ---- the waiting room: a carpet, lamps, pink neon, a screen, benches, a hologram ----
+  deco(m, 'carpet', { x0: 102, z0: 30, x1: 140, z1: 70 });
+  for (const [x, z] of [[110, 40], [110, 60], [128, 40], [128, 60], [119, 50]]) deco(m, 'clamp', { x, y: 9.98, z });
+  neon(m, [102, 9.85, 30.15], [140, 9.85, 30.15], NEON.pink); neon(m, [102, 9.85, 69.85], [140, 9.85, 69.85], NEON.pink); neon(m, [139.85, 9.85, 30], [139.85, 9.85, 70], NEON.pink);
+  neon(m, [102, 0.2, 30.15], [140, 0.2, 30.15], NEON.cyan, 0.04); neon(m, [102, 0.2, 69.85], [140, 0.2, 69.85], NEON.cyan, 0.04); neon(m, [139.85, 0.2, 30], [139.85, 0.2, 70], NEON.cyan, 0.04);
+  box(m, 139.6, 2.5, 50, 0.4, 5.6, 18, 'arenapanel');
+  deco(m, 'screen', { x: 139.35, y: 5.3, z: 50, w: 17, h: 5, ry: -Math.PI / 2, title: 'WAITING ROOM', sub: 'THE NEXT ROUND STARTS SOON' });
+  for (const z of [32.2, 67.8]) for (const x of [110, 124]) { box(m, x, 0, z, 8, 0.45, 1.3, 'steel'); box(m, x, 0.45, z, 8, 0.12, 1.4, 'seat'); }
+  box(m, 136, 0, 36, 4, 1.4, 5, 'wood'); box(m, 136.5, 1.4, 36, 2.6, 1.2, 3.6, 'wood'); box(m, 136, 0, 64, 5, 2.4, 2.5, 'cont2');
+  ring(m, 121, 4.6, 50, 1.8, NEON.cyan, { ax: 'x', spin: 0.7, r: 0.06 }); ring(m, 121, 4.6, 50, 1.2, NEON.pink, { ax: 'z', spin: -1.1, r: 0.05 });
+  cyl(m, 121, 0, 50, 0.9, 0.5, 'steel'); ring(m, 121, 0.52, 50, 0.8, NEON.cyan, { r: 0.04 });
+  // ---- the core: a tower with a wide top, glowing bands, and a ring above it to fly through ----
+  cyl(m, 50, -0.2, 50, 3.2, 14.2, 'arenapanel'); cyl(m, 50, 14, 50, 7, 0.7, 'steel');
+  for (const y of [3, 7, 11]) ring(m, 50, y, 50, 3.27, NEON.cyan, { r: 0.07 });
+  ring(m, 50, 14.35, 50, 7.03, NEON.orange, { r: 0.09 }); ring(m, 50, 13.96, 50, 5.6, NEON.pink, { r: 0.06 });
+  deco(m, 'glow', { x: 50, y: 13.6, z: 50, s: 14, c: NEON.pink });
+  { const R = 4.2, cy = 20.6, N = 24;
+    for (let k = 0; k < N; k++) {
+      const a0 = (k / N) * Math.PI * 2, a1 = ((k + 1) / N) * Math.PI * 2;
+      cap(m, [50, cy + Math.sin(a0) * R, 50 + Math.cos(a0) * R], [50, cy + Math.sin(a1) * R, 50 + Math.cos(a1) * R], 0.24, 'neonring', { novis: true });
+    }
+    ring(m, 50, cy, 50, R, NEON.pink, { ax: 'x', r: 0.22 }); ring(m, 50, cy, 50, R - 0.32, NEON.cyan, { ax: 'x', r: 0.05 });
+    cap(m, [50, 14.7, 50], [50, cy - R - 0.2, 50], 0.12, 'steel'); }
+  // ---- two bridges, glowing underneath ----
+  for (const z of [22, 78]) {
+    box(m, 50, 9, z, 64, 0.8, 4, 'steel'); box(m, 50, 9.8, z - 1.9, 64, 0.9, 0.2, 'steel'); box(m, 50, 9.8, z + 1.9, 64, 0.9, 0.2, 'steel');
+    for (const x of [26, 74]) { cyl(m, x, 0, z, 0.6, 9, 'arenapanel'); ring(m, x, 4.5, z, 0.64, NEON.orange, { r: 0.05 }); }
+    neon(m, [18, 8.96, z - 2], [82, 8.96, z - 2], NEON.cyan); neon(m, [18, 8.96, z + 2], [82, 8.96, z + 2], NEON.cyan);
+  }
+  // ---- container stacks (the top one turned a little) ----
+  const stack = (x, z, ry, a, b) => { box(m, x, 0, z, 12, 2.6, 2.45, a, ry); box(m, x, 2.6, z, 12, 2.6, 2.45, b, ry + 0.12); };
+  stack(28, 42, 0.5, 'cont1', 'cont3'); stack(72, 58, 0.5, 'cont2', 'cont4'); stack(32, 66, -0.9, 'cont4', 'cont1'); stack(68, 34, -0.9, 'cont3', 'cont2');
+  // ---- pylons near three corners ----
+  for (const [x, z] of [[15, 15], [15, 85], [85, 85]]) {
+    cyl(m, x, 0, z, 1.3, 18, 'arenapanel'); cone(m, x, 18, z, 1.4, 1.6, 'steel');
+    for (const y of [6, 12, 17.6]) ring(m, x, y, z, 1.34, NEON.orange, { r: 0.06 });
+    deco(m, 'beacon', { x, y: 19.8, z });
+  }
+  // ---- an open concrete frame in the south-east corner: 3 floors, holes in the slabs to fly up through ----
+  frame(m, 80, 5, 2, 2, 6, 3, 4, 'concrete', [[0, 0, 2], [1, 1, 1], [1, 0, 3]]);
+  for (const y of [4, 8, 12]) neonRect(m, 79.66, 4.66, 92.34, 17.34, y - 0.38, NEON.lime, 0.05);
+  box(m, 86, 0, 4.6, 12.6, 0.9, 0.1, 'hazard', 0, { nocol: true });
+  // ---- goal arches at each end ----
+  for (const z of [6, 94]) {
+    box(m, 44, 0, z, 1, 8, 1, 'steel'); box(m, 56, 0, z, 1, 8, 1, 'steel'); box(m, 50, 8, z, 13, 1, 1, 'steel');
+    neon(m, [44.55, 0.3, z], [44.55, 7.95, z], NEON.orange); neon(m, [55.45, 0.3, z], [55.45, 7.95, z], NEON.orange); neon(m, [44.55, 7.95, z], [55.45, 7.95, z], NEON.orange);
+  }
+  // ---- hovering platforms, glowing underneath ----
+  for (const [x, y, z] of [[24, 13, 54], [76, 13, 46], [50, 19, 30], [50, 19, 70]]) {
+    box(m, x, y, z, 6, 0.8, 6, 'arenapanel');
+    neonRect(m, x - 3, z - 3, x + 3, z + 3, y + 0.8, NEON.cyan, 0.05); neonRect(m, x - 2.2, z - 2.2, x + 2.2, z + 2.2, y - 0.03, NEON.cyan, 0.06);
+    deco(m, 'glow', { x, y: y - 0.6, z, s: 9, c: NEON.cyan });
+  }
+  // ---- low barriers to duck behind ----
+  for (const [x, z, ry] of [[40, 60, 0], [60, 40, 0], [12, 50, Math.PI / 2], [88, 50, Math.PI / 2]]) box(m, x, 0, z, 8, 3, 0.8, 'hazard', ry);
+  // ---- the pads: six round the arena facing the middle (one each at the start of a round), six in the waiting room ----
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2 + Math.PI / 6, x = 50 + Math.cos(a) * 36, z = 50 + Math.sin(a) * 36;
+    pad(m, x, z, yawTo(x, z, 50, 50)); deco(m, 'floorring', { x, z, r0: 1.45, r1: 1.62, c: NEON.cyan });
+  }
+  const n = m.spawns.length;
+  for (const z of [42, 58]) for (const x of [114, 121, 128]) { pad(m, x, z, yawTo(x, z, 100, z)); deco(m, 'floorring', { x, z, r0: 1.45, r1: 1.62, c: NEON.pink }); }
+  m.room = { x0: 102, x1: 140, z0: 30, z1: 70, spawns: m.spawns.splice(n) };
+
+  // ---- outside (drawn only, nothing collides): stands with a crowd, canopies, floodlight towers, a city skyline ----
+  const from = m.solids.length;
+  const stands = (along, a0, a1, out) => {
+    // along 'z' = stands west of the arena (rows going out to -x); 'x' = south (out = -1) or north (out = +1)
+    for (let i = 0; i < 8; i++) {
+      const d = 2 + (i + 0.5) * 2.6, top = W + 0.4 + i * 1.3, mid = (a0 + a1) / 2, len = a1 - a0;
+      if (along === 'z') box(m, -d, 0, mid, 2.6, top, len, 'crowd');
+      else box(m, mid, 0, out < 0 ? -d : 100 + d, len, top, 2.6, 'crowd');
+    }
+    const cd = 2 + 8 * 2.6 / 2 + 1.3, ch = W + 0.4 + 7 * 1.3 + 4;
+    if (along === 'z') { box(m, -cd, ch, (a0 + a1) / 2, 24, 0.5, a1 - a0, 'tin'); for (let z = a0 + 6; z < a1; z += 16) cap(m, [-22.5, 0, z], [-22.5, ch, z], 0.35, 'steel'); neon(m, [-cd + 12, ch, a0], [-cd + 12, ch, a1], NEON.cyan, 0.08); }
+    else {
+      const zc = out < 0 ? -cd : 100 + cd, zb = out < 0 ? -22.5 : 122.5, zf = out < 0 ? -cd + 12 : 100 + cd - 12;
+      box(m, (a0 + a1) / 2, ch, zc, a1 - a0, 0.5, 24, 'tin');
+      for (let x = a0 + 6; x < a1; x += 16) cap(m, [x, 0, zb], [x, ch, zb], 0.35, 'steel');
+      neon(m, [a0, ch, zf], [a1, ch, zf], NEON.cyan, 0.08);
+    }
+  };
+  stands('z', -2, 102); stands('x', -2, 142, -1); stands('x', -2, 142, 1);
+  for (const [x, z] of [[-16, -16], [-16, 116], [156, -16], [156, 116]]) {
+    lattice(m, x, z, 0, 36, 3.2, 1.3, 'steel', 0.16, 8);
+    box(m, x, 36, z, 6, 3, 1.2, 'steel', yawTo(x, z, 50, 50));
+    deco(m, 'flood', { x, y: 37.5, z, tx: 50, ty: 0, tz: 50 });
+  }
+  // the city round about, in the dusk haze
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2 + rnd() * 0.06, r = 210 + rnd() * 140, x = 70 + Math.cos(a) * r, z = 50 + Math.sin(a) * r;
+    const h = 22 + rnd() * rnd() * 110, sx = 14 + rnd() * 22, sz = 14 + rnd() * 22, mat = ['facade1', 'facade2', 'facade3', 'glass', 'facade2'][Math.floor(rnd() * 5)];
+    box(m, x, 0, z, sx, h, sz, mat, a);
+    if (h > 70 && rnd() < 0.7) { cap(m, [x, h, z], [x, h + 12, z], 0.3, 'steel'); deco(m, 'beacon', { x, y: h + 12.3, z }); }
+  }
+  deco(m, 'apron', {});
+  for (let i = from; i < m.solids.length; i++) m.solids[i].nocol = true;
+  return m;
+}
+
 // ---------- the list ----------
-const BUILD = { bando, skyline, valley, meadow, hangar, canyon };
+const BUILD = { bando, skyline, valley, meadow, hangar, canyon, laserarena };
 export const DRONE_MAPS = {
   bando: { name: 'Bando', kind: 'free', desc: 'An empty factory yard: a roofless hall, a concrete frame, a chimney and a water tower.' },
   skyline: { name: 'Skyline', kind: 'free', desc: 'City blocks: towers with a sky bridge, a crane, a car park and a railway on stilts.' },
@@ -606,7 +753,12 @@ export const DRONE_MAPS = {
   meadow: { name: 'Meadow Cup', kind: 'race', desc: 'Beginners\' circuit on a field: wide gates, a ring and a dive gate on a tower.' },
   hangar: { name: 'Hangar', kind: 'race', desc: 'Indoor circuit at night: under a wing, over a crane beam, through containers.' },
   canyon: { name: 'Canyon Run', kind: 'race', desc: 'A long, fast loop through a desert gorge: a rock arch, a tunnel, a trestle bridge.' },
+  // (Laser drones' own map: only that mode uses it, never offered for free flight or races)
+  laserarena: { name: 'Laser Arena', kind: 'laser', desc: 'A walled arena with cover to dodge round, and a waiting room behind glass.' },
 };
+export const LASER_MAP = 'laserarena';
+// is a point inside the waiting room (Laser Arena)?
+export function inRoom(md, x, z) { const r = md.map && md.map.room; return !!r && x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1; }
 // the game's other maps, for free flight
 const OTHER = { arena: 'The Pool Hall', pool: 'The Poolrooms', garage: 'The Garage' };
 export function existingMaps() {
@@ -633,7 +785,7 @@ export function loadDroneMap(id) {
     // (spawn pads sit on the sampled ground, not the exact sum)
     if (m.ground) for (const s of m.spawns) { const g = groundHeight(m.ground, s.x, s.z); s.y = g + 0.1 + DRONE.r + 0.02; }
     for (const d of m.deco) if (d.kind === 'pad' && m.ground) d.y = groundHeight(m.ground, d.x, d.z);
-    out = { id, name: m.name, kind: m.kind, map: m, col: new MapCollider(m), spawns: m.spawns, gates: m.gates, size: m.size };
+    out = { id, name: m.name, kind: m.kind, map: m, col: new MapCollider(m), spawns: m.spawns, gates: m.gates, size: m.size, room: m.room ? m.room.spawns : null };
   } else {
     // one of the game's other maps: the world.js grid, its spawn points lifted onto the floor
     const variant = isDmMap(id) ? 'large' : id === 'pool' || id === 'garage' ? 'normal' : undefined;

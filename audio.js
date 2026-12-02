@@ -982,6 +982,25 @@ const DRS = {
   lap: () => buf(0.8, (x, sr) => { partials(x, sr, 0, [[1047, 0.6, 0.18], [2093, 0.2, 0.1]], 1); partials(x, sr, 0.14, [[1568, 0.6, 0.3], [3136, 0.2, 0.12]], 1); normalize(x, 0.55); }),
   finish: () => buf(1.4, (x, sr) => { [1047, 1319, 1568, 2093].forEach((f, k) => partials(x, sr, k * 0.12, [[f, 0.55, 0.5], [f * 2, 0.15, 0.2]], 1)); normalize(x, 0.6); }),
   static: () => buf(0.6, (x, sr) => { for (let i = 0; i < x.length; i++) x[i] = rnd() * Math.min(1, (x.length - i) / (0.2 * sr)); biquad(x, 'highpass', 1200, 0.7, sr); normalize(x, 0.25); }),
+  // Laser drones: the shot (a bright chirp falling fast, a little zap of noise at the start) ...
+  laser: () => buf(0.5, (x, sr) => {
+    let ph = 0, ph2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      const t = i / sr, f = 2900 * Math.exp(-t * 11) + 420, e = Math.exp(-t * 6.5) * Math.min(1, t / 0.002);
+      ph += 2 * Math.PI * f / sr; ph2 += 2 * Math.PI * f * 1.503 / sr;
+      x[i] = (Math.sin(ph) * 0.7 + Math.sin(ph2) * 0.25 + Math.sign(Math.sin(ph * 0.5)) * 0.12) * e;
+    }
+    noiseHit(x, sr, 0, 'highpass', 3500, 0.7, 0.03, 0.4);
+    normalize(x, 0.55);
+  }),
+  // ... a drone blowing up (a deep boom, a crack, burning bits crackling) ...
+  boom: () => buf(1.8, (x, sr) => {
+    thump(x, sr, 0, 90, 32, 0.6, 1.4, 2.2); noiseHit(x, sr, 0, 'lowpass', 900, 0.6, 0.5, 1.1, 0.002); noiseHit(x, sr, 0, 'highpass', 2200, 0.7, 0.06, 0.7);
+    grains(x, sr, 0.05, 1.4, 70, 2800, 1.2, 0.35); for (let k = 0; k < 6; k++) click(x, sr, 0.08 + Math.random() * 0.6, 1800 + Math.random() * 2500, 3, 0.3);
+    normalize(x, 0.95);
+  }),
+  // ... and the shot being ready again (a soft rising blip)
+  ready: () => buf(0.16, (x, sr) => { partials(x, sr, 0, [[1320, 0.35, 0.06]], 1); partials(x, sr, 0.06, [[1980, 0.35, 0.08]], 1); normalize(x, 0.32); }),
 };
 // Green Hills' golf carts (ghcartview.js): a small petrol engine putt-putting, quicker with the speed and the pedal.
 // positional = someone else's cart (heard from where it is); false = the one I sit in
@@ -1030,7 +1049,7 @@ export function playDrone(kind, pos = null, gain = 1) {
   if (!ctx || !DRS[kind]) return;
   const key = `fpv:${kind}`;
   if (!cache.has(key)) cache.set(key, DRS[kind]());
-  play(cache.get(key), { pos, gain, ref: pos ? 3 : 1, roll: 1, air: 60, wet: pos ? 0.4 : 0.05, important: kind !== 'bump', rate: kind === 'crash' || kind === 'bump' ? 0.9 + Math.random() * 0.2 : 1 });
+  play(cache.get(key), { pos, gain, ref: pos ? 3 : 1, roll: 1, air: 60, wet: pos ? 0.4 : 0.05, important: kind !== 'bump', rate: kind === 'crash' || kind === 'bump' || kind === 'laser' || kind === 'boom' ? 0.92 + Math.random() * 0.16 : 1 });
 }
 
 // ---------- Deathrun ----------

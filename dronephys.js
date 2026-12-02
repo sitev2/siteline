@@ -41,9 +41,12 @@ export const FLIGHT = {
   easy: { level: true, tilt: 0.7, yaw: 2.2, yawLag: 0.12, snap: 7.5, climb: 6, speed: 20, side: 12, brake: 1.5 },     // (Casual: the beginners' mode, it holds its place)
   angle: { level: true, tilt: 0.95, yaw: 2.6, yawLag: 0.08, snap: 8 },
   acro: { level: false, rate: 600 * Math.PI / 180, yaw: 5, expo: 0.55 },     // (rate and expo: Settings → Drones can change them)
+  // Laser drones (laserhost.js / dronelaser.js, owner's request): Casual made easier and slower so you can aim — about
+  // 40 % of Casual's speed, gentler turning and tilting, and walls never break it (noCrash: it only bounces)
+  laser: { level: true, tilt: 0.45, yaw: 1.7, yawLag: 0.16, snap: 6, climb: 3.5, speed: 8, side: 6, brake: 2.2, noCrash: true },
 };
 // ('easy' is shown as "Casual", Bodycam's name for its self-levelling mode; the settings keep the key 'easy')
-export const FLIGHT_NAMES = { easy: 'Casual', angle: 'Angle', acro: 'Acro' };
+export const FLIGHT_NAMES = { easy: 'Casual', angle: 'Angle', acro: 'Acro', laser: 'Laser' };
 
 // ---------- quaternion helpers ([x, y, z, w]) ----------
 export function qmul(a, b) {
@@ -147,7 +150,7 @@ export function stepDrone(d, inp, dt, mode, col, t = 0) {
   // throttle → thrust
   let want = 0;
   if (!d.crashed && !inp.lock) {
-    if (mode === 'easy') {
+    if (F.climb) {      // (Casual and Laser: the throttle is a climb rate, the height holds itself)
       const thr = clamp(inp.thr || 0, -1, 1);
       if (thr > 0.08) d.air = true;
       if (d.air || !d.ground) {
@@ -202,7 +205,7 @@ export function stepDrone(d, inp, dt, mode, col, t = 0) {
       d.p[0] += c.n[0] * c.d; d.p[1] += c.n[1] * c.d; d.p[2] += c.n[2] * c.d;
       const vn = v[0] * c.n[0] + v[1] * c.n[1] + v[2] * c.n[2];
       if (vn < 0) {
-        if (-vn > D.crash && !d.crashed && !c.soft) { ev.crash = { speed: -vn, x: d.p[0], y: d.p[1], z: d.p[2] }; crash(d, -vn); }
+        if (-vn > D.crash && !d.crashed && !c.soft && !F.noCrash) { ev.crash = { speed: -vn, x: d.p[0], y: d.p[1], z: d.p[2] }; crash(d, -vn); }
         else if (-vn > 1.5) ev.bump = Math.max(ev.bump || 0, -vn);
         const e = d.crashed ? 0.35 : D.bounce;
         v[0] -= c.n[0] * vn * (1 + e); v[1] -= c.n[1] * vn * (1 + e); v[2] -= c.n[2] * vn * (1 + e);
@@ -230,6 +233,28 @@ function crash(d, speed) {
   d.air = false;
   const s = Math.min(14, 3 + speed * 0.8);
   d.w = [(Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s];
+}
+
+// How far a straight line from o along the unit direction d gets before it meets anything solid (walls, the ground,
+// glass, the map's edges), up to max metres. Laser drones' shots (dronelaser.js, laserhost.js). Steps of 0.2 m, then
+// narrowed down to ~1 cm.
+export function rayDist(col, o, d, max = 120, t = 0) {
+  const free = (k) => col.free(o[0] + d[0] * k, o[1] + d[1] * k, o[2] + d[2] * k, 0.02, t);
+  if (!free(0)) return 0;
+  const step = 0.2;
+  for (let k = step; k <= max + 1e-6; k += step) {
+    if (free(k)) continue;
+    let a = k - step, b = k;
+    for (let i = 0; i < 5; i++) { const m = (a + b) / 2; if (free(m)) a = m; else b = m; }
+    return a;
+  }
+  return max;
+}
+// the distance from point p to the ray o + d·s (s ≥ 0), and s itself
+export function rayPoint(o, d, p) {
+  const vx = p[0] - o[0], vy = p[1] - o[1], vz = p[2] - o[2];
+  const s = Math.max(0, vx * d[0] + vy * d[1] + vz * d[2]);
+  return { dist: Math.hypot(vx - d[0] * s, vy - d[1] * s, vz - d[2] * s), s };
 }
 
 // ---------- gates ----------

@@ -22,12 +22,12 @@
     // New .js files: add them to this list (libraries stay unversioned).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var files = ['accounts', 'admin', 'anim', 'audio', 'bots', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'dronehost', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'keys', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
+      var files = ['accounts', 'admin', 'anim', 'audio', 'bots', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'dronehost', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '6.0';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '6.1';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -139,6 +139,13 @@
         <button data-fpv="board" id="fpv-boardbtn" aria-label="Pilots"></button>
         <button data-fpv="chat" id="fpv-chat" aria-label="Chat"></button>
         <button data-fpv="menu" id="fpv-menu" aria-label="Menu"></button>
+      </div>
+      <!-- Laser drones (dronelaser.js): fire; while out of a round: the next pilot, the waiting room / back to watching -->
+      <button data-fpv="fire" id="fpv-fire" class="lz-btn" aria-label="Fire"></button>
+      <div class="lz-spec-btns">
+        <button data-fpv="next" id="fpv-next" class="lz-btn" aria-label="Next pilot"></button>
+        <button data-fpv="room" id="fpv-room" class="lz-btn" aria-label="Fly in the waiting room"></button>
+        <button data-fpv="room" id="fpv-watch" class="lz-btn" aria-label="Watch the round"></button>
       </div>
     </div>
   </div>
@@ -264,6 +271,7 @@
           <button class="mode-btn" data-mode="mg"><b>Minigames</b><small>2–6 players: party games with the floaties, no guns</small></button>
           <button class="mode-btn" data-mode="vb"><b>Volleyball</b><small>2–6 players in two teams, three maps</small></button>
           <button class="mode-btn hidden" data-mode="fpv"><b>FPV Drones</b><small>1–6 pilots: free flight or races through gates</small></button>
+          <button class="mode-btn hidden" data-mode="lz"><b>Laser Drones</b><small>2–6 pilots: shoot lasers, the last drone flying wins the round</small></button>
           <button class="mode-btn hidden" data-mode="dr"><b>Deathrun</b></button>
         </div>
         <div class="ffa-list team"><h3>Players <small>free-for-all</small></h3><ul id="list-ffa"></ul></div>
@@ -286,6 +294,7 @@
             <label class="field mg-opt mg-single"><span>Rounds</span><select id="lobby-mgrounds"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
             <label class="check mg-opt"><input type="checkbox" id="lobby-mgteams"> Dodgeball in two teams (with 4 or 6 players)</label>
             <label class="field fpv-opt"><span>Laps</span><select id="lobby-fpvlaps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="3">3 laps</option><option value="5">5 laps</option></select></label>
+            <label class="field lz-opt"><span>Rounds</span><select id="lobby-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
             <label class="field dr-opt"><span>Rounds</span><select id="lobby-drrounds"><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="15">15</option><option value="20">20</option></select></label>
             <label class="field vb-opt"><span>Match</span><select id="lobby-vbsets"><option value="1">One set</option><option value="3">Best of 3 sets</option><option value="5">Best of 5 sets</option></select></label>
             <button id="btn-shuffle" class="ghost host-only">Shuffle teams</button>
@@ -307,6 +316,7 @@
           <button class="pmode-btn mode-btn" data-pmode="mg"><b>Minigames</b><small>Party games with the floaties, against bots</small></button>
           <button class="pmode-btn mode-btn" data-pmode="vb"><b>Volleyball</b><small>Two teams, with bots</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="fpv"><b>FPV Drones</b><small>Free flight or a time trial</small></button>
+          <button class="pmode-btn mode-btn hidden" data-pmode="lz"><b>Laser Drones</b><small>Shoot it out with bot drones</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="dr"><b>Deathrun</b></button>
         </div>
         <label class="field p-map"><span>Map</span><select id="p-map"></select></label>
@@ -322,6 +332,9 @@
         <label class="field p-fpv"><span>Laps</span><select id="p-fpvlaps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="3">3 laps</option><option value="5">5 laps</option></select></label>
         <label class="field p-fpv"><span>Flight mode</span><select id="p-fpvfly"><option value="easy">Casual: levels itself, holds its height and stops when you let go</option><option value="angle">Angle: levels itself, you hold the throttle</option><option value="acro">Acro: full manual, like a real FPV drone</option></select></label>
         <p class="note p-fpv">Controls and the phone sticks: Settings → Drones. A game controller or an RC radio plugged in over USB works too. Friends can join from the pause menu.</p>
+        <p class="note p-lz">Laser drones on the Laser Arena: shoot the bot drones with your laser (once every 3 s). Blown up = out until the round ends; the last drone flying wins the round. Easier, slower flying, made for aiming. Friends can join from the pause menu (they take a bot's place).</p>
+        <label class="field p-lz"><span>Bot drones</span><select id="p-lzbots"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+        <label class="field p-lz"><span>Rounds</span><select id="p-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
         <p class="note p-dr p-drfull">Run the course to the finish line; the bot Killer fires the traps. Bot runners race you for the points. A new course every round. Friends can join from the pause menu (then you take turns as the Killer).</p>
         <p class="note p-dr p-drlearnonly">No Killer and no traps: just you, the course and a timer. Your best time is kept. R (or the restart button) starts again.</p>
         <label class="check p-dr"><input type="checkbox" id="p-drlearn"> Learn the course</label>
@@ -574,7 +587,7 @@
           <div><span class="eyebrow">Invite friends</span><b id="pause-code">-----</b></div>
           <button id="btn-pause-invite" class="secondary">Copy invite link</button>
         </div>
-        <div id="pause-fpv" class="hidden"><label class="field"><span>Flight mode</span><select id="pause-fly"><option value="easy">Casual: levels itself, holds its height and stops when you let go</option><option value="angle">Angle: levels itself, you hold the throttle</option><option value="acro">Acro: full manual, like a real FPV drone</option></select></label><label id="pause-fpvmap-row" class="field"><span>Map</span><select id="pause-fpvmap"></select></label></div>
+        <div id="pause-fpv" class="hidden"><label id="pause-fpvgame-row" class="field"><span>Game</span><select id="pause-fpvgame"><option value="lz">Laser drones (rounds, shoot each other)</option><option value="fpv">FPV drones (free flight and races)</option></select></label><label id="pause-fly-row" class="field"><span>Flight mode</span><select id="pause-fly"><option value="easy">Casual: levels itself, holds its height and stops when you let go</option><option value="angle">Angle: levels itself, you hold the throttle</option><option value="acro">Acro: full manual, like a real FPV drone</option></select></label><label id="pause-fpvmap-row" class="field"><span>Map</span><select id="pause-fpvmap"></select></label></div>
         <button id="btn-resume" class="primary">Resume</button>
         <button id="btn-fullscreen" class="secondary">Full screen</button>
         <button id="btn-pause-settings" class="ghost">Settings</button>
