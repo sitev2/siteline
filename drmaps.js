@@ -559,7 +559,6 @@ function factory() {
 }
 
 // The temple ("Sunken Temple"): sandstone halls and courtyards, spears, blades, fire, a boulder, a flood
-// (stage 3: registered in DR_MAPS next)
 function temple() {
   const b = new Builder('temple', 'Sunken Temple', 'temple');
   let x = 0;
@@ -621,9 +620,10 @@ function ice() {
 
 export const DR_MAPS = {
   factory: { name: 'Steelworks', desc: 'A steel works: presses, saws, lasers, conveyor belts and pistons.', build: factory },
+  temple: { name: 'Sunken Temple', desc: 'Sandstone halls: spears, pendulums, fire, a rolling boulder and a flood.', build: temple },
+  ice: { name: 'Frozen Peak', desc: 'A snowy mountain pass: launch pads, ice floes, a turntable, icicles and an avalanche.', build: ice },
 };
 export const DR_MAP_IDS = Object.keys(DR_MAPS);
-void temple; void ice;
 export const isDrMap = (id) => !!DR_MAPS[id];
 const cache = new Map();
 export function loadCourse(id) {
