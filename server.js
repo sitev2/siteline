@@ -20,6 +20,7 @@ import { BR_LEVELS, brLevel, brVariant, wallFace, brSection } from './brmap.js';
 import { cleanChat, CHAT_LIMIT } from './filter.js';
 import { DroneHost, FPV } from './dronehost.js';
 import { isDroneMapId } from './dronemaps.js';
+import { DeathrunHost, DR } from './drhost.js';
 
 const BR_LIVES = 3;            // Backrooms: lives each player has (a caught player comes back in the start room)
 import {
@@ -56,11 +57,13 @@ export class Server {
     this.ownerId = ownerId;
     this.localId = localId;
     this.players = new Map();
-    this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbSets: 3, fpvMap: 'meadow', fpvLaps: 3, fpvOk: false };   // fpv: FPV drones (dronehost.js): fpvMap, fpvLaps; fpvOk = the host's game says this host may play it (test account only for now)   // level: Backrooms difficulty   // mode: 'wingman' (2v2 bomb), 'dm' (deathmatch), 'br' (Backrooms) or 'mg' (Minigames: mgRun 'party' | 'single', mgGame, mgRounds 1–5, mgTeams: Dodgeball in two teams)
+    this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbSets: 3, fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, drRounds: 10, drOk: false };   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
+      // fpv: FPV drones (dronehost.js): fpvMap, fpvLaps; fpvOk = the host's game says this host may play it (test account only for now)   // level: Backrooms difficulty   // mode: 'wingman' (2v2 bomb), 'dm' (deathmatch), 'br' (Backrooms) or 'mg' (Minigames: mgRun 'party' | 'single', mgGame, mgRounds 1–5, mgTeams: Dodgeball in two teams)
     this.dm = false;               // true while a deathmatch is being played
     this.br = false;               // true while a Backrooms escape is being played
     this.mg = false;               // true while the Minigames are being played (mghost.js: this.mgHost)
     this.fpv = false;              // true while FPV drones are flying (dronehost.js: this.droneHost)
+    this.dr = false;               // true while Deathrun is being played (drhost.js: this.drHost)
     this.variant = null;           // deathmatch map size: 'small' or 'large'
     this.swapped = false;          // true after the halftime side swap
     this.squadScore = [0, 0];      // squad 0 starts as attackers, squad 1 as defenders
@@ -118,6 +121,7 @@ export class Server {
   // (HostNet and the home server turn the next one away)
   roomMax() {
     if (this.fpv || this.settings.mode === 'fpv') return RULES.fpv.maxPlayers;
+    if (this.dr || this.settings.mode === 'dr') return RULES.dr.maxPlayers;
     if (this.mg || this.settings.mode === 'mg' || this.settings.mode === 'vb') return RULES.mg.maxPlayers;
     if (this.br || this.settings.mode === 'br') return RULES.br.maxPlayers;
     if (this.dm || this.settings.mode === 'dm') return RULES.dm.maxPlayers;
@@ -146,14 +150,20 @@ export class Server {
     };
     p.spoon = hasSpoon(p.name);    // the secret spoon: only for the player with that name
     this.players.set(id, p);
-    const back = this.phase !== 'lobby' && this.phase !== 'over' && !this.fpv ? this.restoreLeaver(p) : false;
-    if (this.botCfg && this.phase !== 'lobby' && !this.br && !this.mg && !this.fpv) this.replaceBotWith(p);
+    const back = this.phase !== 'lobby' && this.phase !== 'over' && !this.fpv && !this.dr ? this.restoreLeaver(p) : false;
+    if (this.botCfg && this.phase !== 'lobby' && !this.br && !this.mg && !this.fpv && !this.dr) this.replaceBotWith(p);
     this.send(id, { t: 'welcome', id, settings: this.settings, phase: this.phase, roster: this.roster(), practice: this.practice });
     if (this.practice && this.phase === 'practice') {
       // practice range: start shooting straight away
       this.send(id, this.startMsg());
       this.send(id, this.dropsMsg());
       this.later(0.3, () => this.respawn(p));
+    } else if (this.dr && this.phase === 'dr') {
+      // Deathrun: a friend who joins watches until the next round (someone coming back gets their points back)
+      Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, money: 0, alive: false });
+      const again = this.drHost.join(p);
+      this.send(id, this.startMsg());
+      if (!this.drHost.learn) this.later(0.5, () => this.send(id, { t: 'toast', text: again ? 'Welcome back: your points are kept. You play from the next round' : 'A round is on: you play from the next one' }));
     } else if (this.fpv && this.phase === 'fpv') {
       // FPV drones: a friend who joins gets a pad and flies straight away (in a race already on: not in the standings)
       Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, money: 0, alive: true });
@@ -215,7 +225,7 @@ export class Server {
   // Someone who leaves a running match is remembered by name, so if they rejoin they get their
   // team, score and money back.
   rememberLeaver(p) {
-    if (p.bot || p.dummy || this.practice || this.br || this.mg || this.fpv || this.phase === 'lobby' || this.phase === 'over') return;
+    if (p.bot || p.dummy || this.practice || this.br || this.mg || this.fpv || this.dr || this.phase === 'lobby' || this.phase === 'over') return;
     if (!this.gone) this.gone = new Map();
     this.gone.set(p.name.toLowerCase(), {
       dm: this.dm, squad: p.squad, kills: p.kills, deaths: p.deaths, hs: p.hs, dmg: p.dmg, money: p.money, dmLoadout: p.dmLoadout,
@@ -246,7 +256,7 @@ export class Server {
     if (this.mg && this.mgHost) this.mgHost.leave(p);
     this.bots.delete(id);
     // a friend left a practice game: a bot takes their place again
-    if (this.botCfg && !this.fpv && !p.bot && id !== this.localId && this.phase !== 'lobby' && this.phase !== 'over') {
+    if (this.botCfg && !this.fpv && !this.dr && !p.bot && id !== this.localId && this.phase !== 'lobby' && this.phase !== 'over') {
       this.later(0.1, () => this.refillBot(p.team));
     }
     if (this.bomb.carrier === id && this.bomb.state === 'carried') this.dropBomb(p);
@@ -258,6 +268,7 @@ export class Server {
     }
     this.players.delete(id);
     if (this.fpv && this.droneHost) this.droneHost.leave(p);
+    if (this.dr && this.drHost && this.phase === 'dr') this.drHost.leave(p);
     if (id === this.ownerId) {
       const next = [...this.players.values()].find(q => !q.dummy && !q.bot);
       if (next) {
@@ -294,6 +305,11 @@ export class Server {
     if (this.mg && (msg.t === 'ring' || msg.t === 'throw')) { if (this.phase === 'mg' && this.mgHost) this.mgHost.msg(p, msg); return; }
     if (msg.t === 'mgReady') { if (this.mg && this.mgHost) this.mgHost.ready(p); return; }      // (their game has loaded: mghost.js)
     // FPV drones: where your drone is, gates, crashes go to dronehost.js; the room's leader can end free flight
+    // Deathrun: positions, trap buttons, deaths and the finish go to drhost.js
+    if (this.dr) {
+      if (msg.t === 'dst' || msg.t === 'drFire' || msg.t === 'drDie' || msg.t === 'drFin' || msg.t === 'drTele' || msg.t === 'drReady') { if (this.phase === 'dr' && this.drHost) this.drHost.msg(p, msg); return; }
+      if (['shot', 'melee', 'buy', 'refund', 'drop', 'pick', 'note', 'door', 'switch', 'boost', 'fell', 'slide', 'valve', 'drain', 'ring', 'throw', 'st', 'light'].includes(msg.t)) return;
+    }
     if (this.fpv) {
       if (msg.t === 'ds' || msg.t === 'gate' || msg.t === 'crash' || msg.t === 'reset' || msg.t === 'fpvReady') { if (this.phase === 'fpv' && this.droneHost) this.droneHost.msg(p, msg); return; }
       if (msg.t === 'fpvEnd') { if (id === this.ownerId && this.phase === 'fpv' && this.droneHost) this.droneHost.end(); return; }
@@ -367,7 +383,10 @@ export class Server {
         if (id !== this.ownerId || this.phase !== 'lobby') return;
         // FPV drones: only when the host's game says this host may play them (the test account, for now)
         if (typeof msg.fpvOk === 'boolean') { this.settings.fpvOk = msg.fpvOk; if (!msg.fpvOk && this.settings.mode === 'fpv') this.settings.mode = 'wingman'; }
-        if (msg.mode === 'wingman' || msg.mode === 'dm' || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || (msg.mode === 'fpv' && this.settings.fpvOk)) this.settings.mode = msg.mode;
+        // Deathrun: the same, while it is being tested (settings.drOk)
+        if (typeof msg.drOk === 'boolean') { this.settings.drOk = msg.drOk; if (!msg.drOk && this.settings.mode === 'dr') this.settings.mode = 'wingman'; }
+        if (msg.mode === 'wingman' || msg.mode === 'dm' || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || (msg.mode === 'fpv' && this.settings.fpvOk) || (msg.mode === 'dr' && this.settings.drOk)) this.settings.mode = msg.mode;
+        if (DR.rounds.includes(msg.drRounds)) this.settings.drRounds = msg.drRounds;
         if (isDroneMapId(msg.fpvMap)) this.settings.fpvMap = msg.fpvMap;
         if (FPV.laps.includes(msg.fpvLaps)) this.settings.fpvLaps = msg.fpvLaps;
         // the Volleyball mode: a match of 1 set, or the best of 3 or 5
@@ -922,8 +941,9 @@ export class Server {
   // ---------- match flow ----------
   startMsg() {
     return {
-      t: 'start', map: this.fpv ? this.fpvMap : this.settings.map, settings: this.settings, roster: this.roster(), practice: this.practice, phase: this.phase,
-      mode: this.fpv ? 'fpv' : this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', variant: this.variant,
+      t: 'start', map: this.fpv ? this.fpvMap : this.dr && this.drHost ? this.drHost.mapId : this.settings.map, settings: this.settings, roster: this.roster(), practice: this.practice, phase: this.phase,
+      mode: this.fpv ? 'fpv' : this.dr ? 'dr' : this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', variant: this.variant,
+      dr: this.dr && this.drHost ? this.drHost.state() : undefined,               // Deathrun: the round, who is the Killer, the traps
       fpv: this.fpv && this.droneHost ? this.droneHost.state() : undefined,       // FPV drones: the race so far, everyone's pad
       doors: (this.br || this.dm) && this.world && this.world.doors.length ? this.world.doors.map(d => (d.broken ? 2 : d.open ? 1 : 0)) : undefined,     // 2 = kicked in
       notes: this.br ? this.notes : undefined,
@@ -941,6 +961,7 @@ export class Server {
   // keep the chosen map valid for the mode and the number of players in the room
   fixMap() {
     if (this.settings.mode === 'fpv') return;          // (drones keep their own map choice: fpvMap)
+    if (this.settings.mode === 'dr') return;           // (Deathrun: a random course every round)
     if (this.settings.mode === 'br') { this.settings.map = 'backrooms'; return; }
     if (this.settings.mode === 'mg') { this.settings.map = 'arena'; return; }
     if (this.settings.mode === 'vb') { if (!isVbMap(this.settings.map)) this.settings.map = mapsFor('vb')[0]; return; }
@@ -1008,7 +1029,14 @@ export class Server {
     if (this.br) this.brEnd();
     if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
+    if (this.dr) this.drEnd();
     const humans = [...this.players.values()];
+    if (cfg.kind === 'dr') {
+      // Deathrun in Practice: you run against the bot Killer (and cfg.bots bot runners), or learn a course alone
+      this.settings.mode = 'dr';
+      this.startDeathrun(cfg);
+      return;
+    }
     if (cfg.kind === 'fpv') {
       // FPV drones in Practice: on your own (friends can join from the pause menu); a circuit is a time trial
       this.settings.mode = 'fpv';
@@ -1587,6 +1615,43 @@ export class Server {
   // ---------- the Minigames (mgmap.js: the arena; mghost.js: the rules, the floaties, the bots) ----------
   // A party run (5 rounds of random games) or one game for 1–5 rounds. Online 2–6 players; in Practice bots fill in.
   // vb: the Volleyball mode instead (one of its maps, a match of sets: the same engine, mghost.js, with only Volleyball)
+  // ---------- Deathrun (drhost.js) ----------
+  // cfg (Practice only): { level, bots, rounds, learn, map }. Online: 2–6 players, settings.drRounds rounds.
+  startDeathrun(cfg = null) {
+    const n = this.humans().length, D = RULES.dr;
+    if (!cfg && (n < D.minPlayers || n > D.maxPlayers || !this.settings.drOk)) {
+      this.send(this.ownerId, { t: 'toast', text: !this.settings.drOk ? 'Deathrun is still being tested.' : n < D.minPlayers ? 'Deathrun needs at least 2 players online. Alone, play it from Practice against the bot Killer.' : `Deathrun takes ${D.maxPlayers} players at most.` });
+      return;
+    }
+    if (this.br) this.brEnd();
+    if (this.mg) this.mgEnd();
+    if (this.fpv) this.fpvEnd();
+    for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
+    this.dm = false; this.dr = true;
+    this.world = null; this.variant = null;
+    this.bomb = this.freshBomb();
+    this.drops.clear();
+    for (const p of this.players.values()) {
+      if (p.dummy) continue;
+      if (this.phase === 'lobby') p.lobbyTeam = p.team;
+      Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, ammo: {}, armor: 0, helmet: false, kit: false, money: 0, alive: false, kills: 0, deaths: 0, hs: 0, dmg: 0, drReady: false });
+    }
+    this.drHost = new DeathrunHost(this, cfg ? { ...cfg, practice: true } : { rounds: this.settings.drRounds, practice: false });
+    this.phase = 'dr';
+    this.broadcast(this.startMsg());
+    this.broadcastRoster();
+  }
+  drEnd() {
+    for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
+    for (const p of this.humans()) { p.team = p.lobbyTeam === 'def' ? 'def' : 'atk'; p.w = STARTER_PISTOL[p.team]; p.inv = { primary: null, secondary: STARTER_PISTOL[p.team] }; p.alive = false; }
+    this.dr = false; this.drHost = null;
+  }
+  // the last round is over: everyone's points, best first (also those who left)
+  drOver(standings, rounds) {
+    this.phase = 'over';
+    this.broadcast({ t: 'over', mode: 'dr', standings, rounds });
+  }
+
   // ---------- FPV drones (dronehost.js) ----------
   startDrones() {
     const n = this.humans().length, F = RULES.fpv;
@@ -1596,6 +1661,7 @@ export class Server {
     }
     if (this.br) this.brEnd();
     if (this.mg) this.mgEnd();
+    if (this.dr) this.drEnd();
     for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
     if (!isDroneMapId(this.settings.fpvMap)) this.settings.fpvMap = 'meadow';
     this.dm = false; this.fpv = true; this.fpvMap = this.settings.fpvMap;
@@ -2272,6 +2338,7 @@ export class Server {
     }
     if (this.settings.mode === 'dm' && !this.practice) return this.startDeathmatch();
     if (this.settings.mode === 'fpv' && !this.practice) return this.startDrones();
+    if (this.settings.mode === 'dr' && !this.practice) return this.startDeathrun();
     if (this.settings.mode === 'mg' && !this.practice) return this.startMinigames();
     if (this.settings.mode === 'vb' && !this.practice) return this.startMinigames(true);
     this.dm = false;
@@ -2491,6 +2558,7 @@ export class Server {
   toLobby() {
     this.phase = 'lobby';
     if (this.fpv) this.fpvEnd();
+    if (this.dr) this.drEnd();
     if (this.br) this.brEnd();
     if (this.mg) this.mgEnd();
     if (this.dm) {
@@ -2523,6 +2591,8 @@ export class Server {
     }
     // FPV drones: the race and everyone's drones (dronehost.js); nothing else runs
     if (this.fpv) { if (this.phase === 'fpv' && this.droneHost) this.droneHost.tick(dt); return; }
+    // Deathrun: rounds, traps, the bots (drhost.js); nothing else runs
+    if (this.dr) { if (this.phase === 'dr' && this.drHost) this.drHost.tick(dt); return; }
     if (!this.world || this.phase === 'lobby') return;
     if (this.bots.size) for (const brain of this.bots.values()) brain.update(dt, now / 1000);
     if (this.phase !== 'over') this.autoPickup();

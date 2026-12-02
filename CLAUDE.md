@@ -54,6 +54,7 @@ The only folder is `server/` (the optional home game server).
 - `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
   `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`, `check_cy_run.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
+- `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (test account only; see **Deathrun** below; `check_deathrun.mjs`)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
@@ -1009,6 +1010,79 @@ The only folder is `server/` (the optional home game server).
     v4.7: the stick dead zone and curve, turning that eases in and stops when let go, the pilot's time passed on in `dsnap`); full races on the real host code with
     pretend pilots (countdown, out-of-order / far-away gates turned down, laps, places, the 45 s, late joiners, leaving, Play again, free
     flight online, fpvOk, the room size, ending free flight). Changes to `server.js`, `config.js` or the drone files need the home server updated.
+- **Deathrun** (owner's brief, Dec 2026; `settings.mode = 'dr'`, server phase `'dr'`, `this.dr`, `this.drHost`): **TEST ACCOUNT ONLY**:
+  `DEATHRUN_OPEN = false` / `DEATHRUN_TESTERS` (`test123`) / `deathrunAllowed()` in `main.js` hide the lobby + Practice buttons (named just
+  "Deathrun", no subtitle) for everyone else (re-checked on login/logout in `hideBackrooms()`); the host's game tells its room `{t:'settings', drOk}`
+  and `Server` only takes mode 'dr' with `settings.drOk` (Practice: always). Set `DEATHRUN_OPEN = true` to release it (the owner's stage 4).
+  Runners race a trap course; each round ONE player is the Killer, up on a walkway, firing the traps. Its own client like the drones: `main.js
+  startGame` makes a `DeathrunGame` (drgame.js, `drMode`) for `msg.mode === 'dr'`; it reuses `Input` (input.js) and the `#touch` root
+  (`body.dr-mode` shows only jump, `#btn-slide`, `#btn-trigger` (the Killer at a button), chat, scoreboard, menu, and in Learn mode
+  `#btn-reload` = start again), its own HUD `#drun` (`dr-*` ids: timer top middle, round, runners still running, the Killer's name with a
+  skull, big centre text, hint line, kill feed naming the trap, chat, scoreboard on Tab, white finish flash, `#dr-spec` prev/next bar), a small dot
+  crosshair, the chat box like the drones. Online 2–6 (`RULES.dr`, `roomMax()` 6); Practice alone. No account stats, no leaderboard.
+  - `drphys.js` (no three.js; host, screens, checks): the world is boxes (`Collider`, 4 m buckets; `m` = who it blocks: 1 runners, 2 the
+    Killer, 3 both; `lad` = ladder volume with `n` pointing away from its wall) plus the traps' moving boxes. `stepRunner(r, inp, dt, env)`
+    (fixed 1/120 s steps on screens): `RUN` speed 9 m/s always (no sprint), accel 80, jump 8.7 m/s (≈ 1.9 m), gravity 20, a little air control
+    (turns you, never adds speed), bunny hopping (a FRESH jump press within `hopWin` 0.14 s of landing (or up to 0.12 s before) keeps your
+    speed + `hopGain` 0.6 up to `hopMax` 12.6; holding jump hops again without the gain; extra speed bleeds 10 m/s² after 0.12 s on the ground),
+    the slide (C, `slide` key in keys.js; 0.8 s, height 0.95, +2.4 m/s, stays down under something low), ledge climbing (in the air, pushing
+    forward into a top 0.4–1.5 m above your feet, and only while not falling fast: `v[1] > -4`, or falling into a trap pit would climb out),
+    ladders, steps ≤ 0.5 m, no fall damage. Other runners are solid but you can only block YOURSELF (`bump`: walking into someone stops you;
+    someone walking into you moves you aside at 1.2 m/s only where there is floor), so nobody can shove anyone into a trap; the Killer is not
+    solid to runners. `KILLER`: 11.5 m/s, lower jump, no slide/climb. `Pilot` = the autopilot (bot runners, the checks) along `course.route`
+    (nodes with `a: 'jump' | 'slide' | 'ladder'`, `safe: trapIndex` = a spot to wait while that trap goes off).
+  - `drtraps.js`: every trap is a function of its own clock t (0 = it goes off, `WARN` 0.3 s of clicking after the button; idle t < 0 or ≥ its
+    `dur`; `COOLDOWN` 6.5 s from a press until that button works again, every `dur` < 6.5): `solids` (moving boxes), `kill(tr, t, runner)`,
+    `zone` (carried: belts, fans, the turntable; thrown: launch pads, pistons; `tele`: the Return Gate). Pits under traps are `course.hazards`
+    (deadly, credited to their trap: the Killer's point if it went off in the last `CREDIT` 5 s). Types: pit (trapdoor), spikes, wallspikes, press,
+    walls (closing), blade (pendulums), spinbar, boulder (alcoves to hide in), fire, lasers (low beams to jump, high PAIRS 1.25 + 2.05 m to slide
+    under, 9 m apart), conveyor, fans, flippers, bridge, crates (style crate / rock / icicle), pad (launch), doors (slammers), saws, electric
+    (chequer), tele (sends you back to the start, not a kill: owner's clash resolved that way), flood (kills on contact, stepping stones
+    above it: the clash resolved that way), and our own pistons, darts, turntable. `name` / `verb` for the feed ("Mara was crushed by the
+    Press"), `react` (what a bot runner does on the click), `lead` (the bot Killer's timing). Maps rename them (`tr.name`, `tr.verb`).
+  - `drmaps.js`: the courses run along +x (corridor z −4…4) from a start room (gate at x 0, `course.gate`, shut until GO) to `course.finish`;
+    the Killer's walkway is z −8.6…−5.6 at `WY` 8 (killer-only boxes), each trap's button on its railing (`tr.btn`, `BTN_REACH` 2.2 m);
+    invisible walls (no material, `null`) up to y 80 between course and walkway, round the course and ABOVE EVERY SIDE WALL (`sides()`:
+    nobody climbs or is thrown on to a wall to skip a trap). Built from pieces: `P.start / run (hurdle, bar to slide under, wall to climb) /
+    climb (ladder) / drop / finish` and one `T.<trap>` per trap type (floor, walls, the trap, its pit, stripes, route nodes, a section).
+    Indoor sections get a roof at y 12 (`roof()`, tall far wall). `DR_MAPS`: **Steelworks** (factory: 13 traps, rest spots between, ~445 m,
+    a clean autopilot run ~56 s). Stage 3 (next): Sunken Temple and Frozen Peak (built in `temple()` / `ice()`, not listed yet). Courses are
+    cached (`loadCourse`).
+  - `drhost.js` `DeathrunHost` (made in `Server.startDeathrun(cfg)`; host's browser and home server; `Server.tick` hands it everything in
+    phase 'dr'): phases wait (first round: everyone's `drReady`, ≤ 12 s) → count (`DR.count` 5 s, runners locked behind the gate) → run
+    (`DR.roundTime` 150 s) → end (5 s) → the next round (a RANDOM course each round, not the same twice running) … → `Server.drOver` → `over`
+    `{ mode: 'dr', standings }` (`showDrOver`; a tie at the top is a shared win; Practice: "Play again"). Its clock follows real time
+    (`performance.now`), not the server's capped dt (the traps' timing on every screen depends on it). The Killer: everyone in a shuffled queue,
+    so all take turns about equally, never twice in a row (`nextKiller`); Practice alone = the bot Killer "BOT Reaper"; a friend joining
+    Practice makes humans take turns. The runners win the round when the first one crosses the finish (the others get `DR.tail` 30 s more);
+    the Killer wins when every runner is dead or time runs out with nobody through. Points: finish 1st/2nd/3rd = 3/2/1, the Killer 1 a kill.
+    The Killer leaving → the runners get the round; every runner leaving → the Killer gets it; a Killer who doesn't move for `DR.afk` 30 s → the
+    runners get it (owner's clash resolved that way); online with fewer than 2 people → the results. Joining mid-round = watching until the next
+    round (role 'w'); leaving and coming back by the same name keeps your points (`gone`). Messages: client → `dst` (25/s: x y z yaw pitch
+    vx vy vz flags ms), `drFire {i}` (host checks Killer, reach, cooldown, phase), `drDie {i, pit, v}` (the runner's own screen decides its
+    death; the host checks the trap really went off then; pits always believed), `drFin` (host checks you are at the line), `drTele`,
+    `drReady`; host → `dr {s, fresh}` (state: roles, spots, alive, dead, fin, score, times, press…), `drs` (snapshots 20/s with the host clock
+    `hc`), `drTrap {i, at, hc}` (go-off time on the host clock; screens map it with the shortest-trip offset `hoff`), `drKill`, `drFin`,
+    `drFx` (tele), `drSec` (to the Killer: runners reached a new section → a ping). Bots (Practice): the bot Killer walks the walkway to
+    the next ready trap ahead of the leading runner and fires when a runner will be in it (`BOT_LEVEL` easy / normal / hard = how often it
+    tries and how good its timing is); bot runners (0–4, Practice option) run the route with the real physics on the host, wait out traps at
+    their safe spots, react to the click (jump / slide / back off / alcove).
+  - `drview.js` (scene: one merged mesh per material, textures in metres, themes factory / temple / ice, faint warning stripes, buttons with
+    the trap's name, the gate, snow on the ice course, each trap's moving parts from the same numbers as drtraps.js), `drmodel.js` (our own
+    people: runners in running kit in shades of blue, the Killer a hooded figure in a dark red robe with two dim eyes; the same segment names as
+    models.js so ragdoll.js works; `animateDr` run / air / slide / ladder / climb), audio.js `playRun` (every trap's sound, the click, death,
+    finish, ping, slide) + `startRunMusic` / `stopRunMusic` (a quiet tense 16 s loop through the ambience volume), `ROOMS` / `AMB` `temple`.
+  - Practice (`#p-dr*`): "Learn the course" (no Killer, no traps, a timer from the gate, best time per course in localStorage
+    `siteline-dr-best-<map>`, R / restart button starts again; a course choice) or a match against the bot Killer (bot runners, rounds,
+    difficulty). Lobby: `#lobby-drrounds` (`settings.drRounds`, `DR.rounds` 4…20, default 10).
+  - `node check_deathrun.mjs` (~4 s): per course: every trap has a button, a safe spot, is over before its button recharges, no trap twice,
+    rest spots, nobody gets up on the walls or out (jumping/climbing at the walls from every route node, and thrown), the autopilot finishes
+    (about a minute), waiting out every trap at its safe spot is safe, the jump / slide traps can be beaten by jumping / sliding, every killing
+    trap kills a runner who runs straight in at the wrong moment, the Return Gate sends you back; then the real host code with pretend players:
+    the mode lock and room sizes, the Killer's turns (5 players × 20 rounds: 4 each, never twice running), points (3/2/1 + 1 a kill, far-away
+    finishes and traps that didn't go off rejected, button reach and cooldown), time up, the AFK Killer, the Killer leaving, every runner
+    leaving, late joiners watching, rejoining keeping points, a whole Practice match with bots, Learn mode. Changes to these files or
+    `server.js` / `config.js` need the home server updated.
 - `check_map.mjs` — `node check_map.mjs outpost` / `node check_map.mjs quarry large` checks every area and spawn is reachable
 - `check_br.mjs` — `node check_br.mjs 300` (or `node check_br.mjs 300 0 hard` for one level; `node check_br.mjs 1 <seed>` prints a map) checks
   Level 0 layouts on the real floor: start, key, levers and exit reachable with every ordinary door shut; every room reachable; each gate the
@@ -1056,7 +1130,8 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 `tailscale/tailscale` container (userspace, Funnel via TS_SERVE_CONFIG → http://game:8787). The same server can run on Render (build `cd server && npm install`, start `node server/server.mjs`; free plan sleeps,
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
-`brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`, …).
+`brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

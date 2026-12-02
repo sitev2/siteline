@@ -3,7 +3,7 @@
 
 export const ACTIONS = [
   ['moveF', 'Move forward'], ['moveB', 'Move back'], ['moveL', 'Move left'], ['moveR', 'Move right'],
-  ['jump', 'Jump'], ['walk', 'Walk quietly (sprint in the Backrooms)'],
+  ['jump', 'Jump'], ['walk', 'Walk quietly (sprint in the Backrooms)'], ['slide', 'Slide (Deathrun)'],
   ['reload', 'Reload'], ['alt', 'Scope / burst mode'], ['use', 'Plant / defuse / pick up'],
   ['buy', 'Buy menu'], ['inspect', 'Inspect weapon (flashlight in the Backrooms)'], ['flashlight', 'Flashlight'], ['drop', 'Drop weapon'],
   ['chatAll', 'All chat'], ['chatTeam', 'Team chat'], ['note', 'Leave a note (Backrooms)'], ['map', 'Your map (Backrooms)'],
@@ -15,7 +15,7 @@ export const ACTIONS = [
 
 export const DEFAULT_KEYS = {
   moveF: 'KeyW', moveB: 'KeyS', moveL: 'KeyA', moveR: 'KeyD',
-  jump: 'Space', walk: 'ShiftLeft',
+  jump: 'Space', walk: 'ShiftLeft', slide: 'KeyC',
   reload: 'KeyR', alt: 'KeyQ', use: 'KeyE',
   buy: 'KeyB', inspect: 'KeyF', flashlight: 'KeyL', drop: 'KeyG',
   chatAll: 'KeyY', chatTeam: 'KeyU', note: 'KeyN', map: 'KeyM',

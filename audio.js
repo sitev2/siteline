@@ -65,6 +65,7 @@ const ROOMS = {
   garage: { decay: 2.6, wet: 0.36, damp: 4600 },     // Backrooms Level 1: bare concrete decks, everything echoes
   courtyard: { decay: 2.1, wet: 0.3, damp: 3600 },   // the Courtyard: a tall roofed yard between stone walls, a long soft echo
   greenhills: { decay: 0.5, wet: 0.08, damp: 3400 },  // Green Hills: open land, nothing to throw a sound back
+  temple: { decay: 1.8, wet: 0.28, damp: 3000 },     // Deathrun's temple: old stone halls
 };
 let room = ROOMS.desert;
 export function setRoom(theme) {
@@ -989,6 +990,111 @@ export function playDrone(kind, pos = null, gain = 1) {
   play(cache.get(key), { pos, gain, ref: pos ? 3 : 1, roll: 1, air: 60, wet: pos ? 0.4 : 0.05, important: kind !== 'bump', rate: kind === 'crash' || kind === 'bump' ? 0.9 + Math.random() * 0.2 : 1 });
 }
 
+// ---------- Deathrun ----------
+// every trap's sound, made here like the rest. A trap's sound plays where the trap is (you hear the ones near you).
+const loud = (x, sr, at, dur, f, q, gain, fade = 0.2) => {      // a held noise band (motors, wind, water)
+  const n0 = Math.floor(at * sr), n = Math.floor(dur * sr), tmp = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const t = i / sr; tmp[i] = rnd() * Math.min(1, t / 0.05) * Math.min(1, (dur - t) / fade); }
+  biquad(tmp, 'bandpass', f, q, sr);
+  for (let i = 0; i < n && n0 + i < x.length; i++) x[n0 + i] += tmp[i] * gain;
+};
+const hum = (x, sr, at, dur, f, gain, wob = 0, harm = 6) => {      // a held buzzing tone (saws, motors, lasers)
+  const n0 = Math.floor(at * sr), n = Math.floor(dur * sr);
+  let ph = 0;
+  for (let i = 0; i < n && n0 + i < x.length; i++) {
+    const t = i / sr, e = Math.min(1, t / 0.06) * Math.min(1, (dur - t) / 0.15);
+    ph += 2 * Math.PI * f * (1 + wob * Math.sin(t * 23)) / sr;
+    let v = 0; for (let h = 1; h <= harm; h++) v += Math.sin(ph * h) / h;
+    x[n0 + i] += v * e * gain;
+  }
+};
+const RUNS = {
+  // the warning: three quick relay clicks in 0.3 s
+  click: () => buf(0.36, (x, sr) => { for (let k = 0; k < 3; k++) { click(x, sr, k * 0.1, 3200, 4, 0.7); click(x, sr, k * 0.1 + 0.004, 1400, 3, 0.4); } normalize(x, 0.6); }),
+  button: () => buf(0.3, (x, sr) => { thump(x, sr, 0, 240, 120, 0.05, 0.8); click(x, sr, 0, 2400, 3, 0.6); click(x, sr, 0.09, 1800, 3, 0.3); normalize(x, 0.6); }),
+  gate: () => buf(1.4, (x, sr) => { sweepNoise(x, sr, 0, 1.1, 300, 700, 2, 0.8, 0.6); hum(x, sr, 0, 1.0, 55, 0.2, 0.02); thump(x, sr, 1.05, 120, 60, 0.12, 0.9); click(x, sr, 1.05, 1500, 3, 0.4); normalize(x, 0.7); }),
+  // the trapdoor: a latch, two hinged panels swinging down, a clang
+  clank: () => buf(1.2, (x, sr) => { click(x, sr, 0, 2200, 3, 0.9); thump(x, sr, 0.02, 160, 70, 0.15, 0.9); partials(x, sr, 0.18, [[310, 0.4, 0.4], [780, 0.25, 0.25], [1530, 0.12, 0.15]], 1); noiseHit(x, sr, 0.18, 'lowpass', 900, 0.7, 0.05, 0.5); normalize(x, 0.8); }),
+  spikes: () => buf(0.7, (x, sr) => { sweepNoise(x, sr, 0, 0.18, 1500, 5200, 1.5, 1, 0.12); for (let k = 0; k < 6; k++) click(x, sr, 0.02 + k * 0.012, 3800 + k * 200, 6, 0.5); partials(x, sr, 0.05, [[2100, 0.2, 0.25], [3300, 0.12, 0.18]], 1); normalize(x, 0.75); }),
+  // the press: a hydraulic hiss, then a huge slam
+  press: () => buf(2.0, (x, sr) => { noiseHit(x, sr, 0, 'highpass', 2600, 0.7, 0.2, 0.5, 0.05); thump(x, sr, 0.48, 70, 32, 0.4, 1.4, 2.5); noiseHit(x, sr, 0.48, 'lowpass', 600, 0.7, 0.12, 1); partials(x, sr, 0.48, [[140, 0.4, 0.6], [397, 0.2, 0.4]], 1); sweepNoise(x, sr, 1.5, 0.45, 2000, 900, 1, 0.25, 0.3); normalize(x, 0.95); }),
+  // closing walls / stone doors: a heavy grind
+  grind: () => buf(2.6, (x, sr) => { loud(x, sr, 0, 2.5, 180, 0.9, 1.2, 0.5); grains(x, sr, 0, 2.4, 260, 900, 0.8, 0.6); hum(x, sr, 0, 2.5, 48, 0.25, 0.05); thump(x, sr, 0.8, 90, 45, 0.25, 0.7); normalize(x, 0.8); }),
+  whoosh: () => buf(0.7, (x, sr) => { sweepNoise(x, sr, 0, 0.6, 250, 900, 1.1, 1, 0.35); normalize(x, 0.6); }),
+  spin: () => buf(4.8, (x, sr) => { hum(x, sr, 0, 4.7, 90, 0.4, 0.01, 8); loud(x, sr, 0, 4.7, 700, 1.2, 0.35); normalize(x, 0.5); }),
+  roll: () => buf(3.2, (x, sr) => { thump(x, sr, 0, 90, 40, 0.3, 1.2, 2); loud(x, sr, 0.3, 2.8, 120, 0.8, 1.4, 0.6); grains(x, sr, 0.3, 2.8, 300, 600, 0.7, 0.5); normalize(x, 0.9); }),
+  fire: () => buf(1.3, (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 1200, 0.6, 0.05, 1, 0.01); loud(x, sr, 0, 1.2, 500, 0.5, 1.2, 0.2); grains(x, sr, 0, 1.1, 120, 2600, 1, 0.5); normalize(x, 0.85); }),
+  laser: () => buf(3.5, (x, sr) => { click(x, sr, 0, 3000, 2, 0.6); hum(x, sr, 0, 3.4, 120, 0.25, 0.004, 10); loud(x, sr, 0, 3.4, 5200, 2, 0.12); normalize(x, 0.45); }),
+  belt: () => buf(4.0, (x, sr) => { hum(x, sr, 0, 3.9, 60, 0.3, 0.02); for (let t = 0.05; t < 3.8; t += 0.09) click(x, sr, t, 900 + Math.random() * 300, 3, 0.25); normalize(x, 0.6); }),
+  fans: () => buf(3.2, (x, sr) => { loud(x, sr, 0, 3.1, 260, 0.6, 1.4, 0.4); hum(x, sr, 0, 3.1, 38, 0.3, 0.03); normalize(x, 0.8); }),
+  flip: () => buf(0.8, (x, sr) => { click(x, sr, 0, 1600, 3, 0.8); thump(x, sr, 0, 180, 90, 0.08, 0.8); partials(x, sr, 0.22, [[260, 0.4, 0.3], [640, 0.2, 0.2]], 1); noiseHit(x, sr, 0.22, 'lowpass', 1000, 0.7, 0.04, 0.5); normalize(x, 0.75); }),
+  crack: () => buf(1.4, (x, sr) => { for (let k = 0; k < 10; k++) { const t = k * 0.05 + Math.random() * 0.03; click(x, sr, t, 900 + Math.random() * 1600, 1.5, 0.9 * Math.exp(-k * 0.12)); noiseHit(x, sr, t, 'bandpass', 1200, 0.8, 0.03, 0.4); } thump(x, sr, 0.5, 120, 60, 0.2, 0.5); normalize(x, 0.85); }),
+  crash: () => buf(1.0, (x, sr) => { thump(x, sr, 0, 120, 55, 0.18, 1.2, 2); noiseHit(x, sr, 0, 'lowpass', 1400, 0.7, 0.06, 0.9); for (let k = 0; k < 6; k++) click(x, sr, 0.02 + k * 0.04, 700 + Math.random() * 900, 2, 0.4); normalize(x, 0.9); }),
+  shatter: () => buf(1.0, (x, sr) => { noiseHit(x, sr, 0, 'highpass', 3000, 0.7, 0.08, 1); for (let k = 0; k < 14; k++) partials(x, sr, Math.random() * 0.35, [[2500 + Math.random() * 4000, 0.15, 0.08]], 1); thump(x, sr, 0, 140, 80, 0.06, 0.5); normalize(x, 0.75); }),
+  boing: () => buf(0.9, (x, sr) => { for (let i = 0; i < 0.8 * sr; i++) { const t = i / sr; x[i] += Math.sin(2 * Math.PI * (180 + 260 * Math.exp(-t * 5) * Math.sin(t * 40)) * t) * Math.exp(-t * 4) * 0.6; } thump(x, sr, 0, 220, 90, 0.06, 0.6); normalize(x, 0.7); }),
+  slam: () => buf(1.0, (x, sr) => { thump(x, sr, 0, 110, 45, 0.25, 1.4, 2.5); noiseHit(x, sr, 0, 'lowpass', 800, 0.7, 0.06, 0.9); partials(x, sr, 0, [[180, 0.3, 0.3], [520, 0.15, 0.2]], 1); normalize(x, 0.95); }),
+  saw: () => buf(5.0, (x, sr) => { hum(x, sr, 0, 4.9, 190, 0.35, 0.01, 12); loud(x, sr, 0, 4.9, 3400, 3, 0.25); normalize(x, 0.6); }),
+  zap: () => buf(2.4, (x, sr) => { for (let t = 0; t < 2.3; t += 0.02 + Math.random() * 0.05) noiseHit(x, sr, t, 'highpass', 2500, 0.7, 0.006, 0.4 + Math.random() * 0.6); hum(x, sr, 0, 2.35, 50, 0.3, 0, 14); normalize(x, 0.7); }),
+  warp: () => buf(2.5, (x, sr) => { for (let i = 0; i < 2.4 * sr; i++) { const t = i / sr; x[i] += Math.sin(2 * Math.PI * (220 + 90 * Math.sin(t * 7)) * t) * 0.25 * Math.min(1, t / 0.2) * Math.min(1, (2.4 - t) / 0.3); } sweepNoise(x, sr, 0, 0.7, 400, 3000, 2, 0.5, 0.4); normalize(x, 0.55); }),
+  flood: () => buf(3.0, (x, sr) => { loud(x, sr, 0, 2.9, 420, 0.5, 1.3, 0.8); bubbles(x, sr, 0, 2.8, 160, 0.5); thump(x, sr, 0, 80, 45, 0.3, 0.7); normalize(x, 0.85); }),
+  piston: () => buf(0.6, (x, sr) => { noiseHit(x, sr, 0, 'highpass', 2000, 0.7, 0.04, 0.6); thump(x, sr, 0, 160, 70, 0.08, 1.1, 2); click(x, sr, 0, 1800, 3, 0.6); normalize(x, 0.8); }),
+  dart: () => buf(0.5, (x, sr) => { for (let k = 0; k < 5; k++) { click(x, sr, k * 0.03, 2600, 2, 0.4); sweepNoise(x, sr, k * 0.03, 0.15, 3500, 1500, 3, 0.4, 0.1); } normalize(x, 0.6); }),
+  turn: () => buf(3.5, (x, sr) => { for (let i = 0; i < 3.4 * sr; i++) { const t = i / sr; x[i] += Math.sin(2 * Math.PI * (70 + 60 * Math.min(1, t / 0.4)) * t) * 0.3 * Math.min(1, (3.4 - t) / 0.3); } loud(x, sr, 0, 3.4, 300, 0.8, 0.4); normalize(x, 0.6); }),
+  // a runner caught (no gore): a dull hit and a low falling note
+  death: () => buf(0.9, (x, sr) => { thump(x, sr, 0, 140, 50, 0.2, 1.1, 2); for (let i = 0; i < 0.7 * sr; i++) { const t = i / sr; x[i] += Math.sin(2 * Math.PI * (330 - 160 * t) * t) * Math.exp(-t * 3) * 0.25; } normalize(x, 0.75); }),
+  finish: () => buf(1.6, (x, sr) => { [784, 988, 1175, 1568].forEach((f, k) => partials(x, sr, k * 0.11, [[f, 0.5, 0.55], [f * 2, 0.12, 0.25]], 1)); normalize(x, 0.6); }),
+  ping: () => buf(1.2, (x, sr) => { partials(x, sr, 0, [[1320, 0.5, 0.5], [2640, 0.1, 0.2]], 1); partials(x, sr, 0.16, [[990, 0.35, 0.6]], 1); normalize(x, 0.4); }),
+  slide: () => buf(0.8, (x, sr) => { sweepNoise(x, sr, 0, 0.75, 1800, 700, 0.8, 1, 0.5); grains(x, sr, 0, 0.7, 60, 2200, 1, 0.4); normalize(x, 0.45); }),
+};
+export function playRun(kind, pos = null, gain = 1) {
+  if (!ctx || !RUNS[kind]) return;
+  const key = `dr:${kind}`;
+  if (!cache.has(key)) cache.set(key, RUNS[kind]());
+  play(cache.get(key), { pos, gain, ref: pos ? 4 : 1, roll: 1, air: 70, wet: pos ? 0.4 : 0.1, important: kind !== 'slide' && kind !== 'whoosh', rate: kind === 'crash' || kind === 'slam' ? 0.92 + Math.random() * 0.16 : 1 });
+}
+// quiet, tense music: a low pulse, a slow two-note bass, a cold pad and the odd tick, made once per course (16 s loop)
+let music = null;
+export function startRunMusic(theme = 'factory') {
+  if (!ctx) return;
+  stopRunMusic();
+  const root = { factory: 55, temple: 49, ice: 58.27 }[theme] || 55;
+  const b = buf(16, (x, sr, ch) => {
+    const n = x.length;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, bar = Math.floor(t / 4), f = root * (bar % 4 === 3 ? 1.0595 : 1);
+      const pulse = Math.exp(-((t % 0.857) / 0.09));      // 70 a minute
+      x[i] = Math.sin(2 * Math.PI * f * t) * (0.25 + 0.35 * pulse) * 0.6
+        + Math.sin(2 * Math.PI * f * 1.5 * t + ch) * 0.06
+        + Math.sin(2 * Math.PI * root * 4 * (1 + 0.003 * Math.sin(t * 0.7 + ch)) * t) * 0.03 * (0.5 + 0.5 * Math.sin(t * Math.PI / 8));
+    }
+    for (let k = 0; k < 18; k++) click(x, sr, 0.43 + k * 0.857, 5200, 6, 0.05);
+    const pad = new Float32Array(n);
+    for (let i = 0; i < n; i++) pad[i] = rnd();
+    biquad(pad, 'bandpass', root * 8, 6, sr);
+    for (let i = 0; i < n; i++) x[i] += pad[i] * 0.05 * (0.6 + 0.4 * Math.sin(i / sr * 0.4 + ch));
+    const f = Math.floor(0.5 * sr);
+    for (let i = 0; i < f; i++) { const k = i / f; x[i] = x[i] * k + x[n - f + i] * (1 - k); }
+    normalize(x, 0.5);
+  }, 2);
+  const src = ctx.createBufferSource();
+  src.buffer = b; src.loop = true; src.loopStart = 0.5; src.loopEnd = 16;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, ctx.currentTime);
+  g.gain.linearRampToValueAtTime(0.32, ctx.currentTime + 3);
+  src.connect(g); g.connect(ambBus);
+  src.start();
+  music = { src, g };
+}
+export function stopRunMusic() {
+  if (!music || !ctx) return;
+  const { src, g } = music;
+  g.gain.cancelScheduledValues(ctx.currentTime);
+  g.gain.setValueAtTime(g.gain.value, ctx.currentTime);
+  g.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.6);
+  try { src.stop(ctx.currentTime + 0.7); } catch (e) { /* stopped */ }
+  music = null;
+}
+
 export function playBR(kind, pos = null, occ = 0, gain = 1) {
   const key = `br:${kind}#${Math.floor(Math.random() * 2)}`;
   if (!cache.has(key)) cache.set(key, BRS[kind]());
@@ -1087,7 +1193,8 @@ const AMB = {
   pool: { hum: 0.35, water: 0.3, lap: 0.5, events: ['drip', 'drip', 'drip'] },      // the Poolrooms: a soft air hum, water lapping, drips
   courtyard: { wind: 0.22, windTone: 260, hum: 0.1, events: ['creak', 'thud', 'creak', 'drip', 'clank'] },      // the Courtyard at dusk: air moving under the roof, the building settling
   poolout: { wind: 0.4, windTone: 520, events: ['bird', 'bird', 'bird', 'gust'] },   // out through the hatch: soft wind and birds
-  greenhills: { wind: 0.42, windTone: 360, events: ['gust', 'gust', 'gust'] },      // Green Hills by day: only a soft wind over the grass (nothing alive: no birds)
+  greenhills: { wind: 0.42, windTone: 360, events: ['gust', 'gust', 'gust'] },
+  temple: { wind: 0.3, windTone: 300, events: ['drip', 'thud', 'gust', 'drip'] },      // Deathrun's temple: air in the halls, water dripping, stone settling      // Green Hills by day: only a soft wind over the grass (nothing alive: no birds)
 };
 function ambienceBed(a, night) {
   const secs = 10;
