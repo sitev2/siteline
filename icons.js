@@ -61,6 +61,9 @@ const PATHS = {
   // FPV drones: a quad seen from above, a camera, a chequered flag
   drone: `<circle ${S} cx="5.5" cy="5.5" r="3"/><circle ${S} cx="18.5" cy="5.5" r="3"/><circle ${S} cx="5.5" cy="18.5" r="3"/><circle ${S} cx="18.5" cy="18.5" r="3"/><path ${S} d="M7.6 7.6l2.4 2.4M16.4 7.6L14 10M7.6 16.4L10 14M16.4 16.4L14 14"/><rect ${S} x="9.5" y="9.5" width="5" height="5" rx="1"/>`,
   camera: `<path ${S} d="M3 7.5h4l1.6-2.5h6.8L17 7.5h4v11.5H3z"/><circle ${S} cx="12" cy="13" r="3.6"/>`,
+  // Deathrun: sliding feet first (the slide button), a big push button (the Killer's trigger)
+  slide: `<circle ${S} cx="17.5" cy="6" r="2"/><path ${S} d="M16 9.5l-4 4.5-6.5 1.5M12 14l3 3.5H21M3 20.5h18"/>`,
+  trigger: `<path ${S} d="M4 17h16v3.5H4z"/><path ${S} d="M7 17v-2.5h10V17"/><ellipse ${F} cx="12" cy="11.5" rx="4.5" ry="2.6"/><path ${S} d="M7.5 11.5v3M16.5 11.5v3"/>`,
   flag: `<path ${S} d="M5 21V3.5"/><path ${S} d="M5 4h13.5v9H5"/><path ${F} d="M5 4h4.5v4.5H5zM14 4h4.5v4.5H14zM9.5 8.5H14V13H9.5z"/>`,
 };
 

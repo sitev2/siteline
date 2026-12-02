@@ -22,12 +22,12 @@
     // New .js files: add them to this list (libraries stay unversioned).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var files = ['accounts', 'admin', 'anim', 'audio', 'bots', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'dronehost', 'dronemaps', 'dronephys', 'droneview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'keys', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
+      var files = ['accounts', 'admin', 'anim', 'audio', 'bots', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'dronehost', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'keys', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '5.6';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '5.7';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -144,6 +144,19 @@
   </div>
 
   <!-- ================= TOUCH CONTROLS ================= -->
+  <!-- Deathrun: its own HUD (drgame.js) -->
+  <div id="drun" class="hidden">
+    <div id="dr-top"><div id="dr-time">--:--</div><div id="dr-round"></div><div id="dr-row"><span id="dr-alive"></span><span id="dr-killer"></span></div></div>
+    <div id="dr-dot"></div>
+    <div id="dr-bigwrap"><div id="dr-big"></div><div id="dr-sub"></div></div>
+    <div id="dr-hint"></div>
+    <div id="dr-feed"></div>
+    <div id="dr-chat"></div>
+    <div id="dr-board" class="hidden"></div>
+    <div id="dr-flash"></div>
+    <div id="dr-spec" class="hidden"><button id="dr-spec-prev" aria-label="Watch the one before"></button><span id="dr-spec-name"></span><button id="dr-spec-next" aria-label="Watch the next one"></button></div>
+  </div>
+
   <div id="touch">
     <div id="joy-hint"></div>
     <div id="joy"><div id="joy-knob"></div></div>
@@ -163,6 +176,8 @@
     <button data-act="use" id="btn-crank" class="hidden" aria-label="Turn the crank"><i data-icon="hand"></i></button>
     <button data-act="reload" id="btn-lock" class="hidden" aria-label="Lock the door"><i data-icon="lock"></i></button>
     <button data-act="buy" id="btn-buy" class="hidden" aria-label="Buy menu"><i data-icon="cart"></i></button>
+    <button data-act="slide" id="btn-slide" class="hidden" aria-label="Slide"><i data-icon="slide"></i></button>
+    <button data-act="use" id="btn-trigger" class="hidden" aria-label="Fire the trap"><i data-icon="trigger"></i></button>
     <button data-act="score" id="btn-score" aria-label="Scoreboard"><i data-icon="list"></i></button>
     <button data-act="menu" id="btn-menu" aria-label="Menu"><i data-icon="pause"></i></button>
   </div>
@@ -249,6 +264,7 @@
           <button class="mode-btn" data-mode="mg"><b>Minigames</b><small>2–6 players: party games with the floaties, no guns</small></button>
           <button class="mode-btn" data-mode="vb"><b>Volleyball</b><small>2–6 players in two teams, three maps</small></button>
           <button class="mode-btn hidden" data-mode="fpv"><b>FPV Drones</b><small>1–6 pilots: free flight or races through gates</small></button>
+          <button class="mode-btn hidden" data-mode="dr"><b>Deathrun</b></button>
         </div>
         <div class="ffa-list team"><h3>Players <small>free-for-all</small></h3><ul id="list-ffa"></ul></div>
         <div class="teams">
@@ -270,6 +286,7 @@
             <label class="field mg-opt mg-single"><span>Rounds</span><select id="lobby-mgrounds"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
             <label class="check mg-opt"><input type="checkbox" id="lobby-mgteams"> Dodgeball in two teams (with 4 or 6 players)</label>
             <label class="field fpv-opt"><span>Laps</span><select id="lobby-fpvlaps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="3">3 laps</option><option value="5">5 laps</option></select></label>
+            <label class="field dr-opt"><span>Rounds</span><select id="lobby-drrounds"><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="15">15</option><option value="20">20</option></select></label>
             <label class="field vb-opt"><span>Match</span><select id="lobby-vbsets"><option value="1">One set</option><option value="3">Best of 3 sets</option><option value="5">Best of 5 sets</option></select></label>
             <button id="btn-shuffle" class="ghost host-only">Shuffle teams</button>
             <button id="btn-start" class="primary host-only">Start match</button>
@@ -290,6 +307,7 @@
           <button class="pmode-btn mode-btn" data-pmode="mg"><b>Minigames</b><small>Party games with the floaties, against bots</small></button>
           <button class="pmode-btn mode-btn" data-pmode="vb"><b>Volleyball</b><small>Two teams, with bots</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="fpv"><b>FPV Drones</b><small>Free flight or a time trial</small></button>
+          <button class="pmode-btn mode-btn hidden" data-pmode="dr"><b>Deathrun</b></button>
         </div>
         <label class="field p-map"><span>Map</span><select id="p-map"></select></label>
         <p class="note p-br">A new random maze every time. No guns: find the exit door and get out. Something else is in there with you: walking is quiet, sprinting (Shift) is not. Watch out for the holes in the floor. Friends can join you from the pause menu.</p>
@@ -304,6 +322,12 @@
         <label class="field p-fpv"><span>Laps</span><select id="p-fpvlaps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="3">3 laps</option><option value="5">5 laps</option></select></label>
         <label class="field p-fpv"><span>Flight mode</span><select id="p-fpvfly"><option value="easy">Casual: levels itself, holds its height and stops when you let go</option><option value="angle">Angle: levels itself, you hold the throttle</option><option value="acro">Acro: full manual, like a real FPV drone</option></select></label>
         <p class="note p-fpv">Controls and the phone sticks: Settings → Drones. A game controller or an RC radio plugged in over USB works too. Friends can join from the pause menu.</p>
+        <p class="note p-dr p-drfull">Run the course to the finish line; the bot Killer fires the traps. Bot runners race you for the points. A new course every round. Friends can join from the pause menu (then you take turns as the Killer).</p>
+        <p class="note p-dr p-drlearnonly">No Killer and no traps: just you, the course and a timer. Your best time is kept. R (or the restart button) starts again.</p>
+        <label class="check p-dr"><input type="checkbox" id="p-drlearn"> Learn the course</label>
+        <label class="field p-dr p-drlearnonly"><span>Course</span><select id="p-drmap"></select></label>
+        <label class="field p-dr p-drfull"><span>Bot runners</span><select id="p-drbots"><option value="0">None</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+        <label class="field p-dr p-drfull"><span>Rounds</span><select id="p-drrounds"><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="15">15</option><option value="20">20</option></select></label>
         <label class="field p-vb"><span>Match</span><select id="p-vbsets"><option value="1">One set</option><option value="3">Best of 3 sets</option><option value="5">Best of 5 sets</option></select></label>
         <label class="check p-range"><input type="checkbox" id="p-bots"> Bots on the range</label>
         <label class="field p-count"><span>Number of bots <output id="p-count-out"></output></span><input type="range" id="p-count" min="1" max="8" step="1"></label>

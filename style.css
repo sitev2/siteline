@@ -898,3 +898,66 @@ body.cy-arrive #touch, body.cy-arrive #br-tasks, body.cy-arrive #crosshair, body
 
 /* the highlight a game controller moves round the menus (padnav.js) */
 .pad-focus { outline: 3px solid #fff !important; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(255,255,255,.25) !important; }
+
+/* ---------- Deathrun (drgame.js): its own HUD; the 2v2 HUD is hidden ---------- */
+.p-dr { display: none; }
+#practice.m-dr .p-dr { display: grid; }
+#practice.m-dr p.p-dr { display: block; }
+#practice.m-dr label.check.p-dr { display: flex; }
+#practice.m-dr.dr-learn .p-drfull, #practice.m-dr:not(.dr-learn) .p-drlearnonly { display: none; }
+#practice.m-dr:not(.dr-learn) .p-botopt { display: grid; }
+#practice.m-dr .p-map, #practice.m-dr .p-nightopt, #practice.m-dr #p-note { display: none; }
+.lobby-row .dr-opt { display: none; margin: 0; }
+#lobby.dr .lobby-row .dr-opt { display: grid; }
+#lobby.dr .ffa-list { display: block; }
+#lobby.dr .teams, #lobby.dr #btn-shuffle, #lobby.dr #map-cards, #lobby.dr .night-toggle, #lobby.dr .lobby-settings > .eyebrow { display: none; }
+body.dr-mode #hud { display: none !important; }
+body.dr-mode #touch button { display: none; }
+body.dr-mode #touch #btn-jump, body.dr-mode #touch #btn-chat, body.dr-mode #touch #btn-score, body.dr-mode #touch #btn-menu { display: grid; }
+body.dr-mode #touch #btn-slide:not(.hidden), body.dr-mode #touch #btn-trigger:not(.hidden) { display: grid; }
+body.dr-mode.dr-learn #touch #btn-reload { display: grid; }
+#btn-slide { width: 62px; height: 62px; right: calc(150px + var(--sar)); bottom: calc(112px + var(--sab)); }
+#btn-trigger { width: 92px; height: 92px; right: calc(40px + var(--sar)); bottom: calc(150px + var(--sab)); background: rgba(200,30,30,.45) !important; border-color: #ff6a5a !important; animation: pulse 1s infinite; }
+#btn-trigger .ico { width: 60%; height: 60%; }
+#drun { position: fixed; inset: 0; z-index: 21; pointer-events: none; font-family: var(--display); color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+#drun.hidden { display: none; }
+#drun > * { position: absolute; }
+#dr-top { left: 50%; top: calc(8px + var(--sat)); transform: translateX(-50%); text-align: center; display: grid; gap: 2px; justify-items: center; }
+#dr-time { font-size: 2.1rem; font-weight: 700; letter-spacing: .04em; line-height: 1; }
+#dr-time.low { color: #ff6a5a; }
+#dr-round { font-size: .82rem; opacity: .85; }
+#dr-row { display: flex; gap: 14px; font-size: .95rem; align-items: center; }
+#dr-row .ico { width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin-right: 4px; }
+#dr-killer { color: #ff8a7a; }
+#dr-dot { left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+#dr-bigwrap { left: 50%; top: 27%; transform: translateX(-50%); text-align: center; width: min(92vw, 900px); }
+#dr-big { font-size: clamp(1.6rem, 5vw, 3.2rem); font-weight: 700; opacity: 0; transition: opacity .2s; }
+#dr-big.show { opacity: 1; }
+#dr-sub { font-size: clamp(.9rem, 2.2vw, 1.15rem); margin-top: 6px; opacity: .92; font-family: var(--body); }
+#dr-hint { left: 50%; bottom: calc(24px + var(--sab)); transform: translateX(-50%); padding: 6px 12px; border-radius: 10px; background: rgba(10,11,13,.55); font-family: var(--body); font-size: .95rem; opacity: 0; max-width: 90vw; text-align: center; }
+#dr-hint.show { opacity: 1; }
+#dr-hint .ico { width: 1.1em; height: 1.1em; vertical-align: -0.2em; }
+body.touch #dr-hint { bottom: auto; top: calc(96px + var(--sat)); }
+#dr-feed { top: calc(10px + var(--sat)); right: calc(12px + var(--sar)); display: grid; gap: 4px; justify-items: end; font-family: var(--body); font-size: .86rem; max-width: 46vw; }
+#dr-feed > div { background: rgba(10,11,13,.5); padding: 3px 8px; border-radius: 6px; }
+#dr-feed .ico { width: 1em; height: 1em; vertical-align: -0.15em; margin-right: 5px; }
+body.touch #dr-feed { top: calc(62px + var(--sat)); }
+#dr-chat { left: calc(14px + var(--sal)); bottom: calc(80px + var(--sab)); display: grid; gap: 3px; font-family: var(--body); font-size: .9rem; max-width: min(520px, 60vw); }
+body.touch #dr-chat { bottom: auto; top: calc(130px + var(--sat)); }
+#dr-board { left: 50%; top: 18%; transform: translateX(-50%); background: rgba(10,11,13,.82); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-family: var(--body); min-width: min(90vw, 420px); }
+#dr-board.hidden { display: none; }
+#dr-board table { width: 100%; border-collapse: collapse; }
+#dr-board th, #dr-board td { padding: 4px 8px; text-align: left; }
+#dr-board th { font-size: .75rem; opacity: .7; font-weight: 600; }
+#dr-board tr.me td { color: var(--accent); }
+#dr-board .ico { width: 1em; height: 1em; }
+#dr-board .dead { color: #ff6a5a; }
+#dr-flash { inset: 0; background: #fff; opacity: 0; }
+#dr-flash.on { animation: drflash .7s ease-out; }
+@keyframes drflash { 0% { opacity: .85; } 100% { opacity: 0; } }
+#dr-spec { left: 50%; top: calc(70% + 46px); transform: translateX(-50%); z-index: 31; display: flex; align-items: center; gap: 10px; pointer-events: auto; position: fixed; }
+#dr-spec.hidden { display: none; }
+#dr-spec span { font-family: var(--body); font-size: 1rem; background: rgba(10,11,13,.6); padding: 6px 12px; border-radius: 10px; }
+#dr-spec button { width: 52px; height: 44px; border-radius: 10px; border: 2px solid rgba(255,255,255,.45); background: rgba(10,11,13,.7); color: #fff; cursor: pointer; display: grid; place-items: center; }
+#dr-spec button .ico { width: 22px; height: 22px; }
+#dr-spec button:active { background: rgba(240,160,64,.45); border-color: var(--accent); }
