@@ -19,7 +19,10 @@ import { icon, iconHTML } from './icons.js';
 
 const STEP = 1 / 120;          // movement's fixed step
 const SEND_EVERY = 0.04;
-const INTERP = 0.1;            // s behind that the others are drawn
+// the others are drawn a little in the past, between two of their updates. How far back adapts to how often their updates
+// really come and how late they arrive (a busy host, a slow network), so they never run out and freeze (that looked like
+// 5 fps): from 0.06 to 0.4 s
+const DELAY_MIN = 0.06, DELAY_MAX = 0.4, EXTRAP = 0.25;
 const DEATH_CAM = 2.4;         // s looking at your own body before watching the others
 const LEARN_BEST = 'siteline-dr-best-';
 const SOUND = { pit: 'clank', spikes: 'spikes', wallspikes: 'spikes', press: 'press', walls: 'grind', spinbar: 'spin', boulder: 'roll', fire: 'fire', lasers: 'laser', conveyor: 'belt', fans: 'fans', flippers: 'flip', bridge: 'crack', pad: 'boing', saws: 'saw', electric: 'zap', tele: 'warp', flood: 'flood', turntable: 'turn' };
@@ -196,9 +199,17 @@ export class DeathrunGame {
       case 'toast': this.toastHint(m.text, 4); return;
     }
   }
+  // The host's clock → this screen's clock: the smallest (arrival − host time) seen over the last 3 s (= the offset plus
+  // the quickest trip). Only recent ones count, so a host that hitched (its clock stalled while a course loaded, a busy
+  // tab) is caught up with in seconds: an all-time minimum stuck too early made the others freeze and jump, and could
+  // make a trap appear already going off, with no warning click.
   clockSample(hc) {
-    const s = this.now() - hc;
-    this.hoff = s < this.hoff ? s : this.hoff + 0.0004;
+    const now = this.now(), v = now - hc, S = this.offS || (this.offS = []);
+    S.push([now, v]);
+    while (S.length && S[0][0] < now - 3) S.shift();
+    let m = Infinity;
+    for (const q of S) if (q[1] < m) m = q[1];
+    this.hoff = m;
   }
   applyState(s, fresh) {
     const was = this.st;
@@ -213,7 +224,7 @@ export class DeathrunGame {
       for (const [i, at] of s.press || []) { this.pressAt[i] = this.hostToLocal(at); }
       this.toStart();
       if (this.rags) this.rags.clear();
-      for (const r of this.remotes.values()) { r.dead = false; r.buf.length = 0; }
+      for (const r of this.remotes.values()) { r.dead = false; r.buf.length = 0; r.placed = false; }
       if (fresh && s.ph === 'count') this.roundIntro();
     }
     // the round is over
@@ -245,14 +256,25 @@ export class DeathrunGame {
       if (Number.isFinite(ts) && ts >= 0) {
         if (ts === r.lastTs) continue;
         if (r.lastTs != null && ts < r.lastTs && r.lastTs - ts < 5000) continue;
-        if (r.lastTs != null && ts < r.lastTs) { r.off = null; r.buf.length = 0; }
+        if (r.lastTs != null && ts < r.lastTs) { r.off = null; r.offS = []; r.buf.length = 0; }
         r.lastTs = ts;
-        const trip = now - ts / 1000;
-        r.off = r.off == null ? trip : Math.min(trip, r.off + 0.0003);
+        // (their own clock → this screen's: the quickest trip over the last 3 s, as for the host's clock)
+        const trip = now - ts / 1000, S = r.offS || (r.offS = []);
+        S.push([now, trip]);
+        while (S.length && S[0][0] < now - 3) S.shift();
+        let mn = Infinity;
+        for (const q of S) if (q[1] < mn) mn = q[1];
+        r.off = mn;
         t = ts / 1000 + r.off;
       }
+      // how far apart their updates are, and how late they get here (the late one decays slowly)
+      const prev = r.buf[r.buf.length - 1];
+      if (prev && t - prev[0] > 0.004 && t - prev[0] < 1) r.gap = r.gap ? r.gap * 0.85 + (t - prev[0]) * 0.15 : t - prev[0];
+      const late = Math.max(0, now - t);
+      r.late = r.late == null ? late : Math.max(late, r.late);
+      if (prev && t < prev[0]) continue;
       r.buf.push([t, e[1], e[2], e[3], e[4], e[5], e[6], e[8] || 0, e[9] || 0]);
-      if (r.buf.length > 20) r.buf.shift();
+      if (r.buf.length > 30) r.buf.shift();
       r.seen = now;
     }
   }
@@ -482,7 +504,6 @@ export class DeathrunGame {
 
   // ---------- the others ----------
   updateRemotes(dt, now) {
-    const at = now - INTERP;
     for (const [id, r] of this.remotes) {
       const role = (this.st.roles || {})[id];
       if (!role || role === 'w' || now - r.seen > 3 || !this.roster.some(p => p.id === id)) { if (r.model) r.model.root.visible = false; continue; }
@@ -490,28 +511,37 @@ export class DeathrunGame {
       if (r.dead || (role === 'r' && (this.st.dead || []).includes(id))) { m.root.visible = false; continue; }
       const b = r.buf;
       if (!b.length) { m.root.visible = false; continue; }
+      // how far in the past to draw them: enough that the next update is (nearly) always already here
+      if (r.late != null) r.late = Math.max(0, r.late - dt * 0.1);
+      const want = Math.max(DELAY_MIN, Math.min(DELAY_MAX, (r.late || 0) + (r.gap || 0.05) * 1.3 + 0.015));
+      r.delay = r.delay == null ? want : r.delay + (want - r.delay) * Math.min(1, dt * (want > r.delay ? 4 : 0.8));
+      const at = now - r.delay;
       let s;
-      if (at <= b[0][0]) s = b[0];
+      if (at <= b[0][0]) s = [b[0][0], b[0][1], b[0][2], b[0][3], b[0][4], b[0][5], b[0][6], b[0][7], b[0][8]];
       else if (at >= b[b.length - 1][0]) {
-        // (the next one is late: carry on a little along the last move)
-        const L = b[b.length - 1], e = Math.min(0.12, at - L[0]);
-        s = [L[0], L[1] + L[7] * e, L[2], L[3] + L[8] * e, L[4], L[5], L[6]];
+        // (the next one is late: carry on along their last move for a moment)
+        const L = b[b.length - 1], e = Math.min(EXTRAP, at - L[0]);
+        s = [L[0], L[1] + L[7] * e, L[2], L[3] + L[8] * e, L[4], L[5], L[6], L[7], L[8]];
       } else {
         let k = 0;
         while (k < b.length - 2 && b[k + 1][0] < at) k++;
         const A = b[k], B = b[k + 1], f = (at - A[0]) / Math.max(1e-4, B[0] - A[0]);
         let dy = B[4] - A[4]; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
-        s = [at, A[1] + (B[1] - A[1]) * f, A[2] + (B[2] - A[2]) * f, A[3] + (B[3] - A[3]) * f, A[4] + dy * f, A[5] + (B[5] - A[5]) * f, f < 0.5 ? A[6] : B[6]];
+        s = [at, A[1] + (B[1] - A[1]) * f, A[2] + (B[2] - A[2]) * f, A[3] + (B[3] - A[3]) * f, A[4] + dy * f, A[5] + (B[5] - A[5]) * f, f < 0.5 ? A[6] : B[6], A[7] + (B[7] - A[7]) * f, A[8] + (B[8] - A[8]) * f];
       }
+      // drawn smoothly towards that (a small leftover jump is eased out; a teleport — the start, the Return Gate — is not)
       const ox = r.pos.x, oz = r.pos.z;
-      r.pos.set(s[1], s[2], s[3]);
-      const sp = dt > 0 ? Math.hypot(r.pos.x - ox, r.pos.z - oz) / dt : 0;
-      r.speed += (Math.min(14, sp) - r.speed) * Math.min(1, dt * 10);
+      if (!r.placed || Math.hypot(s[1] - r.pos.x, s[2] - r.pos.y, s[3] - r.pos.z) > 3) { r.pos.set(s[1], s[2], s[3]); r.placed = true; r.yaw = s[4]; }
+      else { const k = 1 - Math.exp(-dt * 28); r.pos.x += (s[1] - r.pos.x) * k; r.pos.y += (s[2] - r.pos.y) * k; r.pos.z += (s[3] - r.pos.z) * k; }
+      let dyw = s[4] - r.yaw; while (dyw > Math.PI) dyw -= 2 * Math.PI; while (dyw < -Math.PI) dyw += 2 * Math.PI;
+      r.yaw += dyw * (1 - Math.exp(-dt * 20));
+      // (their legs follow their real speed, not the frame-to-frame steps)
+      const vs = Math.hypot(s[7] || 0, s[8] || 0), ps = dt > 0 ? Math.hypot(r.pos.x - ox, r.pos.z - oz) / dt : 0;
+      r.speed += (Math.min(14, vs > 0.05 ? vs : ps) - r.speed) * Math.min(1, dt * 10);
       r.fl = s[6] | 0;
       m.root.visible = true;
       m.root.position.copy(r.pos);
-      m.root.rotation.y = s[4] + Math.PI;
-      const L = b[b.length - 1];
+      m.root.rotation.y = r.yaw + Math.PI;
       animateDr(m, dt, { speed: r.speed, vy: 0, ground: !!(r.fl & 1), slide: !!(r.fl & 2), ladder: !!(r.fl & 4), climb: !!(r.fl & 8), look: s[5] });
       m.label.visible = Math.hypot(r.pos.x - this.camera.position.x, r.pos.z - this.camera.position.z) < 45;
       // their footsteps
@@ -519,7 +549,6 @@ export class DeathrunGame {
         r.stepD += r.speed * dt;
         if (r.stepD > 2.4) { r.stepD = 0; if (r.pos.distanceTo(this.camera.position) < 30) sfx.playStep({ pos: { x: r.pos.x, y: r.pos.y, z: r.pos.z }, surface: r.kind === 'killer' ? 'metal' : this.surface([r.pos.x, r.pos.y, r.pos.z]) }); }
       }
-      void L;
     }
   }
 
