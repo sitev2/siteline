@@ -1,4 +1,4 @@
-// Laser drones on the host (the host's browser and the home server; owner's request, v6.1): FPV drones that shoot
+// Laser drones on the host (the host's browser and the home server; owner's request, v6.2): FPV drones that shoot
 // lasers, played in ROUNDS on the Laser Arena (dronemaps.js). Each pilot flies their own drone on their own screen
 // (drone.js + dronelaser.js) and fires at most once every LZ.cool s; a hit blows the other drone up. Blown up = out
 // until the round ends: the round ends when only one drone is left (it wins the round) or after LZ.roundTime (2:30,

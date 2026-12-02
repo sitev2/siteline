@@ -510,6 +510,7 @@ export class DroneGame {
     d.yr = 0;
     // (a jump to the pad or a gate: nothing to draw in between)
     this.prevP = [...d.p]; this.prevQ = [...d.q]; this.rp = [...d.p]; this.rq = [...d.q]; this.acc = 0;
+    this.camSnap = true;          // the chase camera starts right behind it (no swoop across the map)
     this.input.drawStick('l'); this.input.drawStick('r');
   }
   respawn() {
@@ -877,23 +878,63 @@ export class DroneGame {
     const d = this.me, cam = this.camera, P = this.rp, Q = this.rq;
     if (this.lzc && this.lzc.camera(dt)) return;
     const fov = clamp(this.ds.fov || 90, 60, 120);
-    if (Math.abs(cam.fov - fov) > 0.1) { cam.fov = fov; cam.updateProjectionMatrix(); }
     this.shake = Math.max(0, this.shake - dt * 2.5);
     const sh = this.shake * 0.04;
     if (this.ds.cam === 'chase') {
-      // behind and a little above, along the way it is heading
-      const hd = d.hd, bx = Math.sin(hd), bz = Math.cos(hd);
-      const want = this.camWant || (this.camWant = new THREE.Vector3()), home = this.camHome || (this.camHome = new THREE.Vector3());
-      want.set(P[0] + bx * 1.6, P[1] + 0.5, P[2] + bz * 1.6);
-      home.set(P[0], P[1] + 0.3, P[2]);
-      // don't end up inside a wall
-      for (let k = 0; k < 6 && !this.md.col.free(want.x, want.y, want.z, 0.15); k++) want.lerp(home, 0.3);
-      this.camPos.lerp(want, 1 - Math.exp(-10 * dt));
-      cam.position.copy(this.camPos);
-      cam.lookAt(P[0] - bx * 3, P[1] + 0.2 + (this.lzc ? Math.tan(this.lzc.aim) * 3 : 0), P[2] - bz * 3);
+      // Behind and a little above the drone (owner: "fix the third person view", v6.1). It used to chase a world position
+      // with a delay: the faster you flew the further back it fell (the drone a speck at speed), it swooped across the map
+      // after a reset, it could end up behind a wall with only its own spot checked, and an Acro flip swung it round
+      // through the drone. Now it sits at a fixed spot behind the drone (drawn between physics steps, so it is smooth);
+      // only its turning is eased, and it is pulled in along a clear line from the drone.
+      const f = qrot(Q, [0, 0, -1]);
+      const flat = Math.hypot(f[0], f[2]);
+      const yawNow = droneHeading(Q);
+      if (this.camYaw == null || this.camSnap) { this.camYaw = yawNow; this.camDist = 0; this.camSnap = false; }
+      // nose (nearly) straight up or down, as in the middle of a flip: keep the way it was facing
+      else if (flat > 0.35 || this.mode !== 'acro') {
+        let dy = yawNow - this.camYaw;
+        dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2;
+        this.camYaw += dy * (1 - Math.exp(-dt / 0.12));
+      }
+      const hd = this.camYaw, bx = Math.sin(hd), bz = Math.cos(hd);
+      const speed = Math.hypot(d.v[0], d.v[1], d.v[2]);
+      const back = 1.45 + Math.min(0.5, speed * 0.02), up = 0.55;
+      // the way out from the drone to the camera, walked in short steps: stop before anything solid
+      const ox = P[0], oy = P[1] + 0.12, oz = P[2];
+      const tx = P[0] + bx * back, ty = P[1] + up, tz = P[2] + bz * back;
+      const len = Math.hypot(tx - ox, ty - oy, tz - oz), steps = Math.ceil(len / 0.08);
+      let reach = 1;
+      for (let i = 1; i <= steps; i++) {
+        const k = i / steps;
+        if (!this.md.col.free(ox + (tx - ox) * k, oy + (ty - oy) * k, oz + (tz - oz) * k, 0.1)) { reach = Math.max(0, (i - 1) / steps); break; }
+      }
+      // pulled in at once (never inside a wall), let out again smoothly (no popping when passing a post)
+      this.camDist = reach < this.camDist || !this.camDist ? reach : this.camDist + (reach - this.camDist) * (1 - Math.exp(-dt / 0.25));
+      const k = this.camDist;
+      cam.position.set(ox + (tx - ox) * k, oy + (ty - oy) * k, oz + (tz - oz) * k);
+      // comfort (owner: "more comfortable and just better"): the horizon never rolls; it looks a little the way the drone
+      // is going (tips down in a dive, up in a climb, leans towards a sideways slide), all eased so nothing jerks
+      const ez = 1 - Math.exp(-dt / 0.3);
+      const hs = Math.hypot(d.v[0], d.v[2]);
+      const wantPitch = speed > 2 ? clamp(Math.atan2(d.v[1], Math.max(hs, 4)) * 0.5, -0.3, 0.3) : 0;
+      const side = d.v[0] * bz - d.v[2] * bx;             // speed across the way it faces (+ = to its right)
+      const wantLead = clamp(side * 0.08, -1.2, 1.2);
+      // (Laser drones: it looks where you aim, at once — the laser goes there)
+      this.camPitch = this.lzc ? this.lzc.aim : (this.camPitch || 0) + (wantPitch - (this.camPitch || 0)) * ez;
+      this.camLead = (this.camLead || 0) + (wantLead - (this.camLead || 0)) * ez;
+      cam.lookAt(P[0] - bx * 3 + bz * this.camLead, P[1] + 0.15 + Math.tan(this.camPitch) * 3, P[2] - bz * 3 - bx * this.camLead);
+      // a calmer view than the goggles' (at most 85°), opening up a little with speed
+      const wantFov = Math.min(fov, 85) + Math.min(8, speed * 0.3);
+      this.camFov = this.camFov ? this.camFov + (wantFov - this.camFov) * ez : wantFov;
+      if (Math.abs(cam.fov - this.camFov) > 0.1) { cam.fov = this.camFov; cam.updateProjectionMatrix(); }
       if (sh > 0) cam.position.y += Math.sin(this.clock * 43) * sh;
-      this.myModel.root.visible = true;
+      this.camPos.copy(cam.position);
+      // tucked right in against the drone (backed into a corner): don't draw it filling the screen
+      this.myModel.root.visible = k * len > 0.35;
     } else {
+      this.camSnap = true;          // back to the chase camera later: start right behind the drone
+      this.camFov = 0;
+      if (Math.abs(cam.fov - fov) > 0.1) { cam.fov = fov; cam.updateProjectionMatrix(); }
       const tilt = (this.mode === 'easy' ? 0.6 : 1) * clamp(this.ds.tilt ?? 25, 0, 50) * Math.PI / 180;
       let q;
       if (this.mode === 'easy') {

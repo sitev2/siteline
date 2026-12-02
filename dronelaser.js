@@ -1,4 +1,4 @@
-// Laser drones on your screen (owner's request, v6.1): the part of the drone game (drone.js) that only the Laser Arena
+// Laser drones on your screen (owner's request, v6.2): the part of the drone game (drone.js) that only the Laser Arena
 // uses. Your drone flies in the easier, slower 'laser' flight mode (dronephys.js FLIGHT.laser); the mouse turns it and
 // aims up / down; a click (the fire button on phones, RT / RB on a controller) fires a laser — once every 3 s. The host
 // (laserhost.js) decides every hit. Blown up = out until the round ends: you watch the others (click: the next pilot)

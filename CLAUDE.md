@@ -54,7 +54,7 @@ The only folder is `server/` (the optional home game server).
 - `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
   `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`, `check_cy_run.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
-- `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.1; see **Laser drones** below; `check_laser.mjs`)
+- `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.2; see **Laser drones** below; `check_laser.mjs`)
 - `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
@@ -1002,6 +1002,13 @@ The only folder is `server/` (the optional home game server).
     refresh (`vsync` = the measured refresh, k = round(cap frame time ÷ refresh); 60 on 144 Hz = 72, on 75 Hz = 75): before, a
     75 Hz screen with the cap at 60 drew at 37 fps and others at uneven gaps. Dynamic resolution (`perfStep`) no longer see-saws
     (each size change is a hitch): 8 s of good frames before a step up, never back up to a size that was too slow in the last 30 s.
+  - Behind-the-drone camera (C; v6.1, owner: "fix the third person view … make it more comfortable"): `updateCamera`'s 'chase' branch
+    sits at a FIXED spot 1.45 m behind / 0.55 m above the drone (+ up to 0.5 m with speed), from the drawn (between-steps) position — it
+    used to chase a world position with a lag (drone a speck at speed, swooping across the map after a reset). Only its turning is eased
+    (`camYaw`, 0.12 s; in Acro it holds while the nose is near vertical, so a flip doesn't swing it round). A line from the drone to the
+    camera is walked in 8 cm steps (`col.free`, r 0.1) and it pulls in before anything solid (at once; lets out over 0.25 s, `camDist`).
+    Comfort: never rolls; looks a little the way it is going (`camPitch` dive/climb, `camLead` towards a sideways slide); field of view
+    at most 85° + up to 8° with speed (`camFov`); FPV keeps the player's fov. `camSnap` (set by `place()` and while in FPV) starts it right behind.
   - `drone.js` — `DroneGame`: flies your drone (sends `{t:'ds', s:[x,y,z,qx,qy,qz,qw,f%,flags,ms]}` every 40 ms), draws the others 0.1 s
     behind (their pilot's clock, see the smoothness pass), camera FPV (`settings.drone.tilt` uptilt, `fov`) or behind the drone (C), a goggles-style
     OSD on `#fpv-osd` (mode, throttle bar with the hover mark, speed, height, artificial horizon, lap / race time / place / best lap,
@@ -1039,7 +1046,7 @@ The only folder is `server/` (the optional home game server).
     v4.7: the stick dead zone and curve, turning that eases in and stops when let go, the pilot's time passed on in `dsnap`); full races on the real host code with
     pretend pilots (countdown, out-of-order / far-away gates turned down, laps, places, the 45 s, late joiners, leaving, Play again, free
     flight online, fpvOk, the room size, ending free flight). Changes to `server.js`, `config.js` or the drone files need the home server updated.
-- **Laser drones** (owner's request, v6.1; `settings.mode = 'lz'`, its own lobby + Practice button "Laser Drones", shown wherever FPV drones
+- **Laser drones** (owner's request, v6.2; `settings.mode = 'lz'`, its own lobby + Practice button "Laser Drones", shown wherever FPV drones
   are (`dronesAllowed()`, the same `fpvOk`). Runs on the FPV drone engine: server `this.fpv` + `this.lz`, phase 'fpv', start message
   mode 'fpv' on map `laserarena` (`LASER_MAP`); `droneHost` is a `LaserHost` (laserhost.js) instead of a `DroneHost`; on screens
   `DroneGame` with `this.lz` and `this.lzc` = `LaserClient` (dronelaser.js). Online 2–6 (`RULES.lz`), Practice alone with 1–5 bot
