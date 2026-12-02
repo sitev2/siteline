@@ -994,6 +994,12 @@ The only folder is `server/` (the optional home game server).
     late (before: arrival times, which jump about through the host's 20 Hz relay: they stopped and jumped). Older hosts: arrival times,
     repeats skipped. Dynamic resolution (`perfStep`): frames slower than 1.3× the target for 2 s → 15 % fewer pixels a step, down to
     `perf.min` (phones: 1× pixel ratio), back up 8 % a step when there is room.
+  - PC fixes (v5.6, owner: "laggy or jerky, the throttle doesn't work"): the touch sticks' "throttle stays where you leave it"
+    (`keepThrottle`, `thrHeld`) only counts on a touch screen (`settings.touch`) or with a thumb on the stick — on a PC it took over
+    the keyboard's throttle in Angle / Acro and held it at half, so W / Space did nothing. The FPS cap now draws every k-th screen
+    refresh (`vsync` = the measured refresh, k = round(cap frame time ÷ refresh); 60 on 144 Hz = 72, on 75 Hz = 75): before, a
+    75 Hz screen with the cap at 60 drew at 37 fps and others at uneven gaps. Dynamic resolution (`perfStep`) no longer see-saws
+    (each size change is a hitch): 8 s of good frames before a step up, never back up to a size that was too slow in the last 30 s.
   - `drone.js` — `DroneGame`: flies your drone (sends `{t:'ds', s:[x,y,z,qx,qy,qz,qw,f%,flags,ms]}` every 40 ms), draws the others 0.1 s
     behind (their pilot's clock, see the smoothness pass), camera FPV (`settings.drone.tilt` uptilt, `fov`) or behind the drone (C), a goggles-style
     OSD on `#fpv-osd` (mode, throttle bar with the hover mark, speed, height, artificial horizon, lap / race time / place / best lap,

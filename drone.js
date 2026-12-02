@@ -235,9 +235,11 @@ class DroneInput {
         if (s) touched = true;
         if (ds.inv[side + dir]) v = -v;
         if (role === 'thr') {
-          if (!s && this.g.keepThrottle()) v = this.thrHeld;
-          else if (s && this.g.keepThrottle()) this.thrHeld = v;
-          if (!s && !this.g.keepThrottle()) continue;
+          // (no thumb on it: only a touch screen's throttle that stays where you left it counts. On a PC this used to
+          // take over the keyboard's throttle in Angle / Acro and hold it at half, so W did nothing: owner, v5.6)
+          if (!s && (!this.g.settings.touch || !this.g.keepThrottle())) continue;
+          if (!s) v = this.thrHeld;
+          else if (this.g.keepThrottle()) this.thrHeld = v;
           // (Casual: up / down speed, with a dead zone so it holds its height; a throttle that springs back: a small
           // dead zone round the middle, about a hover; one that stays where you leave it: as it is, like a radio's)
           const tv = easy ? shapeStick(v, 0.1, 0.25) : this.g.keepThrottle() ? v : shapeStick(v, 0.06, 0);
@@ -413,9 +415,15 @@ export class DroneGame {
     if (P.t < 2) return;
     const avg = P.t / P.n, target = 1 / Math.min(60, this.gfx.fpsCap || 60);
     P.t = 0; P.n = 0;
+    // (never see-sawing: every change of size is a hitch, so after a step down it waits 8 s of good frames before it
+    // tries a step up, and never goes back up to a size that was too slow in the last half minute)
+    const now = this.clock;
     let k = P.scale;
-    if (avg > target * 1.3) k = Math.max(P.min, k * 0.85);
-    else if (avg < target * 1.08) k = Math.min(1, k * 1.08);
+    if (avg > target * 1.3) { k = Math.max(P.min, k * 0.85); P.bad = P.scale; P.badAt = now; P.okFor = 0; }
+    else if (avg < target * 1.08) {
+      P.okFor = (P.okFor || 0) + 2;
+      if (P.okFor >= 8) { k = Math.min(1, k * 1.08); if (P.bad && now - P.badAt < 30 && k >= P.bad - 1e-3) k = P.scale; else P.okFor = 0; }
+    } else P.okFor = 0;
     if (Math.abs(k - P.scale) > 1e-3) { P.scale = k; this.renderer.setPixelRatio(this.basePR() * k); }
   }
 
@@ -631,7 +639,18 @@ export class DroneGame {
   loop(now) {
     if (!this.running) return;
     requestAnimationFrame(this.loop);
-    if (this.gfx.fpsCap && now - this.last < 1000 / this.gfx.fpsCap - 1.5) return;
+    // the FPS cap, in whole screen refreshes (v5.6, owner: "laggy / jerky on PC"): every k-th refresh, k = the cap's
+    // frame time ÷ the screen's, rounded. Before, a frame was skipped whenever it came sooner than 1/cap, which on a
+    // 75 Hz screen with the cap at 60 drew every other refresh (37 fps) and on others drew at uneven gaps
+    const gap = now - (this.rafAt ?? now);
+    this.rafAt = now;
+    if (gap > 2 && gap < 60) this.vsync = this.vsync ? this.vsync + (gap - this.vsync) * 0.05 : gap;
+    if (this.gfx.fpsCap && this.vsync) {
+      const every = Math.max(1, Math.round(1000 / this.gfx.fpsCap / this.vsync));
+      this.skip = (this.skip || 0) + 1;
+      if (this.skip < every) return;
+      this.skip = 0;
+    }
     const raw = Math.max(0, (now - this.last) / 1000);
     const dt = Math.min(0.1, raw);
     this.last = now;
