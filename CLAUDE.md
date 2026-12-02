@@ -54,6 +54,7 @@ The only folder is `server/` (the optional home game server).
 - `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
   `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`, `check_cy_run.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
+- `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.2; see **Laser drones** below; `check_laser.mjs`)
 - `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
@@ -1045,6 +1046,54 @@ The only folder is `server/` (the optional home game server).
     v4.7: the stick dead zone and curve, turning that eases in and stops when let go, the pilot's time passed on in `dsnap`); full races on the real host code with
     pretend pilots (countdown, out-of-order / far-away gates turned down, laps, places, the 45 s, late joiners, leaving, Play again, free
     flight online, fpvOk, the room size, ending free flight). Changes to `server.js`, `config.js` or the drone files need the home server updated.
+- **Laser drones** (owner's request, v6.2; `settings.mode = 'lz'`, its own lobby + Practice button "Laser Drones", shown wherever FPV drones
+  are (`dronesAllowed()`, the same `fpvOk`). Runs on the FPV drone engine: server `this.fpv` + `this.lz`, phase 'fpv', start message
+  mode 'fpv' on map `laserarena` (`LASER_MAP`); `droneHost` is a `LaserHost` (laserhost.js) instead of a `DroneHost`; on screens
+  `DroneGame` with `this.lz` and `this.lzc` = `LaserClient` (dronelaser.js). Online 2–6 (`RULES.lz`), Practice alone with 1–5 bot
+  drones (`LaserBot` logic in `LaserHost.botStep`, `LZ_BOT` easy/normal/hard; a friend joining a full Practice takes a bot's place). No stats.
+  - Rules (`LZ` in laserhost.js): a match of 3, 5 or 8 rounds (`settings.lzRounds`, lobby `#lobby-lzrounds`, Practice `#p-lzrounds`);
+    phases wait (everyone loaded, ≤ 12 s) → count (4 s on the arena pads, locked) → fight (2:30) → end (8 s break) → … → `Server.lzOver` →
+    `over { mode: 'fpv', lz: 1, standings, rounds, of }` (`showLzOver`: rounds won, kills, deaths). A laser every `LZ.cool` 3 s; one hit
+    blows a drone up and it is OUT until the round ends (owner's rule): the round ends when one drone is left (it wins the round) or at
+    2:30 (a draw). Most rounds won wins the match, then kills. Joining mid-round = waiting room until the next round (joining in the
+    countdown = in). Leaving keeps your points if you come back by the same name.
+  - Shots: the screen sends `{t:'zap', o, d, hit}`; the host checks the 3 s (− 0.35 s slack), that `o` is within 3.5 m of the shooter's
+    drone, that the target was alive and one of its positions of the last 0.9 s (bots: + now) lies within `LZ.tol` 1.9 m of the beam
+    before anything solid (`rayDist` in dronephys.js, `rayPoint`) → `fpvfx` 'zap' (to the others: the beam) and 'boom' (everyone);
+    'round' when a round ends. Bots aim with an error (`LZ_BOT.err`), react after `react` s, keep 11–22 m off and strafe, hunt round
+    the arena on clear straight lines (`clear`), never into anything (checked). Bot snapshots carry the host's clock (ts) like pilots'.
+  - Flying (owner: "easier and slower"): `FLIGHT.laser` in dronephys.js = Casual, ~40 % of its speed (8 / 6 m/s), gentler tilt and
+    turning, and `noCrash` (walls only bounce). Always this mode on the Laser Arena (no flight-mode choice). The mouse turns AND aims
+    up/down (`lzc.aim`, the camera's pitch; arrows ↑↓ too); click fires (`mousedown` while locked), RT/RB on a controller, the big red
+    `#fpv-fire` button on phones (a little aim help on phones/controllers: `ASSIST`). Your own beam starts 1.2 m ahead and thinner.
+  - Out of a round: after 2 s you WATCH (`where = 'spec'`, a chase camera behind a living drone pulled in by `rayDist` so walls never
+    hide it; click / the arrow button = next pilot) or press E / the people button to fly in the WAITING ROOM (owner's request: "a
+    lobby for people who don't want to spectate"); E / the camera button goes back to watching. Between rounds everyone is moved into
+    the waiting room 2.5 s after the round ends; each round starts with everyone on an arena pad. Hidden drones send flag 4 in `ds`.
+    Lasers in the waiting room do no harm (the host ignores them; the glass stops them anyway).
+  - Screen text kept to a minimum (owner: "limit how much text is on the screen"): no speed/height/throttle corners, one top line
+    (round · time · drones left), the crosshair ring that fills as the laser recharges (cyan = ready), one word in the middle (the
+    countdown, FIGHT!, HIT!, DESTROYED, X WINS, DRAW), one line at the bottom only while watching / in the waiting room mid-round, a
+    3-line kill feed (5 s), the standings only on the scoreboard key / list button, a one-line tip for the first 7 s.
+  - The pause menu's "Game" choice (`#pause-fpvgame`, the leader or you in Practice) switches between Laser drones and the normal FPV
+    drones (free flight / races) in the same room (`{t:'fpvGame', game: 'lz'|'fpv'}` → `startDrones()` again; Practice keeps its bots).
+    The leader's "End the match" shows the results.
+  - The Laser Arena (`laserarena` in dronemaps.js, kind 'laser': never offered for free flight / races; owner: "make the map really
+    good"): a neon stadium at dusk, our own design. Arena x 0–100 × z 0–100: 6 m panel walls with a hazard band and neon, an energy
+    barrier (hex field, `field` deco) above them up to the sky's edge (26 m); a core tower with a wide glowing top and a pink ring
+    above it to fly through (collision capsules), two bridges at 9 m, four container stacks, three pylons, an open 3-floor concrete
+    frame (holes to fly up through), goal arches, four hovering platforms, low hazard barriers; 6 pads round the middle. East: a
+    building with a big "LASER ARENA" screen on the roof and the WAITING ROOM (x 102–140, z 30–70, 10 m high; `md.room` = its 6 pads,
+    `inRoom`) behind a long glass window ('_glass' novis solid + `glass` deco; a novis barrier above the building). Outside, drawn only
+    (`nocol`): crowd stands under canopies, four floodlight towers, a city skyline with red beacons, a dark apron. Decos in droneview.js:
+    `neon` (glowing tube + halo, merged by colour), `torus`, `field`, `screen`, `carpet`, `glow`, `beacon`, `flood`, `floorring`,
+    `clamp`, `apron`, `glass`; textures `panelTex`, `hazardTex`, `crowdTex`, `arenaFloorTex`, `fieldTex`; the floor: dark plates with
+    glowing lines every 20 m and rings round the core. Sounds `laser`, `boom`, `ready` (audio.js `DRS`).
+  - `node check_laser.mjs` (~1 s): the map (pads, the waiting room sealed off, lasers stop at the glass), the rules with pretend pilots
+    (countdown, 3 s, through-the-tower / far-away / wrong-spot hits refused, out until the round ends, last one flying wins, 2:30 draw,
+    the next round, late joiners, leaving, 3 / 5 / 8 rounds and the results, online needs 2, fpvOk, switching game both ways), and a
+    whole Practice match against bots on every difficulty (they hit, never fly into anything, stay in the arena, Play again).
+    Changes to these files or `server.js` / `config.js` need the home server updated.
 - **Deathrun** (owner's brief, Dec 2026; `settings.mode = 'dr'`, server phase `'dr'`, `this.dr`, `this.drHost`): **PUBLIC since v5.9**
   (owner: "release it"; built in stages: v5.7 Steelworks + the Killer, rounds, points; v5.8 the other two courses): `DEATHRUN_OPEN = true`
   in `main.js`. Setting it to false hides the lobby + Practice buttons (named just "Deathrun", no subtitle) from everyone but

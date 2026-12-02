@@ -155,7 +155,7 @@ const defaults = {
   name: '', sens: 1, fov: 75, volume: 0.7, ambience: 0.6, camShake: 0.5, headBob: 0.5, mapColor: 0, quality: 'auto', touchMode: 'auto', invert: false, showChat: true,
   keys: {}, crosshair: { ...DEFAULT_CROSSHAIR }, touchLayout: {}, graphics: { preset: 'auto', custom: {} },
   // last practice choices
-  practice: { kind: 'range', map: 'outpost', bots: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10 },
+  practice: { kind: 'range', map: 'outpost', bots: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10 },
   drone: { ...DRONE_DEFAULTS },
 };
 function loadSettings() {
@@ -681,7 +681,7 @@ function hideBackrooms() {
   // Minigames + Volleyball: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="mg"], [data-pmode="mg"], [data-mode="vb"], [data-pmode="vb"]')) el.classList.toggle('hidden', !party);
   // FPV drones: the mode buttons and the Drones tab in Settings, for the test account only (for now)
-  for (const el of document.querySelectorAll('[data-mode="fpv"], [data-pmode="fpv"], .tab[data-tab="drones"]')) el.classList.toggle('hidden', !fpv);
+  for (const el of document.querySelectorAll('[data-mode="fpv"], [data-pmode="fpv"], [data-mode="lz"], [data-pmode="lz"], .tab[data-tab="drones"]')) el.classList.toggle('hidden', !fpv);
   // (lay the buttons out in rows that fit how many there are)
   for (const pick of [$('lobby').querySelector('.mode-pick'), $('practice').querySelector('.mode-pick')]) {
     const n = [...pick.children].filter(b => !b.classList.contains('hidden')).length;
@@ -689,7 +689,7 @@ function hideBackrooms() {
   }
   if (!ok && settings.practice.kind === 'br') { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
   if (!party && (settings.practice.kind === 'mg' || settings.practice.kind === 'vb')) { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
-  if (!fpv && settings.practice.kind === 'fpv') { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
+  if (!fpv && (settings.practice.kind === 'fpv' || settings.practice.kind === 'lz')) { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
   // (the Level choosers' test-account levels: Green Hills)
   if (!$('practice').classList.contains('hidden')) renderPracticeMenu();
 }
@@ -715,8 +715,11 @@ function practiceMaps(kind, count) {
 function renderPracticeMenu() {
   const P = settings.practice;
   const el = $('practice');
-  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr');
-  if (P.kind === 'fpv' && !dronesAllowed()) P.kind = 'range';
+  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz');
+  if ((P.kind === 'fpv' || P.kind === 'lz') && !dronesAllowed()) P.kind = 'range';
+  // Laser drones: how many bot drones, how many rounds
+  $('p-lzbots').value = String(Math.max(1, Math.min(5, P.lzBots || 3)));
+  $('p-lzrounds').value = String([3, 5, 8].includes(P.lzRounds) ? P.lzRounds : 5);
   if (P.kind === 'dr' && !deathrunAllowed()) P.kind = 'range';
   // Deathrun: learn a course (which one), or run against the bot Killer (bot runners, rounds)
   el.classList.toggle('dr-learn', !!P.drLearn);
@@ -805,6 +808,8 @@ function bindPracticeMenu() {
   $('p-drbots').addEventListener('change', e => { P().drBots = Number(e.target.value) || 0; save(); });
   $('p-drrounds').addEventListener('change', e => { P().drRounds = Number(e.target.value) || 10; save(); });
   $('p-fpvlaps').addEventListener('change', e => { P().fpvLaps = Number(e.target.value) || 3; save(); });
+  $('p-lzbots').addEventListener('change', e => { P().lzBots = Number(e.target.value) || 3; save(); });
+  $('p-lzrounds').addEventListener('change', e => { P().lzRounds = Number(e.target.value) || 5; save(); });
   $('p-fpvfly').addEventListener('change', e => { settings.drone = { ...droneSettings(settings), fly: e.target.value }; save(); });
   $('p-mgrun').addEventListener('change', e => { P().mgRun = e.target.value; save(); });
   $('p-mggame').addEventListener('change', e => { P().mgGame = e.target.value; save(); });
@@ -817,6 +822,11 @@ function bindPracticeMenu() {
   $('p-stage').addEventListener('change', e => { P().stage = Number(e.target.value) || 0; save(); });
   $('p-start').addEventListener('click', () => {
     const p = P();
+    if (p.kind === 'lz') {
+      if (!dronesAllowed()) return;
+      practice({ kind: 'lz', bots: Math.max(1, Math.min(5, p.lzBots || 3)), rounds: [3, 5, 8].includes(p.lzRounds) ? p.lzRounds : 5, level: p.level });
+      return;
+    }
     if (p.kind === 'fpv') {
       if (!dronesAllowed()) return;
       practice({ kind: 'fpv', map: $('p-fpvmap').value || 'meadow', laps: p.fpvLaps || 3 });
@@ -912,6 +922,7 @@ function showLobby() {
 
 // what friends see next to your name (friends.js)
 function activityText() {
+  if (app.game && app.game.lz) return 'Playing Laser drones';
   if (app.game && app.game.fpvMode) return 'Flying FPV drones';
   if (app.game && app.game.drMode) return 'Playing Deathrun';
   if (app.mode === 'practice') return app.botGame === 'range' ? 'At the practice range' : app.botGame === 'br' ? 'In the Backrooms' : app.botGame === 'mg' ? 'Playing minigames' : app.botGame === 'vb' ? 'Playing volleyball' : 'Playing against bots';
@@ -973,7 +984,7 @@ function renderDroneLobby(on) {
   const wrap = $('fpv-maps');
   if (!on) return;
   if (!wrap.children.length) {
-    for (const id of Object.keys(DRONE_MAPS)) {
+    for (const id of Object.keys(DRONE_MAPS).filter(i => DRONE_MAPS[i].kind !== 'laser')) {
       const d = DRONE_MAPS[id];
       const b = document.createElement('button');
       b.className = 'map-card fpv-card';
@@ -1004,7 +1015,11 @@ function renderLobby() {
   if ($('lobby').classList.contains('hidden')) return;
   document.body.classList.toggle('is-host', isLeader());
   $('room-code').textContent = app.code || '-----';
-  const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', mg = app.lobby.mode === 'mg', vb = app.lobby.mode === 'vb', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr';
+  const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', mg = app.lobby.mode === 'mg', vb = app.lobby.mode === 'vb', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz';
+  // Laser drones: rounds of 3, 5 or 8 (the leader picks)
+  $('lobby').classList.toggle('lz', lz);
+  $('lobby-lzrounds').value = String(app.lobby.lzRounds || 5);
+  $('lobby-lzrounds').disabled = !isLeader();
   // Deathrun: the host's game tells the room whether this host may play it (test account only, for now)
   if (isLeader() && !!app.lobby.drOk !== deathrunAllowed()) sendToServer({ t: 'settings', drOk: deathrunAllowed() });
   $('lobby').classList.toggle('dr', dr);
@@ -1107,7 +1122,9 @@ function renderLobby() {
   const M = RULES.mg, single = app.lobby.mgRun === 'single', gname = (MG_GAMES[app.lobby.mgGame] || MG_GAMES.dodge).name;
   const sets = app.lobby.vbSets || 3;
   const fk = droneKind(app.lobby.fpvMap || 'meadow');
-  $('match-rules').innerHTML = dr
+  $('match-rules').innerHTML = lz
+    ? `<b>Laser drones</b> · ${RULES.lz.minPlayers}–${RULES.fpv.maxPlayers} pilots on the Laser Arena · ${app.lobby.lzRounds || 5} rounds of 2:30 · a laser every 3 s, one hit blows a drone up · out until the round ends (watch, or fly in the waiting room) · the last drone flying wins the round`
+    : dr
     ? `<b>Deathrun</b> · ${RULES.dr.minPlayers}–${RULES.dr.maxPlayers} players · ${app.lobby.drRounds || 10} rounds · each round one of you is the Killer (everyone takes turns) and the rest run a random course · 1st to the finish 3 points, 2nd 2, 3rd 1 · the Killer 1 a kill`
     : fpv
     ? `<b>FPV drones</b> · 1–${RULES.fpv.maxPlayers} pilots · ${droneMapName(app.lobby.fpvMap || 'meadow')}: ${fk === 'race' ? `a race of ${app.lobby.fpvLaps || 3} lap${(app.lobby.fpvLaps || 3) > 1 ? 's' : ''} through the gates` : 'free flight'} · each pilot picks Casual, Angle or Acro in Settings → Drones`
@@ -1124,7 +1141,13 @@ function renderLobby() {
     : dm ? `<b>Deathmatch</b> · everyone for themselves · first to <b>${D.killLimit}</b> kills or <b>${D.timeLimit / 60}</b> minutes · ${n === 3 ? 'played on a 2v2 map with 3 players' : 'small map for 2, large for 4 to ${D.maxPlayers}'}`
     : '<b>2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw';
   let note, ready;
-  if (dr) {
+  if (lz) {
+    const Z = RULES.lz;
+    ready = n >= Z.minPlayers && n <= RULES.fpv.maxPlayers && !!app.lobby.fpvOk;
+    note = !isLeader() ? (n < Z.minPlayers ? 'Laser drones need at least 2 pilots. Waiting for one more…' : 'Waiting for the host to start…')
+      : n < Z.minPlayers ? 'Laser drones need at least 2 pilots online. Share the room code or invite link (alone, play it from Practice against bot drones).'
+        : n > RULES.fpv.maxPlayers ? `Laser drones take ${RULES.fpv.maxPlayers} pilots at most.` : `${n} pilots ready. Friends who join later wait in the waiting room for the next round.`;
+  } else if (dr) {
     const D = RULES.dr;
     ready = n >= D.minPlayers && n <= D.maxPlayers && !!app.lobby.drOk;
     note = !isLeader() ? (n < D.minPlayers ? `Deathrun needs ${D.minPlayers} to ${D.maxPlayers} players. Waiting for one more…` : 'Waiting for the host to start…')
@@ -1196,7 +1219,7 @@ async function shareInvite() {
 // ---------- game ----------
 // The loading screen: building a map (and baking the Backrooms' lighting) can take a moment, so the
 // screen says what is loading and the bar moves on as each step is done.
-const MODE_NAMES = { wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun' };
+const MODE_NAMES = { wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
 const nextPaint = () => new Promise(r => {
   let done = false;
   const go = () => { if (!done) { done = true; setTimeout(r, 0); } };
@@ -1215,7 +1238,7 @@ function gameLoading(step, frac, msg = null) {
     const def = msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
     const lv = msg.mode === 'br' && typeof msg.variant === 'string' ? msg.variant.split(':').pop() : '';
     $('gl-title').textContent = def ? def.name : 'Loading';
-    $('gl-sub').textContent = [msg.practice ? 'Practice' : '', MODE_NAMES[msg.mode === 'fpv' ? 'fpv' : isVbMap(msg.map) ? 'vb' : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
+    $('gl-sub').textContent = [msg.practice ? 'Practice' : '', MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : 'fpv') : isVbMap(msg.map) ? 'vb' : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
     el.dataset.mode = msg.mode || '';
     el.dataset.map = msg.map || '';
     $('gl-fill').style.transition = 'none'; $('gl-fill').style.width = '0';
@@ -1311,19 +1334,27 @@ function endGame() {
 function showPause(first = false) {
   if (!app.game) return;
   app.game.paused = true;
-  const titles = { range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun' };
+  const titles = { range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
   const drm = !!app.game.drMode, kn = (a) => keyLabel(keyMap(settings.keys)[a]);
   const fpv = !!app.game.fpvMode;
   // FPV drones: the leader can end free flight online; the flight mode can be changed right here
+  const lz = fpv && !!app.game.lz;
   $('btn-fpv-end').classList.toggle('hidden', !(fpv && !app.game.race && isLeader() && app.mode !== 'practice'));
+  $('btn-fpv-end').textContent = lz ? 'End the match (show the results)' : 'End free flight (back to the lobby)';
   $('pause-fpv').classList.toggle('hidden', !fpv);
   if (fpv) $('pause-fly').value = droneSettings(settings).fly;
+  // (Laser drones fly their own easier mode: no flight-mode choice)
+  $('pause-fly-row').classList.toggle('hidden', lz);
   // change map without leaving (the leader, or you in Practice): the game restarts on the new map
   const canMap = fpv && (isLeader() || app.mode === 'practice');
-  $('pause-fpvmap-row').classList.toggle('hidden', !canMap);
+  // ... or switch between Laser drones and the normal FPV drones
+  $('pause-fpvgame-row').classList.toggle('hidden', !canMap);
+  if (canMap) $('pause-fpvgame').value = lz ? 'lz' : 'fpv';
+  $('pause-fpvmap-row').classList.toggle('hidden', !canMap || lz);
   if (canMap) { fillDroneMaps($('pause-fpvmap')); $('pause-fpvmap').value = app.game.mapId || app.lobby.fpvMap || 'meadow'; }
   $('pause-title').textContent = first === true ? (titles[app.botGame] || 'Ready?') : 'Paused';
   $('pause-sub').textContent = drm ? (first === true ? (settings.touch ? 'Left side of the screen: move. Right side: look. Jump and slide buttons on the right.' : `Click Play. Move with ${kn('moveF')} ${kn('moveL')} ${kn('moveB')} ${kn('moveR')}, jump with ${kn('jump')}, slide with ${kn('slide')} (change them in Settings). Press Esc any time for this menu.`) : 'The round keeps going while you\'re in this menu.')
+    : lz ? (first === true ? (settings.touch ? 'Tap Play, then fly. The red button fires your laser (once every 3 s). One hit blows a drone up; the last drone flying wins the round.' : 'Click Play, then fly. Click fires your laser (once every 3 s); the mouse turns and aims. One hit blows a drone up; the last drone flying wins the round. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
     : fpv ? (first === true ? 'Click Play, then fly. Change the controls in Settings → Drones. Press Esc any time for this menu.' : 'Your drone keeps hovering while you\'re in this menu.')
     : first === true
     ? 'Click Play, then use your mouse to aim. Press Esc any time for this menu.'
@@ -1480,7 +1511,28 @@ function showDrOver(msg) {
 }
 
 // FPV drones: the race's places, times and best laps (or, when the leader ended free flight, just that)
+// Laser drones: rounds won, kills and deaths, best first
+function showLzOver(msg) {
+  const st = msg.standings || [], top = st[0];
+  const tie = top && st[1] && st[1].wins === top.wins && st[1].kills === top.kills;
+  $('over-title').textContent = !top ? 'Match over' : tie ? 'A draw at the top' : top.id === app.myId ? 'You win the match!' : `${top.name} wins the match`;
+  $('over-title').style.color = top && !tie && top.id === app.myId ? 'var(--accent)' : 'var(--text)';
+  $('over-score').innerHTML = top ? `<span>${top.wins} round${top.wins === 1 ? '' : 's'} won</span>` : '';
+  const table = document.createElement('table');
+  table.innerHTML = '<tr><th>#</th><th>Pilot</th><th>Rounds won</th><th>Kills</th><th>Deaths</th></tr>';
+  st.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    for (const v of [i + 1, r.name + (r.left ? ' (left)' : ''), r.wins, r.kills, r.deaths]) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
+    if (r.id === app.myId) tr.style.color = 'var(--accent)';
+    table.appendChild(tr);
+  });
+  const note = document.createElement('p'); note.className = 'note';
+  note.textContent = `${msg.rounds || 0} of ${msg.of || msg.rounds || 0} rounds played on the Laser Arena.`;
+  $('over-stats').replaceChildren(table, note);
+  finishOver();
+}
 function showFpvOver(msg) {
+  if (msg.lz) return showLzOver(msg);
   const fmt = (s) => { if (!(s >= 0)) return '—'; const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`; };
   const res = msg.results || [];
   const win = res.find(r => r.pos === 1 && r.time != null);
@@ -1946,9 +1998,12 @@ function init() {
   $('btn-leave-lobby').addEventListener('click', leaveToMenu);
   for (const b of document.querySelectorAll('.team-join')) b.addEventListener('click', () => sendToServer({ t: 'team', team: b.dataset.team }));
   $('btn-shuffle').addEventListener('click', () => sendToServer({ t: 'shuffle' }));
-  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' ? { t: 'settings', fpvOk: dronesAllowed(), mode: 'fpv' } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : { t: 'settings', mode: b.dataset.mode }));
+  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : { t: 'settings', mode: b.dataset.mode }));
   $('lobby-drrounds').addEventListener('change', e => sendToServer({ t: 'settings', drRounds: Number(e.target.value) || 10 }));
   $('lobby-fpvlaps').addEventListener('change', e => sendToServer({ t: 'settings', fpvLaps: Number(e.target.value) || 3 }));
+  $('lobby-lzrounds').addEventListener('change', e => sendToServer({ t: 'settings', lzRounds: Number(e.target.value) || 5 }));
+  // the pause menu: switch between Laser drones and the normal FPV drones (the leader, or you in Practice)
+  $('pause-fpvgame').addEventListener('change', e => { const g = e.target.value; $('pause').classList.add('hidden'); sendToServer({ t: 'fpvGame', game: g }); });
   $('lobby-fpvother').addEventListener('change', e => { if (e.target.value) sendToServer({ t: 'settings', fpvMap: e.target.value }); });
   $('pause-fpvmap').addEventListener('change', e => { const m = e.target.value; if (!m) return; if (app.mode === 'practice') { settings.practice.fpvMap = m; saveSettings(); } $('pause').classList.add('hidden'); sendToServer({ t: 'fpvMap', map: m }); });
   $('btn-fpv-end').addEventListener('click', () => sendToServer({ t: 'fpvEnd' }));

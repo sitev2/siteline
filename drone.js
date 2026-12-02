@@ -15,6 +15,7 @@ import { keyMap, keyLabel } from './keys.js';
 import { radialTexture } from './textures.js';
 import * as sfx from './audio.js';
 import { icon } from './icons.js';
+import { LaserClient } from './dronelaser.js';
 
 // ---------- the player's drone settings (settings.drone) ----------
 export const STICK_MODES = {
@@ -76,6 +77,7 @@ class DroneInput {
       if (e.repeat) return;
       if (e.code === 'Escape' || e.code === k.menu) this.pressed.add('menu');
       else if (e.code === k.reload) this.pressed.add('reset');
+      else if (e.code === k.use && this.g.lz) this.pressed.add('room');
       else if (e.code === 'KeyC') this.pressed.add('cam');
       else if (e.code === k.inspect) this.pressed.add('fly');
       else if (e.code === k.chatAll || e.code === 'Enter') this.pressed.add('chat');
@@ -83,7 +85,12 @@ class DroneInput {
     });
     this.on(window, 'keyup', (e) => { this.keys.delete(e.code); if (e.code === K().score) this.keys.delete('__board'); });
     this.on(window, 'blur', () => { this.keys.clear(); this.endTouch('l'); this.endTouch('r'); });
-    this.on(this.canvas, 'mousedown', () => { if (!this.locked) this.requestLock(); });
+    this.on(this.canvas, 'mousedown', (e) => {
+      if (!this.locked) { this.requestLock(); return; }
+      // (Laser drones: a click fires — or, watching, goes to the next pilot)
+      if (this.g.lz && e.button === 0) this.pressed.add('fire');
+      if (this.g.lz && e.button === 2 && this.g.lzc && this.g.lzc.where === 'spec') this.g.lzc.nextSpec(-1);
+    });
     this.on(this.canvas, 'contextmenu', (e) => e.preventDefault());
     this.on(document, 'mousemove', (e) => {
       if (!this.locked) return;
@@ -172,7 +179,7 @@ class DroneInput {
   read(dt, mode) {
     const ds = this.g.ds, sens = this.g.settings.sens || 1, inv = this.g.settings.invert ? -1 : 1, K = keyMap(this.g.settings.keys);
     const out = { thr: 0, yaw: 0, pitch: 0, roll: 0, dYaw: 0, dPitch: 0, dRoll: 0 };
-    const easy = mode === 'easy', mid = HOVER_STICK;
+    const laser = mode === 'laser', easy = mode === 'easy' || laser, mid = HOVER_STICK;
     if (this.g.chatOpen || this.g.paused) { this.mx = this.my = 0; return easy ? out : { ...out, thr: this.g.me.f > 0.02 ? mid : 0 }; }
     // keyboard (eased, so a tap is gentle)
     const has = (c) => this.keys.has(c);
@@ -181,7 +188,8 @@ class DroneInput {
     const up = has(K.jump), down = has(K.walk) || has('ShiftRight');
     const aU = has('ArrowUp'), aD = has('ArrowDown'), aL = has('ArrowLeft'), aR = has('ArrowRight');
     let kp, kr, ky, kt;
-    if (easy) { kp = (fwd || aU ? 1 : 0) - (back || aD ? 1 : 0); kr = (right ? 1 : 0) - (left ? 1 : 0); ky = (aR ? 1 : 0) - (aL ? 1 : 0); kt = (up ? 1 : 0) - (down ? 1 : 0); }
+    if (laser) { kp = (fwd ? 1 : 0) - (back ? 1 : 0); kr = (right ? 1 : 0) - (left ? 1 : 0); ky = (aR ? 1 : 0) - (aL ? 1 : 0); kt = (up ? 1 : 0) - (down ? 1 : 0); out.dAim = ((aU ? 1 : 0) - (aD ? 1 : 0)) * 1.1 * dt; }
+    else if (easy) { kp = (fwd || aU ? 1 : 0) - (back || aD ? 1 : 0); kr = (right ? 1 : 0) - (left ? 1 : 0); ky = (aR ? 1 : 0) - (aL ? 1 : 0); kt = (up ? 1 : 0) - (down ? 1 : 0); }
     else {
       kp = (aU ? 1 : 0) - (aD ? 1 : 0); kr = (aR ? 1 : 0) - (aL ? 1 : 0); ky = (right ? 1 : 0) - (left ? 1 : 0);
       // throttle: W / Space = full, S / Shift = off, neither = the middle of the stick, about a hover (like a gamepad's
@@ -194,7 +202,8 @@ class DroneInput {
     // the mouse
     const mk = 0.0022 * sens;
     if (this.mx || this.my) {
-      if (easy) out.dYaw = this.mx * mk;
+      if (laser) { out.dYaw = this.mx * mk; out.dAim = (out.dAim || 0) - this.my * mk * inv; }
+      else if (easy) out.dYaw = this.mx * mk;
       else if (mode === 'acro') { out.dRoll = this.mx * mk; out.dPitch = -this.my * mk * inv; }
       else { this.ms.roll = clamp(this.ms.roll + this.mx * mk * 1.6, -1, 1); this.ms.pitch = clamp(this.ms.pitch - this.my * mk * 1.6 * inv, -1, 1); }
     }
@@ -214,8 +223,11 @@ class DroneInput {
       if (ds.pad === 'radio') { roll = rdz(p.axes[0]); pitch = -rdz(p.axes[1]); thr = p.axes[2]; yaw = rdz(p.axes[3]); abs = true; }
       else { yaw = dz(p.axes[0]); thr = shapeStick(-(p.axes[1] || 0), 0.12, easy ? 0.2 : 0); roll = dz(p.axes[2]); pitch = -dz(p.axes[3]); }
       // buttons (standard layout): A / Cross reset · X / Square flight mode · Y / Triangle camera · Start / Options menu
-      for (const [i, a] of [[0, 'reset'], [2, 'fly'], [3, 'cam'], [9, 'menu']]) { if (p.buttons[i] && p.buttons[i].pressed) { if (!this['pb' + i]) this.pressed.add(a); this['pb' + i] = true; } else this['pb' + i] = false; }
+      // (Laser drones: RT / RB fire, X goes between watching and the waiting room)
+      const btns = this.g.lz ? [[0, 'reset'], [2, 'room'], [3, 'cam'], [9, 'menu'], [7, 'fire'], [5, 'fire']] : [[0, 'reset'], [2, 'fly'], [3, 'cam'], [9, 'menu']];
+      for (const [i, a] of btns) { const b = p.buttons[i], on = b && (b.pressed || b.value > 0.5); if (on) { if (!this['pb' + i + a]) { this.pressed.add(a); this.g.padUsed = true; } this['pb' + i + a] = true; } else this['pb' + i + a] = false; }
       if (Math.abs(yaw) + Math.abs(roll) + Math.abs(pitch) + Math.abs(thr) < 0.01 && !abs) continue;
+      this.g.padUsed = true;
       out.yaw = yaw || out.yaw; out.roll = roll || out.roll; out.pitch = pitch || out.pitch;
       if (easy) out.thr = abs ? thr : (thr || out.thr);
       else out.thr = abs ? (thr + 1) / 2 : thr !== 0 ? (thr + 1) / 2 : (this.g.me.air ? mid : out.thr);
@@ -272,6 +284,7 @@ export class DroneGame {
     this.running = true; this.paused = false; this.clock = 0;
     this.md = loadDroneMap(map);
     this.race = this.md.gates.length > 0;
+    this.lz = this.md.kind === 'laser';         // Laser drones (dronelaser.js: this.lzc)
     this.ds = droneSettings(settings);
 
     // ---- renderer ----
@@ -347,6 +360,7 @@ export class DroneGame {
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // (a menu's box keeps no keys)
     this.input = new DroneInput(this, this.canvas, document.getElementById('fpv-touch'));
     this.input.drawStick('l'); this.input.drawStick('r');
+    if (this.lz) { this.lzc = new LaserClient(this); this.lzc.apply(this.pendingLz); this.pendingLz = null; this.tipUntil = 7; }
     this.bindChat();
     this.tipUntil = 12;
     this.onResize = () => {
@@ -444,14 +458,21 @@ export class DroneGame {
   // ---------- who is who ----------
   slotOf(id) { const s = this.raceSt && this.raceSt.slots; return s && Number.isInteger(s[id]) ? s[id] : Math.max(0, this.roster.findIndex(p => p.id === id)); }
   colorOf(id) { return DRONE_COLORS[this.slotOf(id) % DRONE_COLORS.length]; }
-  nameOf(id) { const p = this.roster.find(q => q.id === id); return p ? p.name : '?'; }
+  nameOf(id) { const p = this.roster.find(q => q.id === id); if (p) return p.name; const n = this.raceSt && this.raceSt.names; return n && n[id] ? n[id] : '?'; }
   axes() { return stickAxes(this.ds); }
-  keepThrottle() { return this.ds.fly !== 'easy' && !this.ds.spring; }
-  get mode() { return this.ds.fly in FLIGHT_NAMES ? this.ds.fly : 'easy'; }
+  keepThrottle() { return !this.lz && this.ds.fly !== 'easy' && !this.ds.spring; }
+  // (Laser drones always fly the easier, slower 'laser' mode)
+  get mode() { return this.lz ? 'laser' : this.ds.fly in FLIGHT_NAMES && this.ds.fly !== 'laser' ? this.ds.fly : 'easy'; }
 
   // ---------- the race (the host decides; this screen follows) ----------
   applyRace(st) {
     if (!st) return;
+    if (st.lz || this.lz) {
+      this.raceSt = st;
+      if (st.slots && Number.isInteger(st.slots[this.myId])) this.slot = st.slots[this.myId];
+      if (this.lzc) this.lzc.apply(st); else this.pendingLz = st;
+      return;
+    }
     const was = this.raceSt;
     this.raceSt = st;
     this.raceAt = performance.now();
@@ -473,7 +494,7 @@ export class DroneGame {
     if (!st || st.t == null) return 0;
     return st.ph === 'race' ? st.t + (performance.now() - this.raceAt) / 1000 : st.t;
   }
-  locked() { const st = this.raceSt; return !!(st && (st.ph === 'wait' || st.ph === 'count')); }
+  locked() { if (this.lz) return this.lzc ? this.lzc.locked() : true; const st = this.raceSt; return !!(st && (st.ph === 'wait' || st.ph === 'count')); }
 
   toPad() {
     const s = spawnFor(this.md, this.slot);
@@ -493,6 +514,7 @@ export class DroneGame {
     this.input.drawStick('l'); this.input.drawStick('r');
   }
   respawn() {
+    if (this.lz) { if (this.lzc) this.lzc.reset(); return; }
     // in a race: just past the last gate you got through, facing the next one; otherwise back on your pad
     if (this.race && this.n > 0 && !this.locked()) this.place(gateRespawn(this.md, (this.n - 1) % this.md.gates.length));
     else this.toPad();
@@ -561,6 +583,7 @@ export class DroneGame {
     this.remotes.delete(id);
   }
   onFx(m) {
+    if (this.lz && this.lzc && (m.k === 'zap' || m.k === 'boom' || m.k === 'round')) return this.lzc.fx(m);
     const pos = m.x != null ? { x: m.x, y: m.y, z: m.z } : null;
     if (m.k === 'crash' && m.id !== this.myId) { if (pos) { this.burst(pos, m.w); sfx.playDrone(m.w ? 'bump' : 'crash', pos); if (m.w) sfx.playPool('splash', pos, 0, 0.6); } }
     else if (m.k === 'gate' && m.id !== this.myId) { /* others' gates: shown in the standings */ }
@@ -605,8 +628,8 @@ export class DroneGame {
     const el = document.createElement('div');
     el.textContent = text; el.style.color = color;
     this.feed.appendChild(el);
-    while (this.feed.children.length > 6) this.feed.firstChild.remove();
-    setTimeout(() => el.remove(), 9000);
+    while (this.feed.children.length > (this.lz ? 3 : 6)) this.feed.firstChild.remove();
+    setTimeout(() => el.remove(), this.lz ? 5000 : 9000);
   }
 
   // ---------- effects ----------
@@ -689,6 +712,12 @@ export class DroneGame {
     if (this.paused) return;
     if (I.consume('reset')) this.respawn();
     if (I.consume('cam')) { this.settings.drone = { ...this.ds, cam: this.ds.cam === 'fpv' ? 'chase' : 'fpv' }; this.ds = droneSettings(this.settings); this.feedLine(this.ds.cam === 'fpv' ? 'Camera: FPV' : 'Camera: behind the drone', '#cfd8e0'); }
+    if (this.lz && this.lzc) {
+      if (I.consume('fire')) this.lzc.fire();
+      if (I.consume('room')) this.lzc.toggleRoom();
+      if (I.consume('next')) this.lzc.nextSpec();
+      I.consume('fly');
+    }
     if (I.consume('fly')) {
       const order = ['easy', 'angle', 'acro'], next = order[(order.indexOf(this.mode) + 1) % 3];
       this.settings.drone = { ...this.ds, fly: next }; this.ds = droneSettings(this.settings);
@@ -710,6 +739,19 @@ export class DroneGame {
   fly(dt) {
     const d = this.me, mode = this.mode;
     const inp = this.input.read(dt, mode);
+    if (this.lzc) {
+      this.lzc.aim = clamp(this.lzc.aim + (inp.dAim || 0), -0.85, 0.6);
+      if (this.settings.touch && !this.padUsed) this.lzc.aim *= Math.exp(-dt * 0.8);      // (phones: no way to aim up / down, so it levels out)
+      this.lzc.update(dt);
+      if (this.lzc.frozen()) {
+        // (watching, or just blown up: my drone isn't flown and isn't shown)
+        if (this.voice) this.voice.set(0, 0, null);
+        this.myModel.root.visible = false;
+        this.acc = 0;
+        if (this.lzc.where === 'spec') { const c = this.camera.position; sfx.setListener(c.x, c.y, c.z, 0, 0); }
+        return;
+      }
+    }
     inp.lock = this.locked();
     if (inp.lock) inp.thr = 0;
     // the player's throttle curve (Throttle Mid / Expo) and Acro rate / expo (Settings → Drones)
@@ -782,7 +824,9 @@ export class DroneGame {
     this.sendT = SEND_EVERY;
     const d = this.me;
     // (the last number: when this was, on this screen's clock in ms; the others use it to place it in time exactly)
-    this.transport.send({ t: 'ds', s: [r2(d.p[0]), r2(d.p[1]), r2(d.p[2]), r3(d.q[0]), r3(d.q[1]), r3(d.q[2]), r3(d.q[3]), Math.round(d.f * 100), (d.crashed ? 1 : 0) | (d.armed ? 2 : 0), Math.round(performance.now())] });
+    // (flags: 1 crashed, 2 motors on, 4 not shown — watching or just blown up in Laser drones)
+    const hide = this.lzc && this.lzc.frozen() ? 4 : 0;
+    this.transport.send({ t: 'ds', s: [r2(d.p[0]), r2(d.p[1]), r2(d.p[2]), r3(d.q[0]), r3(d.q[1]), r3(d.q[2]), r3(d.q[3]), Math.round(d.f * 100), (d.crashed ? 1 : 0) | (d.armed ? 2 : 0) | hide, Math.round(performance.now())] });
   }
 
   updateRemotes(dt) {
@@ -804,6 +848,11 @@ export class DroneGame {
         t = c[0] > a[0] ? clamp((rt - a[0]) / (c[0] - a[0]), 0, 1) : 1;
       }
       if (c[4] & 1) t = Math.min(t, 1);          // (crashed: no guessing)
+      r.flags = c[4];
+      // (Laser drones: not shown while its pilot watches, and gone once blown up in a round)
+      if (this.lz && ((c[4] & 4) || (this.raceSt && (this.raceSt.ph === 'fight' || this.raceSt.ph === 'end') && !(this.raceSt.alive || []).includes(r.id) && !this.lzRoomAt(c[1])))) {
+        r.model.root.visible = false; if (r.voice) { r.voice.stop(); r.voice = null; } continue;
+      }
       const p = [a[1][0] + (c[1][0] - a[1][0]) * t, a[1][1] + (c[1][1] - a[1][1]) * t, a[1][2] + (c[1][2] - a[1][2]) * t];
       const q = qslerp(a[2], c[2], Math.min(1, t));
       r.f = a[3] + (c[3] - a[3]) * Math.min(1, t);
@@ -823,8 +872,11 @@ export class DroneGame {
     }
   }
 
+  // (Laser drones: is this spot in the waiting room?)
+  lzRoomAt(p) { const r = this.md.map && this.md.map.room; return !!r && p[0] > r.x0 && p[0] < r.x1 && p[2] > r.z0 && p[2] < r.z1; }
   updateCamera(dt) {
     const d = this.me, cam = this.camera, P = this.rp, Q = this.rq;
+    if (this.lzc && this.lzc.camera(dt)) return;
     const fov = clamp(this.ds.fov || 90, 60, 120);
     this.shake = Math.max(0, this.shake - dt * 2.5);
     const sh = this.shake * 0.04;
@@ -867,7 +919,8 @@ export class DroneGame {
       const wantPitch = speed > 2 ? clamp(Math.atan2(d.v[1], Math.max(hs, 4)) * 0.5, -0.3, 0.3) : 0;
       const side = d.v[0] * bz - d.v[2] * bx;             // speed across the way it faces (+ = to its right)
       const wantLead = clamp(side * 0.08, -1.2, 1.2);
-      this.camPitch = (this.camPitch || 0) + (wantPitch - (this.camPitch || 0)) * ez;
+      // (Laser drones: it looks where you aim, at once — the laser goes there)
+      this.camPitch = this.lzc ? this.lzc.aim : (this.camPitch || 0) + (wantPitch - (this.camPitch || 0)) * ez;
       this.camLead = (this.camLead || 0) + (wantLead - (this.camLead || 0)) * ez;
       cam.lookAt(P[0] - bx * 3 + bz * this.camLead, P[1] + 0.15 + Math.tan(this.camPitch) * 3, P[2] - bz * 3 - bx * this.camLead);
       // a calmer view than the goggles' (at most 85°), opening up a little with speed
@@ -892,6 +945,13 @@ export class DroneGame {
         const k = 1 - Math.exp(-dt / 0.15);
         this.gim.p += (pitch - this.gim.p) * k; this.gim.r += (roll - this.gim.r) * k;
         q = qypr(droneHeading(Q), tilt + this.gim.p * 0.25, this.gim.r * 0.3);
+      } else if (this.mode === 'laser') {
+        // Laser drones: steadied like Casual, and it looks where you aim (the laser goes there)
+        const f = qrot(Q, [0, 0, -1]), rt = qrot(Q, [1, 0, 0]), up = qrot(Q, [0, 1, 0]);
+        const pitch = Math.asin(clamp(f[1], -1, 1)), roll = Math.atan2(rt[1], up[1]);
+        const k = 1 - Math.exp(-dt / 0.15);
+        this.gim.p += (pitch - this.gim.p) * k; this.gim.r += (roll - this.gim.r) * k;
+        q = qypr(droneHeading(Q), this.lzc.aim + this.gim.p * 0.12, this.gim.r * 0.2);
       } else q = qmul(Q, qaxis(1, 0, 0, tilt));      // Angle / Acro: fixed to the drone, like a real FPV camera
       const off = qrot(Q, [0, 0.03, -0.06]);
       cam.position.set(P[0] + off[0], P[1] + off[1], P[2] + off[2]);
@@ -920,13 +980,15 @@ export class DroneGame {
     const top = touch ? 74 : 26;
     const speed = Math.hypot(d.v[0], d.v[1], d.v[2]) * 3.6;
     const alt = d.p[1] - this.md.col.heightAt(d.p[0], d.p[2]);
-    // corners: flight mode + throttle, speed + height
-    txt(`${FLIGHT_NAMES[this.mode].toUpperCase()}${this.ds.cam === 'chase' ? '  CAM' : ''}`, 18, top, 'left', '#9fd8ff');
-    txt(`THR ${String(Math.round(d.f * 100)).padStart(3)}%`, 18, top + big * 1.4);
-    txt(`${String(Math.round(speed)).padStart(3)} KM/H`, W - 18, top, 'right');
-    txt(`ALT ${alt.toFixed(1)} M`, W - 18, top + big * 1.4, 'right');
+    // corners: flight mode + throttle, speed + height (not in Laser drones: as little text as possible there, owner's request)
+    if (!this.lz) {
+      txt(`${FLIGHT_NAMES[this.mode].toUpperCase()}${this.ds.cam === 'chase' ? '  CAM' : ''}`, 18, top, 'left', '#9fd8ff');
+      txt(`THR ${String(Math.round(d.f * 100)).padStart(3)}%`, 18, top + big * 1.4);
+      txt(`${String(Math.round(speed)).padStart(3)} KM/H`, W - 18, top, 'right');
+      txt(`ALT ${alt.toFixed(1)} M`, W - 18, top + big * 1.4, 'right');
+    }
     // the throttle bar with the hover mark (not in Casual, where the height holds itself)
-    if (this.mode !== 'easy') {
+    if (this.mode !== 'easy' && this.mode !== 'laser') {
       const bx = 18, by = top + big * 2.6, bh = Math.min(140, H * 0.22);
       c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 2; c.strokeRect(bx, by, 10, bh);
       c.fillStyle = 'rgba(255,255,255,0.85)'; c.fillRect(bx + 2, by + bh - 2 - (bh - 4) * d.f, 6, (bh - 4) * d.f);
@@ -934,7 +996,7 @@ export class DroneGame {
     }
     // the middle: a small cross, and an artificial horizon line
     const cx = W / 2, cy = H / 2;
-    if (this.ds.cam === 'fpv' && !d.crashed) {
+    if (this.ds.cam === 'fpv' && !d.crashed && !this.lz) {
       c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 2;
       c.beginPath(); c.moveTo(cx - 9, cy); c.lineTo(cx - 3, cy); c.moveTo(cx + 3, cy); c.lineTo(cx + 9, cy); c.moveTo(cx, cy - 7); c.lineTo(cx, cy - 3); c.stroke();
       // (the horizon as the camera sees it: in Casual the camera keeps itself nearly level)
@@ -948,7 +1010,8 @@ export class DroneGame {
     }
     // the race
     const st = this.raceSt, G = this.md.gates.length;
-    if (this.race && st) {
+    if (this.lzc) this.lzc.osd(c, W, H, txt, big, dt);
+    else if (this.race && st) {
       const laps = st.laps || 3, lap = this.n === 0 ? 1 : Math.min(laps, Math.floor((this.n - 1) / G) + 1);
       const racers = st.racers || [];
       const pos = racers.findIndex(r => r[0] === this.myId) + 1;
@@ -1003,6 +1066,7 @@ export class DroneGame {
     }
   }
   tips() {
+    if (this.lzc) return this.lzc.tips();
     const t = !!this.settings.touch, K = keyMap(this.settings.keys), L = (a) => keyLabel(K[a]);
     const m = this.mode;
     if (t) {
@@ -1055,6 +1119,7 @@ export class DroneGame {
 
   destroy() {
     this.running = false;
+    if (this.lzc) this.lzc.destroy();
     this.closeChat();
     const box = document.getElementById('chat-box'), input = document.getElementById('chat-input');
     box.removeEventListener('submit', this.chatHandlers.submit);
