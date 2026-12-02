@@ -1126,7 +1126,7 @@ The only folder is `server/` (the optional home game server).
     above it: the clash resolved that way), and our own pistons, darts, turntable. `name` / `verb` for the feed ("Mara was crushed by the
     Press"), `react` (what a bot runner does on the click), `lead` (the bot Killer's timing). Maps rename them (`tr.name`, `tr.verb`).
   - `drmaps.js`: the courses run along +x (corridor z −4…4) from a start room (gate at x 0, `course.gate`, shut until GO) to `course.finish`;
-    the Killer's walkway is z −8.6…−5.6 at `WY` 8 (killer-only boxes), each trap's button on its railing (`tr.btn`, `BTN_REACH` 2.2 m);
+    the Killer's walkway is z −8.6…−5.6 at `WY` 8 (killer-only boxes), each trap's button by its glass edge (see-through, so the Killer can watch the course) (`tr.btn`, `BTN_REACH` 2.2 m);
     invisible walls (no material, `null`) up to y 80 between course and walkway, round the course and ABOVE EVERY SIDE WALL (`sides()`:
     nobody climbs or is thrown on to a wall to skip a trap). Built from pieces: `P.start / run (hurdle, bar to slide under, wall to climb) /
     climb (ladder) / drop / finish` and one `T.<trap>` per trap type (floor, walls, the trap, its pit, stripes, route nodes, a section).

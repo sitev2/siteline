@@ -1,6 +1,6 @@
 // Deathrun: the picture of a course (drmaps.js) and its traps (drtraps.js), all made in code. The boxes become one
 // mesh per material (textures in metres, so nothing stretches); every trap has its own moving parts, updated each
-// frame from the same numbers the game uses to decide deaths; the Killer's buttons sit on the walkway's railing.
+// frame from the same numbers the game uses to decide deaths; the Killer's buttons sit along the walkway's glass edge.
 import * as THREE from 'three';
 import { TRAPS } from './drtraps.js';
 import { makeTexture } from './textures.js';
@@ -212,13 +212,14 @@ export function buildCourseScene(course, renderer, G) {
   for (const d of course.deco) {
     if (d.k === 'spikebed') add(spikeField(d.x0, d.x1, d.z0, d.z1, d.y, 1.1, 0.55), false, true);
     else if (d.k === 'walkway') {
-      // railing posts and rails along the walkway's edge
-      const n = Math.floor((d.x1 - d.x0) / 2);
-      const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 1.05, 0.08), rail, n + 1);
-      const o = new THREE.Object3D();
-      for (let k = 0; k <= n; k++) { o.position.set(d.x0 + k * 2, d.y + 0.52, d.z1 - 0.06); o.updateMatrix(); posts.setMatrixAt(k, o.matrix); }
-      add(posts);
-      for (const yy of [1.02, 0.55]) { const r = add(new THREE.Mesh(new THREE.BoxGeometry(d.x1 - d.x0, 0.06, 0.06), rail)); r.position.set((d.x0 + d.x1) / 2, d.y + yy, d.z1 - 0.06); }
+      // a clear glass pane along the walkway's edge (no posts or rails, so the Killer sees the course), with a faint
+      // top edge to show where it is
+      const pane = (h, y, opacity) => {
+        const m = add(new THREE.Mesh(new THREE.BoxGeometry(d.x1 - d.x0, h, 0.02), new THREE.MeshBasicMaterial({ color: '#d6f0ff', transparent: true, opacity, depthWrite: false })), false, false);
+        m.position.set((d.x0 + d.x1) / 2, d.y + y, d.z1 - 0.06);
+      };
+      pane(1.0, 0.5, 0.06);
+      pane(0.025, 1.01, 0.35);
       // girders holding it up
       for (let x = d.x0 + 6; x < d.x1; x += 12) { const g = add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 8, 0.3), metal)); g.position.set(x, d.y - 4.4, d.z1 - 0.3); }
     } else if (d.k === 'ladder') {
