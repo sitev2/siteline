@@ -1073,9 +1073,9 @@ The only folder is `server/` (the optional home game server).
     invisible walls (no material, `null`) up to y 80 between course and walkway, round the course and ABOVE EVERY SIDE WALL (`sides()`:
     nobody climbs or is thrown on to a wall to skip a trap). Built from pieces: `P.start / run (hurdle, bar to slide under, wall to climb) /
     climb (ladder) / drop / finish` and one `T.<trap>` per trap type (floor, walls, the trap, its pit, stripes, route nodes, a section).
-    Indoor sections get a roof at y 12 (`roof()`, tall far wall). `DR_MAPS`: **Steelworks** (factory: 13 traps, rest spots between, ~445 m,
-    a clean autopilot run ~56 s). Stage 3 (next): Sunken Temple and Frozen Peak (built in `temple()` / `ice()`, not listed yet). Courses are
-    cached (`loadCourse`).
+    Indoor sections get a roof at y 12 (`roof()`, tall far wall). `DR_MAPS`: **Steelworks** (factory), **Sunken Temple** (temple),
+    **Frozen Peak** (ice; it snows there only) — 13 traps each, every trap the owner asked for on at least one course, rest spots between,
+    ~430–445 m, a clean autopilot run 52–56 s. Courses are cached (`loadCourse`).
   - `drhost.js` `DeathrunHost` (made in `Server.startDeathrun(cfg)`; host's browser and home server; `Server.tick` hands it everything in
     phase 'dr'): phases wait (first round: everyone's `drReady`, ≤ 12 s) → count (`DR.count` 5 s, runners locked behind the gate) → run
     (`DR.roundTime` 150 s) → end (5 s) → the next round (a RANDOM course each round, not the same twice running) … → `Server.drOver` → `over`
