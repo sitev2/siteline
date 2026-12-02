@@ -125,9 +125,9 @@ function dronesAllowed() {
   const p = acct.loggedIn() && acct.currentProfile();
   return !!(p && DRONE_TESTERS.includes(String(p.username || '').toLowerCase()));
 }
-// Deathrun: only the test account sees it while it is being built and tested (friends who join their room play along;
-// the host's game tells its room it may: settings.drOk). Set DEATHRUN_OPEN to true to open it to everyone.
-const DEATHRUN_OPEN = false;
+// Deathrun: open to everyone (owner: "release it", v5.9). Set DEATHRUN_OPEN to false to limit it to DEATHRUN_TESTERS again
+// (friends who join their room play along; the host's game tells its room it may: settings.drOk).
+const DEATHRUN_OPEN = true;
 const DEATHRUN_TESTERS = ['test123'];
 function deathrunAllowed() {
   if (DEATHRUN_OPEN) return true;
