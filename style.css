@@ -281,6 +281,13 @@ body.br-mode #topbar { display: none !important; }
 #br-mates.hidden, #br-carry.hidden { display: none; }
 #br-mates .ico, #br-carry .ico { width: 1.35em; height: 1.35em; }
 #br-carry { color: #f0d28a; }
+#gh-fuel { display: flex; align-items: center; gap: .45em; color: #f0d28a; margin-bottom: .45em; }
+#gh-fuel.hidden { display: none; }
+#gh-fuel .ico { width: 1.35em; height: 1.35em; }
+#gh-fuel .fuel-bar { width: 6em; height: .5em; border-radius: .25em; background: rgba(255,255,255,.18); overflow: hidden; }
+#gh-fuel .fuel-bar span { display: block; height: 100%; background: #f0d28a; transition: width .3s; }
+#gh-fuel.low { color: #ff8a70; }
+#gh-fuel.low .fuel-bar span { background: #ff8a70; }
 /* Level 1: the crank's ring (canvas, drawn in code), and on phones the one big tap button in its middle */
 #crank-ring { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 5; }
 #crank-ring.hidden { display: none; }

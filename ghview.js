@@ -715,7 +715,7 @@ const HAZE = `#ifdef USE_FOG
   float fogFactor = 1.0 - exp( - fogDensity * vFogDepth );
   gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
 #endif`;
-function hazeAll(group) {
+export function hazeAll(group) {
   const done = new Set();
   group.traverse(o => {
     for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {

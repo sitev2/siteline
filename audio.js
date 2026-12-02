@@ -983,6 +983,49 @@ const DRS = {
   finish: () => buf(1.4, (x, sr) => { [1047, 1319, 1568, 2093].forEach((f, k) => partials(x, sr, k * 0.12, [[f, 0.55, 0.5], [f * 2, 0.15, 0.2]], 1)); normalize(x, 0.6); }),
   static: () => buf(0.6, (x, sr) => { for (let i = 0; i < x.length; i++) x[i] = rnd() * Math.min(1, (x.length - i) / (0.2 * sr)); biquad(x, 'highpass', 1200, 0.7, sr); normalize(x, 0.25); }),
 };
+// Green Hills' golf carts (ghcartview.js): a small petrol engine putt-putting, quicker with the speed and the pedal.
+// positional = someone else's cart (heard from where it is); false = the one I sit in
+export function cartVoice(positional = true) {
+  if (!ctx) return null;
+  const t0 = ctx.currentTime;
+  const osc = ctx.createOscillator(), sub = ctx.createOscillator(), lfo = ctx.createOscillator();
+  osc.type = 'sawtooth'; osc.frequency.value = 38; sub.type = 'square'; sub.frequency.value = 19; lfo.type = 'square'; lfo.frequency.value = 9;
+  const am = ctx.createGain(), lfoG = ctx.createGain(), gsub = ctx.createGain(), out = ctx.createGain();
+  am.gain.value = 0.5; lfoG.gain.value = 0.42; gsub.gain.value = 0.5; out.gain.value = 0;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 2;
+  lfo.connect(lfoG); lfoG.connect(am.gain);
+  osc.connect(am); sub.connect(gsub); gsub.connect(am); am.connect(lp); lp.connect(out);
+  let pan = null;
+  if (positional) {
+    pan = ctx.createPanner();
+    pan.panningModel = isTouch ? 'equalpower' : 'HRTF'; pan.distanceModel = 'inverse';
+    pan.refDistance = 3; pan.rolloffFactor = 1.2; pan.maxDistance = 200;
+    out.connect(pan); pan.connect(master);
+  } else out.connect(master);
+  for (const o of [osc, sub, lfo]) o.start(t0);
+  let alive = true;
+  return {
+    set(speed, pedal, p) {
+      if (!alive) return;
+      const t = ctx.currentTime, f = 34 + speed * 52 + pedal * 10;
+      osc.frequency.setTargetAtTime(f, t, 0.08); sub.frequency.setTargetAtTime(f / 2, t, 0.08); lfo.frequency.setTargetAtTime(f / 4.2, t, 0.08);
+      lp.frequency.setTargetAtTime(300 + speed * 700 + pedal * 350, t, 0.08);
+      out.gain.setTargetAtTime((positional ? 0.5 : 0.1) * (0.5 + 0.3 * pedal + 0.35 * speed), t, 0.1);
+      if (pan && p) {
+        if (pan.positionX) { pan.positionX.setTargetAtTime(p.x, t, 0.04); pan.positionY.setTargetAtTime(p.y, t, 0.04); pan.positionZ.setTargetAtTime(p.z, t, 0.04); }
+        else pan.setPosition(p.x, p.y, p.z);
+      }
+    },
+    stop() {
+      if (!alive) return;
+      alive = false;
+      const t = ctx.currentTime;
+      out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0, t, 0.08);
+      for (const o of [osc, sub, lfo]) { try { o.stop(t + 0.4); } catch (e) { /* stopped */ } }
+    },
+  };
+}
+
 export function playDrone(kind, pos = null, gain = 1) {
   if (!ctx || !DRS[kind]) return;
   const key = `fpv:${kind}`;
@@ -1165,6 +1208,17 @@ export function playExplosion(pos) {
   play(b, { pos, gain: 2.6, ref: 8, roll: 0.45, air: 140, wet: 1.4, important: true });
   // its echo off the surroundings
   if (pos) play(b, { pos, gain: 0.9, ref: 10, roll: 0.4, lowpass: 380, wet: 2, when: ctx.currentTime + 0.25 + Math.hypot(pos.x - L.x, pos.z - L.z) / 160, rate: 0.85 });
+}
+
+// Green Hills: a golf cart blowing up (ghcartview.js boom) — the bomb's bang, plus a deeper, longer boom under it,
+// and the crackle of things coming down after it
+export function playBigBoom(pos) {
+  if (!ctx) return;
+  playExplosion(pos);
+  const b = sound('explosion');
+  play(b, { pos, gain: 3, ref: 12, roll: 0.35, air: 200, wet: 1.8, important: true, rate: 0.62 });
+  play(b, { pos, gain: 1.4, ref: 14, roll: 0.3, lowpass: 260, wet: 2.4, important: true, rate: 0.5, when: ctx.currentTime + 0.12 });
+  for (let i = 0; i < 6; i++) play(sound('drop'), { pos: { x: pos.x + (Math.random() - 0.5) * 16, y: pos.y, z: pos.z + (Math.random() - 0.5) * 16 }, gain: 0.9, ref: 3, roll: 0.9, air: 60, wet: 0.5, rate: 0.6 + Math.random() * 0.5, when: ctx.currentTime + 1.1 + Math.random() * 1.6 });
 }
 
 // ---------- menus / round events ----------

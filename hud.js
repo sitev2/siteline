@@ -198,6 +198,19 @@ export class Hud {
     if (what) el.innerHTML = icon(what);
   }
 
+  // Green Hills: the fuel left in your golf cart (0 … 1), a small gauge under the task list's icons; null hides it
+  setFuel(k) {
+    const v = k == null ? null : Math.round(Math.max(0, Math.min(1, k)) * 50) / 50;
+    if (this.cache.ghFuel === v) return;
+    this.cache.ghFuel = v;
+    const el = $('gh-fuel');
+    el.classList.toggle('hidden', v == null);
+    if (v == null) return;
+    if (!el.firstChild) el.innerHTML = `${icon('fuel')}<span class="fuel-bar"><span></span></span>`;
+    el.querySelector('.fuel-bar span').style.width = `${v * 100}%`;
+    el.classList.toggle('low', v < 0.2);
+  }
+
   setScore(score, round, alive, myTeam, practice) {
     this.set('tname-atk', 'ATK');
     this.set('tname-def', 'DEF');
@@ -216,7 +229,7 @@ export class Hud {
     row.className = 'kf';
     // weapon silhouette (or the bomb), a headshot mark, then the victim
     const wIcon = WEAPON_ICONS[weapon] ? `<svg class="kf-icon" viewBox="0 0 120 40" aria-label="${esc(itemName(weapon))}">${WEAPON_ICONS[weapon]}</svg>`
-      : `<span class="kf-w">${weapon === 'bomb' ? icon('blast') : weapon === 'monster' || weapon === 'figure' || weapon === 'ghmon' ? icon('skull') : weapon === 'fall' || weapon === 'poolfall' ? 'fell' : esc(itemName(weapon))}</span>`;
+      : `<span class="kf-w">${weapon === 'bomb' || weapon === 'cartboom' ? icon('blast') : weapon === 'monster' || weapon === 'figure' || weapon === 'ghmon' ? icon('skull') : weapon === 'fall' || weapon === 'poolfall' ? 'fell' : esc(itemName(weapon))}</span>`;
     const col = t => (TEAM_COLORS[t] || TEAM_COLORS.ffa).css;
     const k = killer ? `<b style="color:${col(killer.team)}">${esc(killer.name)}</b> ` : '';
     row.innerHTML = `${k}${wIcon}${head ? `<span class="kf-hs" title="Headshot">${icon('star')}</span>` : ''} <b style="color:${col(victim.team)}">${esc(victim.name)}</b>`;

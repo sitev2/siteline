@@ -819,6 +819,28 @@ The only folder is `server/` (the optional home game server).
   - world.js: `def.sparse` → `this.spans` is a chunked store (32 × 32 cells; the builders read/write through a Proxy,
     `cellSpans` reads the chunks; empty cells share a frozen `EMPTY`); `def.ground(x, z)` → `groundAt` never lets you below
     it, `blocked` stops you where it rises more than a step, `trace` stops rays at it. hud.js: no radar picture for sparse maps.
+  - Golf carts (v5.4, owner's request: "scarcely golf carts that can carry 2 people, drive on road and grass, fuel for 2 min of
+    driving"): `ghcart.js` (no three.js: `CART` numbers, `cartStep` driving, `cartBlocked` (three circles on the World's collision:
+    houses, fences, banks steeper than ~0.6 stop it), `exitSpot`, `pushOutOfCart`) + `ghcartview.js` (`GhCarts`, `game.carts`: our own
+    cart model, others' carts drawn 0.1 s behind the host, my driving, engine sound `cartVoice` in audio.js). `plan.carts` (ghmap.js
+    step 5b): 6, beside rank-0 houses (outside a fenced yard), ≥ 330 m apart, none near the start; the same on every difficulty.
+    Road top speed 10 m/s, grass 7.2, reverse 3.5. E within 2.4 m: `{t:'cartIn', i}` → first in drives (seat 0, left), second rides
+    (seat 1), a third is told it is full; `p.cart = { i, seat }`. The driver's game steps it and sends `{t:'cart', x, y, z, yaw, v, g}`
+    20×/s (g = pedal down); the host (`cartMsg`) takes it if it isn't a jump too far, puts both riders on their seats (their own `st`
+    positions are ignored, like a closet), counts fuel down only while g (`CART.fuel` 120 s), and `ghTick` broadcasts moved carts
+    `{t:'carts', c:[[i, x, y, z, yaw, v, fuel, driver, passenger]]}`. Empty tank: the pedal does nothing, it rolls to a stop. E again
+    → `{t:'cartOut'}` → out beside your seat (`cartSeat` with `out`). Caught / leaving / back at the start frees the seat (`ghRelease`
+    → `cartLeave`). No doors, closets or locks from a cart. Others sit on its seat (`animateModel` `sit`). HUD: `#gh-fuel` (icon
+    `fuel` + bar, `hud.setFuel`). Start message `gh.carts`. `node check_carts.mjs` checks the spots, driving (onto a road from every
+    spot, top speeds, brakes/reverse, houses, fences, the 2-minute tank) and the host rules.
+    The owner's joke (v5.5): a player called FDD (any capitals; `CART_BOOM` / `isCartJinx` in ghcart.js) who takes the wheel has a
+    1 in 10 chance (`p.cartJinx`, rolled as they get in as driver) that the cart blows up the moment they put their foot down
+    (`Server.cartBoom` → `{t:'cartBoom', i, x, y, z}`): the cart is a burnt-out wreck for good (row flag 9, nobody can get in), the
+    driver is killed (weapon 'cartboom', thrown by the blast) and by day is back on his feet beside the wreck 6 s later (`ghWait 'boom'`;
+    at night, in the morning as usual); whoever sat beside him is thrown clear, unhurt. The owner asked for "a real explosion, big and
+    boom": `GhCarts.boom` (white flash, ~8 m fireball, ground shockwave ring, a column of black smoke, burning chunks + the roof flung
+    into the air, a scorched patch; the game's `blastLight`, never a new light: that rebuilds every material), `playBigBoom` in audio.js,
+    a shake felt out to ~130 m. Checked in `check_carts.mjs`.
   - Host: `startGreenHills` (doors shut, spawns at their y), `ghTick`: you are out when your path between two updates
     crosses the doorway (within 0.55 m of its middle) from the front, with the door open (E opens it; reach 1.9 m) →
     `{t:'escaped', door: 1}`; the door shuts 0.9 s after, and by itself after 6 s with nobody within 4 m. Client: `this.gh`,
@@ -973,6 +995,12 @@ The only folder is `server/` (the optional home game server).
     late (before: arrival times, which jump about through the host's 20 Hz relay: they stopped and jumped). Older hosts: arrival times,
     repeats skipped. Dynamic resolution (`perfStep`): frames slower than 1.3× the target for 2 s → 15 % fewer pixels a step, down to
     `perf.min` (phones: 1× pixel ratio), back up 8 % a step when there is room.
+  - PC fixes (v5.6, owner: "laggy or jerky, the throttle doesn't work"): the touch sticks' "throttle stays where you leave it"
+    (`keepThrottle`, `thrHeld`) only counts on a touch screen (`settings.touch`) or with a thumb on the stick — on a PC it took over
+    the keyboard's throttle in Angle / Acro and held it at half, so W / Space did nothing. The FPS cap now draws every k-th screen
+    refresh (`vsync` = the measured refresh, k = round(cap frame time ÷ refresh); 60 on 144 Hz = 72, on 75 Hz = 75): before, a
+    75 Hz screen with the cap at 60 drew at 37 fps and others at uneven gaps. Dynamic resolution (`perfStep`) no longer see-saws
+    (each size change is a hitch): 8 s of good frames before a step up, never back up to a size that was too slow in the last 30 s.
   - `drone.js` — `DroneGame`: flies your drone (sends `{t:'ds', s:[x,y,z,qx,qy,qz,qw,f%,flags,ms]}` every 40 ms), draws the others 0.1 s
     behind (their pilot's clock, see the smoothness pass), camera FPV (`settings.drone.tilt` uptilt, `fov`) or behind the drone (C), a goggles-style
     OSD on `#fpv-osd` (mode, throttle bar with the hover mark, speed, height, artificial horizon, lap / race time / place / best lap,
@@ -991,7 +1019,7 @@ The only folder is `server/` (the optional home game server).
     stick size.** Settings → Drones also has Throttle mid / expo and Acro rate / expo (`thrMid`, `thrExpo`, `rate` °/s, `expo`); camera
     tilt default 25° (Bodycam's guides: 15 for beginners, 25–35 for a real FPV feel), Casual uses 60 % of it (~15°).
     Buttons top right: reset, camera, pilots, chat, menu. `settings.drone` (`DRONE_DEFAULTS`, synced to the account);
-    changes apply at once; the pause menu has a Flight mode picker (`#pause-fly`), and Settings opens on the Drones tab while flying.
+    changes apply at once; the pause menu has a Flight mode picker (`#pause-fly`) and a Map picker (`#pause-fpvmap`, v5.3, owner's request: change map without leaving; the leader online or you in Practice → `{t:'fpvMap', map}` → the host's `startDrones()` again on that map, same room), and Settings opens on the Drones tab while flying.
   - `dronehost.js` — `DroneHost` (made in `Server.startDrones`): pads (`slots`), passes everyone's drone on (`dsnap` every tick), crashes
     (`fpvfx`). Races: 'wait' (until every pilot's game has loaded, `fpvReady`, at most 12 s) → 'count' (5 s) → 'race' → over. A pilot's
     progress is `n` gates passed in order (gate = (n−1) % gates; passing gate 0 again after all the others = a lap). The host takes a
