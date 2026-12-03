@@ -7,6 +7,8 @@ const L = (w) => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-l
 
 const PATHS = {
   chat: `<path ${S} d="M4 5h16v11H10l-5 4v-4H4z"/>`,
+  // a bell (notifications)
+  bell: `<path ${S} d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path ${S} d="M10 21h4"/>`,
   cart: `<path ${S} d="M3 4h2.5l2.2 10h10.1L20 7H6.4"/><circle ${S} cx="9" cy="19" r="1.4"/><circle ${S} cx="16.5" cy="19" r="1.4"/>`,
   // the bomb as it looks in the game: four blocks with a strap, the timer box on top (screen + keypad), wires
   bomb: `<rect ${L(1.6)} x="2" y="10.5" width="20" height="9.5" rx="1.2"/><path ${L(1.1)} d="M7 10.5v9.5M12 10.5v9.5M17 10.5v9.5"/>`

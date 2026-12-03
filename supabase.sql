@@ -501,3 +501,94 @@ begin
   return format('Password reset for %s. Tell them the temporary password; they log in and press "Change password".', uname);
 end $$;
 revoke all on function public.owner_reset_password(text, text) from public, anon, authenticated;
+
+-- ---------- notifications on phones / iPads (friend messages + game invites) ----------
+-- A device that switched notifications on saves its "subscription" here (push_save). Right after a friend's
+-- message or invite is saved, a trigger tells the Supabase function `push` (push-function.js, set up once:
+-- see SUPABASE.md "Notifications"), which sends the notification to the receiver's devices.
+-- Nobody can read these tables directly. A failing notification never stops a message or invite from going through.
+do $$ begin
+  create extension if not exists pg_net with schema extensions;
+exception when others then
+  raise notice 'Could not turn on pg_net (needed for notifications): %. Turn it on under Database > Extensions.', sqlerrm;
+end $$;
+
+create table if not exists public.push_subs (
+  endpoint   text primary key,                                              -- the device's own address at Apple / Google / Mozilla
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  p256dh     text not null,
+  auth       text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subs_user on public.push_subs (user_id);
+alter table public.push_subs enable row level security;
+revoke all on public.push_subs from anon, authenticated;
+
+-- the sender's key pair (the function makes it itself the first time; only the function can read it)
+create table if not exists public.push_keys (
+  id          int primary key default 1 check (id = 1),
+  public_key  text not null,
+  private_jwk text not null
+);
+alter table public.push_keys enable row level security;
+revoke all on public.push_keys from anon, authenticated;
+
+alter table public.messages     add column if not exists pushed_at timestamptz;
+alter table public.game_invites add column if not exists pushed_at timestamptz;
+
+create or replace function public.push_save(p_endpoint text, p_p256dh text, p_auth text) returns void
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  if p_endpoint !~ '^https://' or length(p_endpoint) > 1000 or coalesce(p_p256dh, '') = '' or coalesce(p_auth, '') = ''
+     or length(p_p256dh) > 200 or length(p_auth) > 100 then
+    raise exception 'That device can''t get notifications.';
+  end if;
+  -- a device belongs to whoever saved it last (a second account on the same iPad takes it over)
+  insert into public.push_subs (endpoint, user_id, p256dh, auth) values (p_endpoint, me, p_p256dh, p_auth)
+  on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, created_at = now();
+  -- at most 5 devices per account: the oldest go
+  delete from public.push_subs where user_id = me and endpoint in (
+    select endpoint from public.push_subs where user_id = me order by created_at desc offset 5);
+end $$;
+
+create or replace function public.push_remove(p_endpoint text) returns void
+language sql security definer set search_path = public as $$
+  delete from public.push_subs where endpoint = p_endpoint and user_id = auth.uid();
+$$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['push_save(text, text, text)', 'push_remove(text)'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
+
+-- after a message / invite is saved: if the receiver has a device signed up, ask the function to send it.
+-- (The address below is this project's function. If you ever move to another Supabase project, change it.)
+create or replace function public.push_after_insert() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  begin
+    if exists (select 1 from public.push_subs where user_id = new.to_id) then
+      perform net.http_post(
+        url := 'https://jignmwagssltldjbswgq.supabase.co/functions/v1/push',
+        body := jsonb_build_object('kind', tg_argv[0], 'id', new.id),
+        headers := '{"Content-Type": "application/json"}'::jsonb);
+    end if;
+  exception when others then
+    null;   -- no notification is never a reason to lose the message
+  end;
+  return new;
+end $$;
+revoke all on function public.push_after_insert() from public, anon, authenticated;
+
+drop trigger if exists push_after_message on public.messages;
+create trigger push_after_message after insert on public.messages
+  for each row execute function public.push_after_insert('msg');
+drop trigger if exists push_after_invite on public.game_invites;
+create trigger push_after_invite after insert on public.game_invites
+  for each row execute function public.push_after_insert('invite');
