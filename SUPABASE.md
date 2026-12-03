@@ -89,6 +89,24 @@ Logged-in players can add friends by username (the other player must accept), se
 - **Chat:** friends can message each other from the Friends screen (Chat button). Only friends can message, at most 20 messages a minute and 200 characters each; the game's swear filter runs on every message. Messages are **deleted after 7 days**, and unfriending deletes the chat.
 - Nobody can read or change the friends, invites or messages tables directly: only through the database functions in `supabase.sql`, which check you're logged in and that you're friends.
 
+## Notifications (friend messages and invites on iPad / phone)
+
+Players who add SITELINE to their Home Screen can get a notification when a friend **messages** them (it shows the friend's name and the text) or **invites** them to a game, even when the game is closed. Each player switches it on or off with the **Notifications** button in the lobby (and on the Friends screen). It needs a one-time setup in Supabase, about 5 minutes:
+
+1. **Run `supabase.sql` again** (steps above). This creates the tables that remember each player's device and the triggers that fire after a message or invite. If it prints a note that **pg_net** could not be turned on, go to **Database** → **Extensions**, search **pg_net**, switch it **on**, then run `supabase.sql` once more.
+2. In the Supabase sidebar click **Edge Functions**, then **Deploy a new function** → **Via Editor**.
+3. Name it exactly **`push`** (small letters).
+4. Delete the sample code in the editor. Open **`push-function.js`** on GitHub (https://github.com/sitev2/siteline/blob/main/push-function.js), click **Copy raw file**, and paste everything into the editor.
+5. Click **Deploy function**.
+6. Open the function's **Details** / settings and switch **Verify JWT** **OFF** (the database calls the function itself, not a logged-in player), then save. If you skip this the Notifications switch says the server isn't set up.
+7. Check it: open `https://YOUR-PROJECT.supabase.co/functions/v1/push` in a browser (your project address is `supabaseUrl` in `config.js`). You should see `{"key":"B…"}`, a long text. That is the sender's public key; the function makes its key pair itself the first time and keeps the secret half in the database. Nothing to copy.
+
+On each iPad (iPadOS 16.4 or newer): open SITELINE in Safari, tap **Share** → **Add to Home Screen**, open SITELINE **from the Home Screen icon**, log in, open the lobby (or Friends) and tap **Notifications: Off** → **Allow**. Notifications only work from the Home Screen icon, not from a Safari tab. On Android and PC the browser itself is enough.
+
+How it works, in short: the button asks the device for permission and saves its address on the account (`push_subs`). When a friend's message or invite is saved, a database trigger calls the `push` function, which looks the row up, sends it (encrypted) to each of the receiver's devices, and removes devices that have gone away. Each message or invite is sent once. Players can switch it off any time (the same button), and logging out stops it for that account on that device. `node check_push.mjs` tests the function's encryption and logic without the internet.
+
+Notes: the text in a notification is the message as it was saved (the swear filter runs when it is written and shown in the game). Supabase's free plan includes 500,000 function calls a month, far more than friend messages will use.
+
 ## Admin screen
 
 The account **test123** gets an **Admin** link on the home screen. It shows game-wide numbers (players, who's online, matches, messages, database size), whether the game servers answer, and every player's stats and last time online. It is read-only and never shows emails, passwords or chat messages.

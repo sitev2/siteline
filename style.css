@@ -141,6 +141,11 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .lobby-head { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; }
 .room-code { font: 700 clamp(2.6rem, 9vw, 4rem)/1 var(--display); letter-spacing: .14em; color: var(--accent); }
 .lobby-share { display: flex; gap: 10px; flex-wrap: wrap; }
+/* the notifications switch (push.js): in the lobby and on the Friends screen */
+.push-toggle { display: inline-flex; align-items: center; gap: 8px; }
+.push-toggle .ico { width: 1.15em; height: 1.15em; flex: none; }
+.push-toggle.is-on { color: var(--accent); border-color: var(--accent); }
+.push-note { margin: 0; max-width: 60ch; color: var(--danger); }
 .teams { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .team { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 10px; align-content: start; border-top: 3px solid var(--tc); }
 .team.atk { --tc: var(--atk); } .team.def { --tc: var(--def); }
