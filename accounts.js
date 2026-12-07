@@ -207,6 +207,9 @@ export const inviteFriend = (id, code) => rpc('invite_friend', { p_other: id, p_
 export const dismissInvite = (id) => rpc('dismiss_invite', { p_id: id });
 export const sendMessage = (id, body) => rpc('send_message', { p_to: id, p_body: body });
 export const chatHistory = (id, after = 0) => rpc('chat_history', { p_other: id, p_after: after });
+// notifications on phones / iPads: this device's subscription (see push.js, push-function.js, supabase.sql)
+export const pushSave = (endpoint, p256dh, auth) => rpc('push_save', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth });
+export const pushRemove = (endpoint) => rpc('push_remove', { p_endpoint: endpoint });
 export const isAdmin = () => rpc('is_admin');
 export const adminOverview = () => rpc('admin_overview');
 export const adminPlayers = () => rpc('admin_players');

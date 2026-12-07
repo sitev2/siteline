@@ -17,6 +17,7 @@ import { applyTouchLayout, openLayoutEditor } from './touchlayout.js';
 import { GFX_OPTIONS, PRESETS, resolveGraphics } from './graphics.js';
 import * as acct from './accounts.js';
 import { initFriends, openFriends, activityChanged } from './friends.js';
+import { initPush, releaseDevice } from './push.js';
 import { initAdmin, openAdmin } from './admin.js';
 import { WEAPONS } from './weapons.js';
 import { MG_GAMES, MG_ORDER } from './mgmap.js';
@@ -1820,7 +1821,7 @@ function bindAccount() {
       toast('New password saved');
     } catch (e) { $('acct-newpass-msg').textContent = e.message || String(e); }
   });
-  $('btn-acct-logout').addEventListener('click', () => acct.logOut());
+  $('btn-acct-logout').addEventListener('click', () => releaseDevice().finally(() => acct.logOut()));
   acct.onAccountChange(() => { renderAccount(); onLogin(); hideBackrooms(); syncUnlock(); renderLobby(); if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); });
   setMode('login');
 }
@@ -2057,6 +2058,8 @@ function init() {
     openAccount: () => { renderAccount(); show('account'); },
     isOpen: () => !$('friends').classList.contains('hidden'),
   });
+  // notifications for friends' messages and invites when the game is closed (the switch in the lobby and Friends screens)
+  initPush({ toast, wake: activityChanged });
   document.addEventListener('pointerdown', () => initAudio(), { once: true });
   window.addEventListener('beforeunload', () => cleanup());
   void playClick;

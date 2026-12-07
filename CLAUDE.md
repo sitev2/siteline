@@ -76,6 +76,20 @@ The only folder is `server/` (the optional home game server).
   access). Chat: Chat button → `#fchat-view` (ids `fchat-*`; `chat-*` belong to the in-match chat), polls `chat_history` every 3 s while
   open, `cleanChat(text, 200)` on send and display; `messages` deleted after 7 days or on unfriend; heartbeat returns `unread` per friend.
   The owner must re-run `supabase.sql` in Supabase after SQL changes (steps in `SUPABASE.md`). No avatars (owner's choice).
+- Notifications (owner's request, v6.3: friend messages with their text + game invites as a notification on an iPad / phone with SITELINE on the
+  Home Screen, switchable in the lobby): real Web Push, so it works with the game closed. `sw.js` (service worker: only shows the push and handles
+  the tap, caches nothing, no `fetch` handler; tells open pages `{t:'beat'}` so the Join pop-up shows at once), `push.js` (the switch: every
+  `.push-toggle` button = lobby `.lobby-share` + Friends screen, every `.push-note` line; permission asked first thing in the tap (iPad refuses
+  later), `pushManager.subscribe` with the public key from the function, `accounts.pushSave` / `pushRemove` → RPCs `push_save` / `push_remove`;
+  per device AND account: localStorage `siteline-push` = the account id that turned it on; `releaseDevice()` runs before logout; `resync()` at
+  start-up / login), `push-function.js` (the Supabase Edge Function `push`, pasted in by the owner: GET = public key (it makes the VAPID key pair
+  itself, kept in `push_keys`), POST `{kind:'msg'|'invite', id}` from the `supabase.sql` triggers (`push_after_insert`, pg_net) = claims the row
+  with `pushed_at` (once only), builds "Name" + text / "Name invited you to play", encrypts (RFC 8291) + signs (VAPID) with the browser's own crypto
+  and sends to the receiver's `push_subs`, deleting 404/410 ones; Verify JWT must be OFF because the publishable key isn't a JWT). The function
+  file is NOT loaded by the game and not in the `files` list. `node check_push.mjs` (RFC 8291 test vector, VAPID check, whole function on a
+  pretend database). iPad: only from the Home Screen (iPadOS 16.4+), manifest `display` must stay `fullscreen` / `standalone`; every push must
+  show a notification there, so there is no "skip it while the game is open". The owner has to do the Supabase steps in SUPABASE.md
+  ("Notifications") once; `push-function.js` and the new `supabase.sql` part are not part of the home server.
 - `admin.js` — read-only Admin screen (menu link only for admins): game-wide numbers, game servers' status, every player's stats/online.
   Admins = `public.admins`, filled by `supabase.sql` from the username `test123` only (owner's test account; others are removed from `admins`) at the time it's run.
   `admin_overview()` / `admin_players()` check `is_admin()`. Never expose emails, passwords or chat text (owner agreed).
