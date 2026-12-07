@@ -1,0 +1,137 @@
+// Patch notes on the home screen (owner's request, v6.7): every update so far, newest first, in plain words.
+// Add an entry at the TOP with every update (the same number as NUMBER in index.html). Shown by renderPatchNotes()
+// in the top-left corner of the home screen (open on wide screens, a button on phones). Plain text only (no emojis).
+export const PATCH_NOTES = [
+  { v: '6.7', date: '2026-12-07', items: [
+    'Conquest (experimental, being tested): a new mode on a flat map. Grow your nation, build cities, forts and ports, sail boats and invade the others',
+    'Patch notes on the home screen (this list)',
+  ] },
+  { v: '6.6', date: '2026-12-07', items: ['Deathrun takes up to 7 players: 6 runners and the Killer'] },
+  { v: '6.4', date: '2026-12-07', items: ['Deathmatch takes up to 8 players'] },
+  { v: '6.3', date: '2026-12-07', items: [
+    'Deathrun: a glass pane in front of the Killer\'s walkway instead of a railing, so the Killer can see the course',
+    'Notifications on iPad and phone (with SITELINE on the Home Screen): friend messages and game invites, even with the game closed. Switch them on in the lobby',
+  ] },
+  { v: '6.2', date: '2026-12-02', items: ['Laser Drones: round-based laser battles on a new neon arena, with bots in Practice and a waiting room for players who are out'] },
+  { v: '6.1', date: '2026-12-02', items: ['FPV drones: a much better camera behind the drone (steady, never in a wall)'] },
+  { v: '6.0', date: '2026-12-01', items: ['Deathrun: other players move smoothly (no more freezing and jumping)'] },
+  { v: '5.9', date: '2026-12-01', items: ['Deathrun is open to everyone'] },
+  { v: '5.8', date: '2026-12-01', items: ['Deathrun: two new courses, the Sunken Temple and Frozen Peak'] },
+  { v: '5.7', date: '2026-12-01', items: ['Deathrun (testing): run a trap course while one player is the Killer firing the traps. Steelworks course, rounds and points'] },
+  { v: '5.6', date: '2026-12-01', items: ['FPV drones on PC: the keyboard throttle works in Angle and Acro, smoother frames'] },
+  { v: '5.5', date: '2026-12-01', items: ['Green Hills: one particular driver\'s golf cart sometimes blows up, with a big explosion'] },
+  { v: '5.4', date: '2026-12-01', items: ['Green Hills: golf carts for two, with 2 minutes of fuel'] },
+  { v: '5.3', date: '2026-12-01', items: ['FPV drones: change the map from the pause menu'] },
+  { v: '5.2', date: '2026-12-01', items: ['Play the game with a controller'] },
+  { v: '5.1', date: '2026-12-01', items: ['The menus work with a game controller'] },
+  { v: '5.0', date: '2026-12-01', items: ['Green Hills houses: wider stairs with head room (no more getting stuck)', 'FPV drones open to everyone, and a controller button for the flight mode'] },
+  { v: '4.9', date: '2026-12-01', items: ['Garage: dark corners, rough concrete, wet floor reflecting the lamps, puddles with real shapes'] },
+  { v: '4.8', date: '2026-12-01', items: ['Backrooms Level 0 looks better: dark corners, raised wallpaper pattern, glow round the lights'] },
+  { v: '4.7', date: '2026-11-30', items: ['FPV drones: smoother flying, a steadier camera, better touch sticks'] },
+  { v: '4.6', date: '2026-11-30', items: ['Green Hills is open to everyone (escape the Poolrooms first)'] },
+  { v: '4.5', date: '2026-11-30', items: ['Green Hills: real wind-swept grass, haze, clouds and sunlight'] },
+  { v: '4.4', date: '2026-11-30', items: ['Green Hills: lighter yellow-green grass'] },
+  { v: '4.3', date: '2026-11-30', items: ['Green Hills: new grass colours and texture'] },
+  { v: '4.2', date: '2026-11-30', items: ['Green Hills: the run carries on into it from the Poolrooms'] },
+  { v: '4.1', date: '2026-11-30', items: ['Green Hills: day and night, and the things that drop from the sky at night'] },
+  { v: '4.0', date: '2026-11-30', items: ['Green Hills: hide in closets, lock front doors'] },
+  { v: '3.9', date: '2026-11-30', items: ['Green Hills (testing): a huge grassy land with houses and a door on the farthest hill'] },
+  { v: '3.8', date: '2026-11-29', items: ['The Courtyard is open to everyone (escape Level 1 first)'] },
+  { v: '3.7', date: '2026-11-29', items: ['Garage: fixed a hole in the lift shutter'] },
+  { v: '3.6', date: '2026-11-29', items: ['The Courtyard: choose it in the lobby, and the run goes on into it from the garage'] },
+  { v: '3.5', date: '2026-11-29', items: ['The Courtyard: the figure that hunts you, and fewer rooms'] },
+  { v: '3.4', date: '2026-11-29', items: ['The Courtyard: arrive by lift, find the keys, open the trapdoor'] },
+  { v: '3.3', date: '2026-11-29', items: ['The Courtyard (testing): a new Backrooms level'] },
+  { v: '3.2', date: '2026-11-29', items: ['Minigames and Volleyball are being tested (hidden for now)'] },
+  { v: '3.1', date: '2026-11-25', items: ['FPV drones: a heavier, more realistic feel'] },
+  { v: '3.0', date: '2026-11-25', items: ['FPV drones (testing): free flight and races through gates, with friends'] },
+  { v: '2.9', date: '2026-11-24', items: ['Garage: the backs of the car ramps are no longer see-through'] },
+  { v: '2.8', date: '2026-11-24', items: ['Volleyball: its own mode with 3 maps, and a fifth minigame'] },
+  { v: '2.7', date: '2026-11-24', items: ['Minigames: party games with the floaties in the new Pool Hall'] },
+  { v: '2.6', date: '2026-11-24', items: ['Backrooms deathmatch: doors open by themselves'] },
+  { v: '2.5', date: '2026-11-24', items: ['A Backrooms deathmatch map, small and large, with doors'] },
+  { v: '2.4', date: '2026-11-24', items: ['The bar for switching who you watch uses line icons'] },
+  { v: '2.3', date: '2026-11-24', items: ['The camera stays under the Backrooms ceiling', 'Leaving and coming back costs one life', 'Switch who you watch on phones', 'Graphics changes apply straight away in a game'] },
+  { v: '2.2', date: '2026-11-23', items: ['Garage: things keep their colour in a flashlight instead of turning white'] },
+  { v: '2.1', date: '2026-11-23', items: ['Poolrooms: no more getting stuck after dropping into the drained pool'] },
+  { v: '2.0', date: '2026-11-23', items: ['Level 1 reworked: a fake teammate, fuses to find, a crank rhythm game', 'Flashlights stop at walls'] },
+  { v: '1.9', date: '2026-11-23', items: ['Backrooms map: each player has their own pointer colour'] },
+  { v: '1.8', date: '2026-11-23', items: ['No more flashlight battery in Level 1'] },
+  { v: '1.7', date: '2026-11-23', items: ['Poolrooms: the valves are just turned, and stay open'] },
+  { v: '1.6', date: '2026-11-23', items: ['Poolrooms: the dirty tiles are gone'] },
+  { v: '1.5', date: '2026-11-22', items: ['Poolrooms: the exit tunnel\'s sides are drawn', 'Connections: the relay was removed (the game server is used instead)'] },
+  { v: '1.4', date: '2026-11-22', items: ['Poolrooms: the exit tunnel shows in the drained Great Pool'] },
+  { v: '1.3', date: '2026-11-22', items: ['Game servers help with connections'] },
+  { v: '1.2', date: '2026-11-22', items: ['Fix pass after playtesting: "drag to look" where the mouse can\'t be locked, Poolrooms shapes and tiles, visuals'] },
+  { v: '1.1', date: '2026-11-22', items: ['The Backrooms and deathmatch take up to 6 players'] },
+  { v: '1.0', date: '2026-11-22', items: ['Version numbers: the version and date at the bottom of the home page'] },
+  // ---- before version numbers ----
+  { date: '2026-11-22', items: ['Poolrooms: the task list on the side, like the other levels'] },
+  { date: '2026-11-17', items: [
+    'Backrooms Levels 1 and 2 open to everyone',
+    'Poolrooms: lots of fixes (windows, stair tower, arches, see-through faces, sky behind windows), climb out by ladders and steps only, no getting stuck in the water',
+    'Backrooms Level 0: four sections in a row, the monster stays in the section of your current task',
+    '3 lives each in the Backrooms; the level starts again if everyone is caught',
+    'The Backrooms map is shared and fills in what you have seen',
+  ] },
+  { date: '2026-11-16', items: [
+    'Backrooms Level 2, the Poolrooms: the map, swimming, the puzzles, slides, floaties and the ending',
+    'Backrooms arrows: fewer, and they point the real way',
+    'Notes work on upper floors',
+  ] },
+  { date: '2026-11-15', items: ['Backrooms Level 1, the garage: fuse box, crank and lift; the run carries on from Level 0', 'The Backrooms online with 2–4 players'] },
+  { date: '2026-11-14', items: ['Backrooms: a task list instead of the top bar'] },
+  { date: '2026-11-13', items: [
+    'The Backrooms: a tall metal creature replaces the old monster',
+    'One fixed order of tasks: heavy door, key, locked door, pit room, two levers, exit',
+    'Ceiling holes look like a tile that has just shifted; lights in dark areas are off',
+    'Picture shaders for the whole game',
+    'Spectating shows the watched player\'s gun, scope and crosshair',
+    'Phones: the pause menu no longer shuts at once',
+    'Friends: fixed everyone showing offline',
+  ] },
+  { date: '2026-11-12', items: [
+    'The Backrooms open to everyone',
+    'Explorer logs, a map you draw by walking, an ending scene',
+    'Doors the monster kicks in, pit rooms, darker dark areas, a better flashlight',
+    'Head bobbing setting, slower walking, a scarier monster',
+    'Footsteps 40% quieter on Outpost and Flame',
+  ] },
+  { date: '2026-11-11', items: [
+    'The Backrooms: a co-op escape with a random maze and a monster, hazmat suits, notes, doors',
+    'White line icons instead of emojis; crouching removed',
+    'No more black screens after updates',
+    'Join a friend\'s game from the Friends list, even mid-match; their messages show in game',
+    'Smoother gun inspects, no gun drift after reloads',
+  ] },
+  { date: '2026-11-10', items: [
+    'Accounts (username and password), friends, chat, game invites',
+    'Game servers with automatic fallback, and a Wake server button',
+    'Bigger bomb blast; the round ends when all defenders are down after a plant',
+    'Phones: fixed half-black screens and zooming; rejoin your last game',
+    'Sturdier joining on school Wi-Fi, and a Connection check',
+    'Flame (beta): a warm hill-town look, a roofed arcade, porch and walls',
+  ] },
+  { date: '2026-11-09', items: ['SITELINE: 2v2 bomb defusal in the browser'] },
+];
+
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const day = (d) => { const [y, m, dd] = d.split('-').map(Number); return `${dd} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`; };
+
+// fill the home screen's patch-notes box (#patch-notes): a header that folds it, then every update
+export function renderPatchNotes(el) {
+  if (!el) return;
+  let before = false;
+  const list = PATCH_NOTES.map(n => {
+    const head = n.v ? `<b>Version ${esc(n.v)}</b>` : `<b>${esc(day(n.date))}</b>`;
+    const sep = !n.v && !before ? (before = true, '<div class="pn-sep">Before version numbers</div>') : '';
+    return `${sep}<div class="pn-entry">${head}${n.v ? `<small>${esc(day(n.date))}</small>` : ''}<ul>${n.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
+  }).join('');
+  el.innerHTML = `<button type="button" class="pn-head" aria-expanded="false"><span>Patch notes</span><small>v${esc(PATCH_NOTES[0].v)}</small><i class="pn-arrow" aria-hidden="true"></i></button><div class="pn-list">${list}</div>`;
+  const head = el.querySelector('.pn-head');
+  // open on wide screens, folded on phones (it would cover the menu); the player's own choice is kept
+  const wide = () => window.innerWidth >= 1200;
+  const set = (open) => { el.classList.toggle('open', open); head.setAttribute('aria-expanded', String(open)); };
+  set(wide() && localStorage.getItem('siteline-patch-open') !== '0');
+  head.addEventListener('click', () => { const open = !el.classList.contains('open'); set(open); if (wide()) localStorage.setItem('siteline-patch-open', open ? '1' : '0'); });
+}
