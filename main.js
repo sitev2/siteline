@@ -25,6 +25,10 @@ import { DroneGame, droneSettings, DRONE_DEFAULTS, STICK_MODES } from './drone.j
 import { DRONE_MAPS, existingMaps, droneMapName, droneKind } from './dronemaps.js';
 import { FLIGHT_NAMES } from './dronephys.js';
 import { DeathrunGame } from './drgame.js';
+import { ConquestGame } from './cqgame.js';
+import { renderPatchNotes } from './patchnotes.js';
+import { CQ_MAPS, CQ_MAP_IDS, cqMapName } from './cqmap.js';
+import { CQ } from './cqhost.js';
 import { DR_MAPS, DR_MAP_IDS, drMapName } from './drmaps.js';
 import { DR } from './drhost.js';
 import { initPadNav } from './padnav.js';
@@ -128,6 +132,15 @@ function dronesAllowed() {
 }
 // Deathrun: open to everyone (owner: "release it", v5.9). Set DEATHRUN_OPEN to false to limit it to DEATHRUN_TESTERS again
 // (friends who join their room play along; the host's game tells its room it may: settings.drOk).
+// Conquest (experimental): a territory game on a flat map, for the test account only (owner's request). Set CONQUEST_OPEN
+// to true to open it to everyone; friends who join a tester's room play along (the host's game tells its room: settings.cqOk).
+const CONQUEST_OPEN = false;
+const CONQUEST_TESTERS = ['test123'];
+function conquestAllowed() {
+  if (CONQUEST_OPEN) return true;
+  const p = acct.loggedIn() && acct.currentProfile();
+  return !!(p && CONQUEST_TESTERS.includes(String(p.username || '').toLowerCase()));
+}
 const DEATHRUN_OPEN = true;
 const DEATHRUN_TESTERS = ['test123'];
 function deathrunAllowed() {
@@ -156,7 +169,7 @@ const defaults = {
   name: '', sens: 1, fov: 75, volume: 0.7, ambience: 0.6, camShake: 0.5, headBob: 0.5, mapColor: 0, quality: 'auto', touchMode: 'auto', invert: false, showChat: true,
   keys: {}, crosshair: { ...DEFAULT_CROSSHAIR }, touchLayout: {}, graphics: { preset: 'auto', custom: {} },
   // last practice choices
-  practice: { kind: 'range', map: 'outpost', bots: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10 },
+  practice: { kind: 'range', map: 'outpost', bots: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, cqMap: 'random', cqNations: 8 },
   drone: { ...DRONE_DEFAULTS },
 };
 function loadSettings() {
@@ -677,6 +690,10 @@ function hideBackrooms() {
   const ok = backroomsAllowed(), fpv = dronesAllowed(), party = partyAllowed(), dr = deathrunAllowed();
   // Deathrun: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="dr"], [data-pmode="dr"]')) el.classList.toggle('hidden', !dr);
+  // Conquest: test account only (experimental)
+  const cq = conquestAllowed();
+  for (const el of document.querySelectorAll('[data-mode="cq"], [data-pmode="cq"]')) el.classList.toggle('hidden', !cq);
+  if (!cq && settings.practice.kind === 'cq') settings.practice.kind = 'range';
   if (!dr && settings.practice.kind === 'dr') settings.practice.kind = 'range';
   for (const el of document.querySelectorAll('[data-mode="br"], [data-pmode="br"]')) el.classList.toggle('hidden', !ok);
   // Minigames + Volleyball: test account only (for now)
@@ -716,7 +733,12 @@ function practiceMaps(kind, count) {
 function renderPracticeMenu() {
   const P = settings.practice;
   const el = $('practice');
-  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz');
+  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz', 'm-cq');
+  // Conquest: the map and how many nations
+  if (P.kind === 'cq' && !conquestAllowed()) P.kind = 'range';
+  fillCqSelects();
+  $('p-cqmap').value = CQ_MAPS[P.cqMap] ? P.cqMap : 'random';
+  $('p-cqnations').value = String(CQ.nations.includes(P.cqNations) ? P.cqNations : 8);
   if ((P.kind === 'fpv' || P.kind === 'lz') && !dronesAllowed()) P.kind = 'range';
   // Laser drones: how many bot drones, how many rounds
   $('p-lzbots').value = String(Math.max(1, Math.min(5, P.lzBots || 3)));
@@ -808,6 +830,8 @@ function bindPracticeMenu() {
   $('p-drmap').addEventListener('change', e => { P().drMap = e.target.value; save(); });
   $('p-drbots').addEventListener('change', e => { P().drBots = Number(e.target.value) || 0; save(); });
   $('p-drrounds').addEventListener('change', e => { P().drRounds = Number(e.target.value) || 10; save(); });
+  $('p-cqmap').addEventListener('change', e => { P().cqMap = e.target.value; save(); });
+  $('p-cqnations').addEventListener('change', e => { P().cqNations = Number(e.target.value) || 8; save(); });
   $('p-fpvlaps').addEventListener('change', e => { P().fpvLaps = Number(e.target.value) || 3; save(); });
   $('p-lzbots').addEventListener('change', e => { P().lzBots = Number(e.target.value) || 3; save(); });
   $('p-lzrounds').addEventListener('change', e => { P().lzRounds = Number(e.target.value) || 5; save(); });
@@ -831,6 +855,11 @@ function bindPracticeMenu() {
     if (p.kind === 'fpv') {
       if (!dronesAllowed()) return;
       practice({ kind: 'fpv', map: $('p-fpvmap').value || 'meadow', laps: p.fpvLaps || 3 });
+      return;
+    }
+    if (p.kind === 'cq') {
+      if (!conquestAllowed()) return;
+      practice({ kind: 'cq', map: CQ_MAPS[p.cqMap] ? p.cqMap : 'random', nations: CQ.nations.includes(p.cqNations) ? p.cqNations : 8, level: p.level });
       return;
     }
     if (p.kind === 'dr') {
@@ -926,6 +955,7 @@ function activityText() {
   if (app.game && app.game.lz) return 'Playing Laser drones';
   if (app.game && app.game.fpvMode) return 'Flying FPV drones';
   if (app.game && app.game.drMode) return 'Playing Deathrun';
+  if (app.game && app.game.cqMode) return 'Playing Conquest';
   if (app.mode === 'practice') return app.botGame === 'range' ? 'At the practice range' : app.botGame === 'br' ? 'In the Backrooms' : app.botGame === 'mg' ? 'Playing minigames' : app.botGame === 'vb' ? 'Playing volleyball' : 'Playing against bots';
   if (app.game) return app.lobby.mode === 'dm' ? 'In a deathmatch' : app.lobby.mode === 'br' ? 'In the Backrooms' : app.lobby.mode === 'mg' ? 'Playing minigames' : app.lobby.mode === 'vb' ? 'Playing volleyball' : 'In a 2v2 match';
   if (app.mode === 'host' || app.mode === 'client') return 'In a lobby';
@@ -1016,7 +1046,15 @@ function renderLobby() {
   if ($('lobby').classList.contains('hidden')) return;
   document.body.classList.toggle('is-host', isLeader());
   $('room-code').textContent = app.code || '-----';
-  const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', mg = app.lobby.mode === 'mg', vb = app.lobby.mode === 'vb', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz';
+  const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', mg = app.lobby.mode === 'mg', vb = app.lobby.mode === 'vb', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz', cq = app.lobby.mode === 'cq';
+  // Conquest (experimental): the host's game tells the room whether this host may play it; the map, the nations
+  if (isLeader() && !!app.lobby.cqOk !== conquestAllowed()) sendToServer({ t: 'settings', cqOk: conquestAllowed() });
+  $('lobby').classList.toggle('cq', cq);
+  fillCqSelects();
+  $('lobby-cqmap').value = CQ_MAPS[app.lobby.cqMap] ? app.lobby.cqMap : 'random';
+  $('lobby-cqmap').disabled = !isLeader();
+  $('lobby-cqnations').value = String(app.lobby.cqNations || 8);
+  $('lobby-cqnations').disabled = !isLeader();
   // Laser drones: rounds of 3, 5 or 8 (the leader picks)
   $('lobby').classList.toggle('lz', lz);
   $('lobby-lzrounds').value = String(app.lobby.lzRounds || 5);
@@ -1123,7 +1161,9 @@ function renderLobby() {
   const M = RULES.mg, single = app.lobby.mgRun === 'single', gname = (MG_GAMES[app.lobby.mgGame] || MG_GAMES.dodge).name;
   const sets = app.lobby.vbSets || 3;
   const fk = droneKind(app.lobby.fpvMap || 'meadow');
-  $('match-rules').innerHTML = lz
+  $('match-rules').innerHTML = cq
+    ? `<b>Conquest</b> (experimental) · ${RULES.cq.minPlayers}–${RULES.cq.maxPlayers} players, bot nations up to ${app.lobby.cqNations || 8} nations · ${cqMapName(app.lobby.cqMap)} · grow, build, invade · most land after 10 minutes wins (${Math.round(CQ.winShare * 100)}% wins at once)`
+    : lz
     ? `<b>Laser drones</b> · ${RULES.lz.minPlayers}–${RULES.fpv.maxPlayers} pilots on the Laser Arena · ${app.lobby.lzRounds || 5} rounds of 2:30 · a laser every 3 s, one hit blows a drone up · out until the round ends (watch, or fly in the waiting room) · the last drone flying wins the round`
     : dr
     ? `<b>Deathrun</b> · ${RULES.dr.minPlayers}–${RULES.dr.maxPlayers} players · ${app.lobby.drRounds || 10} rounds · each round one of you is the Killer (everyone takes turns) and the rest run a random course · 1st to the finish 3 points, 2nd 2, 3rd 1 · the Killer 1 a kill`
@@ -1142,7 +1182,13 @@ function renderLobby() {
     : dm ? `<b>Deathmatch</b> · everyone for themselves · first to <b>${D.killLimit}</b> kills or <b>${D.timeLimit / 60}</b> minutes · ${n === 3 ? 'played on a 2v2 map with 3 players' : 'small map for 2, large for 4 to ${D.maxPlayers}'}`
     : '<b>2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw';
   let note, ready;
-  if (lz) {
+  if (cq) {
+    const C = RULES.cq;
+    ready = n >= C.minPlayers && n <= C.maxPlayers && !!app.lobby.cqOk;
+    note = !isLeader() ? (n < C.minPlayers ? 'Conquest needs at least 2 players. Waiting for one more…' : 'Waiting for the host to start…')
+      : n < C.minPlayers ? 'Conquest needs at least 2 players online. Share the room code or invite link (alone, play it from Practice against bot nations).'
+        : n > C.maxPlayers ? `Conquest takes ${C.maxPlayers} players at most.` : `${n} players ready. Bot nations fill the rest. Friends who join while nations pick their start get one too.`;
+  } else if (lz) {
     const Z = RULES.lz;
     ready = n >= Z.minPlayers && n <= RULES.fpv.maxPlayers && !!app.lobby.fpvOk;
     note = !isLeader() ? (n < Z.minPlayers ? 'Laser drones need at least 2 pilots. Waiting for one more…' : 'Waiting for the host to start…')
@@ -1220,7 +1266,7 @@ async function shareInvite() {
 // ---------- game ----------
 // The loading screen: building a map (and baking the Backrooms' lighting) can take a moment, so the
 // screen says what is loading and the bar moves on as each step is done.
-const MODE_NAMES = { wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
+const MODE_NAMES = { cq: 'Conquest', wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
 const nextPaint = () => new Promise(r => {
   let done = false;
   const go = () => { if (!done) { done = true; setTimeout(r, 0); } };
@@ -1236,7 +1282,7 @@ function gameLoading(step, frac, msg = null) {
     return;
   }
   if (msg) {
-    const def = msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
+    const def = msg.mode === 'cq' ? { name: cqMapName(msg.map) } : msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
     const lv = msg.mode === 'br' && typeof msg.variant === 'string' ? msg.variant.split(':').pop() : '';
     $('gl-title').textContent = def ? def.name : 'Loading';
     $('gl-sub').textContent = [msg.practice ? 'Practice' : '', MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : 'fpv') : isVbMap(msg.map) ? 'vb' : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
@@ -1278,6 +1324,13 @@ function startGame(msg) {
   $('over').classList.add('hidden');
   settings.touch = resolvedTouch();
   document.body.classList.add('in-game');
+  if (msg.mode === 'cq') {
+    // Conquest: its own game (cqgame.js), a flat map: no mouse lock, no "Ready?" menu
+    app.game = new ConquestGame({ transport: { send: sendToServer }, myId: app.myId, roster: msg.roster, practice: !!msg.practice, settings, onPause: showPause, cq: msg.cq });
+    if (window.__debug) window.__game = app.game;
+    activityChanged();
+    return;
+  }
   if (msg.mode === 'dr') {
     // Deathrun: its own game (drgame.js)
     app.game = new DeathrunGame({ transport: { send: sendToServer }, myId: app.myId, roster: msg.roster, map: msg.map, practice: !!msg.practice, settings, quality: resolvedQuality(), isHost: app.mode !== 'client', onPause: showPause, dr: msg.dr });
@@ -1335,7 +1388,7 @@ function endGame() {
 function showPause(first = false) {
   if (!app.game) return;
   app.game.paused = true;
-  const titles = { range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
+  const titles = { cq: 'Conquest', range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
   const drm = !!app.game.drMode, kn = (a) => keyLabel(keyMap(settings.keys)[a]);
   const fpv = !!app.game.fpvMode;
   // FPV drones: the leader can end free flight online; the flight mode can be changed right here
@@ -1354,7 +1407,8 @@ function showPause(first = false) {
   $('pause-fpvmap-row').classList.toggle('hidden', !canMap || lz);
   if (canMap) { fillDroneMaps($('pause-fpvmap')); $('pause-fpvmap').value = app.game.mapId || app.lobby.fpvMap || 'meadow'; }
   $('pause-title').textContent = first === true ? (titles[app.botGame] || 'Ready?') : 'Paused';
-  $('pause-sub').textContent = drm ? (first === true ? (settings.touch ? 'Left side of the screen: move. Right side: look. Jump and slide buttons on the right.' : `Click Play. Move with ${kn('moveF')} ${kn('moveL')} ${kn('moveB')} ${kn('moveR')}, jump with ${kn('jump')}, slide with ${kn('slide')} (change them in Settings). Press Esc any time for this menu.`) : 'The round keeps going while you\'re in this menu.')
+  const cqm = !!app.game.cqMode;
+  $('pause-sub').textContent = cqm ? 'The game keeps going while you\'re in this menu. Click / tap land to attack it, drag to move the map, wheel / pinch to zoom; 1–0 set how much of your army you send.' : drm ? (first === true ? (settings.touch ? 'Left side of the screen: move. Right side: look. Jump and slide buttons on the right.' : `Click Play. Move with ${kn('moveF')} ${kn('moveL')} ${kn('moveB')} ${kn('moveR')}, jump with ${kn('jump')}, slide with ${kn('slide')} (change them in Settings). Press Esc any time for this menu.`) : 'The round keeps going while you\'re in this menu.')
     : lz ? (first === true ? (settings.touch ? 'Tap Play, then fly. The red button fires your laser (once every 3 s). One hit blows a drone up; the last drone flying wins the round.' : 'Click Play, then fly. Click fires your laser (once every 3 s); the mouse turns and aims. One hit blows a drone up; the last drone flying wins the round. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
     : fpv ? (first === true ? 'Click Play, then fly. Change the controls in Settings → Drones. Press Esc any time for this menu.' : 'Your drone keeps hovering while you\'re in this menu.')
     : first === true
@@ -1384,6 +1438,7 @@ function showOver(msg) {
   if (msg.mode === 'mg') return showMgOver(msg);
   if (msg.mode === 'fpv') return showFpvOver(msg);
   if (msg.mode === 'dr') return showDrOver(msg);
+  if (msg.mode === 'cq') return showCqOver(msg);
   $('over-title').textContent = msg.reason === 'draw' ? 'Draw — 8 rounds each'
     : msg.reason === 'forfeit' ? `${names[msg.winner]} win — the other team left` : `${names[msg.winner]} win the match`;
   $('over-title').style.color = msg.winner === 'atk' ? 'var(--atk)' : msg.winner === 'def' ? 'var(--def)' : 'var(--text)';
@@ -1487,6 +1542,32 @@ function showVbOver(msg) {
   for (const [k, t] of [[0, 'atk'], [1, 'def']]) { const tr = document.createElement('tr'); const a = document.createElement('td'); a.textContent = NAME[t]; a.style.color = CSS[t]; const b = document.createElement('td'); b.textContent = (V.teams[k] || []).join(', '); tr.append(a, b); teams.appendChild(tr); }
   $('over-stats').replaceChildren(sets, teams);
   finishOver();
+}
+
+// Conquest: every nation, best first (still standing, then land)
+function showCqOver(msg) {
+  const list = msg.standings || [], top = list[0];
+  const mine = top && top.id === app.myId;
+  const why = { last: 'the last nation standing', land: `holding ${Math.round(CQ.winShare * 100)}% of the land`, time: 'the most land when time ran out', out: 'every player was conquered' }[msg.reason] || '';
+  $('over-title').textContent = !top ? 'Game over' : msg.reason === 'out' && !mine ? `${top.name} rules ${msg.map || 'the map'}` : mine ? 'Your nation wins!' : `${top.name} wins`;
+  $('over-title').style.color = mine ? 'var(--accent)' : 'var(--text)';
+  $('over-score').innerHTML = top ? `<span>${top.pct}% of the land${why ? ` · ${why}` : ''}</span>` : '';
+  const table = document.createElement('table');
+  table.innerHTML = '<tr><th>#</th><th>Nation</th><th>Land</th><th>Most land</th><th></th></tr>';
+  const clockOf = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, '0')}`;
+  list.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    for (const v of [i + 1, r.name + (r.bot ? ' (bot)' : ''), `${r.pct}%`, `${r.peak}%`, r.alive ? 'standing' : `out at ${clockOf(r.out)}`]) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
+    if (r.id === app.myId) tr.style.color = 'var(--accent)';
+    table.appendChild(tr);
+  });
+  $('over-stats').replaceChildren(table);
+  finishOver();
+}
+// Conquest: fill the map and nation-count choices (once)
+function fillCqSelects() {
+  for (const sel of document.querySelectorAll('.cq-maps')) if (!sel.options.length) for (const id of CQ_MAP_IDS) { const o = document.createElement('option'); o.value = id; o.textContent = `${CQ_MAPS[id].name}: ${CQ_MAPS[id].sub}`; sel.appendChild(o); }
+  for (const sel of document.querySelectorAll('.cq-nations')) if (!sel.options.length) for (const n of CQ.nations) { const o = document.createElement('option'); o.value = String(n); o.textContent = `${n} nations`; sel.appendChild(o); }
 }
 
 // Deathrun: everyone's points (finishing 1st / 2nd / 3rd, and the Killer's kills), best first; a tie is a shared win
@@ -1877,7 +1958,7 @@ function onLogin() {
 
 // After a real online match, add it to the account (practice and bot games never count).
 async function reportToAccount(msg) {
-  if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !app.game || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || msg.mode === 'fpv' || msg.mode === 'dr') return;
+  if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !app.game || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || msg.mode === 'fpv' || msg.mode === 'dr' || msg.mode === 'cq') return;
   const me = msg.stats.find(s => s.id === app.myId);
   if (!me) return;
   const dm = msg.mode === 'dm';
@@ -1964,6 +2045,7 @@ function stopPageZoom() {
 // ---------- wire up ----------
 function init() {
   fillIcons();   // white icons (icons.js) into every <i data-icon> in the page
+  renderPatchNotes($('patch-notes'));   // every update, top left of the home screen (patchnotes.js)
   hideBackrooms();
   $('name').value = settings.name || '';
   const params = new URLSearchParams(location.search);
@@ -1999,8 +2081,10 @@ function init() {
   $('btn-leave-lobby').addEventListener('click', leaveToMenu);
   for (const b of document.querySelectorAll('.team-join')) b.addEventListener('click', () => sendToServer({ t: 'team', team: b.dataset.team }));
   $('btn-shuffle').addEventListener('click', () => sendToServer({ t: 'shuffle' }));
-  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : { t: 'settings', mode: b.dataset.mode }));
+  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : b.dataset.mode === 'cq' ? { t: 'settings', cqOk: conquestAllowed(), mode: 'cq' } : { t: 'settings', mode: b.dataset.mode }));
   $('lobby-drrounds').addEventListener('change', e => sendToServer({ t: 'settings', drRounds: Number(e.target.value) || 10 }));
+  $('lobby-cqmap').addEventListener('change', e => sendToServer({ t: 'settings', cqMap: e.target.value }));
+  $('lobby-cqnations').addEventListener('change', e => sendToServer({ t: 'settings', cqNations: Number(e.target.value) || 8 }));
   $('lobby-fpvlaps').addEventListener('change', e => sendToServer({ t: 'settings', fpvLaps: Number(e.target.value) || 3 }));
   $('lobby-lzrounds').addEventListener('change', e => sendToServer({ t: 'settings', lzRounds: Number(e.target.value) || 5 }));
   // the pause menu: switch between Laser drones and the normal FPV drones (the leader, or you in Practice)
