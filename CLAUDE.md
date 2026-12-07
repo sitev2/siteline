@@ -1118,7 +1118,7 @@ The only folder is `server/` (the optional home game server).
   (`body.dr-mode` shows only jump, `#btn-slide`, `#btn-trigger` (the Killer at a button), chat, scoreboard, menu, and in Learn mode
   `#btn-reload` = start again), its own HUD `#drun` (`dr-*` ids: timer top middle, round, runners still running, the Killer's name with a
   skull, big centre text, hint line, kill feed naming the trap, chat, scoreboard on Tab, white finish flash, `#dr-spec` prev/next bar), a small dot
-  crosshair, the chat box like the drones. Online 2–6 (`RULES.dr`, `roomMax()` 6); Practice alone. No account stats, no leaderboard.
+  crosshair, the chat box like the drones. Online 2–7 (`RULES.dr`, `roomMax()` 7: 6 runners + the Killer, 6 start spots); Practice alone. No account stats, no leaderboard.
   - `drphys.js` (no three.js; host, screens, checks): the world is boxes (`Collider`, 4 m buckets; `m` = who it blocks: 1 runners, 2 the
     Killer, 3 both; `lad` = ladder volume with `n` pointing away from its wall) plus the traps' moving boxes. `stepRunner(r, inp, dt, env)`
     (fixed 1/120 s steps on screens): `RUN` speed 9 m/s always (no sprint), accel 80, jump 8.7 m/s (≈ 1.9 m), gravity 20, a little air control

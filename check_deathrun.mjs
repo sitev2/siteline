@@ -174,11 +174,15 @@ function online(n, rounds = 10) {
   s2.receive('p0', { t: 'settings', mode: 'dr' });
   ok(s2.settings.mode !== 'dr', 'Deathrun can\'t be picked without the host\'s game saying so (drOk)');
   s2.receive('p0', { t: 'settings', drOk: true, mode: 'dr' });
-  ok(s2.settings.mode === 'dr' && s2.roomMax() === 6, 'with drOk it can, and the room takes 6');
+  ok(s2.settings.mode === 'dr' && s2.roomMax() === 7, 'with drOk it can, and the room takes 7');
   const s7 = room(7);
   s7.receive('p0', { t: 'settings', drOk: true, mode: 'dr' });
   s7.receive('p0', { t: 'startMatch' });
-  ok(s7.phase === 'lobby', '7 players can\'t start');
+  ok(s7.phase === 'dr', '7 players can start (6 runners + the Killer)');
+  const s8 = room(8);
+  s8.receive('p0', { t: 'settings', drOk: true, mode: 'dr' });
+  s8.receive('p0', { t: 'startMatch' });
+  ok(s8.phase === 'lobby', '8 players can\'t start');
 }
 // the Killer's turns: 5 players, 20 rounds: everyone 4 times, never twice in a row
 {

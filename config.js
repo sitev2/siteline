@@ -77,5 +77,5 @@ export const RULES = {
   lz: { minPlayers: 2, maxPlayers: 6 },
   // Deathrun online: 2–6 players, one of them the Killer each round (alone, from Practice against the bot Killer).
   // The round rules (2:30 rounds, the countdown, points) are DR in drhost.js; the traps' timings are in drtraps.js
-  dr: { minPlayers: 2, maxPlayers: 6 },
+  dr: { minPlayers: 2, maxPlayers: 7 },
 };
