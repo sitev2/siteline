@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '6.3';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '6.4';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -268,7 +268,7 @@
         <p class="note push-note hidden" role="status"></p>
         <div class="mode-pick five">
           <button class="mode-btn" data-mode="wingman"><b>2v2 Bomb</b><small>Plant or defuse, first to 9 rounds</small></button>
-          <button class="mode-btn" data-mode="dm"><b>Deathmatch</b><small>2–6 players, everyone for themselves</small></button>
+          <button class="mode-btn" data-mode="dm"><b>Deathmatch</b><small>2–8 players, everyone for themselves</small></button>
           <button class="mode-btn" data-mode="br"><b>The Backrooms</b><small>2–6 players together: find the exit, no guns</small></button>
           <button class="mode-btn" data-mode="mg"><b>Minigames</b><small>2–6 players: party games with the floaties, no guns</small></button>
           <button class="mode-btn" data-mode="vb"><b>Volleyball</b><small>2–6 players in two teams, three maps</small></button>

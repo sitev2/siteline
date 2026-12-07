@@ -65,8 +65,8 @@ export const RULES = {
   blastLethal: 14.3,
   blastMax: 44.2,
   blastArmor: 0.5,
-  // deathmatch: free-for-all for 2–6 players, first to killLimit or timeLimit seconds
-  dm: { killLimit: 30, timeLimit: 600, respawn: 1, minPlayers: 2, maxPlayers: 6 },
+  // deathmatch: free-for-all for 2–8 players, first to killLimit or timeLimit seconds
+  dm: { killLimit: 30, timeLimit: 600, respawn: 1, minPlayers: 2, maxPlayers: 8 },
   // the Backrooms online: 2–6 players together (alone it is played from Practice)
   br: { minPlayers: 2, maxPlayers: 6 },
   // the Minigames online: 2–6 players (alone, from Practice with bots)
