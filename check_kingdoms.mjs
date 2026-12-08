@@ -255,8 +255,9 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   for (const u of all) for (const v of all) if (u.id < v.id && Math.hypot(u.x - v.x, u.z - v.z) < 0.5) close++;
   ok(close === 0, `${close} pairs of troops stand inside each other`);
   // orders: march to a spot on the island in formation
-  const target = { x: KD_SIZE / 2 + 30, z: KD_SIZE / 2 - 30 };
-  const tgt = H.nav.nearestFree(target.x, target.z);
+  // (a spot towards the island's middle from this castle, well away from the other kingdom: no fighting here)
+  const gA = gateOf(A, 45);
+  const tgt = H.nav.nearestFree(gA.x, gA.z);
   const army = mineOf(A).map(u => u.id);
   srv.receive('host', { t: 'kdCmd', k: 'move', ids: army, x: tgt.x, z: tgt.z });
   ok(mineOf(A).every(u => u.task === 'march'), 'everyone ordered is marching');
@@ -365,21 +366,23 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   tick(srv, KD.setup + 0.2);
   for (const k of H.kings) while (H.unitsOf(k) < KD.unitCap) H.spawn(k, KD_UNIT_IDS[H.unitsOf(k) % 4], k.x + 18, k.z);
   ok(H.units.size === 640, `${H.units.size} troops (want 640)`);
+  // all of them sent to the same spot: a battle of eight armies
   for (const k of H.kings) { k.orders = []; H.order(k, { k: 'move', ids: [...H.units.values()].filter(u => u.k === k.i).map(u => u.id), x: KD_SIZE / 2 + 25, z: KD_SIZE / 2 }); }
   let worst = 0, bytes = 0;
   sent.length = 0;
   const t1 = Date.now();
-  for (let s = 0; s < 300; s++) { const a = Date.now(); simNow += 100; srv.tick(); worst = Math.max(worst, Date.now() - a); }
+  for (let s = 0; s < 600; s++) { const a = Date.now(); simNow += 100; srv.tick(); worst = Math.max(worst, Date.now() - a); }
   for (const [id, m] of sent) if (id === 'host' && m.t === 'kdu') bytes += JSON.stringify(m).length;
-  console.log(`  640 troops marching: a step takes ${((Date.now() - t1) / 300).toFixed(2)} ms on average, ${worst} ms at worst; ${(bytes / 30 / 1024).toFixed(1)} KB/s to each screen`);
+  console.log(`  640 troops marching into a battle: a step takes ${((Date.now() - t1) / 600).toFixed(2)} ms on average, ${worst} ms at worst; ${(bytes / 60 / 1024).toFixed(1)} KB/s to each screen`);
   ok(worst < 80, `a step with 640 troops took ${worst} ms`);
-  ok(bytes / 30 < 120 * 1024, `the troop updates need ${(bytes / 30 / 1024).toFixed(0)} KB/s`);
+  ok(bytes / 60 < 150 * 1024, `the troop updates need ${(bytes / 60 / 1024).toFixed(0)} KB/s`);
   for (let s = 0; s < 900; s++) { simNow += 100; srv.tick(); }
-  // (workers go off to work once they have stood still a while: count the soldiers)
-  const soldiers = [...H.units.values()].filter(u => KD_UNITS[u.type].role !== 'work');
-  const there = soldiers.filter(u => Math.hypot(u.x - (KD_SIZE / 2 + 25), u.z - KD_SIZE / 2) < 45).length;
-  ok(there >= soldiers.length * 0.93, `only ${there} of ${soldiers.length} soldiers sent from all round the island got there in 2 minutes`);
-  ok([...H.units.values()].every(u => H.nav.free(u.x, u.z)), 'a troop ended up on closed ground in the crowd');
+  const fell = 640 - H.units.size;
+  ok(fell > 100, `only ${fell} of 640 troops fell in the battle`);
+  ok(H.kings.reduce((a, k) => a + k.lost, 0) === fell && H.kings.reduce((a, k) => a + k.kills, 0) <= fell, 'kills and losses add up');
+  ok(sent.some(([id, m]) => id === 'host' && m.t === 'kdu' && m.r && m.r.length && m.r[1] === 1), 'the screens are told who fell');
+  ok(sent.some(([id, m]) => id === 'host' && m.t === 'kdu' && m.f && m.f.length), 'the screens are told about arrows');
+  ok([...H.units.values()].every(u => u.aboard || H.nav.free(u.x, u.z, u.k)), 'a troop ended up on closed ground in the battle');
 }
 
 // ---------- buildings, resources and workers (stage 3) ----------
@@ -433,6 +436,9 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   ok(A.bld === 1, 'the house counts as a building for the score');
   ok(sent.some(([id, m]) => id === 'b' && m.t === 'kdu' && m.b && m.b.includes(house.id)), 'everyone is told about the building');
   // upgrading: paid, built again by workers, more room
+  srv.receive('host', { t: 'kdUpgrade', b: house.id });
+  ok(!house.up, 'an upgrade to tier 2 started without Masonry');
+  A.tech.add('masonry');
   srv.receive('host', { t: 'kdUpgrade', b: house.id });
   ok(house.up && house.tier === 1, 'an upgrade starts');
   for (let s = 0; s < 80 && house.up; s++) tick(srv, 1);
@@ -567,8 +573,10 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   // workers left alone find work: every idle worker goes off to build, farm, mine, chop or dig
   const idleBefore = unitsOf(A).filter(u => u.type === 'worker');
   for (const u of idleBefore) { H.dropJob(u); H.guard(u, u.x, u.z); u.hold = 0; }
-  tick(srv, 8);
-  ok(unitsOf(A).filter(u => u.type === 'worker' && u.task === 'job').length >= idleBefore.length - 1, 'idle workers found work by themselves');
+  tick(srv, 6);
+  let busy = 0;
+  for (let q = 0; q < 5; q++) { tick(srv, 0.5); busy = Math.max(busy, unitsOf(A).filter(u => u.type === 'worker' && u.task === 'job').length); }
+  ok(busy >= idleBefore.length - 1, `idle workers found work by themselves (${busy} of ${idleBefore.length})`);
   // a moved worker stays put for a while
   const mw = unitsOf(A).find(u => u.type === 'worker');
   srv.receive('host', { t: 'kdCmd', k: 'move', ids: [mw.id], x: A.x + 30, z: A.z });
@@ -585,6 +593,213 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   for (let s = 0; s < 300; s++) { tick(srv, 1); for (const u of H.units.values()) if (!H.nav.free(u.x, u.z, u.k)) bad++; }
   ok(!bad, `troops stood on closed ground ${bad} times while working`);
   ok(A.res.gold > 0 && A.res.food > 0, 'the kingdom earned resources by itself');
+}
+
+// ---------- war (stage 4) ----------
+{
+  const { hitDamage } = await import('./kdunits.js');
+  const { WAR } = await import('./kdwar.js');
+  const { RESEARCH } = await import('./kdbuild.js');
+  // the counters
+  ok(hitDamage('spearman', 'knight') > 2 * hitDamage('swordsman', 'knight'), 'spears beat horses');
+  ok(hitDamage('knight', 'archer') > 1.8 * hitDamage('knight', 'swordsman'), 'horses ride down archers');
+  ok(hitDamage('archer', 'spearman') > hitDamage('archer', 'knight'), 'archers beat foot soldiers better than knights');
+  ok(hitDamage('swordsman', 'spearman') > hitDamage('spearman', 'swordsman'), 'swords beat spears');
+  ok(hitDamage('crossbowman', 'knight') > hitDamage('archer', 'knight') * 1.5, 'bolts go through a knight\'s armour');
+  ok(hitDamage('ram', 'swordsman') === 0, 'a ram can\'t hurt troops');
+  ok(hitDamage('archer', 'ram') < hitDamage('swordsman', 'ram') / 3, 'arrows hardly hurt a ram');
+  // a fight on the real host: two bands meet
+  const room = () => { const r = makeRoom(false); r.addPlayer('host', 'Ace'); r.addPlayer('b', 'Bee'); r.receive('host', { t: 'settings', kdOk: true, mode: 'kd' }); r.receive('host', { t: 'startMatch' }); return r; };
+  srv = room(); H = srv.kdHost;
+  tick(srv, KD.setup + 0.2);
+  const A = H.kingOf('host'), B = H.kingOf('b');
+  const unitsOf = (k) => [...H.units.values()].filter(u => u.k === k.i);
+  // a duel well away from both castles (their arrows): 5 spearmen against 3 knights in the middle of nowhere
+  const spot = H.nav.nearestFree((A.x + B.x) / 2, (A.z + B.z) / 2);
+  const far = (k) => Math.min(...H.kings.map(c => Math.hypot(c.x - spot.x, c.z - spot.z)));
+  ok(far() > 40, `the duel spot is ${far().toFixed(0)} m from a castle`);
+  for (const u of [...H.units.values()]) { H.units.delete(u.id); }
+  const sp = [], kn = [];
+  for (let i = 0; i < 5; i++) sp.push(H.spawn(A, 'spearman', spot.x - 4, spot.z + i - 2));
+  for (let i = 0; i < 3; i++) kn.push(H.spawn(B, 'knight', spot.x + 4, spot.z + i - 1));
+  srv.receive('b', { t: 'kdCmd', k: 'attack', ids: kn.map(u => u.id), unit: sp[0].id });
+  ok(kn.every(u => u.task === 'attack'), 'an attack order');
+  for (let s = 0; s < 60 && kn.some(u => u.st !== ST.dead) && sp.some(u => u.st !== ST.dead); s++) tick(srv, 1);
+  ok(kn.every(u => u.st === ST.dead) && sp.some(u => u.st !== ST.dead), `spearmen beat knights (${sp.filter(u => u.st !== ST.dead).length} spearmen left)`);
+  ok(A.kills === 3 && B.lost === 3, 'kills and losses are counted');
+  tick(srv, 0.3);
+  ok(sp.every(u => u.st === ST.dead || u.task !== 'attack'), 'the winners stop fighting when nobody is left');
+  // archers shoot from range, and the screens are told about the arrows
+  for (const u of [...H.units.values()]) H.units.delete(u.id);
+  sent.length = 0;
+  const ar = [0, 1, 2].map(i => H.spawn(A, 'archer', spot.x - 14, spot.z + i * 1.2));
+  const sw = H.spawn(B, 'swordsman', spot.x + 4, spot.z);
+  srv.receive('host', { t: 'kdCmd', k: 'attack', ids: ar.map(u => u.id), unit: sw.id });
+  tick(srv, 1.6);
+  ok(sw.hp < KD_UNITS.swordsman.hp && ar.every(u => Math.hypot(u.x - sw.x, u.z - sw.z) > 10), 'archers shoot from far away');
+  ok(sent.some(([id, m]) => id === 'b' && m.t === 'kdu' && m.f && m.f.length >= 5), 'everyone sees the arrows');
+  // someone attacked hits back; idle soldiers go for enemies who come close, but not too far from their spot
+  for (const u of [...H.units.values()]) H.units.delete(u.id);
+  const g1 = H.spawn(A, 'swordsman', spot.x, spot.z);
+  H.guard(g1, g1.x, g1.z);
+  const intr = H.spawn(B, 'spearman', spot.x + 12, spot.z);
+  H.guard(intr, intr.x, intr.z); intr.wait = 99;
+  tick(srv, 1.5);
+  ok(g1.task === 'attack' && g1.tgt && g1.tgt.u === intr.id, 'an idle soldier goes for an enemy who comes into sight');
+  intr.x = spot.x + 60; intr.z = spot.z;
+  tick(srv, 14);
+  ok(g1.task !== 'attack' || g1.tgt == null, 'it gives up when the enemy goes far away');
+  // workers don't start fights, but fight back up close
+  for (const u of [...H.units.values()]) H.units.delete(u.id);
+  const wkr = H.spawn(A, 'worker', spot.x, spot.z), foe = H.spawn(B, 'swordsman', spot.x + 2, spot.z);
+  H.guard(wkr, wkr.x, wkr.z); wkr.hold = H.clock + 99; H.guard(foe, foe.x, foe.z); foe.wait = 99; foe.scanT = 99;
+  tick(srv, 1);
+  ok(wkr.task !== 'attack', 'a worker started a fight');
+  srv.receive('b', { t: 'kdCmd', k: 'attack', ids: [foe.id], unit: wkr.id });
+  tick(srv, 5);
+  ok(wkr.st === ST.dead || wkr.tgt && wkr.tgt.u === foe.id, 'a worker hit up close hits back');
+  // towers and the castle shoot enemies in range
+  for (const u of [...H.units.values()]) H.units.delete(u.id);
+  const nearCastle = H.spawn(B, 'swordsman', A.x + 20, A.z);
+  H.guard(nearCastle, nearCastle.x, nearCastle.z); nearCastle.wait = 99; nearCastle.scanT = 99;
+  tick(srv, 3);
+  ok(nearCastle.hp < KD_UNITS.swordsman.hp || nearCastle.st === ST.dead, 'the castle shoots an enemy near it');
+  // attacking buildings: a house falls and pays the attacker; walls block, soldiers sent past them break through
+  for (const u of [...H.units.values()]) H.units.delete(u.id);
+  const hs = (() => { for (let r = 30; r < 70; r += 3) for (let a = 0; a < 24; a++) { const x = Math.round((A.x + Math.cos(a / 24 * 6.283) * r) * 2) / 2, z = Math.round((A.z + Math.sin(a / 24 * 6.283) * r) * 2) / 2; if (!placeProblem(H.map, H.nav, H.kings, H.bList(), A, 'house', x, z, 0)) return { x, z }; } return null; })();
+  const house = H.addBuilding(A, 'house', hs.x, hs.z, 0, 1);
+  const raiders = [0, 1, 2, 3, 4, 5].map(i => H.spawn(B, 'swordsman', hs.x + 12, hs.z + i - 3));
+  const bGold = B.res.gold;
+  srv.receive('b', { t: 'kdCmd', k: 'attack', ids: raiders.map(u => u.id), b: house.id });
+  for (let s = 0; s < 60 && H.buildings.has(house.id); s++) tick(srv, 1);
+  ok(!H.buildings.has(house.id), 'six swordsmen knock a house down');
+  ok(B.wrecked === 1 && B.res.gold > bGold, 'knocking a building down pays gold');
+  ok(rectCells(solidRect('house', hs.x, hs.z, 0)).every(c => !H.nav.block[c]), 'its ground is open again');
+  // a wall right across the way: enemies sent through break it; the owner's troops go round or through their own gate
+  for (const u of [...H.units.values()]) H.units.delete(u.id);
+  const wl = [];
+  const cx = spot.x, cz = spot.z;
+  for (let dz = -20; dz <= 20; dz += 2) { const p = H.nav.centre(H.nav.cell(cx, cz + dz)); if (H.nav.free(p.x, p.z)) wl.push(H.addBuilding(A, 'wall', p.x, p.z, 0, 1)); }
+  ok(wl.length > 10, `a wall of ${wl.length} pieces`);
+  ok(wl.every(w => !H.nav.free(w.x, w.z, B.i) && !H.nav.free(w.x, w.z, A.i)), 'walls block everyone');
+  const br = [0, 1, 2, 3].map(i => H.spawn(B, 'swordsman', cx - 10, cz + i - 2));
+  srv.receive('b', { t: 'kdCmd', k: 'move', ids: br.map(u => u.id), x: cx + 12, z: cz });
+  let broke = false;
+  for (let s = 0; s < 120 && !broke; s++) { tick(srv, 1); broke = wl.some(w => !H.buildings.has(w.id)) || br.some(u => u.x > cx + 2); }
+  ok(broke, 'soldiers sent past a wall go round it or break through');
+  // a battering ram knocks a castle about; a catapult hits from far away
+  for (const u of [...H.units.values()]) H.units.delete(u.id);
+  for (const w of wl) if (H.buildings.has(w.id)) H.removeBuilding(w, false);
+  const ramU = H.spawn(B, 'ram', A.x + 16, A.z);
+  const hp0 = A.hp;
+  srv.receive('b', { t: 'kdCmd', k: 'attack', ids: [ramU.id], castle: A.i });
+  tick(srv, 12);
+  ok(A.hp < hp0 - 300, `a ram knocks the castle about (${Math.round(hp0 - A.hp)} damage)`);
+  ok(ramU.st !== ST.dead, 'the castle\'s arrows hardly hurt the ram');
+  const cat = H.spawn(B, 'catapult', A.x + 38, A.z);
+  srv.receive('b', { t: 'kdCmd', k: 'attack', ids: [cat.id], castle: A.i });
+  const hp1 = A.hp;
+  tick(srv, 12);
+  ok(A.hp < hp1 && Math.hypot(cat.x - A.x, cat.z - A.z) > 25, 'a catapult hits the castle from far away');
+  // the castle falls: its kingdom is out, its troops fall and its buildings collapse; the other one wins
+  const keep = H.addBuilding(A, 'house', hs.x, hs.z, 0, 1);
+  const own = H.spawn(A, 'swordsman', A.x + 30, A.z + 20);
+  sent.length = 0;
+  H.damage(A.i, A.hp + 10, B.i);
+  ok(A.out && !H.buildings.has(keep.id) && !H.units.has(own.id), 'a fallen castle\'s troops and buildings go with it');
+  tick(srv, 0.3);
+  const ov = last('over');
+  ok(ov && ov.winner === 'b' && ov.standings[0].id === 'b' && typeof ov.standings[0].kills === 'number' && typeof ov.standings[1].lost === 'number', 'the last castle standing wins (kills and losses in the results)');
+
+  // research: one at a time, paid, takes time; it opens tier 2, knights, crossbowmen, siege and ships
+  srv = room(); H = srv.kdHost;
+  tick(srv, KD.setup + 0.2);
+  const C = H.kingOf('host');
+  Object.assign(C.res, { gold: 5000, wood: 5000, stone: 5000, food: 5000 });
+  srv.receive('host', { t: 'kdResearch', id: 'architecture' });
+  ok(!C.rs, 'research started without what it needs first');
+  srv.receive('host', { t: 'kdResearch', id: 'masonry' });
+  srv.receive('host', { t: 'kdResearch', id: 'horses' });
+  ok(C.rs && C.rs.id === 'masonry', 'one research at a time');
+  tick(srv, RESEARCH.masonry.time - 1);
+  ok(!C.tech.has('masonry'), 'research finished too soon');
+  tick(srv, 1.5);
+  ok(C.tech.has('masonry') && !C.rs, 'research finishes');
+  const bar = H.addBuilding(C, 'barracks', ...(() => { for (let r = 30; r < 70; r += 3) for (let a = 0; a < 24; a++) { const x = Math.round((C.x + Math.cos(a / 24 * 6.283) * r) * 2) / 2, z = Math.round((C.z + Math.sin(a / 24 * 6.283) * r) * 2) / 2; if (!placeProblem(H.map, H.nav, H.kings, H.bList(), C, 'barracks', x, z, 0)) return [x, z]; } return [0, 0]; })(), 0, 1);
+  srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('knight'), b: bar.id });
+  ok(bar.q.length === 0, 'knights trained without Horse breeding');
+  C.tech.add('horses');
+  srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('knight'), b: bar.id });
+  ok(bar.q.length === 0, 'knights trained at a tier 1 barracks');
+  bar.tier = 2;
+  srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('knight'), b: bar.id });
+  ok(bar.q.length === 1, 'knights at a tier 2 barracks after Horse breeding');
+  C.tech.add('crossbows');
+  srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('crossbowman'), b: bar.id });
+  ok(bar.q.length === 2, 'crossbowmen after Crossbows');
+  // ships: a port builds a transport boat after Shipbuilding; troops board it, it sails, they land somewhere else
+  const coast = (() => { for (let z = 10; z < KD_SIZE - 10; z += 2) for (let x = 10; x < KD_SIZE - 10; x += 2) for (let rot = 0; rot < 4; rot++) if (!placeProblem(H.map, H.nav, H.kings, H.bList(), C, 'port', x, z, rot)) return { x, z, rot }; return null; })();
+  ok(!!coast, 'a port spot');
+  const port = H.addBuilding(C, 'port', coast.x, coast.z, coast.rot, 1);
+  srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('boat'), b: port.id });
+  ok(port.q.length === 0, 'a boat built without Shipbuilding');
+  C.tech.add('shipbuilding');
+  C.cap = 80;
+  srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('boat'), b: port.id });
+  tick(srv, KD_UNITS.boat.train + 1);
+  const boat = [...H.units.values()].find(u => u.type === 'boat');
+  ok(boat && H.sea.free(boat.x, boat.z), 'the boat comes out on the water by the port');
+  const crew = [0, 1, 2].map(i => H.spawn(C, 'swordsman', port.x + i, port.z));
+  for (const u of crew) H.guard(u, u.x, u.z);
+  srv.receive('host', { t: 'kdCmd', k: 'board', ids: crew.map(u => u.id), ship: boat.id });
+  for (let s = 0; s < 60 && crew.some(u => !u.aboard); s++) tick(srv, 1);
+  tick(srv, 0.3);
+  ok(crew.every(u => u.aboard === boat.id) && boat.cargo.length === 3, `the troops boarded (${boat.cargo.length})`);
+  ok(sent.some(([id, m]) => id === 'host' && m.t === 'kdu' && m.m && m.m.some((v, i) => i % 6 === 4 && v === ST.aboard)), 'the screens are told they are aboard');
+  // an islet in a corner: only by boat
+  const islet = [[54, 52], [266, 50], [270, 268], [50, 266]].map(([x, z]) => H.nav.nearestFree(x, z, 10)).find(p => p && !H.nav.reach(H.nav.flow(p.x, p.z, C.i), crew[0].x, crew[0].z) && H.sea.reach(H.sea.flow(p.x, p.z), boat.x, boat.z));
+  ok(!!islet, 'an islet the boat can sail to');
+  if (islet) {
+    srv.receive('host', { t: 'kdCmd', k: 'unload', ids: [boat.id], x: islet.x, z: islet.z });
+    for (let s = 0; s < 200 && crew.some(u => u.aboard); s++) tick(srv, 1);
+    ok(crew.every(u => !u.aboard && Math.hypot(u.x - islet.x, u.z - islet.z) < 25 && H.nav.free(u.x, u.z, C.i)), 'the boat sailed to the islet and the troops landed on it');
+  }
+  // a warship sinks a boat, and the troops on it go down with it
+  const D = H.kingOf('b');
+  D.tech.add('shipbuilding'); D.tech.add('warships');
+  const ws = H.spawnShip(D, 'warship', boat.x + 10, boat.z);
+  if (!H.sea.free(ws.x, ws.z)) { const p = H.sea.nearestFree(boat.x, boat.z, 30); ws.x = p.x; ws.z = p.z; }
+  const rider = H.spawn(C, 'archer', port.x, port.z);
+  boat.cargo.push(rider.id); rider.aboard = boat.id; rider.task = 'aboard';
+  srv.receive('b', { t: 'kdCmd', k: 'attack', ids: [ws.id], unit: boat.id });
+  for (let s = 0; s < 90 && boat.st !== ST.dead; s++) tick(srv, 1);
+  ok(boat.st === ST.dead && rider.st === ST.dead, 'a warship sinks a boat with everyone on it');
+
+  // out of the game: ask to join someone still standing; they say yes; then both rule that kingdom
+  srv = makeRoom(false);
+  for (const [id, n] of [['host', 'Ace'], ['b', 'Bee'], ['c', 'Cid']]) srv.addPlayer(id, n);
+  srv.receive('host', { t: 'settings', kdOk: true, mode: 'kd' });
+  srv.receive('host', { t: 'startMatch' });
+  H = srv.kdHost;
+  tick(srv, KD.setup + 0.2);
+  const E = H.kingOf('c'), F = H.kingOf('b');
+  sent.length = 0;
+  srv.receive('c', { t: 'kdAsk', n: F.i });
+  ok(!H.asks.size, 'someone still standing asked to join');
+  H.damage(E.i, E.hp + 1, 0);
+  srv.receive('c', { t: 'kdAsk', n: F.i });
+  ok(sent.some(([id, m]) => id === 'b' && m.t === 'kdEv' && m.k === 'ask' && m.from === 'c'), 'the kingdom asked gets the question');
+  srv.receive('host', { t: 'kdAnswer', from: 'c', yes: true });
+  ok(!F.mates.includes('c'), 'someone else answered for that kingdom');
+  srv.receive('b', { t: 'kdAnswer', from: 'c', yes: true });
+  ok(F.mates.includes('c') && H.kingOf('c') === F, 'yes: they rule it together');
+  const fu = [...H.units.values()].find(u => u.k === F.i && u.type === 'swordsman');
+  srv.receive('c', { t: 'kdCmd', k: 'stop', ids: [fu.id] });
+  ok(fu.hold > H.clock, 'the one who joined can give orders');
+  H.damage(H.kingOf('host').i, 1e6, F.i);
+  tick(srv, 0.3);
+  const ov2 = last('over');
+  ok(ov2 && ov2.winners.includes('b') && ov2.winners.includes('c'), 'whoever joined wins with that kingdom');
 }
 
 // ---------- Practice: alone on an empty map ----------

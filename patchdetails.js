@@ -4,6 +4,19 @@
 // before version numbers. Add an entry with every update, the same as in PATCH_NOTES. Plain words for players, no emojis;
 // test-account-only things only as "experimental, test account only" (never name the account), and never the secret spoon.
 export const PATCH_DETAILS = {
+  '8.0': [
+    'Kingdoms (experimental, test account only), part 4 of 5: war',
+    'Fighting: select troops and right-click (tap) an enemy troop, building or castle to attack it. Left alone, your soldiers go for enemies who come close (but not too far from where they stand), and anyone hit hits back. No health bars: hurt troops keep fighting until they fall over, and the fallen lie there a little while. Arrows, crossbow bolts and stones fly across the battlefield; damaged buildings smoke and burn',
+    'Counters: spearmen beat knights, knights ride down archers and crossbowmen, archers beat swordsmen and spearmen from afar, swordsmen beat spearmen, crossbow bolts go through armour. The stats card of every troop says what it is strong and weak against; your blacksmith (and plate armour) shows as a +1, +2…',
+    'New troops: knights (Horse breeding, a tier 2 barracks), crossbowmen (Crossbows), and from the siege workshop battering rams and catapults (Siegecraft) and trebuchets (Trebuchets). Rams only hit buildings and castles and shrug off arrows; catapults and trebuchets throw stones over walls from far away and hit everyone where they land',
+    'Walls and gates hold enemies back until broken: soldiers sent past someone\'s walls go round if they can, and otherwise knock their way through. Your own gates let your troops through',
+    'Towers shoot at enemies in range (further and harder with each tier), and so does every castle. When a castle falls, that kingdom is out: its troops fall and its buildings collapse. The last castle standing wins',
+    'Ships: research Shipbuilding, then build transport boats at a port. Select troops and right-click (tap) your boat: they walk to the shore and get on (10 at most). Select the boat and right-click (tap) a shore: it sails there and they land. Warships (Warships research) have archers on deck and sink boats, with everyone on board',
+    'Research (the flask button or U, or from your castle): Masonry (tier 2 buildings) and Architecture (tier 3), Fletching, Crossbows, Horse breeding, Plate armour, Siegecraft, Trebuchets, Shipbuilding, Warships, Crop rotation and Deep mining. One at a time, paid when you start it',
+    'Out of the match: when your castle falls you can ask a kingdom still standing to let you join it. If its player says yes, you rule it together (and win together)',
+    'Gold for war: every enemy troop you kill and every building you knock down pays gold. A horn and an "under attack" button take you to where your troops or buildings are hit',
+    'Account stats: online matches add your kills, losses, buildings built and destroyed, matches and wins to your account (no leaderboard)',
+  ],
   '7.9': [
     'Kingdoms (experimental, test account only), part 3 of 5: buildings, resources and workers',
     'Four resources, shown at the top left with your troops and how much room you have: gold, wood, stone and food. Everyone starts with 150 gold, 200 wood, 100 stone and 200 food',

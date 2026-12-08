@@ -29,14 +29,14 @@ export const KD_BUILD = {
     desc: 'Built against rocks: workers dig stone and some gold.',
   },
   barracks: {
-    name: 'Barracks', w: 11, d: 8, hp: 900, time: 26, train: ['swordsman', 'spearman', 'archer'], speed: [1, 0.85, 0.7],
+    name: 'Barracks', w: 11, d: 8, hp: 900, time: 26, train: ['swordsman', 'spearman', 'archer', 'crossbowman', 'knight'], speed: [1, 0.85, 0.7],
     cost: [{ wood: 100, stone: 40 }, { wood: 80, stone: 80, gold: 60 }, { stone: 140, gold: 140 }],
-    desc: 'Trains swordsmen, spearmen and archers (faster with each upgrade).',
+    desc: 'Trains swordsmen, spearmen and archers; crossbowmen and knights after research (faster with each upgrade).',
   },
   tower: {
-    name: 'Tower', w: 4, d: 4, hp: 750, time: 18, range: [22, 26, 30],
+    name: 'Tower', w: 4, d: 4, hp: 750, time: 18, range: [22, 26, 30], shot: [12, 17, 23], rate: 1.6,
     cost: [{ wood: 40, stone: 70 }, { stone: 80, gold: 40 }, { stone: 120, gold: 90 }],
-    desc: 'A stone watchtower with archers on top: shoots at enemies in range (battles come in the next update).',
+    desc: 'A stone watchtower with archers on top: shoots at enemies in range.',
   },
   wall: {
     name: 'Wall', w: 2, d: 2, hp: 400, time: 3, wall: true,
@@ -59,22 +59,41 @@ export const KD_BUILD = {
     desc: 'Brings in gold by itself, and trades wood, stone and food for gold (and back).',
   },
   port: {
-    name: 'Port', w: 10, d: 10, solid: [10, 5, 2.5], hp: 650, time: 22, fish: [0.3, 0.45, 0.6], coast: true,
+    name: 'Port', w: 10, d: 10, solid: [10, 5, 2.5], hp: 650, time: 22, fish: [0.3, 0.45, 0.6], coast: true, train: ['boat', 'warship'], speed: [1, 0.85, 0.7],
     cost: [{ wood: 120 }, { wood: 80, stone: 40 }, { wood: 80, stone: 60, gold: 80 }],
-    desc: 'On the coast, its pier over the water: fishing boats bring food. Ships come in the next update.',
+    desc: 'On the coast, its pier over the water: fishing boats bring food, and it builds transport boats and warships (after research).',
   },
   workshop: {
-    name: 'Siege workshop', w: 11, d: 10, hp: 800, time: 28,
+    name: 'Siege workshop', w: 11, d: 10, hp: 800, time: 28, train: ['ram', 'catapult', 'trebuchet'], speed: [1, 0.85, 0.7],
     cost: [{ wood: 120, stone: 60, gold: 60 }, { wood: 100, gold: 100 }, { wood: 100, stone: 60, gold: 160 }],
-    desc: 'Builds siege engines: battering rams, catapults and trebuchets (they come in the next update).',
+    desc: 'Builds siege engines: battering rams and catapults (after Siegecraft), trebuchets (after Trebuchets).',
   },
 };
 export const KD_BUILD_IDS = Object.keys(KD_BUILD);
+
+// research (stage 4, v8.0): done at the castle, one at a time. need: research that has to come first
+export const RESEARCH = {
+  masonry: { name: 'Masonry', cost: { stone: 80, gold: 60 }, time: 35, desc: 'Tier 2 for every building.' },
+  architecture: { name: 'Architecture', cost: { stone: 150, gold: 150 }, time: 50, need: 'masonry', desc: 'Tier 3 for every building.' },
+  fletching: { name: 'Fletching', cost: { wood: 100, gold: 80 }, time: 35, desc: 'Archers, crossbowmen, towers and the castle shoot 3 m further and +2 harder.' },
+  crossbows: { name: 'Crossbows', cost: { wood: 120, gold: 100 }, time: 40, desc: 'Crossbowmen at the barracks: bolts that go through armour.' },
+  horses: { name: 'Horse breeding', cost: { food: 150, gold: 100 }, time: 40, desc: 'Knights at the barracks: fast riders that ride down archers.' },
+  plate: { name: 'Plate armour', cost: { stone: 100, gold: 150 }, time: 50, need: 'masonry', desc: '+2 armour for every soldier.' },
+  siegecraft: { name: 'Siegecraft', cost: { wood: 150, stone: 50, gold: 80 }, time: 45, desc: 'Battering rams and catapults at the siege workshop.' },
+  trebuchets: { name: 'Trebuchets', cost: { wood: 200, stone: 100, gold: 150 }, time: 60, need: 'siegecraft', desc: 'Trebuchets at the siege workshop: they knock castles down from very far away.' },
+  shipbuilding: { name: 'Shipbuilding', cost: { wood: 150, gold: 50 }, time: 35, desc: 'Transport boats at the port: carry 10 troops across the sea.' },
+  warships: { name: 'Warships', cost: { wood: 200, gold: 120 }, time: 50, need: 'shipbuilding', desc: 'Warships at the port: archers on deck that sink boats.' },
+  farming: { name: 'Crop rotation', cost: { wood: 80, gold: 60 }, time: 30, desc: 'Farms grow 30% more.' },
+  mining: { name: 'Deep mining', cost: { wood: 100, gold: 80 }, time: 30, desc: 'Mines dig 30% more.' },
+};
+export const RESEARCH_IDS = Object.keys(RESEARCH);
+// what an upgrade to a tier needs researched first
+export const TIER_NEEDS = { 2: 'masonry', 3: 'architecture' };
 export const buildIndex = (t) => KD_BUILD_IDS.indexOf(t);
 export const TIERS = 3;
 export const REACH = { castle: 62, building: 24, enemy: 26, gap: 1.0 };   // own land; how close to someone else's things
 export const CAP = { base: 15, max: 80 };
-export const GOLD_FOR = { load: 2, built: 10, upgraded: 20, income: 0.5 };   // gold earned for doing things (income: castle, a second)
+export const GOLD_FOR = { load: 2, built: 10, upgraded: 20, income: 0.5, kill: 4, killShare: 0.1, wreck: 0.15, research: 15 };   // gold earned for doing things (income: castle, a second; kill: + killShare of what it cost; wreck: of what a building cost)
 export const DROP_TYPES = ['house'];                                          // where workers may drop wood and stone (and the castle)
 export const NODE = { tree: 40, rock: 70, treeRegrow: 240, treeJobs: 2, rockJobs: 3, load: 10, chop: 2, dig: 1.5 };
 export const BUILDERS = 4;                                                    // workers on one building at once

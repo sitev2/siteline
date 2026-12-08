@@ -810,3 +810,32 @@ begin
 end $$;
 revoke all on function public.drone_board(text) from public;
 grant execute on function public.drone_board(text) to anon, authenticated;
+
+-- ---------- Kingdoms: account stats (no leaderboard) ----------
+-- Added after an online match (never Practice): matches, wins, enemy troops killed, own troops lost, buildings built,
+-- enemy buildings destroyed. Only through kd_report() (players can't write the columns), at most once every 2 minutes,
+-- every number clamped to what one 20-minute match could give.
+alter table public.profiles add column if not exists kd_matches integer not null default 0;
+alter table public.profiles add column if not exists kd_wins    integer not null default 0;
+alter table public.profiles add column if not exists kd_kills   integer not null default 0;
+alter table public.profiles add column if not exists kd_lost    integer not null default 0;
+alter table public.profiles add column if not exists kd_built   integer not null default 0;
+alter table public.profiles add column if not exists kd_wrecked integer not null default 0;
+alter table public.profiles add column if not exists kd_last    timestamptz;
+
+create or replace function public.kd_report(p_won boolean, p_kills integer, p_lost integer, p_built integer, p_wrecked integer) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not logged in'; end if;
+  update public.profiles set
+    kd_matches = kd_matches + 1,
+    kd_wins    = kd_wins + case when p_won then 1 else 0 end,
+    kd_kills   = kd_kills + least(greatest(coalesce(p_kills, 0), 0), 2000),
+    kd_lost    = kd_lost + least(greatest(coalesce(p_lost, 0), 0), 2000),
+    kd_built   = kd_built + least(greatest(coalesce(p_built, 0), 0), 400),
+    kd_wrecked = kd_wrecked + least(greatest(coalesce(p_wrecked, 0), 0), 400),
+    kd_last    = now()
+  where id = auth.uid() and (kd_last is null or kd_last < now() - interval '120 seconds');
+end $$;
+revoke all on function public.kd_report(boolean, integer, integer, integer, integer) from public, anon;
+grant execute on function public.kd_report(boolean, integer, integer, integer, integer) to authenticated;

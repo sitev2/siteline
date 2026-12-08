@@ -71,7 +71,7 @@ The only folder is `server/` (the optional home game server).
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
 - `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.2; see **Laser drones** below; `check_laser.mjs`)
 - `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
-- `kdbuild.js`, `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdmodels.js`, `kdunits.js`, `kdview.js` — Kingdoms, the medieval strategy mode (test account only; see **Kingdoms** below; `check_kingdoms.mjs`)
+- `kdbuild.js`, `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdmodels.js`, `kdunits.js`, `kdview.js`, `kdwar.js` — Kingdoms, the medieval strategy mode (test account only; see **Kingdoms** below; `check_kingdoms.mjs`)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
@@ -1231,7 +1231,7 @@ The only folder is `server/` (the optional home game server).
   BUILT IN STAGES (owner's order, merge each): 1 (v7.7, DONE) remove Empires; one map with castles, the camera, lobby voting ·
   2 (v7.8, DONE) troops (detailed little 3D characters, ~80 a player, wander / work on their own like WorldBox, select + command, click = stats,
   no health bars, they visibly fall) · 3 (v7.9, DONE) buildings (placed freely: houses, farms, mines, barracks, towers, walls + gates,
-  blacksmith, market, port, siege workshop; tiers; costs; money for doing things), resources and workers · 4 combat (counters per
+  blacksmith, market, port, siege workshop; tiers; costs; money for doing things), resources and workers · 4 (v8.0, DONE) combat (counters per
   WorldBox / Medieval Strategie), walls and gates block until broken, siege weapons, ships, research; eliminated players can ask
   to join another (who must accept); account stats (no leaderboard) · 5 the other two maps and the Practice bot mode. All medieval:
   no magic, heroes or grenades. Chat + quick messages, no diplomacy.
@@ -1338,7 +1338,58 @@ The only folder is `server/` (the optional home game server).
     (`cnav`, rebuilt from the castles and buildings when they change) and the cost first; the host checks again), building
     cards (click any building: health, tier, being built / upgrading %, what it does, workers, the barracks' training, the
     market's trade buttons, Upgrade, Pull down (asks "Sure?" first)), a white / red outline round the chosen building,
-    right click (touch: tap with workers selected) on a tree, rock or your site / farm / mine = work there. every player (not only the leader) taps a card (`#kd-vote`, `renderKdVote()` in main.js) → `{t:'kdVote', map}`
+    right click (touch: tap with workers selected) on a tree, rock or your site / farm / mine = work there.
+  - War (stage 4): `kdunits.js` adds knight (role horse, `need` 'horses', a tier 2 barracks), crossbowman (`pierce`: armour
+    counts half), ram (`onlyBld`), catapult (`splash` 3, `min` 6), trebuchet (range 46, `unitMul` 0.25), boat (`carry` 10, no
+    attack), warship (archers); every type has `vs` (the counters: spear ×3 vs knight, knight ×2 vs archers / crossbowmen /
+    workers / catapults, archer ×1.6 vs swordsman / spearman, swordsman ×1.5 vs spearman…) and `bld` (× against buildings and
+    castles: rams 3, trebuchets 2.5, catapults 2, archers 0.08…); `hitDamage(att, target, attBoost, defBoost)` = (atk + boost) ×
+    counter × 10 / (10 + armour); ST adds aboard 12, sail 13, attack 14 (going to fight); `NavGrid` has `owner` (whose building
+    stands on a cell), `breachable(c, k)` and `flow(x, z, k, breach)` (others' walls / gates / buildings passable at +70 a cell:
+    soldiers sent past walls go round when that's shorter, else through), and `{ sea: true }` = the ships' grid (water deeper
+    than 0.6 m). `kdbuild.js`: barracks train + crossbowman / knight, port trains boat / warship, workshop ram / catapult /
+    trebuchet (all `speed` per tier), tower `shot` / `rate`, `RESEARCH` (masonry, architecture, fletching, crossbows, horses,
+    plate, siegecraft, trebuchets, shipbuilding, warships, farming, mining: cost, time, `need`), `TIER_NEEDS` (tier 2 needs
+    Masonry, tier 3 Architecture), `GOLD_FOR` kill (4 + 10 % of its cost) / wreck (15 % of the building's cost) / research.
+    `kdwar.js` (`WAR_METHODS`, put onto KingdomHost: `Object.assign(KingdomHost.prototype, WAR_METHODS)` at the end of kdhost.js):
+    `stepWar` (castles: range 26 + 13.5, 18 a shot every 1.2 s; finished towers: tier range / shot / rate; research ticking;
+    old join requests dropped), `lookRound` (idle / strolling soldiers: the nearest enemy troop within sight; siege engines and
+    warships only shoot what is in range and stay put; workers never start fights), `stepAttack` (to the target's edge: a
+    troop, a building (`rectDist`, `besideSpot`), a castle (`WAR.castleR` 13.5 m from its middle — just past the ground it blocks;
+    spots round its walls, `u.side` tries further round when one doesn't reach: a ram used to stop just out of reach for ever);
+    in range: face it, strike every `rate`; auto fights give up 28 m (`WAR.leash`) from their spot), `strike` (shots →
+    `this.shots` → `kdu.f`: kind 0 arrow, 1 bolt, 2 stone, 3 trebuchet rock, 4 tower / castle arrow; splash hurts troops,
+    buildings and castles round the spot), `hurt` (hit back: idle soldiers, and workers hit up close), `kill` (st dead, `dels`
+    [id, 1] = fell, kills / lost counted, gold to the killer, a sunk boat's cargo dies), `hurtBuilding` (0 health: `kdEv`
+    'wrecked', `removeBuilding(b, false)`, gold to whoever did it), `hurtCastle` → `damage()` → `fall(k)` (its troops fall, its
+    buildings collapse, `k.mates` cleared). `walk(…, breach)` and the march: the next cell another kingdom's → `wallInWay`:
+    that building becomes the target (`u.back` = the march to go back to; inside an attack `u.tgtStack`). Orders (`kdCmd` k):
+    'attack' (unit | b | castle), 'board' (ship: the boat sails to the water nearest the troops, they walk to the shore by it
+    and get on within 12 m — boats stay a few metres off the beach; `u.aboard`, `s.cargo`), 'unload' (x, z: the boat sails to
+    the nearest deep water and puts them off onto the land by it, in formation; `kdEv` landed / noland), 'move' with ships =
+    `shipMove` (sail; ships keep 5 m apart: `separateShips`). Research `{t:'kdResearch', id}` (one at a time, paid; `kdEv`
+    researched; farming / mining +30 %, plate +2 armour, fletching +3 m range and +2 attack for ranged / towers / castles).
+    Joining: `{t:'kdAsk', n}` (only a player whose own castle fell, to a standing kingdom with a player) → that player gets
+    `kdEv` ask → `{t:'kdAnswer', from, yes}` → `k.mates` gets them: `kingOf(id)` returns that kingdom for them (they give
+    orders, build…); the results' `winners` include the mates. State per kingdom adds `tech`, `rs` [id, s left], `kills`,
+    `mates`; standings add kills / lost / wrecked / built / mates; `over.online`. Idle workers that find nothing within 80 m
+    look further (150 m) before giving up.
+  - War on the screen (kdgame.js): `me` = the kingdom I rule (mine, or the one I joined). Fallen troops (`r` how 1) topple
+    (`u.fall`, siege engines collapse, ships tilt and sink), lie 6 s, sink away (`this.dying`); aboard ones are hidden
+    (`u.hide`). `shotsMsg` / `stepFlying` (InstancedMesh arrows / stones on arcs), `puff` / `stepPuffs` (smoke from damaged
+    buildings and castles, fire below 30–40 %, dust when something falls down), a fallen castle sinks into ruins. Right click /
+    touch tap with troops selected: `warOrder` (enemy troop / building / castle = attack (red ring); own boat = board; boats
+    selected + dry land = unload; ships + water = sail). The flask button / U = the research panel (`.kd-research`); train and
+    upgrade buttons say what research they need; `alarm()` (a horn + `.kd-alert` "under attack" button that flies you there,
+    at most every 20 s); `.kd-out` (your castle fell: ask a kingdom to let you in) and `.kd-asks` (someone asks you: Let them
+    in / No). `kdmodels.js` `RIG` per type (bone pivots; 'foot', 'horse' with four legs in diagonal pairs, 'siege' arm / log
+    swinging with `u.act` when it fires, 'ship'), the new models (`design()`; people stay in `designFoot()`). Sounds
+    `playKd` (clash, bow, thud, crumble, fall, horn) in audio.js.
+  - Account stats (stage 4): online matches only (`over.online`, never Practice / bot games): `acct.kdReport(won, kills, lost,
+    built, wrecked)` → `kd_report` RPC (supabase.sql: profiles `kd_matches`, `kd_wins`, `kd_kills`, `kd_lost`, `kd_built`,
+    `kd_wrecked`, at most once every 2 minutes, clamped) → shown in the account's stats once played. The owner has to re-run
+    `supabase.sql`. No leaderboard (owner's choice).
+  - Map vote (lobby): every player (not only the leader) taps a card (`#kd-vote`, `renderKdVote()` in main.js) → `{t:'kdVote', map}`
     (tap your vote again = `map: null`); the server keeps `p.kdVote` (only ready maps) and sends it in the roster as `kv`;
     `startKingdoms` plays `tallyVotes()` (kdhost.js: most votes; a tie or no votes = one of them at random).
   - `kdview.js` (screens): `buildKdWorld(map, G)` = the ground (one flat-shaded mesh, colour per grid point so coasts blend,
@@ -1354,7 +1405,12 @@ The only folder is `server/` (the optional home game server).
     keep you away. HUD: phase + clock (top), Ready (setup), the kingdoms list (castle %, buildings; tap = fly there; behind a button on
     narrow screens), buttons home / quick messages / chat / list / menu (bottom right), name labels over castles with speech bubbles,
     a feed (chat + events), big centre text, hints. Sound: the beach ambience.
-  - `node check_kingdoms.mjs [seed]` (~3 s; seeded random numbers, so a failing run can be repeated with its seed): buildings
+  - `node check_kingdoms.mjs [seed]` (~4 s; seeded random numbers, so a failing run can be repeated with its seed): war (the
+    counters; a duel; archers from range; idle soldiers going for enemies and giving up far away; workers only fighting back;
+    castles shooting; knocking a house down for gold; walls blocking and broken through; a ram and a catapult on a castle; a
+    castle falling with its troops and buildings; research order, time and what it opens; a port's boat, boarding, sailing to
+    an islet and landing; a warship sinking a boat with its cargo; asking to join, the answer, ruling together, winning
+    together), a battle of 640 troops (step time, bandwidth, falls, kills = losses); buildings
     and workers (placing: land, water, someone else's land, money; sites block the ground; workers build it by themselves and
     it pays gold; house room; upgrades; farm fields open, farm workers and food; a mine needs rocks; chopping, carrying home,
     wood and gold, trees used up and growing back; pulling down (refund, ground open, room gone, not someone else's); walls
@@ -1416,7 +1472,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

@@ -111,6 +111,10 @@ Notes: the text in a notification is the message as it was saved (the swear filt
 
 Menu → **Drone leaderboard** shows the best laps on each race circuit and the Laser Drones table (online matches without bots). It needs the newer `supabase.sql` (run it again as in *Updating the database after a game update*). Until then the screen says the leaderboard isn't set up yet. A logged-in player's results are added when a race or match ends; laps under 4 seconds are refused, and a Laser Drones match counts at most once a minute.
 
+## Kingdoms stats
+
+After an online Kingdoms match, a logged-in player's account gets the match, a win if their kingdom won, the enemy troops killed, their own troops lost, the buildings they built and the enemy buildings they destroyed (shown under the account's stats once they have played one). Practice never counts, and a match counts at most once every 2 minutes. It needs the newer `supabase.sql` (run it again as in *Updating the database after a game update*); until then nothing is saved and the game carries on as normal.
+
 ## Admin screen
 
 The account **test123** gets an **Admin** link on the home screen. It shows game-wide numbers (players, who's online, matches, messages, database size), whether the game servers answer, and every player's stats and last time online. It is read-only and never shows emails, passwords or chat messages.

@@ -1423,7 +1423,7 @@ function showPause(first = false) {
   $('pause-fpvmap-row').classList.toggle('hidden', !canMap || lz);
   if (canMap) { fillDroneMaps($('pause-fpvmap')); $('pause-fpvmap').value = app.game.mapId || app.lobby.fpvMap || 'meadow'; }
   $('pause-title').textContent = first === true ? (titles[app.botGame] || 'Ready?') : 'Paused';
-  $('pause-sub').textContent = app.game.kdMode ? (settings.touch ? 'The match keeps going while you\'re in this menu. One finger moves the map, two fingers zoom and turn. Tap a troop to select it (the box button selects several, the swords button your army), then tap the ground to send them, or a tree, rock or building to put workers to work. The hammer builds; tap a building to upgrade it.' : 'The match keeps going while you\'re in this menu. Left click selects (drag a box, double click for every one of a kind, F for your army); right click sends them (on a tree, rock or building: workers go to work there). B builds (R turns, Shift keeps building), right drag or W A S D moves the map, wheel zooms, Q / E turn, Space goes home, C your castle, X stop, V home, G quick messages, Enter chat.')
+  $('pause-sub').textContent = app.game.kdMode ? (settings.touch ? 'The match keeps going while you\'re in this menu. One finger moves the map, two fingers zoom and turn. Tap a troop to select it (the box button selects several, the swords button your army), then tap the ground to send them, an enemy to attack it, a tree, rock or building to put workers to work, or your boat to board it. The hammer builds, the flask researches.' : 'The match keeps going while you\'re in this menu. Left click selects (drag a box, double click for every one of a kind, F for your army); right click sends them, attacks an enemy, puts workers to work, boards your boat (or, with a boat selected, lands its troops). B builds (R turns, Shift keeps building), U researches, right drag or W A S D moves the map, wheel zooms, Q / E turn, Space goes home, C your castle, X stop, V home, G quick messages, Enter chat.')
     : drm ? (first === true ? (settings.touch ? 'Left side of the screen: move. Right side: look. Jump and slide buttons on the right.' : `Click Play. Move with ${kn('moveF')} ${kn('moveL')} ${kn('moveB')} ${kn('moveR')}, jump with ${kn('jump')}, slide with ${kn('slide')} (change them in Settings). Press Esc any time for this menu.`) : 'The round keeps going while you\'re in this menu.')
     : lz ? (first === true ? (settings.touch ? 'Tap Play, then fly. The red button fires your laser (once every 3 s). One hit blows a drone up; the last drone flying wins the round.' : 'Click Play, then fly. Click fires your laser (once every 3 s); the mouse turns and aims. One hit blows a drone up; the last drone flying wins the round. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
     : fpv ? (first === true ? 'Click Play, then fly. Change the controls in Settings → Drones. Press Esc any time for this menu.' : 'Your drone keeps hovering while you\'re in this menu.')
@@ -1563,17 +1563,20 @@ function showVbOver(msg) {
 // Kingdoms: every kingdom, best first (standing ones, then the last to fall)
 function showKdOver(msg) {
   const list = msg.standings || [], win = list.find(r => r.id === msg.winner);
-  const mine = win && win.id === app.myId;
+  // account stats (online matches only, never Practice): my kingdom's numbers, or the one I joined
+  const myRow = list.find(r => r.id === app.myId) || list.find(r => (r.mates || []).includes(app.myId));
+  if (myRow && msg.online && app.mode !== 'practice' && !app.botGame && acct.loggedIn()) acct.kdReport((msg.winners || []).includes(app.myId), myRow.kills, myRow.lost, myRow.built, myRow.wrecked);
   const why = { last: 'the last castle standing', time: 'the best castle and the most buildings when time ran out', none: 'nobody was left' }[msg.reason] || '';
-  $('over-title').textContent = !win ? 'Game over' : mine ? 'Your kingdom wins!' : `${win.name} wins`;
-  $('over-title').style.color = mine ? 'var(--accent)' : 'var(--text)';
+  const won = (msg.winners || []).includes(app.myId);
+  $('over-title').textContent = !win ? 'Game over' : won ? 'Your kingdom wins!' : `${win.name} wins`;
+  $('over-title').style.color = won ? 'var(--accent)' : 'var(--text)';
   $('over-score').innerHTML = why ? `<span>${why}</span>` : '';
   const table = document.createElement('table');
-  table.innerHTML = '<tr><th>#</th><th>Kingdom</th><th>Castle</th><th>Buildings</th><th>Score</th><th></th></tr>';
+  table.innerHTML = '<tr><th>#</th><th>Kingdom</th><th>Castle</th><th>Buildings</th><th>Kills</th><th>Lost</th><th>Score</th><th></th></tr>';
   const clockOf = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, '0')}`;
   list.forEach((r, i) => {
     const tr = document.createElement('tr');
-    for (const v of [i + 1, r.name + (r.bot ? ' (bot)' : '') + (win && r.id === win.id ? ' ★' : ''), `${r.hp}%`, r.bld || 0, r.score, r.out ? `fell at ${clockOf(r.outAt)}` : r.gone ? 'left' : 'standing']) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
+    for (const v of [i + 1, r.name + (r.bot ? ' (bot)' : '') + (win && r.id === win.id ? ' ★' : '') + ((r.mates || []).length ? ' +' + r.mates.length : ''), `${r.hp}%`, r.bld || 0, r.kills || 0, r.lost || 0, r.score, r.out ? `fell at ${clockOf(r.outAt)}` : r.gone ? 'left' : 'standing']) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
     if (r.id === app.myId) tr.style.color = 'var(--accent)';
     table.appendChild(tr);
   });
@@ -1984,6 +1987,8 @@ function renderAccount() {
     ['Matches played', p.matches_played], ['Matches won', p.matches_won], ['Rounds won', p.rounds_won], ['Deathmatch wins', p.dm_wins],
     ['Favourite weapon', fav && WEAPONS[fav] ? WEAPONS[fav].name : '—'],
   ];
+  // Kingdoms (once played: the test account, for now)
+  if (p.kd_matches) stats.push(['Kingdoms matches', p.kd_matches], ['Kingdoms wins', p.kd_wins], ['Kingdoms: enemy troops killed', p.kd_kills], ['Kingdoms: buildings built', p.kd_built], ['Kingdoms: buildings destroyed', p.kd_wrecked]);
   $('acct-stats').innerHTML = stats.map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
 }
 
