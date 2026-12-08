@@ -22,12 +22,12 @@
     // New .js files: add them to this list (libraries stay unversioned).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var files = ['accounts', 'admin', 'anim', 'audio', 'bots', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'dronehost', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
+      var files = ['accounts', 'admin', 'anim', 'audio', 'bots', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '7.1';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '7.2';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -248,6 +248,7 @@
           <button id="btn-account" class="link">Account</button>
           <button id="btn-settings" class="link">Settings</button>
           <button id="btn-nettest" class="link">Connection check</button>
+          <button id="btn-dboard" class="link">Drone leaderboard</button>
           <button id="btn-admin" class="link hidden">Admin</button>
         </div>
         <div id="version" class="version"></div>
@@ -540,6 +541,23 @@
           <ul id="friend-list" class="friend-list"></ul>
           </div>
         </div>
+        <button class="ghost back">Back</button>
+      </div>
+    </section>
+
+    <section id="dboard" class="screen hidden">
+      <div class="panel admin-panel">
+        <div class="admin-top"><h2>Drone leaderboard</h2><button id="dboard-refresh" class="secondary small">Refresh</button></div>
+        <div id="dboard-tabs" class="tabs" role="tablist"></div>
+        <p id="dboard-how" class="note"></p>
+        <p id="dboard-msg" class="note friend-msg"></p>
+        <div class="admin-table-wrap">
+          <table class="admin-table dboard-table">
+            <thead><tr id="dboard-head"></tr></thead>
+            <tbody id="dboard-rows"></tbody>
+          </table>
+        </div>
+        <p id="dboard-me" class="note dboard-me"></p>
         <button class="ghost back">Back</button>
       </div>
     </section>

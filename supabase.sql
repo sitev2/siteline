@@ -721,3 +721,92 @@ create trigger push_after_message after insert on public.messages
 drop trigger if exists push_after_invite on public.game_invites;
 create trigger push_after_invite after insert on public.game_invites
   for each row execute function public.push_after_insert('invite');
+
+-- ---------- FPV drone leaderboard (v7.1) ----------
+-- Best lap on each race circuit (the game sends your best lap when a race ends), and Laser Drones (online
+-- matches without bots: matches won, rounds won, kills). Anyone can READ the boards (guests too); only a
+-- logged-in player can add their own result, and only through these functions.
+create table if not exists public.drone_laps (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  map     text not null check (map ~ '^[a-z0-9_]{1,24}$'),
+  best_ms integer not null check (best_ms > 0),
+  at      timestamptz not null default now(),
+  primary key (user_id, map)
+);
+alter table public.drone_laps enable row level security;
+revoke all on public.drone_laps from anon, authenticated;
+
+create table if not exists public.drone_laser (
+  user_id    uuid primary key references public.profiles(id) on delete cascade,
+  matches    integer not null default 0,
+  wins       integer not null default 0,
+  rounds_won integer not null default 0,
+  kills      integer not null default 0,
+  last_at    timestamptz
+);
+alter table public.drone_laser enable row level security;
+revoke all on public.drone_laser from anon, authenticated;
+
+-- a new best lap (ms). Laps under 4 s can't be real on any circuit. Returns your best and your place.
+create or replace function public.drone_lap(p_map text, p_ms integer) returns json
+language plpgsql security definer set search_path = public as $$
+declare v integer; r integer;
+begin
+  if auth.uid() is null then raise exception 'not logged in'; end if;
+  if p_map is null or p_map !~ '^[a-z0-9_]{1,24}$' then raise exception 'bad map'; end if;
+  if p_ms is null or p_ms < 4000 or p_ms > 3600000 then raise exception 'bad time'; end if;
+  insert into public.drone_laps (user_id, map, best_ms) values (auth.uid(), p_map, p_ms)
+    on conflict (user_id, map) do update set best_ms = least(drone_laps.best_ms, excluded.best_ms),
+      at = case when excluded.best_ms < drone_laps.best_ms then now() else drone_laps.at end;
+  select best_ms into v from public.drone_laps where user_id = auth.uid() and map = p_map;
+  select count(*) + 1 into r from public.drone_laps where map = p_map and best_ms < v;
+  return json_build_object('best', v, 'rank', r);
+end $$;
+revoke all on function public.drone_lap(text, integer) from public, anon;
+grant execute on function public.drone_lap(text, integer) to authenticated;
+
+-- one finished online Laser Drones match (at most one a minute; numbers kept to what a match can hold)
+create or replace function public.drone_laser_report(p_won boolean, p_rounds integer, p_kills integer) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not logged in'; end if;
+  if exists (select 1 from public.drone_laser where user_id = auth.uid() and last_at > now() - interval '60 seconds') then return; end if;
+  insert into public.drone_laser (user_id, matches, wins, rounds_won, kills, last_at)
+    values (auth.uid(), 1, case when p_won then 1 else 0 end, least(greatest(coalesce(p_rounds, 0), 0), 8), least(greatest(coalesce(p_kills, 0), 0), 40), now())
+    on conflict (user_id) do update set matches = drone_laser.matches + 1, wins = drone_laser.wins + excluded.wins,
+      rounds_won = drone_laser.rounds_won + excluded.rounds_won, kills = drone_laser.kills + excluded.kills, last_at = now();
+end $$;
+revoke all on function public.drone_laser_report(boolean, integer, integer) from public, anon;
+grant execute on function public.drone_laser_report(boolean, integer, integer) to authenticated;
+
+-- a board: p_map = a circuit's id (best laps, fastest first) or 'laser' (most wins, then kills). The top 25
+-- usernames and numbers, plus your own line (when logged in) even if you are further down.
+create or replace function public.drone_board(p_map text) returns json
+language plpgsql security definer set search_path = public stable as $$
+declare top json; mine json;
+begin
+  if p_map = 'laser' then
+    select coalesce(json_agg(t), '[]'::json) into top from (
+      select p.username as name, l.wins, l.rounds_won as rounds, l.kills, l.matches
+      from public.drone_laser l join public.profiles p on p.id = l.user_id
+      order by l.wins desc, l.kills desc, l.matches asc limit 25) t;
+    if auth.uid() is not null then
+      select json_build_object('name', p.username, 'wins', l.wins, 'rounds', l.rounds_won, 'kills', l.kills, 'matches', l.matches,
+        'rank', (select count(*) + 1 from public.drone_laser o where o.wins > l.wins or (o.wins = l.wins and o.kills > l.kills)))
+        into mine from public.drone_laser l join public.profiles p on p.id = l.user_id where l.user_id = auth.uid();
+    end if;
+  else
+    select coalesce(json_agg(t), '[]'::json) into top from (
+      select p.username as name, d.best_ms as ms, d.at
+      from public.drone_laps d join public.profiles p on p.id = d.user_id
+      where d.map = p_map order by d.best_ms asc, d.at asc limit 25) t;
+    if auth.uid() is not null then
+      select json_build_object('name', p.username, 'ms', d.best_ms,
+        'rank', (select count(*) + 1 from public.drone_laps o where o.map = p_map and o.best_ms < d.best_ms))
+        into mine from public.drone_laps d join public.profiles p on p.id = d.user_id where d.user_id = auth.uid() and d.map = p_map;
+    end if;
+  end if;
+  return json_build_object('top', top, 'me', mine);
+end $$;
+revoke all on function public.drone_board(text) from public;
+grant execute on function public.drone_board(text) to anon, authenticated;

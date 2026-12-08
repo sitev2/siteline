@@ -687,6 +687,8 @@ li.online .fwho small { color: #8fe0a2; }
 .admin-table-wrap { overflow: auto; max-height: 60vh; border: 1px solid var(--line); border-radius: 10px; -webkit-overflow-scrolling: touch; }
 .admin-table { border-collapse: collapse; width: 100%; font-size: .85rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .admin-table th { position: sticky; top: 0; background: #1a1b20; text-align: left; font: 700 .72rem var(--display); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.dboard-table tr.me td { color: var(--accent); font-weight: 700; }
+.dboard-me { font-weight: 600; color: var(--text); }
 .admin-table th, .admin-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .admin-table tr.online .fdot { background: #6fdc8c; opacity: 1; }
 .admin-table .fdot { display: inline-block; vertical-align: middle; }
@@ -1041,3 +1043,4 @@ body.touch #dr-chat { bottom: auto; top: calc(130px + var(--sat)); }
   .patch-notes.open { z-index: 70; background: rgba(14,16,20,.97); }
   #menu .menu-inner { margin-top: 48px; }
 }
+#dboard-msg:empty { display: none; }

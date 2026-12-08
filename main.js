@@ -19,6 +19,7 @@ import * as acct from './accounts.js';
 import { initFriends, openFriends, activityChanged } from './friends.js';
 import { initPush, releaseDevice } from './push.js';
 import { initAdmin, openAdmin } from './admin.js';
+import { initDroneBoard, openDroneBoard, submitDroneResult } from './droneboard.js';
 import { WEAPONS } from './weapons.js';
 import { MG_GAMES, MG_ORDER } from './mgmap.js';
 import { DroneGame, droneSettings, DRONE_DEFAULTS, STICK_MODES } from './drone.js';
@@ -31,7 +32,7 @@ import { initPadNav } from './padnav.js';
 import { renderPatchNotes } from './patchnotes.js';
 
 const $ = (id) => document.getElementById(id);
-const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin'];
+const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard'];
 
 // The Backrooms is open to everyone (the owner made it public). Set this to false to show it only to the
 // test accounts below again (friends who join their room play along; the lock is only in the page).
@@ -690,7 +691,7 @@ function hideBackrooms() {
   // Minigames + Volleyball: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="mg"], [data-pmode="mg"], [data-mode="vb"], [data-pmode="vb"]')) el.classList.toggle('hidden', !party);
   // FPV drones: the mode buttons and the Drones tab in Settings, for the test account only (for now)
-  for (const el of document.querySelectorAll('[data-mode="fpv"], [data-pmode="fpv"], [data-mode="lz"], [data-pmode="lz"], .tab[data-tab="drones"]')) el.classList.toggle('hidden', !fpv);
+  for (const el of document.querySelectorAll('[data-mode="fpv"], [data-pmode="fpv"], [data-mode="lz"], [data-pmode="lz"], .tab[data-tab="drones"], #btn-dboard')) el.classList.toggle('hidden', !fpv);
   // (lay the buttons out in rows that fit how many there are)
   for (const pick of [$('lobby').querySelector('.mode-pick'), $('practice').querySelector('.mode-pick')]) {
     const n = [...pick.children].filter(b => !b.classList.contains('hidden')).length;
@@ -1543,6 +1544,17 @@ function showLzOver(msg) {
   note.textContent = `${msg.rounds || 0} of ${msg.of || msg.rounds || 0} rounds played on the Laser Arena.`;
   $('over-stats').replaceChildren(table, note);
   finishOver();
+  boardLine(msg);
+}
+// the drone leaderboard: add my result (logged in) and say so under the results (Menu → Drone leaderboard shows it)
+function boardLine(msg) {
+  const stats = $('over-stats').firstChild;
+  submitDroneResult(msg, app.myId, app.mode === 'practice').then(text => {
+    if (!text || $('over').classList.contains('hidden') || $('over-stats').firstChild !== stats) return;
+    const p = document.createElement('p'); p.className = 'note';
+    p.textContent = text + ' (Menu → Drone leaderboard)';
+    $('over-stats').appendChild(p);
+  });
 }
 function showFpvOver(msg) {
   if (msg.lz) return showLzOver(msg);
@@ -1564,6 +1576,7 @@ function showFpvOver(msg) {
   }
   $('over-stats').replaceChildren(table);
   finishOver();
+  boardLine(msg);
 }
 
 function showDmOver(msg) {
@@ -2060,6 +2073,8 @@ function init() {
   $('btn-friends').addEventListener('click', () => { openSub('friends'); openFriends(); });
   $('btn-invite-friends').addEventListener('click', () => { openSub('friends'); openFriends(); });
   $('btn-admin').addEventListener('click', () => { openSub('admin'); openAdmin(); });
+  initDroneBoard();
+  $('btn-dboard').addEventListener('click', () => { openSub('dboard'); openDroneBoard(); });
   initAdmin({ isOpen: () => !$('admin').classList.contains('hidden') });
   initFriends({
     joinGame: (code) => { if (app.mode) leaveToMenu(); joinGame(code); },
