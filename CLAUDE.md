@@ -1222,8 +1222,8 @@ The only folder is `server/` (the optional home game server).
 - Conquest (a conquer-and-invade test mode, v6.7) was REMOVED at the owner's request (v6.8); its files are gone.
 - **Kingdoms** (owner's request, v7.7; it REPLACED Empires, whose code, maps, nukes and diplomacy are all gone): a real-time 3D
   medieval strategy mode, "Medieval Strategie" style (our own look and numbers, nothing copied). Free-for-all, 2–8 humans online
-  (`RULES.kd`, `roomMax()` 8), NO bots online; bots only in Practice. 20-minute matches; phone, iPad and PC. **Test account only**:
-  `KINGDOMS_OPEN = false` / `KINGDOMS_TESTERS` (`test123`) / `kingdomsAllowed()` in `main.js` hide the lobby + Practice "Kingdoms"
+  (`RULES.kd`, `roomMax()` 8), NO bots online; bots only in Practice. 20-minute matches; phone, iPad and PC. **PUBLIC since v8.1** (owner: "make it public"):
+  `KINGDOMS_OPEN = true` (set false to limit it again) / `KINGDOMS_TESTERS` (`test123`) / `kingdomsAllowed()` in `main.js` hide the lobby + Practice "Kingdoms"
   buttons (`data-mode` / `data-pmode` 'kd'), re-checked in `hideBackrooms()`; the host's game tells its room `{t:'settings', kdOk}` and
   `Server` only takes mode 'kd' with `settings.kdOk` (Practice: always). `settings.mode = 'kd'`, server phase `'kd'`, `this.kd`,
   `this.kdHost` (`startKingdoms(cfg)`, `kdEnd`, `kdOver`). Its own client: `main.js startGame` makes a `KingdomsGame` (kdgame.js,
