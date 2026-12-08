@@ -420,11 +420,22 @@ export class World {
       for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) if (!this.pitCell(ix, iz)) return true;
     }
     if (this.solid && this.solid(x, z, r, y, step, height)) return true;
-    if (this.ground && this.ground(x, z) > y + step) return true;      // (a hillside too steep to walk up)
-    return this.forCircle(x, z, r, spans => {
-      for (const s of spans) if (s.y1 > y + step && s.y0 < y + height) return true;
+    let top = y;
+    if (this.ground) {
+      const g = this.ground(x, z);
+      if (g > y + step) return true;      // (a hillside too steep to walk up)
+      if (g > top) top = g;
+    }
+    // what is in the way at your height, and the lowest thing over the step you'd walk up onto: walking up a step
+    // must leave head room there (Green Hills' stairs ran under the upstairs floor's edge: players got wedged in it)
+    let low = Infinity;
+    if (this.forCircle(x, z, r, spans => {
+      for (const s of spans) {
+        if (s.y1 > y + step) { if (s.y0 < y + height) return true; if (s.y0 < low) low = s.y0; } else if (s.y1 > top) top = s.y1;
+      }
       return false;
-    });
+    })) return true;
+    return low < top + height;
   }
 
   // highest surface at or below y + step
