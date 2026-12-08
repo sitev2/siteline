@@ -1,9 +1,13 @@
-// Detailed patch notes (owner's request, v7.5): a longer description of every update in PATCH_NOTES (patchnotes.js), shown
-// instead of the short lines when the "Detailed" switch in the patch-notes box is on. Only some accounts get that switch
-// (PATCH_DETAIL_ACCOUNTS in main.js); this file is only loaded for them. Keyed by version, or by date for the updates from
+// Detailed patch notes (owner's request, v7.5; for everyone since v7.6): a longer description of every update in PATCH_NOTES
+// (patchnotes.js), shown instead of the short lines when the "Detailed" switch in the patch-notes box is on (patchDetailAllowed()
+// in main.js decides who gets the switch). This file is only loaded once someone switches it on. Keyed by version, or by date for the updates from
 // before version numbers. Add an entry with every update, the same as in PATCH_NOTES. Plain words for players, no emojis;
 // test-account-only things only as "experimental, test account only" (never name the account), and never the secret spoon.
 export const PATCH_DETAILS = {
+  '7.6': [
+    'Detailed patch notes for everyone: the "Detailed patch notes" box at the top of this list now shows for every player, logged in or not',
+    'Tick it and every update shows a longer description of what changed and how it works, instead of the short line. Your choice is remembered on this device',
+  ],
   '7.5': [
     'Patch notes: a "Detailed patch notes" switch at the top of this list, for selected accounts. With it on, every update shows a longer description like this one instead of the short line',
     'Your choice is remembered on this device',
