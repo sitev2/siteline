@@ -2,6 +2,9 @@
 // Add an entry at the TOP with every update (the same number as NUMBER in index.html). Shown by renderPatchNotes()
 // in the top-left corner of the home screen (open on wide screens, a button on phones). Plain text only (no emojis).
 export const PATCH_NOTES = [
+  { v: '7.4', date: '2026-12-08', items: [
+    'Empires (experimental, test account only): you can see the troops. Soldiers march where an attack is pushing, with the number still in that attack, and every nation\'s army always shows on the map',
+  ] },
   { v: '7.3', date: '2026-12-08', items: [
     'Empires (experimental, test account only): a 20-minute war of up to 16 nations for 1 to 8 players. Research, missiles, nukes, warships and alliances',
   ] },
