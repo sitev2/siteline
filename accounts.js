@@ -211,5 +211,9 @@ export const chatHistory = (id, after = 0) => rpc('chat_history', { p_other: id,
 export const pushSave = (endpoint, p256dh, auth) => rpc('push_save', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth });
 export const pushRemove = (endpoint) => rpc('push_remove', { p_endpoint: endpoint });
 export const isAdmin = () => rpc('is_admin');
+// FPV drone leaderboard (supabase.sql: drone_laps / drone_laser): anyone can read; logged in to add your own
+export const droneLap = (map, ms) => rpc('drone_lap', { p_map: map, p_ms: Math.round(ms) });
+export const droneLaserReport = (won, rounds, kills) => rpc('drone_laser_report', { p_won: !!won, p_rounds: rounds | 0, p_kills: kills | 0 });
+export const droneBoard = (map) => call('/rest/v1/rpc/drone_board', { method: 'POST', body: { p_map: map }, auth: loggedIn() });
 export const adminOverview = () => rpc('admin_overview');
 export const adminPlayers = () => rpc('admin_players');

@@ -1068,6 +1068,17 @@ The only folder is `server/` (the optional home game server).
     v4.7: the stick dead zone and curve, turning that eases in and stops when let go, the pilot's time passed on in `dsnap`); full races on the real host code with
     pretend pilots (countdown, out-of-order / far-away gates turned down, laps, places, the 45 s, late joiners, leaving, Play again, free
     flight online, fpvOk, the room size, ending free flight). Changes to `server.js`, `config.js` or the drone files need the home server updated.
+- Drone leaderboard (owner's request, v7.0): `droneboard.js` (Menu → "Drone leaderboard", `#dboard` screen, `#btn-dboard` shown wherever
+  `dronesAllowed()`): tabs for each race circuit (`DRONE_MAPS` kind 'race': best lap, fastest first) + Laser Drones (wins, then kills).
+  Supabase (`supabase.sql`): tables `drone_laps` (best lap per player per map) / `drone_laser`, RPCs `drone_lap(map, ms)` (≥ 4 s, keeps
+  the best, returns best + rank), `drone_laser_report(won, rounds, kills)` (once a minute, clamped), `drone_board(map | 'laser')` (top
+  25 + your line; guests can read). `submitDroneResult` runs from main.js's drone results screens (`boardLine`): races (Practice too) send
+  your best lap; Laser Drones only online with no bots. Needs the owner to re-run `supabase.sql`.
+- Drone map models (v7.0, owner: "update the models for the drone maps"): `dronemodels.js`, drawn only (collision unchanged): `addTrees`
+  (5-tier pines, clustered crowns, branching dead trees), `addDetails` (tank bands + ladders, container frames + door bars, wall copings,
+  building cornices / shopfronts (`shop` texture) / ledges, the hangar plane's windows, stripe, gear and engine rings, low bushes on grass
+  away from pads, gates, water and buildings), `carGeometry`, `trainCars`, `turbineBlade`; `rockBoxGeo` in droneview.js (broken rock
+  blocks; the canyon's rocks use `redrock`). Model detail Low drops ladders, door bars, ledges and the bushes.
 - **Laser drones** (owner's request, v6.2; `settings.mode = 'lz'`, its own lobby + Practice button "Laser Drones", shown wherever FPV drones
   are (`dronesAllowed()`, the same `fpvOk`). Runs on the FPV drone engine: server `this.fpv` + `this.lz`, phase 'fpv', start message
   mode 'fpv' on map `laserarena` (`LASER_MAP`); `droneHost` is a `LaserHost` (laserhost.js) instead of a `DroneHost`; on screens
