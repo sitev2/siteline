@@ -46,7 +46,7 @@ export class EmpiresGame {
       if (this.t[i] === WATER) continue;
       for (const n of [i - 1, i + 1, i - this.W, i + this.W]) if (this.t[n] === WATER && wb.sizes[wb.body[n]] >= 40) { this.coast[i] = 1; break; }
     }
-    this.nations = []; this.nums = []; this.attacks = []; this.boats = new Map(); this.ships = new Map(); this.missiles = new Map();
+    this.nations = []; this.nums = []; this.attacks = []; this.fronts = new Map(); this.boats = new Map(); this.ships = new Map(); this.missiles = new Map();
     this.bld = new Map(); this.reload = new Map(); this.zones = [];
     this.booms = []; this.bubbles = new Map();
     this.ph = s.ph; this.phT = s.t; this.clockT = s.clock; this.stAt = performance.now() / 1000;
@@ -115,13 +115,16 @@ export class EmpiresGame {
     switch (m.t) {
       case 'em': this.applyState(m.s); this.renderBoard(); return;
       case 'emt': {
-        const c = m.c || [];
-        for (let k = 0; k < c.length; k += 2) { const i = c[k]; this.own[i] = c[k + 1] - 1; this.paintAround(i); }
+        const c = m.c || [], now = this.now();
+        for (let k = 0; k < c.length; k += 2) {
+          const i = c[k], was = this.own[i], o = c[k + 1] - 1;
+          this.own[i] = o; this.paintAround(i);
+          if (o >= 0 && was !== o) this.addFront(o, was, i, now);
+        }
         if (c.length) { this.ownDirty = true; this.labelT = Math.min(this.labelT, 0.15); }
         this.nums = m.n || this.nums;
         this.attacks = [];
         for (let k = 0; k < (m.a || []).length; k += 3) this.attacks.push({ from: m.a[k], to: m.a[k + 1], troops: m.a[k + 2] });
-        const now = this.now();
         this.track(this.boats, m.b || [], now, (o, v) => { o.troops = v; });
         this.track(this.ships, m.w || [], now, (o, v) => { o.hp = v; });
         // missiles in flight
@@ -150,6 +153,14 @@ export class EmpiresGame {
       case 'chat': if (this.settings.showChat !== false) this.addFeed(`<b>${esc(m.name)}:</b> ${esc(m.text)}`, 9); return;
       case 'roster': this.roster = m.roster || this.roster; return;
     }
+  }
+  // the fronts: the tiles each attack took in the last moments (who took them from whom), where its soldiers are drawn
+  addFront(from, to, i, now) {
+    const key = from * 64 + to + 1;
+    let f = this.fronts.get(key);
+    if (!f) { f = { from, to, tiles: [] }; this.fronts.set(key, f); }
+    f.tiles.push(i, now);
+    if (f.tiles.length > 600) f.tiles.splice(0, f.tiles.length - 600);
   }
   // boats and warships: [id, nation, x·10, y·10, value]; carried smoothly from the last spot to the new one
   track(map, list, now, set) {
@@ -847,6 +858,8 @@ export class EmpiresGame {
         if (left > 0) { const full = k === 4 ? EM.siloReload : EM.samReload; g.strokeStyle = '#ffd76a'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, bs * 0.68, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - left / full)); g.stroke(); }
       }
     }
+    // the troops: soldiers marching where an attack is pushing the border, and how many are left in it
+    this.drawFronts(g, sx, sy, now);
     // boats
     for (const b of this.boats.values()) {
       const p = this.movePos(b, now), x = sx(p.x + 0.5), y = sy(p.y + 0.5), s = clamp(c.z * 1.8, 8, 20);
@@ -879,13 +892,19 @@ export class EmpiresGame {
       const x = sx(l.x), y = sy(l.y);
       const bub = this.bubbles.get(l.o);
       if (bub && now - bub.at < 4.5) this.bubble(g, bub.text, x, y - Math.max(size, 8) * 0.9 - 6, 1 - clamp((now - bub.at - 3.8) / 0.7, 0, 1));
-      if (size < 7) continue;
       if (x < -200 || y < -60 || x > this.vw + 200 || y > this.vh + 60) continue;
       const v = this.num(l.o);
+      if (size < 7) {
+        // too small for the name: just the army, in a little badge of the nation's colour
+        if (bar && y + 10 > bar.top && y - 10 < bar.bottom && x > bar.left - 30 && x < bar.right + 30) g.globalAlpha = 0.3;
+        this.badge(g, fmt(v.troops), x, y, EM_COLORS[l.o % NC], me && me.i === l.o);
+        g.globalAlpha = 1;
+        continue;
+      }
       const under = bar && y + size * 1.2 > bar.top && y - size * 0.7 < bar.bottom && Math.abs(x - (bar.left + bar.right) / 2) < bar.width / 2 + size * n.name.length * 0.3;
       if (under) g.globalAlpha = 0.3;
       this.text(g, n.name, x, y - size * 0.15, size, me && me.i === l.o ? '#fff6c8' : '#fff', true);
-      if (size >= 10) this.text(g, fmt(v.troops), x, y + size * 0.8, size * 0.7, '#fff');
+      this.text(g, fmt(v.troops), x, y + Math.max(size * 0.8, 12), Math.max(11, size * 0.7), '#fff', size < 10);
       g.globalAlpha = 1;
     }
     // missiles in flight: an arc from the silo, a trail, and the target ringed
@@ -962,6 +981,77 @@ export class EmpiresGame {
     g.lineWidth = Math.max(2, size * 0.18); g.strokeStyle = 'rgba(0,0,0,.75)'; g.lineJoin = 'round';
     g.strokeText(s, x, y);
     g.fillStyle = col; g.fillText(s, x, y);
+  }
+  // a small rounded badge: dark, with a border of the nation's colour
+  badge(g, s, x, y, col, mine = false, size = 11) {
+    g.font = `700 ${size}px system-ui, sans-serif`;
+    const w = g.measureText(s).width + 10, h = size + 7, r = h / 2;
+    g.beginPath();
+    g.moveTo(x - w / 2 + r, y - h / 2); g.lineTo(x + w / 2 - r, y - h / 2); g.arc(x + w / 2 - r, y, r, -Math.PI / 2, Math.PI / 2);
+    g.lineTo(x - w / 2 + r, y + h / 2); g.arc(x - w / 2 + r, y, r, Math.PI / 2, Math.PI * 1.5); g.closePath();
+    g.fillStyle = 'rgba(8,14,22,.82)'; g.fill();
+    g.lineWidth = mine ? 2.2 : 1.5; g.strokeStyle = col; g.stroke();
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = mine ? '#fff6c8' : '#fff'; g.fillText(s, x, y + 0.5);
+    return w;
+  }
+  // soldiers on the newest tiles of every front (a dozen at most each, walking, facing the way they push), and a badge
+  // at the front with the troops still in that attack (red when it is coming at you)
+  drawFronts(g, sx, sy, now) {
+    const c = this.cam, me = this.me, LIFE = 1.6, KEEP = 28, s = clamp(c.z * 1.7, 9, 20);
+    for (const [key, f] of this.fronts) {
+      const t = f.tiles, atk = this.attacks.find(a => a.from === f.from && a.to === f.to);
+      // (while the attack goes on, its last tiles keep their soldiers even when the front stalls)
+      let cut = 0;
+      while (cut < t.length - (atk ? KEEP : 0) && now - t[cut + 1] > LIFE) cut += 2;
+      if (cut) t.splice(0, cut);
+      if (!t.length) { if (!atk) this.fronts.delete(key); continue; }
+      const n = t.length / 2, step = Math.max(1, Math.ceil(n / 12)), col = EM_COLORS[f.from % NC];
+      const home = this.labels.find(l => l.o === f.from);
+      let cx = 0, cy = 0;
+      for (let k = 0; k < t.length; k += 2) { cx += t[k] % this.W; cy += (t[k] / this.W) | 0; }
+      cx /= n; cy /= n;
+      for (let k = t.length - 2, m = 0; k >= 0; k -= 2 * step, m++) {
+        const i = t[k], age = atk ? 0 : now - t[k + 1], h = ((i * 2654435761) >>> 0) / 4294967296;
+        if (this.own[i] !== f.from) continue;
+        const tx = (i % this.W) + 0.25 + h * 0.5, ty = ((i / this.W) | 0) + 0.25 + ((h * 7.13) % 1) * 0.5;
+        const x = sx(tx), y = sy(ty);
+        if (x < -s || y < -s || x > this.vw + s || y > this.vh + s) continue;
+        const face = home ? (tx >= home.x ? 1 : -1) : 1;
+        g.globalAlpha = clamp((LIFE - age) / 0.6, 0, 1);
+        this.soldier(g, x, y, s, col, face, now * 9 + h * 6.3);
+      }
+      g.globalAlpha = 1;
+      if (atk && atk.troops >= 1) {
+        const x = sx(cx + 0.5), y = sy(cy + 0.5) - s * 1.3, hit = me && f.to === me.i;
+        if (x > -40 && y > -20 && x < this.vw + 40 && y < this.vh + 20) this.badge(g, fmt(atk.troops), x, y, hit ? '#ff5a4a' : col, me && f.from === me.i, 10);
+      }
+    }
+  }
+  // one little soldier: helmet and coat in the nation's colour, a rifle, legs that walk (phase)
+  soldier(g, x, y, s, col, face, phase) {
+    const step = Math.sin(phase), bob = Math.abs(Math.cos(phase)) * s * 0.08;
+    // a shadow on the ground and a pale halo, so they stand out on their own nation's colour
+    g.fillStyle = 'rgba(0,0,0,.35)';
+    g.beginPath(); g.ellipse(x, y + s * 0.52, s * 0.32, s * 0.1, 0, 0, Math.PI * 2); g.fill();
+    g.save(); g.translate(x, y - bob); g.scale(face, 1);
+    g.fillStyle = 'rgba(255,255,255,.55)';
+    g.beginPath(); g.ellipse(0, -s * 0.05, s * 0.34, s * 0.6, 0, 0, Math.PI * 2); g.fill();
+    g.lineCap = 'round'; g.strokeStyle = '#11161c';
+    // legs
+    g.lineWidth = Math.max(1.4, s * 0.16);
+    g.beginPath(); g.moveTo(0, s * 0.1); g.lineTo(step * s * 0.22, s * 0.5); g.moveTo(0, s * 0.1); g.lineTo(-step * s * 0.22, s * 0.5); g.stroke();
+    // body
+    g.fillStyle = col; g.lineWidth = Math.max(1.2, s * 0.08);
+    g.beginPath(); g.moveTo(-s * 0.2, s * 0.14); g.lineTo(-s * 0.17, -s * 0.28); g.lineTo(s * 0.17, -s * 0.28); g.lineTo(s * 0.2, s * 0.14); g.closePath(); g.fill(); g.stroke();
+    // rifle, held forwards
+    g.lineWidth = Math.max(1.2, s * 0.1);
+    g.beginPath(); g.moveTo(-s * 0.05, -s * 0.05); g.lineTo(s * 0.5, -s * 0.24); g.stroke();
+    // head and helmet
+    g.fillStyle = '#e9c9a4'; g.lineWidth = 1;
+    g.beginPath(); g.arc(0, -s * 0.4, s * 0.14, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = col;
+    g.beginPath(); g.arc(0, -s * 0.44, s * 0.17, Math.PI, 0); g.closePath(); g.fill(); g.stroke();
+    g.restore();
   }
   bubble(g, s, x, y, a) {
     g.globalAlpha = a;

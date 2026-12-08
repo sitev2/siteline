@@ -1252,7 +1252,11 @@ The only folder is `server/` (the optional home game server).
     say), `emAsk`. From screens: `emSpawn`, `emAttack`, `emCancel`, `emBuild`, `emTech`, `emStrike`, `emShip`, `emAlly`, `emDeny`,
     `emBreak`, `emGive`, `emEmbargo`, `emSay`.
   - `emgame.js` `EmpiresGame`: the 2D map (relief, owners, borders, names placed by a distance transform — faint where they would sit
-    under the bottom bar —, buildings with reload arcs, boats, warships with health bars, missile arcs + target rings, blasts and
+    under the bottom bar —; every nation's army always shows: under its name, or in a small badge of its colour when the name is too
+    small (`badge`); the troops (owner: "make it so you can see the troops", v7.4): little soldiers (`soldier`: helmet and coat in the
+    nation's colour, a rifle, walking legs, a pale halo + shadow) on the newest tiles of every front, a dozen or so each (`drawFronts`;
+    `fronts` = the tiles each attack took, from the `emt` changes, `addFront`; kept while the attack lasts, fading 1.6 s after), with a
+    badge there of the troops still in that attack (red when it is coming at you); buildings with reload arcs, boats, warships with health bars, missile arcs + target rings, blasts and
     shockwaves, fallout glow + countdown, SAM ranges, speech bubbles). Bottom bar: Attack | Build (city, fort, port, silo, SAM) | Navy |
     Strike (missile, nuke, H-bomb) | Research (panel of cards) | Talk (quick messages) | Ally; a nation's card on right-click / long press
     (ally, break, gifts, embargo, ask allies to attack). Keys: Q C F P O V N M K H L tools, B build, X strike, R research, G talk, 1–0 the
