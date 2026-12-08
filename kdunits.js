@@ -10,22 +10,22 @@ import { KD_SIZE, KD_CELL, ROCK, heightAt, kindAt } from './kdmap.js';
 
 export const KD_UNITS = {
   worker: {
-    name: 'Worker', role: 'work', hp: 60, atk: 4, arm: 0, range: 1.3, rate: 1.3, speed: 3.3, sight: 14, train: 6,
+    name: 'Worker', role: 'work', hp: 60, atk: 4, arm: 0, range: 1.3, rate: 1.3, speed: 3.3, sight: 14, train: 6, cost: { food: 30 },
     strong: [], weak: ['swordsman', 'spearman', 'archer'],
     desc: 'Gathers wood, stone, gold and food, and builds. Only fights when it has to.',
   },
   swordsman: {
-    name: 'Swordsman', role: 'foot', hp: 150, atk: 15, arm: 4, range: 1.5, rate: 1.0, speed: 2.9, sight: 16, train: 10,
+    name: 'Swordsman', role: 'foot', hp: 150, atk: 15, arm: 4, range: 1.5, rate: 1.0, speed: 2.9, sight: 16, train: 10, cost: { food: 40, gold: 20 },
     strong: ['spearman', 'worker'], weak: ['archer'],
     desc: 'Mail, a sword and a shield. Tough in a fight up close; archers wear it down from afar.',
   },
   spearman: {
-    name: 'Spearman', role: 'foot', hp: 115, atk: 11, arm: 2, range: 2.3, rate: 1.1, speed: 3.0, sight: 16, train: 9,
+    name: 'Spearman', role: 'foot', hp: 115, atk: 11, arm: 2, range: 2.3, rate: 1.1, speed: 3.0, sight: 16, train: 9, cost: { food: 35, wood: 15 },
     strong: ['knight'], weak: ['swordsman', 'archer'],
     desc: 'A long spear: keeps riders at bay and hits from a little further than a sword.',
   },
   archer: {
-    name: 'Archer', role: 'ranged', hp: 70, atk: 9, arm: 0, range: 18, rate: 1.6, speed: 3.1, sight: 22, train: 11,
+    name: 'Archer', role: 'ranged', hp: 70, atk: 9, arm: 0, range: 18, rate: 1.6, speed: 3.1, sight: 22, train: 11, cost: { food: 30, wood: 25 },
     strong: ['swordsman', 'spearman'], weak: ['knight'],
     desc: 'Shoots from far behind the line. Weak up close: keep it behind your soldiers.',
   },
@@ -33,8 +33,10 @@ export const KD_UNITS = {
 export const KD_UNIT_IDS = Object.keys(KD_UNITS);
 export const unitIndex = (type) => KD_UNIT_IDS.indexOf(type);
 // what a unit is doing (sent to the screens as a number)
-export const ST = { idle: 0, wander: 1, march: 2, work: 3, fight: 4, dead: 5 };
-export const ST_NAME = ['Standing guard', 'Wandering about', 'Marching to orders', 'Working', 'Fighting', 'Fallen'];
+// (3 and 6–10: workers' jobs; 9 and 10 carry a load home, drawn on their back)
+export const ST = { idle: 0, wander: 1, march: 2, chop: 3, fight: 4, dead: 5, build: 6, farm: 7, dig: 8, carryWood: 9, carryStone: 10, walk: 11 };
+export const ST_NAME = ['Standing guard', 'Wandering about', 'Marching to orders', 'Chopping wood', 'Fighting', 'Fallen', 'Building', 'Farming', 'Digging stone', 'Carrying wood home', 'Carrying stone home', 'Going to work'];
+export const WORKING = new Set([ST.chop, ST.build, ST.farm, ST.dig]);
 export const UNIT_R = 0.45;           // a unit's body radius (m): they keep about two of these apart
 
 // ---------- the walking grid ----------
@@ -49,7 +51,8 @@ export class NavGrid {
     const N = NAV_N;
     this.N = N;
     this.base = new Uint8Array(N * N);       // the ground: free / sea / rock-or-steep
-    this.block = new Uint16Array(N * N);     // how many things stand on each cell (castles, buildings)
+    this.block = new Uint16Array(N * N);     // how many things stand on each cell (castles, buildings, walls)
+    this.gate = new Int16Array(N * N).fill(-1);   // a finished gate: open for its kingdom only (−1: no gate)
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const x = (i + 0.5) * KD_CELL, z = (j + 0.5) * KD_CELL;
       const y = heightAt(map, x, z);
@@ -62,8 +65,9 @@ export class NavGrid {
   }
   cell(x, z) { const N = this.N, i = Math.floor(x / KD_CELL), j = Math.floor(z / KD_CELL); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; }
   centre(c) { return { x: ((c % this.N) + 0.5) * KD_CELL, z: (Math.floor(c / this.N) + 0.5) * KD_CELL }; }
-  freeCell(c) { return c >= 0 && this.base[c] === FREE && !this.block[c]; }
-  free(x, z) { return this.freeCell(this.cell(x, z)); }
+  // k: whose troop asks (a kingdom's own gates are open to it; −1: nobody's)
+  freeCell(c, k = -1) { return c >= 0 && this.base[c] === FREE && !this.block[c] && (this.gate[c] < 0 || this.gate[c] === k); }
+  free(x, z, k = -1) { return this.freeCell(this.cell(x, z), k); }
   isSea(x, z) { const c = this.cell(x, z); return c < 0 || this.base[c] === SEA; }
   // block (+1) or free (−1) every cell whose middle lies within r of (x, z)
   mark(x, z, r, d = 1) {
@@ -75,17 +79,21 @@ export class NavGrid {
     }
     this.ver++; this.cache.clear();
   }
+  // block (+1) or free (−1) a list of cells (buildings, walls)
+  markCells(cells, d = 1) { for (const c of cells) this.block[c] = Math.max(0, this.block[c] + d); this.ver++; this.cache.clear(); }
+  // cells that are a gate of kingdom k (k = −1: not a gate any more)
+  setGate(cells, k) { for (const c of cells) this.gate[c] = k; this.ver++; this.cache.clear(); }
   // the nearest free cell's middle to (x, z) (searching outwards; null if none within `max` m). skip: cells not to use
-  nearestFree(x, z, max = 40, skip = null) {
+  nearestFree(x, z, max = 40, skip = null, k = -1) {
     const c0 = this.cell(Math.max(0, Math.min(KD_SIZE - 0.01, x)), Math.max(0, Math.min(KD_SIZE - 0.01, z)));
-    if (this.freeCell(c0) && !(skip && skip.has(c0))) return this.centre(c0);
+    if (this.freeCell(c0, k) && !(skip && skip.has(c0))) return this.centre(c0);
     const N = this.N, ci = c0 % N, cj = Math.floor(c0 / N), R = Math.ceil(max / KD_CELL);
     let best = null, bd = Infinity;
     for (let r = 1; r <= R && !best; r++) {
       for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
         if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r || i < 0 || j < 0 || i >= N || j >= N) continue;
         const c = j * N + i;
-        if (!this.freeCell(c) || (skip && skip.has(c))) continue;
+        if (!this.freeCell(c, k) || (skip && skip.has(c))) continue;
         const p = this.centre(c), d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
         if (d < bd) { bd = d; best = p; }
       }
@@ -93,19 +101,20 @@ export class NavGrid {
     return best;
   }
   // can you walk straight from a to b? (checked every half metre)
-  line(ax, az, bx, bz) {
+  line(ax, az, bx, bz, who = -1) {
     const d = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(d / 0.5));
-    for (let k = 1; k <= n; k++) if (!this.free(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n)) return false;
+    for (let k = 1; k <= n; k++) if (!this.free(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, who)) return false;
     return true;
   }
   // a flow field to (x, z): every reachable cell's walking cost to it (10 a straight step, 14 diagonal).
   // No cutting corners past a closed cell. Kept for re-use (the last 12 targets) until the grid changes.
-  flow(x, z) {
-    const t = this.nearestFree(x, z);
+  // k: whose troops walk it (their own gates are open)
+  flow(x, z, k = -1) {
+    const t = this.nearestFree(x, z, 40, null, k);
     if (!t) return null;
-    const tc = this.cell(t.x, t.z);
-    let f = this.cache.get(tc);
-    if (f) { this.cache.delete(tc); this.cache.set(tc, f); return f; }
+    const tc = this.cell(t.x, t.z), key = tc * 16 + k + 1;
+    let f = this.cache.get(key);
+    if (f) { this.cache.delete(key); this.cache.set(key, f); return f; }
     const N = this.N, dist = new Float32Array(N * N).fill(INF);
     const heap = new Heap();
     dist[tc] = 0; heap.push(tc, 0);
@@ -117,15 +126,15 @@ export class NavGrid {
         const ni = i + di, nj = j + dj;
         if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue;
         const n = nj * N + ni;
-        if (!this.freeCell(n)) continue;
-        if (di && dj && (!this.freeCell(j * N + ni) || !this.freeCell(nj * N + i))) continue;
+        if (!this.freeCell(n, k)) continue;
+        if (di && dj && (!this.freeCell(j * N + ni, k) || !this.freeCell(nj * N + i, k))) continue;
         const nd = d + w;
         if (nd < dist[n]) { dist[n] = nd; heap.push(n, nd); }
       }
     }
-    f = { dist, x: t.x, z: t.z, cell: tc, ver: this.ver };
-    this.cache.set(tc, f);
-    if (this.cache.size > 12) this.cache.delete(this.cache.keys().next().value);
+    f = { dist, x: t.x, z: t.z, cell: tc, ver: this.ver, k };
+    this.cache.set(key, f);
+    if (this.cache.size > 24) this.cache.delete(this.cache.keys().next().value);
     return f;
   }
   // how far (x, z) is from the field's spot, walking (metres; Infinity: it can't get there)
@@ -143,7 +152,7 @@ export class NavGrid {
       const ni = i + di, nj = j + dj;
       if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue;
       const n = nj * N + ni;
-      if (f.dist[n] < bd && (!di || !dj || (this.freeCell(j * N + ni) && this.freeCell(nj * N + i)))) { bd = f.dist[n]; best = n; }
+      if (f.dist[n] < bd && (!di || !dj || (this.freeCell(j * N + ni, f.k) && this.freeCell(nj * N + i, f.k)))) { bd = f.dist[n]; best = n; }
     }
     return best < 0 ? null : this.centre(best);
   }
@@ -181,7 +190,7 @@ class Heap {
 // next, workers at the back; each row as wide as the group is deep ×2. Returns [{ u, x, z }] (u = the unit given)
 const RANK = { foot: 0, ranged: 1, work: 2 };
 export function formation(nav, units, x, z, fx, fz) {
-  const n = units.length;
+  const n = units.length, k = units.length ? units[0].k ?? -1 : -1;
   if (!n) return [];
   const fl = Math.hypot(fx, fz) || 1;
   fx /= fl; fz /= fl;
@@ -198,7 +207,7 @@ export function formation(nav, units, x, z, fx, fz) {
       let px = x + rx * off - fx * r * gap, pz = z + rz * off - fz * r * gap;
       // a place on closed ground (a tree-less rock, the sea, a wall): the nearest open cell nobody else was moved to
       const clash = out.some(o => Math.abs(o.x - px) < 0.8 && Math.abs(o.z - pz) < 0.8);
-      if (!nav.free(px, pz) || clash) { const p = nav.nearestFree(px, pz, 16, used); if (p) { px = p.x; pz = p.z; } else { px = x + (c - row.length / 2) * 0.3; pz = z - r * 0.3; } }
+      if (!nav.free(px, pz, k) || clash) { const p = nav.nearestFree(px, pz, 16, used, k); if (p) { px = p.x; pz = p.z; } else { px = x + (c - row.length / 2) * 0.3; pz = z - r * 0.3; } }
       used.add(nav.cell(px, pz));
       out.push({ u, x: Math.max(0.5, Math.min(KD_SIZE - 0.5, px)), z: Math.max(0.5, Math.min(KD_SIZE - 0.5, pz)) });
     });

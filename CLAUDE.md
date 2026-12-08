@@ -71,7 +71,7 @@ The only folder is `server/` (the optional home game server).
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
 - `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.2; see **Laser drones** below; `check_laser.mjs`)
 - `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
-- `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdmodels.js`, `kdunits.js`, `kdview.js` — Kingdoms, the medieval strategy mode (test account only; see **Kingdoms** below; `check_kingdoms.mjs`)
+- `kdbuild.js`, `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdmodels.js`, `kdunits.js`, `kdview.js` — Kingdoms, the medieval strategy mode (test account only; see **Kingdoms** below; `check_kingdoms.mjs`)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
@@ -1230,7 +1230,7 @@ The only folder is `server/` (the optional home game server).
   `kdMode`) for `msg.mode === 'kd'`; HUD in `#kdm` (kd-* classes in style.css), `body.kd-mode` hides the 3D HUD and touch buttons.
   BUILT IN STAGES (owner's order, merge each): 1 (v7.7, DONE) remove Empires; one map with castles, the camera, lobby voting ·
   2 (v7.8, DONE) troops (detailed little 3D characters, ~80 a player, wander / work on their own like WorldBox, select + command, click = stats,
-  no health bars, they visibly fall) · 3 buildings (placed freely: houses, farms, mines, barracks, towers, walls + gates,
+  no health bars, they visibly fall) · 3 (v7.9, DONE) buildings (placed freely: houses, farms, mines, barracks, towers, walls + gates,
   blacksmith, market, port, siege workshop; tiers; costs; money for doing things), resources and workers · 4 combat (counters per
   WorldBox / Medieval Strategie), walls and gates block until broken, siege weapons, ships, research; eliminated players can ask
   to join another (who must accept); account stats (no leaderboard) · 5 the other two maps and the Practice bot mode. All medieval:
@@ -1288,7 +1288,57 @@ The only folder is `server/` (the optional home game server).
     group (counts by kind, tap one to keep only those, Stop / Home / ✕), or a castle (health, troops, training buttons + the queue
     with a progress bar; numbers updated in place by `updateCard` so buttons keep working). A green ring marks where troops were
     sent. The feed moved to the right, above the buttons.
-  - Map vote (lobby): every player (not only the leader) taps a card (`#kd-vote`, `renderKdVote()` in main.js) → `{t:'kdVote', map}`
+  - Buildings and resources (stage 3): `kdbuild.js` (no three.js) — `RES` gold / wood / stone / food (`START_RES` 150 / 200 /
+    100 / 200), `KD_BUILD` (house, farm, mine, barracks, tower, wall, gate, blacksmith, market, port, workshop: `cost` per tier
+    (1 = building it, 2–3 = upgrades), `hp` (+35 % a tier, `hpOf`), `w` × `d` footprint (quarter turns `rot` 0–3; front = +z
+    turned by rot·π/2; `halfSize` swaps w / d for odd turns), `solid` [w, d, back offset] = the part nobody walks through (a
+    farm's barn, a port's land end; the rest is open), `time` worker-seconds (× the tier for upgrades), and what each does:
+    house `cap`, farm / mine `jobs` + `rate` (+ mine `gold`), barracks `train` + `speed`, tower `range`, blacksmith `boost`,
+    market `income` + `trade`, port `fish`; `rock` = must touch rock, `coast` = on the coast), `placeProblem()` (why it can't
+    go: edge / land / busy / water / rock / steep / coast / norock; land = `ownLand`: within `REACH.castle` 62 m of your castle or
+    `REACH.building` 24 m of your non-wall buildings, never within 0.75 × 62 m of another castle or 26 m of others' buildings),
+    `PLACE_WHY` (the screen's words), `solidRect`, `rectCells`, `wallCells` (4-connected: no corner gaps), `besideSpot`,
+    `costOf` / `canAfford` / `pay` / `refund` / `costText`, `CAP` (base 15, max 80), `GOLD_FOR` (+2 a load carried home, +10 a
+    building, +20 an upgrade, +0.5 / s from the castle), `NODE` (a tree 40 wood, a rock 70 stone, trees grow back after 240 s,
+    2 / 3 workers a tree / rock, loads of 10, 2 wood / 1.5 stone a second), `BUILDERS` 4. Troops cost now (`KD_UNITS[].cost`,
+    paid when queued, paid back when taken off). The castle trains workers only (`KD.train`); soldiers come from barracks.
+    Host (`KingdomHost`): `place()` (`{t:'kdBuild', type, x, z, rot}`; walls `{x, z, x2, z2}` = one 'wall' building a cell,
+    paid per piece; `KD.builds` 6 a second) → `addBuilding` (tier 0 = a site, blocks its solid cells (`nav.markCells`), moves
+    troops off it, removes trees / rocks under it) → builders → `finishBuilding` (tier 1 / next tier, gold, `kdEv` built /
+    upgraded) → `afterBuilt` (a finished gate becomes `nav.setGate(cells, k)`: open for its kingdom only — `NavGrid.freeCell(c,
+    k)`, flow fields keyed by target AND kingdom) and `recount` (k.bld = finished non-wall buildings (the score), k.cap from
+    houses, k.boost from the best blacksmith). `{t:'kdUpgrade', b}`, `{t:'kdDemolish', b}` (refund: all if unfinished, half
+    of tier 1 otherwise, a running upgrade in full), `{t:'kdTrade', r, buy}` (needs a finished market: sell `KD.trade` 50 for
+    50 × trade[tier] gold, buy for 50 × (1.2 − trade)), `{t:'kdTrain', u, b}` / `{t:'kdUntrain', i, b}` (b = a building's
+    queue, none = the castle's). Workers (`autoJob`, when idle and `u.hold` has passed — a move / stop order sets it
+    `KD.hold` 20 s ahead): building sites / upgrades within `KD.jobReach` 90 m (≤ `BUILDERS`), then farms / mines with a free
+    place, then trees or rocks (whichever the kingdom has less of: stone when stone + 40 < wood × 0.6) by the shortest round
+    trip (worker → tree + walk home from the castle gate's flow field; a node a kingdom's worker failed to reach is skipped
+    by that kingdom for 60 s: `node.bad`). `{t:'kdCmd', k:'work', ids, b | tree | rock}` sends workers. Jobs `u.job = { kind:
+    build | farm | mine | tree | rock, phase: go | work | carry }` (`setJob` / `dropJob` keep `b.builders` / `b.workers` /
+    `node.jobs` right), `walk()` (straight when clear, else the flow field; within 1.6 m and blocked by someone 1.2 s =
+    arrived — two workers on one tree used to push each other away for ever; 6 s without getting closer = fail). Each tree
+    worker stands on its own side of the tree. Farms / mines pay per worker per second; trees / rocks fill a load, then it
+    is carried to the castle gate or a finished house (`dropSpot`) for the resource + `GOLD_FOR.load`. `stepEconomy`: castle
+    income, markets, ports' fishing, trees growing back (not under buildings). To screens: `kdu` also carries `b` (changed
+    buildings: id, kingdom, type index, x·10, z·10, rot, tier, upgrading, progress %, hp), `rb` (gone), `tr` / `rk` (tree / rock
+    index, 0 gone / 1 back), `res` (kingdom, gold, wood, stone, food — only when changed); the state adds per kingdom `res`,
+    `cap`, `boost` and `bq` (buildings' queues); the start message also `blds`, `trees`, `rocks` (used up). New ST codes:
+    build 6, farm 7, dig 8, carryWood 9, carryStone 10, walk 11 (to work); `WORKING` = the ones that swing a tool.
+    The map (kdmap.js) plants at least 30 trees within 42 m of every castle spot (one spot had hardly any wood).
+  - Screen (stage 3): `kdview.js` `makeBuilding(type, tier, colour)` (one merged mesh per building, low-poly, roofs / banners
+    in the kingdom's colour, tiers add parts), `makeScaffold` (a site's frame; the building grows up out of the ground with
+    its progress), `makeWallMesh` (every wall piece in one InstancedMesh), trees / rocks used up are hidden (`setTree`,
+    `setRock`, `flushTrees`). `kdmodels.js`: workers carry a bundle of logs / a stone block on their back (ST 9 / 10) and swing
+    their tool while working (`u.act`). kdgame.js: the resource bar (`.kd-res`, top left above the kingdoms), the hammer
+    button / B (`.kd-build` menu: every building with its cost, unaffordable ones in red), placing (`this.place`: a
+    see-through building (`ghostMat`) + a green / red outline that follows the mouse (touch: tap moves it, the Build button
+    confirms), R / Turn, Esc / right click / ✕ stops, Shift keeps building; walls: a start, then an end, preview of every
+    piece, the next wall starts where the last ended; the client checks `placeProblem` on its own copy of the walking grid
+    (`cnav`, rebuilt from the castles and buildings when they change) and the cost first; the host checks again), building
+    cards (click any building: health, tier, being built / upgrading %, what it does, workers, the barracks' training, the
+    market's trade buttons, Upgrade, Pull down (asks "Sure?" first)), a white / red outline round the chosen building,
+    right click (touch: tap with workers selected) on a tree, rock or your site / farm / mine = work there. every player (not only the leader) taps a card (`#kd-vote`, `renderKdVote()` in main.js) → `{t:'kdVote', map}`
     (tap your vote again = `map: null`); the server keeps `p.kdVote` (only ready maps) and sends it in the roster as `kv`;
     `startKingdoms` plays `tallyVotes()` (kdhost.js: most votes; a tie or no votes = one of them at random).
   - `kdview.js` (screens): `buildKdWorld(map, G)` = the ground (one flat-shaded mesh, colour per grid point so coasts blend,
@@ -1304,7 +1354,13 @@ The only folder is `server/` (the optional home game server).
     keep you away. HUD: phase + clock (top), Ready (setup), the kingdoms list (castle %, buildings; tap = fly there; behind a button on
     narrow screens), buttons home / quick messages / chat / list / menu (bottom right), name labels over castles with speech bubbles,
     a feed (chat + events), big centre text, hints. Sound: the beach ambience.
-  - `node check_kingdoms.mjs` (~2 s): troops (the band, wandering on open ground near their spot, nobody inside anybody,
+  - `node check_kingdoms.mjs [seed]` (~3 s; seeded random numbers, so a failing run can be repeated with its seed): buildings
+    and workers (placing: land, water, someone else's land, money; sites block the ground; workers build it by themselves and
+    it pays gold; house room; upgrades; farm fields open, farm workers and food; a mine needs rocks; chopping, carrying home,
+    wood and gold, trees used up and growing back; pulling down (refund, ground open, room gone, not someone else's); walls
+    (per piece, blocking); gates (blocking while built, then open only to their side); the barracks trains soldiers (paid),
+    not workers; the market's trade and income; the blacksmith; a coast for ports; idle workers find work, moved ones wait;
+    late joiners get it all; 5 minutes of nobody touching it with nobody on closed ground); troops (the band, wandering on open ground near their spot, nobody inside anybody,
     marching in formation and arriving, front / back order, no orders to others' troops, the sea and islets refused, stop,
     home, the order limit, the queue, training times, the cap, step time with 160 and 640 troops, all 640 arriving from all
     round the island, still troops not re-sent); the maps (land share, sea edge, 8 spots that fit, spread for 2–8 kingdoms, trees off the sea

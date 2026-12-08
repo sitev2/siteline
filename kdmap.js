@@ -112,6 +112,18 @@ function makeKdMap(id) {
     if (map.spots.some(s => dist(s.x, s.z, tx, tz) < CASTLE_R + 4)) continue;
     map.trees.push([Math.round(tx * 100) / 100, Math.round(tz * 100) / 100, Math.round(size * 100) / 100, type < 0.55 ? 0 : 1]);
   }
+  // every castle spot gets a wood nearby (at least 30 trees within 42 m): nobody starts without wood
+  for (const sp of map.spots) {
+    const near = () => map.trees.filter(([x, z]) => { const d = dist(x, z, sp.x, sp.z); return d < 42 && d > CASTLE_R + 4; }).length;
+    let n = near();
+    for (let tries = 0; tries < 600 && n < 30; tries++) {
+      const a = r() * Math.PI * 2, rr = 20 + r() * 22, tx = sp.x + Math.cos(a) * rr, tz = sp.z + Math.sin(a) * rr, kind = kindAt(map, tx, tz);
+      if ((kind !== GRASS && kind !== FOREST) || heightAt(map, tx, tz) < 0.6) continue;
+      if (map.spots.some(o => dist(o.x, o.z, tx, tz) < CASTLE_R + 6) || map.trees.some(([x, z]) => dist(x, z, tx, tz) < 2.6)) continue;
+      map.trees.push([Math.round(tx * 100) / 100, Math.round(tz * 100) / 100, Math.round((0.85 + r() * 0.4) * 100) / 100, r() < 0.5 ? 0 : 1]);
+      n++;
+    }
+  }
   // rocks: boulders on the outcrops, a few loose stones
   for (let z = 2; z < KD_SIZE - 2; z += 5) for (let x = 2; x < KD_SIZE - 2; x += 5) {
     const tx = x + (r() - 0.5) * 3, tz = z + (r() - 0.5) * 3, roll = r(), kind = kindAt(map, tx, tz), size = 0.7 + r() * 1.1;

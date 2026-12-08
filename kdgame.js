@@ -8,9 +8,10 @@
 import * as THREE from 'three';
 import { loadKdMap, heightAt, castleOk, inMap, KD_SIZE, CASTLE_R, CASTLE_GAP, kdMapName } from './kdmap.js';
 import { KD, KD_COLORS, KD_SAYS, unh8 } from './kdhost.js';
-import { KD_UNITS, KD_UNIT_IDS, ST_NAME } from './kdunits.js';
+import { KD_UNITS, KD_UNIT_IDS, ST, ST_NAME, WORKING, NavGrid } from './kdunits.js';
+import { KD_BUILD, KD_BUILD_IDS, RES, costOf, costText, canAfford, hpOf, placeProblem, PLACE_WHY, solidRect, rectCells, wallCells, halfSize } from './kdbuild.js';
 import { TroopView, UNIT_SCALE } from './kdmodels.js';
-import { buildKdWorld, makeCastle, makeGroundRing } from './kdview.js';
+import { buildKdWorld, makeCastle, makeGroundRing, makeBuilding, makeScaffold, makeWallMesh } from './kdview.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
 import { icon } from './icons.js';
@@ -23,6 +24,9 @@ const clock = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 6
 const ZOOM_MIN = 22, ZOOM_MAX = 260;
 const DRAG = 7;          // px a press may move and still count as a tap
 const PLURAL = { worker: 'workers', swordsman: 'swordsmen', spearman: 'spearmen', archer: 'archers', knight: 'knights' };
+const RES_ICON = { gold: 'coin', wood: 'wood', stone: 'stone', food: 'food' };
+// a cost as little icons and numbers
+const resHTML = (cost, n = 1) => RES.filter(r => cost[r]).map(r => `<i class="kd-r">${icon(RES_ICON[r])}${Math.round(cost[r] * n)}</i>`).join('');
 
 export class KingdomsGame {
   constructor({ transport, myId, roster, practice, settings, quality, onPause, kd }) {
@@ -73,6 +77,17 @@ export class KingdomsGame {
     this.units = new Map();
     this.sel = new Set();
     this.inspect = null;
+    // buildings (stage 3): what the host says stands where, every kingdom's resources, the buildings' training queues,
+    // my own copy of the walking grid (to check where a building may go), the walls (one InstancedMesh), the ghost's look
+    this.blds = new Map();
+    this.resK = [];
+    this.bq = new Map();
+    this.cnav = new NavGrid(this.map);
+    this.navDirty = true;
+    this.walls = makeWallMesh();
+    this.scene.add(this.walls);
+    this.ghostMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.55, depthWrite: false, color: 0xb8ffb0 });
+    this.place = null;
 
     // ---- the screen ----
     this.root = document.getElementById('kdm');
@@ -150,6 +165,13 @@ export class KingdomsGame {
     if (!first && was.ph !== s.ph && s.ph === 'play') this.clearSetup();
     this.syncCastles();
     if (s.units) this.unitsMsg(s.units);
+    if (s.blds) this.bldMsg(s.blds);
+    if (s.trees) for (const i of s.trees) this.world.setTree(i, true);
+    if (s.rocks) for (const i of s.rocks) this.world.setRock(i, true);
+    for (const k of s.kings || []) if (k.res) this.resK[k.i] = k.res;
+    this.bq = new Map((s.bq || []).map(([id, q, qt]) => [id, { q, qt }]));
+    this.navDirty = true;
+    if (this.buildOpen) this.renderBuildMenu();
     if (s.ph === 'setup') this.drawRings();
     this.renderTop(); this.renderList();
     this.selDirty = true;
@@ -163,7 +185,15 @@ export class KingdomsGame {
         this.st.t = m.pt; this.st.c = m.c; this.stAt = this.now();
         return;
       }
-      case 'kdu': this.unitsMsg(m.a, m.m, m.r); return;
+      case 'kdu':
+        this.unitsMsg(m.a, m.m, m.r);
+        if (m.b) this.bldMsg(m.b);
+        if (m.rb) this.bldGone(m.rb);
+        if (m.tr) for (let i = 0; i + 1 < m.tr.length; i += 2) this.world.setTree(m.tr[i], !m.tr[i + 1]);
+        if (m.rk) for (let i = 0; i + 1 < m.rk.length; i += 2) this.world.setRock(m.rk[i], !m.rk[i + 1]);
+        if (m.res) for (let i = 0; i + 4 < m.res.length; i += 5) this.resK[m.res[i]] = m.res.slice(i + 1, i + 5);
+        if (m.res) this.resDirty = true;
+        return;
       case 'kdEv': this.event(m); return;
       case 'chat': if (this.settings.showChat !== false) this.feed(`<b>${esc(m.name)}:</b> ${esc(m.text)}`, 9); return;
       case 'roster': this.roster = m.roster || this.roster; return;
@@ -191,7 +221,13 @@ export class KingdomsGame {
       }
       case 'left': if (k) this.feed(`${this.nameHTML(k)} left. Their castle stays.`, 7); return;
       case 'noway': this.hint('Your troops can\'t get there from where they are'); sfx.playDeny(); return;
-      case 'trained': if (k && this.me && k.i === this.me.i) sfx.playChime(true); return;
+      case 'trained': if (k && this.me && k.i === this.me.i) sfx.playClick(); return;
+      case 'nowork': this.hint('Nothing your workers can do there'); sfx.playDeny(); return;
+      case 'money': this.hint('Not enough resources'); sfx.playDeny(); return;
+      case 'nobuild': this.hint(PLACE_WHY[e.why] || 'You can\'t build there'); sfx.playDeny(); return;
+      case 'built': case 'upgraded':
+        if (k && this.me && k.i === this.me.i) { const B = KD_BUILD[e.type]; if (B && !B.wall) { this.feed(`${e.k === 'built' ? 'Built' : 'Upgraded'}: ${esc(B.name)}${e.k === 'upgraded' ? ` (tier ${e.tier})` : ''}`, 5); sfx.playChime(true); } }
+        return;
       case 'out':
         if (!k) return;
         this.feed(`${this.nameHTML(k)}'s castle has fallen!`, 10);
@@ -352,9 +388,22 @@ export class KingdomsGame {
       const sp = dt > 0 ? Math.hypot(u.rx - px, u.rz - pz) / dt : 0;
       u.amp += (Math.min(1, sp / 2.2) - u.amp) * Math.min(1, dt * 8);
       u.walk += sp * 2.6 * dt;
+      // working: the tool arm swings (farming slower)
+      if (WORKING.has(u.st)) u.act = (u.act || 0.01) + dt * (u.st === ST.farm ? 4 : 7); else u.act = 0;
     }
   }
   mine(u) { const me = this.me; return !!(me && u && u.k === me.i); }
+  // the resource bar (top left): gold, wood, stone, food, troops / room
+  renderRes() {
+    this.resDirty = false;
+    const me = this.me, el = this.el.res;
+    if (!me || this.st.ph === 'setup') { el.classList.add('hidden'); return; }
+    const r = this.myRes();
+    el.classList.remove('hidden');
+    const html = RES.map(k => `<span title="${k}">${icon(RES_ICON[k])}<b>${Math.floor(r[k])}</b></span>`).join('') + `<span title="troops">${icon('team')}<b>${me.n || 0}/${me.cap || 15}</b></span>`;
+    if (html !== this.resHTML) { this.resHTML = html; el.innerHTML = html; }
+    if (this.buildOpen) { const poor = (t) => !canAfford(r, costOf(t, 1)); for (const b of this.el.build.querySelectorAll('[data-place]')) b.classList.toggle('poor', poor(b.dataset.place)); }
+  }
   // the troop drawn nearest to a point on the screen (within a finger's width)
   pickUnit(p) {
     const v = new THREE.Vector3(), lim = this.settings.touch ? 26 : 18;
@@ -454,7 +503,7 @@ export class KingdomsGame {
         if (P.size > 2) return;
         start = p; moved = false; button = e.button; shift = e.shiftKey;
         const mouse = e.pointerType === 'mouse';
-        mode = mouse ? (e.button === 0 ? 'box' : e.button === 2 ? 'pan' : 'rotate') : (this.boxTool ? 'box' : 'pan');
+        mode = mouse ? (e.button === 0 ? (this.place ? 'tap' : 'box') : e.button === 2 ? 'pan' : 'rotate') : (this.boxTool ? 'box' : 'pan');
         grab = this.onPlane(p.x, p.y, this.cam.y);
       },
       move: (e) => {
@@ -493,7 +542,7 @@ export class KingdomsGame {
         if (P.size) return;
         const p = pos(e), cancel = e.type !== 'pointerup';
         if (mode === 'box' && moved) { this.drawBox(null); if (!cancel) this.boxSelect(start, p, shift); if (this.boxTool) this.setBoxTool(false); }
-        else if (!moved && !cancel) {
+        else if ((!moved || mode === 'tap') && !cancel) {
           if (e.pointerType === 'mouse' && button === 2) this.command(p);
           else if (button === 0 || e.pointerType !== 'mouse') this.tap(p, shift);
         }
@@ -512,13 +561,16 @@ export class KingdomsGame {
       },
       ctx: (e) => e.preventDefault(),
       key: (e) => {
+        this.shiftHeld = e.shiftKey;
         if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
         const down = e.type === 'keydown';
         if (!down) { this.keys.delete(e.code); if (e.code === 'Tab') this.root.classList.remove('kd-list-open'); return; }
         if (this.paused) return;
         if (e.code === 'Escape') {
           e.preventDefault();
-          if (this.saysOpen) this.toggleSays(false);
+          if (this.place) this.cancelPlace();
+          else if (this.buildOpen) this.toggleBuild(false);
+          else if (this.saysOpen) this.toggleSays(false);
           else if (this.sel.size || this.inspect) this.clearSel();
           else if (this.onPause) this.onPause();
           return;
@@ -527,6 +579,8 @@ export class KingdomsGame {
         if (e.code === 'Enter' || e.code === 'KeyT' || e.code === 'KeyY') { e.preventDefault(); this.openChat(); return; }
         if (e.code === 'Tab') { e.preventDefault(); this.root.classList.add('kd-list-open'); return; }
         if (e.code === 'KeyG') { this.toggleSays(); return; }
+        if (e.code === 'KeyB') { if (this.place) this.cancelPlace(); this.toggleBuild(); return; }
+        if (e.code === 'KeyR' && this.place) { this.rotatePlace(); return; }
         if (this.saysOpen && /^Digit[0-9]$/.test(e.code)) { const n = (Number(e.code.slice(5)) + 9) % 10; this.say(n); return; }
         if (e.code === 'Space' || e.code === 'KeyH') { e.preventDefault(); this.home(); return; }
         if (e.code === 'KeyF') { this.selectArmy(); return; }
@@ -566,6 +620,7 @@ export class KingdomsGame {
       sfx.playBuy();
       return;
     }
+    if (this.place) { this.placeTap(g); return; }
     const u = this.pickUnit(p), t = this.now();
     if (u && this.mine(u)) {
       // a double click / tap on one of mine: all of that type on the screen
@@ -578,17 +633,37 @@ export class KingdomsGame {
       return;
     }
     if (u) { this.inspect = { unit: u.id }; this.selDirty = true; sfx.playClick(); return; }
+    const touchOrder = this.settings.touch && this.selWorkers().length;
+    const b = this.pickBuilding(g);
+    if (b) {
+      // with workers selected (touch): tapping something to build or work at sends them there
+      if (touchOrder && this.mine(b) && (b.tier === 0 || b.up || KD_BUILD[b.type].jobs)) { this.workOrder({ b: b.id }, g); return; }
+      this.inspect = { b: b.id }; this.selDirty = true; this.sureDown = null; sfx.playClick();
+      return;
+    }
     const k = this.pickCastle(g);
     if (k) { this.inspect = { castle: k.i }; this.selDirty = true; sfx.playClick(); return; }
+    if (touchOrder) {
+      const ti = this.pickTree(g); if (ti >= 0) { this.workOrder({ tree: ti }, g); return; }
+      const ri = this.pickRock(g); if (ri >= 0) { this.workOrder({ rock: ri }, g); return; }
+    }
     // empty ground: on a touch screen it is where the selected troops go; with a mouse it clears the selection
     if (this.settings.touch && this.sel.size) { this.order('move', g); return; }
     if (this.sel.size || this.inspect) this.clearSel();
   }
-  // right click: send the selected troops there (clicking one of your castles: home)
+  // right click: send the selected troops there (workers on a building site, farm, mine, tree or rock: to work there;
+  // clicking your castle: home). While placing a building it stops placing.
   command(p) {
+    if (this.place) { this.cancelPlace(); return; }
     if (this.paused || this.st.ph !== 'play' || !this.sel.size) return;
     const g = this.groundAt(p.x, p.y);
     if (!g) return;
+    if (this.selWorkers().length) {
+      const b = this.pickBuilding(g);
+      if (b && this.mine(b) && (b.tier === 0 || b.up || KD_BUILD[b.type].jobs)) { this.workOrder({ b: b.id }, g); return; }
+      const ti = this.pickTree(g); if (ti >= 0) { this.workOrder({ tree: ti }, g); return; }
+      const ri = this.pickRock(g); if (ri >= 0) { this.workOrder({ rock: ri }, g); return; }
+    }
     const k = this.pickCastle(g);
     if (k && this.me && k.i === this.me.i) { this.order('home'); return; }
     this.order('move', g);
@@ -599,8 +674,9 @@ export class KingdomsGame {
     const r = this.root;
     r.innerHTML = `
       <div class="kd-top"><div class="kd-phase"></div><div class="kd-sub"></div><button class="kd-ready hidden"></button></div>
-      <div class="kd-list"></div>
+      <div class="kd-side"><div class="kd-res hidden"></div><div class="kd-list"></div></div>
       <div class="kd-btns">
+        <button data-b="build" aria-label="Build (B)">${icon('hammer')}</button>
         <button data-b="army" aria-label="Select your army (F)">${icon('swords')}</button>
         <button data-b="boxtool" class="kd-touchonly" aria-label="Select with a box">${icon('select')}</button>
         <button data-b="home" aria-label="Back to your castle">${icon('fort')}</button>
@@ -615,19 +691,27 @@ export class KingdomsGame {
       <div class="kd-feed"></div>
       <div class="kd-labels"></div>
       <div class="kd-sel hidden"></div>
+      <div class="kd-build hidden"></div>
+      <div class="kd-place hidden"></div>
       <div class="kd-boxsel hidden"></div>`;
     const q = (s) => r.querySelector(s);
-    this.el = { phase: q('.kd-phase'), sub: q('.kd-sub'), ready: q('.kd-ready'), list: q('.kd-list'), says: q('.kd-says'), big: q('.kd-big'), hint: q('.kd-hint'), feed: q('.kd-feed'), labels: q('.kd-labels'), sel: q('.kd-sel'), box: q('.kd-boxsel') };
+    this.el = { phase: q('.kd-phase'), sub: q('.kd-sub'), ready: q('.kd-ready'), list: q('.kd-list'), says: q('.kd-says'), big: q('.kd-big'), hint: q('.kd-hint'), feed: q('.kd-feed'), labels: q('.kd-labels'), sel: q('.kd-sel'), box: q('.kd-boxsel'), res: q('.kd-res'), build: q('.kd-build'), place: q('.kd-place') };
     this.hudClick = (e) => {
       const b = e.target.closest('button');
       if (!b || this.paused) return;
       if (b.dataset.say != null) { this.say(Number(b.dataset.say)); return; }
       if (this.el.sel.contains(b) && this.selClick(b)) return;
+      if (b.dataset.place) { this.startPlace(b.dataset.place); return; }
+      if (b.dataset.p === 'close') { this.toggleBuild(false); return; }
+      if (b.dataset.p === 'rot') { this.rotatePlace(); return; }
+      if (b.dataset.p === 'ok') { this.confirmPlace(); return; }
+      if (b.dataset.p === 'no') { this.cancelPlace(); return; }
       if (b.dataset.king != null) { const k = this.king(Number(b.dataset.king)); if (k) this.flyTo(k.x, k.z + 6); return; }
       if (b === this.el.ready) { const me = this.me; if (me) this.transport.send({ t: 'kdReady', on: !me.ready }); sfx.playClick(); return; }
       switch (b.dataset.b) {
         case 'home': this.home(); return;
         case 'army': this.selectArmy(); return;
+        case 'build': if (this.place) this.cancelPlace(); this.toggleBuild(); return;
         case 'boxtool': this.setBoxTool(!this.boxTool); return;
         case 'says': this.toggleSays(); return;
         case 'chat': this.openChat(); return;
@@ -637,6 +721,284 @@ export class KingdomsGame {
     };
     r.addEventListener('click', this.hudClick);
   }
+  // ---------- buildings (stage 3) ----------
+  // the host's building rows: id, kingdom, type, x·10, z·10, turn, tier (0 = being built), upgrading, progress %, health
+  bldMsg(rows = []) {
+    let walls = false;
+    for (let i = 0; i + 9 < rows.length; i += 10) {
+      const [id, k, ti, x, z, rot, tier, up, prog, hp] = rows.slice(i, i + 10), type = KD_BUILD_IDS[ti];
+      if (!type) continue;
+      let b = this.blds.get(id);
+      const fresh = !b;
+      if (!b) { b = { id, k, type, x: x / 10, z: z / 10, rot, tier: -1 }; this.blds.set(id, b); this.navDirty = true; }
+      const tierChanged = b.tier !== tier, upChanged = b.up !== !!up;
+      if ((tier >= 1) !== (b.tier >= 1)) this.navDirty = true;        // (a gate opens for its side once finished)
+      Object.assign(b, { tier, up: !!up, prog: prog / 100, hp });
+      if (KD_BUILD[type].wall) { walls = true; continue; }
+      if (fresh || tierChanged || upChanged) this.drawBuilding(b);
+      if (b.part) b.part.scale.y = 0.12 + 0.88 * (b.tier ? 1 : b.prog);
+    }
+    if (walls) this.wallsDirty = true;
+    if (this.inspect && this.inspect.b) this.selDirty = true;
+  }
+  bldGone(ids = []) {
+    for (const id of ids) {
+      const b = this.blds.get(id);
+      if (!b) continue;
+      this.undrawBuilding(b);
+      this.blds.delete(id);
+      if (KD_BUILD[b.type].wall) this.wallsDirty = true;
+      if (this.inspect && this.inspect.b === id) { this.inspect = null; this.selDirty = true; }
+    }
+    if (ids.length) this.navDirty = true;
+  }
+  groundTop(type, x, z, rot) {
+    const r = solidRect(type, x, z, rot);
+    let top = 0;
+    for (let a = r.x0; a <= r.x1 + 0.01; a += Math.max(1, (r.x1 - r.x0) / 3)) for (let c = r.z0; c <= r.z1 + 0.01; c += Math.max(1, (r.z1 - r.z0) / 3)) top = Math.max(top, heightAt(this.map, a, c));
+    return top;
+  }
+  drawBuilding(b) {
+    this.undrawBuilding(b);
+    const k = this.king(b.k), col = KD_COLORS[(k ? k.col : b.k) % KD_COLORS.length];
+    const g = new THREE.Group();
+    g.position.set(b.x, this.groundTop(b.type, b.x, b.z, b.rot), b.z);
+    g.rotation.y = b.rot * Math.PI / 2;
+    const part = makeBuilding(b.type, Math.max(1, b.tier + (b.up ? 1 : 0) * 0), col);
+    g.add(part);
+    b.part = part;
+    if (b.tier === 0 || b.up) { const B = KD_BUILD[b.type]; const sc = makeScaffold(b.type, B.w * 0.92, (B.solid ? B.solid[1] : B.d) * 0.92); if (B.solid) sc.position.z = -B.solid[2]; g.add(sc); b.scaf = sc; }
+    part.scale.y = 0.12 + 0.88 * (b.tier ? 1 : b.prog);
+    this.scene.add(g);
+    b.g = g;
+  }
+  undrawBuilding(b) {
+    if (!b.g) return;
+    this.scene.remove(b.g);
+    b.g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    b.g = null; b.part = null; b.scaf = null;
+  }
+  // every wall segment as one InstancedMesh (being built: grows up out of the ground)
+  drawWalls() {
+    this.wallsDirty = false;
+    const W = this.walls, m = new THREE.Matrix4(), c = new THREE.Color();
+    let n = 0;
+    for (const b of this.blds.values()) {
+      if (!KD_BUILD[b.type].wall || n >= W.instanceMatrix.count) continue;
+      const k = this.king(b.k), sy = (b.tier ? [1, 1.15, 1.3][b.tier - 1] : 0.1 + 0.9 * b.prog);
+      m.compose(new THREE.Vector3(b.x, Math.max(0, heightAt(this.map, b.x, b.z)), b.z), new THREE.Quaternion(), new THREE.Vector3(1, sy, 1));
+      W.setMatrixAt(n, m);
+      c.set(b.tier ? 0xffffff : 0xd8c59a).lerp(new THREE.Color(KD_COLORS[(k ? k.col : 0) % KD_COLORS.length]), 0.12);
+      W.setColorAt(n, c);
+      n++;
+    }
+    W.count = n;
+    W.instanceMatrix.needsUpdate = true;
+    if (W.instanceColor) W.instanceColor.needsUpdate = true;
+  }
+  // my copy of the walking grid (to check where a building may go before asking the host)
+  rebuildNav() {
+    this.navDirty = false;
+    const N = this.cnav;
+    N.block.fill(0); N.gate.fill(-1);
+    for (const k of this.st.kings || []) N.mark(k.x, k.z, KD.castleR, 1);
+    for (const b of this.blds.values()) {
+      const cells = rectCells(solidRect(b.type, b.x, b.z, b.rot));
+      if (KD_BUILD[b.type].gate && b.tier >= 1) N.setGate(cells, b.k); else N.markCells(cells, 1);
+    }
+  }
+  myRes() { const me = this.me; const r = me && this.resK[me.i]; return r ? { gold: r[0], wood: r[1], stone: r[2], food: r[3] } : { gold: 0, wood: 0, stone: 0, food: 0 }; }
+  // the building drawn under a point on the ground
+  pickBuilding(g) {
+    if (!g) return null;
+    let best = null;
+    for (const b of this.blds.values()) {
+      const [hx, hz] = halfSize(b.type, b.rot);
+      if (Math.abs(g.x - b.x) <= hx + 0.4 && Math.abs(g.z - b.z) <= hz + 0.4) { if (!best || KD_BUILD[best.type].wall) best = b; }
+    }
+    return best;
+  }
+  pickNode(g, list, gone, r) {
+    if (!g) return -1;
+    let bi = -1, bd = r * r;
+    list.forEach((t, i) => { if (gone(i)) return; const d = (t[0] - g.x) ** 2 + (t[1] - g.z) ** 2; if (d < bd) { bd = d; bi = i; } });
+    return bi;
+  }
+  pickTree(g) { const me = this.me; return this.pickNode(g, this.map.trees, (i) => this.world.treeGone(i) || (me && (this.st.kings || []).some(k => Math.hypot(k.x - this.map.trees[i][0], k.z - this.map.trees[i][1]) < CASTLE_R + 3)), 2.4); }
+  pickRock(g) { return this.pickNode(g, this.map.rocks, (i) => this.world.rockGone(i), 2.8); }
+  selWorkers() { return [...this.sel].map(id => this.units.get(id)).filter(u => u && this.mine(u) && KD_UNITS[u.type].role === 'work'); }
+  // send the selected workers to work on something (and anyone else selected walks there)
+  workOrder(target, g) {
+    const workers = this.selWorkers();
+    if (!workers.length) return false;
+    this.transport.send({ t: 'kdCmd', k: 'work', ids: workers.map(u => u.id), ...target });
+    const others = [...this.sel].filter(id => !workers.some(u => u.id === id));
+    if (others.length && g) this.transport.send({ t: 'kdCmd', k: 'move', ids: others, x: Math.round(g.x * 10) / 10, z: Math.round(g.z * 10) / 10 });
+    if (g) this.marker(g.x, g.z);
+    sfx.playClick();
+    return true;
+  }
+
+  // ---------- placing a building ----------
+  startPlace(type) {
+    if (this.st.ph !== 'play' || !this.me || this.me.out) return;
+    this.cancelPlace();
+    const B = KD_BUILD[type];
+    if (!canAfford(this.myRes(), costOf(type, 1))) { this.hint(`Not enough for a ${B.name.toLowerCase()}: ${costText(costOf(type, 1))}`); sfx.playDeny(); }
+    this.place = { type, rot: this.lastRot || 0, x: null, z: null, a: null, ok: false, why: '' };
+    this.toggleBuild(false);
+    this.clearSel();
+    this.root.classList.add('kd-placing');
+    this.renderPlace();
+    this.hint(B.wall ? (this.settings.touch ? 'Tap where the wall starts, then where it ends' : 'Click where the wall starts, then where it ends') : this.settings.touch ? 'Tap where it should go, then press Build' : 'Click where it should go (R turns it, Esc stops)');
+  }
+  cancelPlace() {
+    if (!this.place) return;
+    this.place = null;
+    if (this.ghost2) { this.scene.remove(this.ghost2.g); this.ghost2.g.traverse(o => { if (o.geometry && !o.isInstancedMesh) o.geometry.dispose(); }); this.ghost2.rect && (this.scene.remove(this.ghost2.rect), this.ghost2.rect.geometry.dispose()); this.ghost2 = null; }
+    this.root.classList.remove('kd-placing');
+    this.renderPlace();
+  }
+  rotatePlace() { if (!this.place) return; this.place.rot = this.lastRot = (this.place.rot + 1) & 3; this.place.key = ''; sfx.playClick(); }
+  // the see-through building where it would go, a green / red outline round its ground, and why not (if it can't)
+  updatePlace(g) {
+    const P = this.place, me = this.me;
+    if (!P || !me) return;
+    if (g) { P.x = Math.round(g.x * 2) / 2; P.z = Math.round(g.z * 2) / 2; }
+    if (P.x == null) return;
+    const key = `${P.x},${P.z},${P.rot},${P.a ? P.a.x + ',' + P.a.z : ''},${this.blds.size}`;
+    if (key === P.key) return;
+    P.key = key;
+    if (this.navDirty) this.rebuildNav();
+    const B = KD_BUILD[P.type], list = [...this.blds.values()], res = this.myRes();
+    if (!this.ghost2 || this.ghost2.type !== P.type || this.ghost2.rot !== P.rot) {
+      if (this.ghost2) { this.scene.remove(this.ghost2.g); if (this.ghost2.rect) { this.scene.remove(this.ghost2.rect); this.ghost2.rect.geometry.dispose(); } }
+      const g2 = new THREE.Group();
+      if (B.wall) { const w = makeWallMesh(40); w.material = this.ghostMat; w.castShadow = false; g2.add(w); g2.userData.w = w; }
+      else { const m = makeBuilding(P.type, 1, KD_COLORS[me.col % KD_COLORS.length]); m.material = this.ghostMat; m.castShadow = false; g2.add(m); g2.rotation.y = P.rot * Math.PI / 2; }
+      this.scene.add(g2);
+      this.ghost2 = { g: g2, type: P.type, rot: P.rot, rect: null };
+    }
+    let why = '', n = 1;
+    if (B.wall) {
+      const a = P.a || { x: P.x, z: P.z };
+      const cells = wallCells(a.x, a.z, P.x, P.z);
+      const W = this.ghost2.g.userData.w, m = new THREE.Matrix4();
+      let good = 0;
+      cells.forEach((c, i) => {
+        const p = this.cnav.centre(c), bad = placeProblem(this.map, this.cnav, this.st.kings, list, me, 'wall', p.x, p.z, 0);
+        if (!bad) good++; else if (!why) why = bad;
+        m.compose(new THREE.Vector3(p.x, Math.max(0, heightAt(this.map, p.x, p.z)), p.z), new THREE.Quaternion(), new THREE.Vector3(1, bad ? 0.35 : 1, 1));
+        W.setMatrixAt(i, m);
+      });
+      W.count = cells.length; W.instanceMatrix.needsUpdate = true;
+      n = good;
+      if (good) why = '';
+    } else {
+      why = placeProblem(this.map, this.cnav, this.st.kings, list, me, P.type, P.x, P.z, P.rot);
+      this.ghost2.g.position.set(P.x, this.groundTop(P.type, P.x, P.z, P.rot), P.z);
+    }
+    if (!why && !canAfford(res, costOf(P.type, 1), n)) why = 'money';
+    P.ok = !why; P.why = why; P.n = n;
+    this.ghostMat.color.set(P.ok ? 0xb8ffb0 : 0xff9a8a);
+    if (this.ghost2.rect) { this.scene.remove(this.ghost2.rect); this.ghost2.rect.geometry.dispose(); }
+    if (!B.wall) {
+      const [hx, hz] = halfSize(P.type, P.rot);
+      this.ghost2.rect = this.groundRect(P.x - hx, P.z - hz, P.x + hx, P.z + hz, P.ok ? 0x6dff7a : 0xff4a3a);
+      this.scene.add(this.ghost2.rect);
+    }
+    this.renderPlace();
+  }
+  // a rectangle outline lying on the ground
+  groundRect(x0, z0, x1, z1, colour) {
+    const pts = [];
+    const add = (x, z) => pts.push(new THREE.Vector3(x, Math.max(0, heightAt(this.map, x, z)) + 0.3, z));
+    for (let x = x0; x < x1; x += 1) add(x, z0);
+    for (let z = z0; z < z1; z += 1) add(x1, z);
+    for (let x = x1; x > x0; x -= 1) add(x, z1);
+    for (let z = z1; z > z0; z -= 1) add(x0, z);
+    add(x0, z0);
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), this.lineMat(colour));
+    line.renderOrder = 5;
+    return line;
+  }
+  lineMat(colour) { const key = 'lm' + colour; if (!this[key]) this[key] = new THREE.LineBasicMaterial({ color: colour, transparent: true, opacity: 0.95, depthTest: false }); return this[key]; }
+  // a tap / click while placing: walls take a start and an end; on a touch screen a tap only moves it (Build confirms)
+  placeTap(g, confirm = false) {
+    const P = this.place;
+    if (!P || !g) return;
+    const B = KD_BUILD[P.type];
+    if (B.wall && !P.a) { P.a = { x: Math.round(g.x * 2) / 2, z: Math.round(g.z * 2) / 2 }; this.updatePlace(g); sfx.playClick(); return; }
+    this.updatePlace(g);
+    if (this.settings.touch && !confirm) return;
+    this.confirmPlace();
+  }
+  confirmPlace() {
+    const P = this.place;
+    if (!P || P.x == null) return;
+    if (!P.ok) { this.hint(PLACE_WHY[P.why] || 'It can\'t go there'); sfx.playDeny(); return; }
+    if (KD_BUILD[P.type].wall) this.transport.send({ t: 'kdBuild', type: 'wall', x: P.a.x, z: P.a.z, x2: P.x, z2: P.z });
+    else this.transport.send({ t: 'kdBuild', type: P.type, x: P.x, z: P.z, rot: P.rot });
+    sfx.playBuy();
+    // walls: the next one starts where this one ended; Shift (PC) keeps building the same thing
+    if (KD_BUILD[P.type].wall) { P.a = { x: P.x, z: P.z }; P.key = ''; }
+    else if (!this.shiftHeld) this.cancelPlace();
+    else P.key = '';
+  }
+  renderPlace() {
+    const el = this.el.place, P = this.place;
+    if (!P) { el.classList.add('hidden'); return; }
+    const B = KD_BUILD[P.type], n = B.wall ? Math.max(1, P.n || 1) : 1;
+    el.classList.remove('hidden');
+    const html = `<b>${esc(B.name)}${B.wall && P.n > 1 ? ` × ${P.n}` : ''}</b><span>${resHTML(costOf(P.type, 1), n)}</span>${P.why && P.x != null ? `<em>${esc(PLACE_WHY[P.why] || '')}</em>` : ''}
+      <div>${B.wall ? '' : `<button data-p="rot">${icon('reload')} Turn <small class="kbd">R</small></button>`}${this.settings.touch ? `<button data-p="ok" class="ok"${P.ok ? '' : ' disabled'}>${icon('hammer')} Build</button>` : ''}<button data-p="no">✕ <small class="kbd">Esc</small></button></div>`;
+    if (html !== this.placeHTML) { this.placeHTML = html; el.innerHTML = html; }
+  }
+  toggleBuild(on = !this.buildOpen) {
+    this.buildOpen = on;
+    this.el.build.classList.toggle('hidden', !on);
+    if (on) { this.renderBuildMenu(); sfx.playClick(); }
+  }
+  renderBuildMenu() {
+    const res = this.myRes();
+    this.el.build.innerHTML = `<div class="kd-bh"><b>Build</b><button data-p="close" aria-label="Close">✕</button></div><div class="kd-bl">${KD_BUILD_IDS.map(t => {
+      const B = KD_BUILD[t], ok = canAfford(res, costOf(t, 1));
+      return `<button data-place="${t}" class="${ok ? '' : 'poor'}"><b>${esc(B.name)}</b><span>${resHTML(costOf(t, 1))}${B.wall ? ' a piece' : ''}</span><small>${esc(B.desc)}</small></button>`;
+    }).join('')}</div>`;
+  }
+  buildingCard(b) {
+    const B = KD_BUILD[b.type], k = this.king(b.k), mine = this.me && b.k === this.me.i, max = hpOf(b.type, Math.max(1, b.tier));
+    let h = `<div class="kd-ch"><i style="background:${KD_COLORS[(k ? k.col : 0) % KD_COLORS.length]}"></i><b>${esc(B.name)}</b><span>${b.tier ? `tier ${b.tier}` : ''}${mine ? ' · yours' : k ? ` · ${esc(k.name)}'s` : ''}</span></div>
+      <div class="kd-stats"><span>Health <b data-v="bhp"></b> / ${max}</span><span data-v="bstate"></span></div>`;
+    if (!mine) return h + `<p>${esc(B.desc)}</p>`;
+    const t = Math.max(1, b.tier) - 1, lines = [];
+    if (b.type === 'house') lines.push(`Room for ${KD_BUILD.house.cap.slice(0, Math.max(1, b.tier)).reduce((a, c) => a + c, 0)} troops`);
+    if (B.jobs) lines.push(`Workers <b data-v="bjobs"></b> / ${B.jobs[t]}`);
+    if (b.type === 'farm') lines.push(`${B.rate[t]} food a second per worker`);
+    if (b.type === 'mine') lines.push(`${B.rate[t]} stone and ${B.gold[t]} gold a second per worker`);
+    if (b.type === 'tower') lines.push(`Range ${B.range[t]} m`);
+    if (b.type === 'blacksmith') lines.push(`+${B.boost[t]} attack and armour for every troop of yours`);
+    if (b.type === 'market') lines.push(`+${B.income[t]} gold a second`);
+    if (b.type === 'port') lines.push(`+${B.fish[t]} food a second from fishing`);
+    if (lines.length) h += `<div class="kd-vs">${lines.map(l => `<span>${l}</span>`).join('')}</div>`;
+    if (B.train && b.tier >= 1) {
+      const q = this.bq.get(b.id) || { q: [] };
+      h += `<div class="kd-train">${B.train.map(u => `<button data-train="${KD_UNIT_IDS.indexOf(u)}" data-at="${b.id}"${q.q.length >= KD.queue ? ' disabled' : ''}><b>${esc(KD_UNITS[u].name)}</b><small>${resHTML(KD_UNITS[u].cost)}</small></button>`).join('')}</div>`;
+      if (q.q.length) h += `<div class="kd-queue">${q.q.map((ti, i) => `<button data-untrain="${i}" data-at="${b.id}">${esc(KD_UNITS[KD_UNIT_IDS[ti]].name)}${i === 0 ? '<i data-v="bar"></i>' : ''}<span>✕</span></button>`).join('')}</div>`;
+    }
+    if (b.type === 'market' && b.tier >= 1) {
+      const rate = B.trade[t], n = KD.trade;
+      h += `<div class="kd-trade">${['wood', 'stone', 'food'].map(r => `<span>${icon(r)} ${n}</span><button data-trade="${r}">Sell <small>+${Math.round(n * rate)} ${icon('coin')}</small></button><button data-trade="${r}" data-buy="1">Buy <small>−${Math.round(n * (1.2 - rate))} ${icon('coin')}</small></button>`).join('')}</div>`;
+    }
+    if (b.type === 'workshop' || b.type === 'tower' || b.type === 'port') h += `<div class="kd-tip">${b.type === 'workshop' ? 'Siege engines come in the next update.' : b.type === 'tower' ? 'Towers shoot once battles come (next update).' : 'Ships come in the next update.'}</div>`;
+    const acts = [];
+    if (b.tier >= 1 && b.tier < 3 && !b.up) acts.push(`<button data-up="${b.id}">${icon('up')} Upgrade <small>${resHTML(costOf(b.type, b.tier + 1))}</small></button>`);
+    acts.push(`<button data-down="${b.id}" class="${this.sureDown === b.id ? 'sure' : ''}">${this.sureDown === b.id ? 'Sure? Pull it down' : b.tier ? 'Pull down' : 'Cancel'}</button>`);
+    h += `<div class="kd-acts">${acts.join('')}<button data-a="clear" aria-label="Close">✕</button></div>`;
+    if (this.selWorkers().length && (b.tier === 0 || b.up || B.jobs)) h += `<div class="kd-tip">${this.settings.touch ? 'Tap it again' : 'Right-click it'} to send the selected workers here.</div>`;
+    return h;
+  }
+
   // ---------- the card at the bottom left: what is selected (stats), or a castle (training) ----------
   renderSel() {
     this.selDirty = false;
@@ -644,7 +1006,8 @@ export class KingdomsGame {
     if (this.inspect && this.inspect.unit && !this.units.has(this.inspect.unit)) this.inspect = null;
     const el = this.el.sel, list = [...this.sel].map(id => this.units.get(id));
     let html = '';
-    if (this.inspect && this.inspect.castle != null) html = this.castleCard(this.king(this.inspect.castle));
+    if (this.inspect && this.inspect.b) { const b = this.blds.get(this.inspect.b); html = b ? this.buildingCard(b) : ''; }
+    else if (this.inspect && this.inspect.castle != null) html = this.castleCard(this.king(this.inspect.castle));
     else if (this.inspect && this.inspect.unit) html = this.unitCard(this.units.get(this.inspect.unit));
     else if (list.length === 1) html = this.unitCard(list[0]);
     else if (list.length > 1) {
@@ -674,11 +1037,11 @@ export class KingdomsGame {
     if (!k) return '';
     const mine = this.me && k.i === this.me.i, play = this.st.ph === 'play';
     let h = `<div class="kd-ch"><i style="background:${KD_COLORS[k.col % KD_COLORS.length]}"></i><b>${mine ? 'Your castle' : `${esc(k.name)}'s castle`}</b><span>${k.out ? 'fallen' : ''}</span></div>
-      <div class="kd-stats"><span>Health <b data-v="chp"></b></span><span>Troops <b data-v="cn"></b> / ${this.st.cap || 80}</span><span>Buildings <b>${k.bld || 0}</b></span></div>`;
+      <div class="kd-stats"><span>Health <b data-v="chp"></b></span><span>Troops <b data-v="cn"></b> / ${k.cap || 15}</span><span>Buildings <b>${k.bld || 0}</b></span>${k.boost ? `<span>Blacksmith <b>+${k.boost}</b></span>` : ''}</div>`;
     if (mine && !k.out) {
-      h += `<div class="kd-train">${KD.train.map(t => `<button data-train="${KD_UNIT_IDS.indexOf(t)}"${!play || k.q.length >= KD.queue ? ' disabled' : ''}><b>${esc(KD_UNITS[t].name)}</b><small>${KD_UNITS[t].train} s</small></button>`).join('')}</div>`;
+      h += `<div class="kd-train">${KD.train.map(t => `<button data-train="${KD_UNIT_IDS.indexOf(t)}"${!play || k.q.length >= KD.queue ? ' disabled' : ''}><b>${esc(KD_UNITS[t].name)}</b><small>${resHTML(KD_UNITS[t].cost)} · ${KD_UNITS[t].train} s</small></button>`).join('')}</div>`;
       h += k.q.length ? `<div class="kd-queue">${k.q.map((ti, i) => `<button data-untrain="${i}" title="Take it off the queue">${esc(KD_UNITS[KD_UNIT_IDS[ti]].name)}${i === 0 ? '<i data-v="bar"></i>' : ''}<span>✕</span></button>`).join('')}</div>`
-        : `<div class="kd-tip">${play ? 'Train troops: they come out of the gate.' : 'Training starts when the match begins.'}</div>`;
+        : `<div class="kd-tip">${play ? 'Train workers here: they come out of the gate. Soldiers are trained at a barracks (build one).' : 'Training starts when the match begins.'}</div>`;
     }
     return h;
   }
@@ -687,6 +1050,16 @@ export class KingdomsGame {
     const el = this.el.sel, set = (k, v) => { const e = el.querySelector(`[data-v="${k}"]`); if (e) e.textContent = v; };
     const one = this.inspect && this.inspect.unit ? this.units.get(this.inspect.unit) : this.sel.size === 1 ? this.units.get([...this.sel][0]) : null;
     if (one) { set('hp', Math.max(0, Math.round(one.hp))); set('doing', ST_NAME[one.st] || ''); }
+    if (this.inspect && this.inspect.b) {
+      const b = this.blds.get(this.inspect.b);
+      if (b) {
+        set('bhp', Math.max(0, Math.round(b.hp)));
+        set('bstate', b.tier === 0 ? `Being built: ${Math.round(b.prog * 100)}%` : b.up ? `Upgrading to tier ${b.tier + 1}: ${Math.round(b.prog * 100)}%` : 'Ready');
+        set('bjobs', [...this.units.values()].filter(u => this.mine(u) && (u.st === ST.farm || u.st === ST.dig) && Math.hypot(u.x - b.x, u.z - b.z) < 12).length);
+        const bar = el.querySelector('[data-v="bar"]'), q = this.bq.get(b.id);
+        if (bar && q && q.q.length) { const full = KD_UNITS[KD_UNIT_IDS[q.q[0]]].train * KD_BUILD[b.type].speed[Math.max(1, b.tier) - 1], left = Math.max(0, q.qt - (this.now() - this.stAt)); bar.style.width = `${Math.round((1 - left / full) * 100)}%`; }
+      }
+    }
     if (this.inspect && this.inspect.castle != null) {
       const k = this.king(this.inspect.castle);
       if (k) {
@@ -701,8 +1074,17 @@ export class KingdomsGame {
   }
   selClick(b) {
     if (b.dataset.only) { for (const id of [...this.sel]) { const u = this.units.get(id); if (!u || u.type !== b.dataset.only) this.sel.delete(id); } this.selDirty = true; return true; }
-    if (b.dataset.train != null) { this.transport.send({ t: 'kdTrain', u: Number(b.dataset.train) }); sfx.playBuy(); return true; }
-    if (b.dataset.untrain != null) { this.transport.send({ t: 'kdUntrain', i: Number(b.dataset.untrain) }); sfx.playClick(); return true; }
+    const at = b.dataset.at != null ? { b: Number(b.dataset.at) } : {};
+    if (b.dataset.train != null) { this.transport.send({ t: 'kdTrain', u: Number(b.dataset.train), ...at }); sfx.playBuy(); return true; }
+    if (b.dataset.untrain != null) { this.transport.send({ t: 'kdUntrain', i: Number(b.dataset.untrain), ...at }); sfx.playClick(); return true; }
+    if (b.dataset.up) { this.transport.send({ t: 'kdUpgrade', b: Number(b.dataset.up) }); sfx.playBuy(); return true; }
+    if (b.dataset.down) {
+      const id = Number(b.dataset.down);
+      if (this.sureDown !== id) { this.sureDown = id; this.selDirty = true; clearTimeout(this.sureT); this.sureT = setTimeout(() => { this.sureDown = null; this.selDirty = true; }, 3000); return true; }
+      this.sureDown = null;
+      this.transport.send({ t: 'kdDemolish', b: id }); sfx.playClick(); return true;
+    }
+    if (b.dataset.trade) { this.transport.send({ t: 'kdTrade', r: b.dataset.trade, buy: !!b.dataset.buy }); sfx.playBuy(); return true; }
     if (b.dataset.a === 'stop' || b.dataset.a === 'home') { this.order(b.dataset.a); return true; }
     if (b.dataset.a === 'clear') { this.clearSel(); return true; }
     return false;
@@ -823,6 +1205,18 @@ export class KingdomsGame {
     else if (this.ghost) this.setGhost(null);
     this.world.update(this.t);
     for (const cs of this.castles.values()) cs.model.userData.update(this.t);
+    // buildings: placing one (follows the mouse), walls, trees that were chopped or grew back, the chosen one's outline
+    if (this.place && this.hover && !this.settings.touch && !this.paused) this.updatePlace(this.groundAt(this.hover.x, this.hover.y));
+    else if (this.place) this.updatePlace(null);
+    if (this.wallsDirty) this.drawWalls();
+    this.world.flushTrees();
+    const ib = this.inspect && this.inspect.b ? this.blds.get(this.inspect.b) : null, ibKey = ib ? `${ib.id}` : '';
+    if (ibKey !== this.selRectKey) {
+      this.selRectKey = ibKey;
+      if (this.selRect) { this.scene.remove(this.selRect); this.selRect.geometry.dispose(); this.selRect = null; }
+      if (ib) { const [hx, hz] = halfSize(ib.type, ib.rot); this.selRect = this.groundRect(ib.x - hx - 0.3, ib.z - hz - 0.3, ib.x + hx + 0.3, ib.z + hz + 0.3, this.mine(ib) ? 0xffffff : 0xff5a4a); this.scene.add(this.selRect); }
+    }
+    if (this.resDirty) this.renderRes();
     // the troops: slide, walk, rings under the selected ones
     this.stepUnits(dt);
     const rings = [];
@@ -837,7 +1231,7 @@ export class KingdomsGame {
     }
     this.hudT = (this.hudT || 0) - dt;
     if (this.selDirty) this.renderSel();
-    if (this.hudT <= 0) { this.hudT = 0.25; this.renderTop(); this.renderSel(); }
+    if (this.hudT <= 0) { this.hudT = 0.25; this.renderTop(); this.renderSel(); this.renderRes(); }
     this.placeLabels();
     sfx.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, c.yaw, 0);
     if (this.post) this.post.render(this.scene, this.camera);
@@ -863,12 +1257,17 @@ export class KingdomsGame {
     sfx.stopAmbience();
     this.root.innerHTML = '';
     this.root.classList.add('hidden');
-    this.root.classList.remove('kd-list-open', 'kd-watch', 'kd-narrow', 'kd-boxing');
+    this.root.classList.remove('kd-list-open', 'kd-watch', 'kd-narrow', 'kd-boxing', 'kd-placing');
     document.body.classList.remove('kd-mode');
     this.setGhost(null);
     for (const r of this.rings) { r.geometry.dispose(); r.material.dispose(); }
     for (const c of this.castles.values()) c.model.userData.dispose();
     if (this.mark) { this.mark.mesh.geometry.dispose(); this.mark.mesh.material.dispose(); }
+    this.cancelPlace();
+    for (const b of this.blds.values()) this.undrawBuilding(b);
+    this.walls.geometry.dispose(); this.walls.dispose(); this.ghostMat.dispose();
+    if (this.selRect) this.selRect.geometry.dispose();
+    clearTimeout(this.sureT);
     this.troops.dispose();
     this.world.dispose();
     if (this.post) this.post.dispose();
