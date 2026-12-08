@@ -472,6 +472,9 @@ export class Server {
     return this.world.nearSpawn(p.team, p.x, p.z, 14);
   }
 
+  // a 2v2 round is being played (the round's extra money only counts then)
+  inRound() { return !this.br && !this.dm && !this.mg && !this.fpv && !this.dr && ['freeze', 'live', 'planted'].includes(this.phase); }
+
   addMoney(p, amount, label, items) {
     if (this.practice || this.dm || p.dummy) return;
     const before = p.money;
@@ -845,7 +848,17 @@ export class Server {
     const armorBefore = tgt.armor;
     tgt.armor = Math.max(0, Math.round(tgt.armor - t.armor));
     if (tgt.armor !== armorBefore && tgt.bought && tgt.bought.armor && tgt.bought.armor.length) this.sendInv(tgt);
-    if (attacker && attacker !== tgt) attacker.dmg += before - tgt.hp;
+    if (attacker && attacker !== tgt) {
+      attacker.dmg += before - tgt.hp;
+      // this round's damage to enemies (round-end money, assists)
+      if (this.rDmg && this.inRound() && !this.mates(attacker, tgt)) {
+        const d = before - tgt.hp;
+        this.rDmg.set(attacker.id, (this.rDmg.get(attacker.id) || 0) + d);
+        let m = this.rHits.get(tgt.id);
+        if (!m) this.rHits.set(tgt.id, m = new Map());
+        m.set(attacker.id, (m.get(attacker.id) || 0) + d);
+      }
+    }
     if (!tgt.dummy) {
       this.send(tgt.id, {
         t: 'hurt', hp: tgt.hp, armor: tgt.armor, part: t.part || 'chest', armored: !!t.armored,
@@ -876,8 +889,25 @@ export class Server {
       } else {
         attacker.kills++;
         if (head) attacker.hs++;
-        const w = itemDef(weapon);
-        if (w && w.reward) this.addMoney(attacker, w.reward, `Kill with ${w.name}`);
+        const w = itemDef(weapon), X = MONEY.extra, items = [];
+        if (w && w.reward) this.addMoney(attacker, w.reward, `Kill with ${w.name}`, items);
+        if (this.rKills && this.inRound()) {
+          if (head) this.addMoney(attacker, X.headshot, 'Headshot', items);
+          if (!this.rKills.size) this.addMoney(attacker, X.firstKill, 'First kill of the round', items);
+          if (this.bomb.carrier === tgt.id && this.bomb.state === 'carried') this.addMoney(attacker, X.carrier, 'Killed the bomb carrier', items);
+          if (this.bomb.state === 'planted' && this.bomb.user === tgt.id) this.addMoney(attacker, X.defuser, 'Stopped the defuse', items);
+          const n = (this.rKills.get(attacker.id) || 0) + 1;
+          this.rKills.set(attacker.id, n);
+          const foes = [...this.players.values()].filter(q => !q.dummy && q.team !== attacker.team && (q.team === 'atk' || q.team === 'def'));
+          if (foes.length >= 2 && n === foes.length) this.addMoney(attacker, X.ace, 'Ace: you killed them all', items);
+          // assists: teammates who did 40+ damage to the one who died
+          const hits = this.rHits.get(tgt.id);
+          if (hits) for (const [id, d] of hits) {
+            const q = this.players.get(id);
+            if (q && q !== attacker && d >= 40 && this.mates(q, attacker)) this.addMoney(q, X.assist, `Assist on ${tgt.name}`);
+          }
+        }
+        if (items.length && !attacker.dummy) this.send(attacker.id, { t: 'income', items, money: attacker.money });
       }
     }
     this.broadcast({
@@ -2584,6 +2614,7 @@ export class Server {
     this.roundStart = performance.now();
     this.bomb = this.freshBomb();
     this.roundPlanted = false;
+    this.rDmg = new Map(); this.rHits = new Map(); this.rKills = new Map();      // this round's damage / kills (money)
     this.clearDrops();
     for (const p of this.players.values()) { p.bought = {}; if (p.bot) p.light = !!this.settings.night; }
     const spawns = {};
@@ -2632,6 +2663,9 @@ export class Server {
     this.ladder[loseSquad] = Math.min(MONEY.lossLadder.length, this.ladder[loseSquad] + 1);
     const lossBonus = MONEY.lossLadder[this.ladder[loseSquad] - 1];
     this.ladder[winSquad] = Math.max(0, this.ladder[winSquad] - 1);
+    const mates = [...this.players.values()].filter(q => !q.dummy && q.team === winner);
+    let mvp = null, best = 0;
+    for (const q of mates) { const d = (this.rDmg && this.rDmg.get(q.id)) || 0; if (d > best) { best = d; mvp = q.id; } }
     const winLabel = { elim: 'Won the round', time: 'Won the round (time)', bomb: 'Bomb exploded', defuse: 'Bomb defused' };
     for (const p of this.players.values()) {
       if (p.dummy) continue;
@@ -2643,6 +2677,12 @@ export class Server {
         this.addMoney(p, saved ? 0 : lossBonus, saved ? 'No loss bonus (survived without planting)' : 'Loss bonus', items);
         if (p.team === 'atk' && this.roundPlanted) this.addMoney(p, MONEY.plantTeamBonus, 'Team planted the bomb', items);
       }
+      // the extras: damage dealt, surviving, a clutch, the round's MVP
+      const X = MONEY.extra, d = Math.round((this.rDmg && this.rDmg.get(p.id)) || 0);
+      if (d > 0) this.addMoney(p, d * X.perDamage, `Damage dealt (${d})`, items);
+      if (p.alive) this.addMoney(p, X.survive, 'Survived the round', items);
+      if (p.team === winner && p.alive && mates.length > 1 && mates.filter(q => q.alive).length === 1) this.addMoney(p, X.clutch, 'Clutch', items);
+      if (p.id === mvp) this.addMoney(p, X.mvp, 'Round MVP (most damage)', items);
       if (items.length) this.send(p.id, { t: 'income', items, money: p.money });
     }
     this.broadcast({ t: 'roundEnd', winner, reason, score: this.score });

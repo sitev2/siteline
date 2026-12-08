@@ -199,6 +199,32 @@ function walk(w, p, pts, maxSecs = 25) {
   }
   console.log(`walked through ${P.houses.length} houses: both floors, every room, both closets (${Date.now() - t} ms)`);
   ok(!fails, `${fails} walks inside houses failed`);
+  // the stairs at a sprint, at an angle, from all over the hall / stairs / landing: never wedged under the upper floor
+  // (stepping up a stair with your head in the slab beside the stair hole stuck players there, v6.9)
+  t = Date.now();
+  let wedged = 0, runs = 0;
+  for (const h of P.houses.slice(0, 4)) {
+    const targets = [[4.25, 0.7, 0], [4.25, 5.5, 1], [6, 2.5, 1], [6, 1, 0], [6, 5, 0], [6, 6, 1], [2, 2, 1]];
+    for (let u = 3.6; u <= 6.4; u += 0.2) for (let w = 0.7; w <= 5.9; w += 0.2) for (const fl of [0, 1]) {
+      const p = { x: hx(h, u, w), z: hz(h, u, w), y: h.b + fl * F + 2 }, v = { x: 0, y: 0, z: 0 };
+      let g = false;
+      for (let i = 0; i < 90; i++) g = world.move(p, v, 1 / 60, R, g, PLAYER_HEIGHT);
+      if (world.blocked(p.x, p.z, R, p.y, 0.01)) continue;
+      for (const [tu, tw] of targets) {
+        const q = { ...p }, vv = { x: 0, y: 0, z: 0 }, tx = hx(h, tu, tw), tz = hz(h, tu, tw);
+        let gg = g;
+        runs++;
+        for (let i = 0; i < 180; i++) {
+          const dx = tx - q.x, dz = tz - q.z, d = Math.hypot(dx, dz) || 1;
+          vv.x = dx / d * 4.5; vv.z = dz / d * 4.5;
+          gg = world.move(q, vv, 1 / 60, R, gg, PLAYER_HEIGHT);
+          if (world.blocked(q.x, q.z, R, q.y, 0.01)) { wedged++; break; }
+        }
+      }
+    }
+  }
+  console.log(`stairs: ${runs} sprints round the stairs of 4 houses, ${wedged} wedged (${Date.now() - t} ms)`);
+  ok(!wedged, `${wedged} sprints ended wedged between the stairs and the floor above`);
 }
 
 // ---------- the host: the room's settings, starting, the way out ----------
