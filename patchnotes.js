@@ -2,6 +2,7 @@
 // Add an entry at the TOP with every update (the same number as NUMBER in index.html). Shown by renderPatchNotes()
 // in the top-left corner of the home screen (open on wide screens, a button on phones). Plain text only (no emojis).
 export const PATCH_NOTES = [
+  { v: '6.8', date: '2026-12-08', items: ['Conquest (the experimental test mode) removed'] },
   { v: '6.7', date: '2026-12-07', items: [
     'Conquest (experimental, being tested): a new mode on a flat map. Grow your nation, build cities, forts and ports, sail boats and invade the others',
     'Patch notes on the home screen (this list)',

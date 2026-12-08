@@ -1191,47 +1191,7 @@ The only folder is `server/` (the optional home game server).
     finishes and traps that didn't go off rejected, button reach and cooldown), time up, the AFK Killer, the Killer leaving, every runner
     leaving, late joiners watching, rejoining keeping points, a whole Practice match with bots, Learn mode. Changes to these files or
     `server.js` / `config.js` need the home server updated.
-- **Conquest** (owner's request, v6.7: "an experimental gamemode, only for test 123, similar to frontwars.io or any other conquer and
-  invade multiplayer game"; owner's answers: fixed maps AND a random one every game, a flat 2D map, buildings + boats + alliances, ~10 min
-  with up to 12 nations). **Test account only**: `CONQUEST_OPEN = false` / `CONQUEST_TESTERS` (`test123`) / `conquestAllowed()` in `main.js`
-  hide the lobby + Practice "Conquest" buttons (`data-mode` / `data-pmode` 'cq'), re-checked on login/logout in `hideBackrooms()`; the host's
-  game tells its room `{t:'settings', cqOk}` and `Server` only takes mode 'cq' with `settings.cqOk` (Practice: always). Set
-  `CONQUEST_OPEN = true` to open it to everyone. `settings.mode = 'cq'`, server phase `'cq'`, `this.cq`, `this.cqHost`. Online 2–8 people
-  (`RULES.cq`, `roomMax()`), the rest of the nations are bots (`settings.cqNations` 4 / 6 / 8 / 10 / 12 in all, `settings.cqMap`;
-  lobby `#lobby-cqmap` / `#lobby-cqnations`, Practice `#p-cqmap` / `#p-cqnations` + the bot difficulty). No account stats.
-  Its own client like the drones / Deathrun: `main.js startGame` makes a `ConquestGame` (cqgame.js, `cqMode`) for `msg.mode === 'cq'`.
-  - `cqmap.js` (no DOM; host, screens, checks): a 240 × 160 tile grid (`CQ_W` / `CQ_H`), terrain WATER / PLAIN / HILL / MOUNT
-    (`TERRAIN_COST` 1 / 1.6 / 2.5 to take), seeded value noise. `CQ_MAPS`: `random` (a new seed and shape every game) and four fixed ones
-    (our own): **Crown** (one big continent), **Twin Shores** (two lands across a strait), **The Shards** (islands on a jittered 4 × 3 grid),
-    **The Ring** (a ring of land round an inland sea). Ridged noise for hills (top 28 % of the land) and mountains (top 8 %); land specks
-    < 25 tiles and lakes < 10 tiles are removed. `makeCqMap(id, seed)`, `waterBodies`, `rle` / `unrle` (the grid travels run-length coded).
-  - `cqhost.js` `ConquestHost` (made in `Server.startConquest(cfg)`; host's browser and home server; `Server.tick` → `cqHost.tick(dt)`,
-    fixed 0.1 s steps). Numbers in `CQ`. Phases: 'spawn' (`spawnTime` 15 s: click land to pick where you start, a disc of radius 4 + a
-    capital city; bots and anyone who didn't pick get a spot) → 'play' (`matchTime` 600 s) → 'over'. Troops grow towards a cap
-    (`1200 + 55·tiles^0.82 + 4000·cities`, fastest at half), gold from land and cities. Clicking land sends the slider's share of your army
-    (`cqAttack {i, r}`): next to your border = a land attack that pushes the front tile by tile (cost per tile by terrain, the defender's
-    troops per tile, forts ×2.2 within 7 tiles, empty land `neutralCost` 4); an attack on someone attacking you cancels out first; across
-    water from a port = a boat (`maxBoats` 3, speed 12 tiles/s, BFS over the sea, landing costs ×1.5). `cqCancel` brings 80 % back.
-    Buildings (`cqBuild {i, k}`, own land; price rises with each one): city 1000 (+4000 cap, +4 gold/s), fort 600, port 800 (coast only).
-    Alliances: `cqAlly {n}` asks (`cqAsk` to them, 20 s), asking back / accepting makes it (180 s, can't attack each other), `cqDeny`,
-    `cqBreak` = a traitor for 30 s (their land is cheaper to take). Out at 0 tiles (their gold goes to whoever took the last tile).
-    Ends: one nation left, someone holds 80 % of the land (`winShare`), 10 minutes (most land wins), or every human out (only once a human
-    has played: `hadHuman`). → `Server.cqOver` → `over {mode: 'cq', standings, reason, winner, map, time}` (`showCqOver` in main.js).
-    Joining: during 'spawn' you get a nation (a full game: you take a bot's), later you watch; leaving hands your nation to a bot and you
-    get it back by the same name (`gone`). Bots (`BOT` easy / normal / hard): expand at a share of their cap, attack weaker neighbours,
-    build, sail, accept / break alliances. Messages to screens: `cq {s}` (state without the grid), `cqt` every step (changed tiles
-    `c`, everyone's numbers `n`, attacks `a`, boats `b`, `ph`, `pt`, `clock` — NOT `t` for the phase time: it overwrote the message type),
-    `cqEv {k: go|out|ally|break|end|left|back|sunk}`, `cqAsk`; the start message carries `cq: state(true)` (map + owners, RLE).
-  - `cqgame.js` `ConquestGame`: a 2D canvas (terrain picture 4 px a tile with relief shading; owners as a tile-sized ImageData drawn crisp
-    with borders; names + troops placed by a distance transform; buildings, boats, attack arrows), HUD in `#cq` (`body.cq-mode` hides the
-    3D HUD and touch controls): your troops / cap, gold, land; timer + goal line; leaderboard + feed; your attacks; the slider "Send x % of
-    your army" (keys 1–0, saved in localStorage `siteline-cq-ratio`); tools Attack / City / Fort / Port / Ally (Q C F P L); WASD / arrows pan,
-    + / − / wheel / pinch zoom, Space = back to you, Tab leaderboard, Enter / Y chat, Esc pause; right-click or a long press (0.52 s) = a
-    nation's card (ally / break / cancel). Colours `CQ_COLORS` (12). Phones: a compact bottom bar, the leaderboard folds behind a button.
-  - `node check_conquest.mjs` (~3 s): the maps (same seed = same map, land shares, water round the edge, RLE, The Shards has 6+ islands),
-    the rules on the real `server.js` with pretend players (mode lock, room size, spawning, attacks, counters, cancel, buildings and prices,
-    boats, alliances + traitors, leaving / coming back, late joiners watching, every ending), and bot-only games on every map × difficulty.
-    Changes to these files or `server.js` / `config.js` need the home server updated.
+- Conquest (a conquer-and-invade test mode, v6.7) was REMOVED at the owner's request (v6.8); its files are gone.
 - `check_map.mjs` — `node check_map.mjs outpost` / `node check_map.mjs quarry large` checks every area and spawn is reachable
 - `check_br.mjs` — `node check_br.mjs 300` (or `node check_br.mjs 300 0 hard` for one level; `node check_br.mjs 1 <seed>` prints a map) checks
   Level 0 layouts on the real floor: start, key, levers and exit reachable with every ordinary door shut; every room reachable; each gate the
@@ -1280,7 +1240,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Conquest's `cqhost.js`, `cqmap.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
