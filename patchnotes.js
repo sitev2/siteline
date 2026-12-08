@@ -4,6 +4,9 @@
 // Everyone gets a "Detailed" switch (setPatchDetail, from main.js; it can be limited to some accounts again): it shows PATCH_DETAILS (patchdetails.js, loaded
 // only then) instead of the short lines. Add a detailed entry there too with every update.
 export const PATCH_NOTES = [
+  { v: '7.7', date: '2026-12-08', items: [
+    'Kingdoms (experimental, test account only): a new medieval strategy mode seen from above, replacing Empires. This first part: the Crown Isle map with a castle for every player, the camera, the setup at the start, quick messages, and voting for the map in the lobby',
+  ] },
   { v: '7.6', date: '2026-12-08', items: ['Detailed patch notes for everyone: tick the box at the top of this list'] },
   { v: '7.5', date: '2026-12-08', items: ['Patch notes: a detailed view with a longer description of every update (selected accounts only)'] },
   { v: '7.4', date: '2026-12-08', items: [

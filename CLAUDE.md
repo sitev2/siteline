@@ -71,6 +71,7 @@ The only folder is `server/` (the optional home game server).
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
 - `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.2; see **Laser drones** below; `check_laser.mjs`)
 - `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
+- `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdview.js` — Kingdoms, the medieval strategy mode (test account only; see **Kingdoms** below; `check_kingdoms.mjs`)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
@@ -1219,61 +1220,60 @@ The only folder is `server/` (the optional home game server).
     leaving, late joiners watching, rejoining keeping points, a whole Practice match with bots, Learn mode. Changes to these files or
     `server.js` / `config.js` need the home server updated.
 - Conquest (a conquer-and-invade test mode, v6.7) was REMOVED at the owner's request (v6.8); its files are gone.
-- **Empires** (owner's request, v7.3: "a 1-8 players game where you have a country and you have to conquer lands and fight other players,
-  tonnes of stuff to keep it really fun, games around 20 minutes"; owner's answers: a NEW separate mode, with weapons & superweapons,
-  tech / upgrades and diplomacy extras; win = most land at 20 min or 80 % at once; test account only for now). It shares no code with the
-  removed Conquest. **Test account only**: `EMPIRES_OPEN = false` / `EMPIRES_TESTERS` (`test123`) / `empiresAllowed()` in `main.js` hide
-  the lobby + Practice "Empires" buttons (`data-mode` / `data-pmode` 'em'), re-checked in `hideBackrooms()`; the host's game tells its
-  room `{t:'settings', emOk}` and `Server` only takes mode 'em' with `settings.emOk` (Practice: always). `settings.mode = 'em'`, server
-  phase `'em'`, `this.em`, `this.emHost`. Online 2–8 people (`RULES.em`, `roomMax()`), the rest of the nations are bots
-  (`settings.emNations` 6 / 8 / 10 / 12 / 16 in all, `settings.emMap`; lobby `#lobby-emmap` / `#lobby-emnations`, Practice `#p-emmap` /
-  `#p-emnations` + the bot difficulty). No account stats. Its own client: `main.js startGame` makes an `EmpiresGame` (emgame.js, `emMode`)
-  for `msg.mode === 'em'`; its HUD lives in `#emp` (index.html) with `emp-*` / `em-*` classes in style.css, `body.emp-mode` hides the 3D HUD.
-  - `emmap.js` (no DOM; host, screens, checks): a 300 × 200 tile grid (`EM_W` / `EM_H`), terrain WATER / PLAIN / HILL / MOUNT
-    (`TERRAIN_COST` 1 / 1.6 / 2.5 to take), seeded value noise + ridged noise for hills / mountain ranges, specks and puddles tidied away.
-    `EM_MAPS`: `random` (a new seed and shape every game) and six fixed ones (our own): **Pangaea**, **Three Realms** (shape `tri`),
-    **Kingsbay** (`bay`), **Thousand Isles** (`archipelago`), **The Inland Sea** (`ring`), **The Straits** (`twin`). `makeEmMap(id, seed)`,
-    `waterBodies`, `rle` / `unrle` (the grid travels run-length coded).
-  - `emhost.js` `EmpireHost` (host's browser and home server; `Server.tick` → `emHost.tick(dt)`, fixed 0.1 s steps; numbers in `EM`):
-    'spawn' (20 s: tap land to start there) → 'play' (`matchTime` 1200 s) → 'over'. Troops grow towards a cap, gold from land and cities;
-    land attacks push the border tile by tile (terrain cost, forts ×2.2 within 7 tiles, counter-attacks cancel out); boats from ports
-    (3 at sea, 5 with Navigation). Buildings (`EM.build`, the price rises with each): city, fort, port, missile silo (needs Rocketry), SAM
-    site (needs Radar; shoots down strikes within 18 tiles: missile 90 %, nuke 70 %, H-bomb 45 %, 8 s reload). Research (`EM.tech`, 13,
-    bought with gold; `needs` chains): Farming, Trade routes, Drill, Stone walls, Navigation, Radar, Rocketry, Conscription, Industry,
-    Logistics, Steel hulls, Atomics (the nuke), Fusion (`hydrogen`: the H-bomb). Strikes (`EM.strike`, from the nearest ready silo, 12 s
-    reload, a new silo arms in 3 s): missile (radius 4, wrecks buildings, kills troops), nuke (radius 13, the land becomes empty and
-    FALLOUT for 45 s: nobody can take it; everyone is told it was launched; the target gets a warning banner + siren), H-bomb (radius 22,
-    60 s fallout). A nuke on your own / an ally's land asks first on screen. Warships (`EM.ship`: built at a port with the Navy tool, at
-    most 4, tap the sea to send one there): they sink enemy boats (300 + 45 % of the boat's size a second; a boat under fire crawls at
-    40 %; they sail to cut a boat off, `intercept`), fight enemy warships, patrol their spot. Diplomacy: alliances (ask / accept, at most 2
-    each, until broken; breaking = a traitor for 60 s: nobody allies with you and your trade suffers), gifts of gold / troops to allies,
-    embargo, trade (+5 % gold per neighbour you trade with, allies count twice, at most +35 %), quick messages (`EM_SAYS`; "Attack {n}!"
-    only to your allies). Ends: one nation left, 80 % of the land (`winShare`), everyone left allied (`bloc`: they win together), 20
-    minutes (most land; their allies share the win), or every human out. → `Server.emOver` → `over {mode: 'em', standings, reason,
-    winners, …}` (`showEmOver`). Joining in 'spawn' gets a nation (taking a bot's in a full game), later = watching; leaving hands your
-    nation to a bot until you come back by the same name. Bots (`BOT` easy / normal / hard): expand, research towards a goal (`BOT_TECH`,
-    keeping gold for it), build, sail, ally, nuke the leader (or their biggest neighbour) once they can afford it, missile SAMs / silos / forts.
-    Messages to screens: `em {s}` (state; the map + owners run-length coded when full), `emt` every step (changed tiles `c`, 5 numbers a
-    nation `n`, attacks `a`, boats `b`, warships `w`, missiles `m`, reloads `r`, `ph`, `pt`, `clock` — never `t` for anything but the
-    message type), `emEv` (go, out, ally, break, left, back, failed, sunk, shipSunk, gift, embargo, tech, launch, incoming, shot, boom,
-    say), `emAsk`. From screens: `emSpawn`, `emAttack`, `emCancel`, `emBuild`, `emTech`, `emStrike`, `emShip`, `emAlly`, `emDeny`,
-    `emBreak`, `emGive`, `emEmbargo`, `emSay`.
-  - `emgame.js` `EmpiresGame`: the 2D map (relief, owners, borders, names placed by a distance transform — faint where they would sit
-    under the bottom bar —; every nation's army always shows: under its name, or in a small badge of its colour when the name is too
-    small (`badge`); the troops (owner: "make it so you can see the troops", v7.4): little soldiers (`soldier`: helmet and coat in the
-    nation's colour, a rifle, walking legs, a pale halo + shadow) on the newest tiles of every front, a dozen or so each (`drawFronts`;
-    `fronts` = the tiles each attack took, from the `emt` changes, `addFront`; kept while the attack lasts, fading 1.6 s after), with a
-    badge there of the troops still in that attack (red when it is coming at you); buildings with reload arcs, boats, warships with health bars, missile arcs + target rings, blasts and
-    shockwaves, fallout glow + countdown, SAM ranges, speech bubbles). Bottom bar: Attack | Build (city, fort, port, silo, SAM) | Navy |
-    Strike (missile, nuke, H-bomb) | Research (panel of cards) | Talk (quick messages) | Ally; a nation's card on right-click / long press
-    (ally, break, gifts, embargo, ask allies to attack). Keys: Q C F P O V N M K H L tools, B build, X strike, R research, G talk, 1–0 the
-    share of your army (localStorage `siteline-em-ratio`), WASD / arrows pan, wheel / + − / pinch zoom, Space back to you, Tab nations,
-    Enter / Y / T chat, Esc pause. Phones: icon-only buttons, the sub-menus above the bar, the nations list behind a button. Icons
-    `swords`, `city`, `fort`, `anchor`, `ally`, `boat`, `rocket`, `radar`, `ship`, `flask` (icons.js).
-  - `node check_empires.mjs` (~11 s; `quick` = fewer maps): the maps, every rule above on the real `server.js` with pretend players (mode
-    lock, room size, spawning, attacks, buildings, research, strikes and SAMs, fallout, warships, alliances / gifts / embargo / traitors /
-    messages, leaving and coming back, late joiners, every ending) and bot-only games on every map × difficulty (they research, nuke,
-    and end in about 20 minutes). Changes to emhost.js, emmap.js, `server.js` or `config.js` need the home server updated.
+- **Kingdoms** (owner's request, v7.7; it REPLACED Empires, whose code, maps, nukes and diplomacy are all gone): a real-time 3D
+  medieval strategy mode, "Medieval Strategie" style (our own look and numbers, nothing copied). Free-for-all, 2–8 humans online
+  (`RULES.kd`, `roomMax()` 8), NO bots online; bots only in Practice. 20-minute matches; phone, iPad and PC. **Test account only**:
+  `KINGDOMS_OPEN = false` / `KINGDOMS_TESTERS` (`test123`) / `kingdomsAllowed()` in `main.js` hide the lobby + Practice "Kingdoms"
+  buttons (`data-mode` / `data-pmode` 'kd'), re-checked in `hideBackrooms()`; the host's game tells its room `{t:'settings', kdOk}` and
+  `Server` only takes mode 'kd' with `settings.kdOk` (Practice: always). `settings.mode = 'kd'`, server phase `'kd'`, `this.kd`,
+  `this.kdHost` (`startKingdoms(cfg)`, `kdEnd`, `kdOver`). Its own client: `main.js startGame` makes a `KingdomsGame` (kdgame.js,
+  `kdMode`) for `msg.mode === 'kd'`; HUD in `#kdm` (kd-* classes in style.css), `body.kd-mode` hides the 3D HUD and touch buttons.
+  BUILT IN STAGES (owner's order, merge each): 1 (v7.7, DONE) remove Empires; one map with castles, the camera, lobby voting ·
+  2 troops (detailed little 3D characters, ~80 a player, wander / work on their own like WorldBox, select + command, click = stats,
+  no health bars, they visibly fall) · 3 buildings (placed freely: houses, farms, mines, barracks, towers, walls + gates,
+  blacksmith, market, port, siege workshop; tiers; costs; money for doing things), resources and workers · 4 combat (counters per
+  WorldBox / Medieval Strategie), walls and gates block until broken, siege weapons, ships, research; eliminated players can ask
+  to join another (who must accept); account stats (no leaderboard) · 5 the other two maps and the Practice bot mode. All medieval:
+  no magic, heroes or grenades. Chat + quick messages, no diplomacy.
+  - `kdmap.js` (no three.js; host, screens, checks): `KD_SIZE` 320 m square, height grid every `KD_CELL` 2 m (`KD_N` 161), sea level
+    y 0; kinds WATER / SAND / GRASS / FOREST / ROCK; seeded integer-hash value noise (only + − × ÷ sqrt: the same map everywhere);
+    the map's edge is always sea. `KD_MAPS` (`ready` flags): **Crown Isle** ('crown', ready: a big island, a lake in its heart,
+    4 islets in the corners), **Twin Shores** ('twin'), **Seven Isles** ('reach') — the last two "coming soon" (stage 5), shown
+    disabled in the vote. `loadKdMap(id)` (cached; heights `H`, kinds `K`, 8 castle `spots`, `trees` [x, z, size, type], `rocks`),
+    `heightAt`, `kindAt`, `groundOk` / `castleOk` (dry, not rock, height spread < 2.6 m in `CASTLE_R` 10 m, `CASTLE_GAP` 46 m from
+    every other castle), `findSpot`, `spotsFor(map, n, turn)` (n castles spread evenly round the 8), `paintKdPreview` (the vote cards).
+  - `kdhost.js` `KingdomHost` (host's browser and home server; `Server.tick` → `kdHost.tick()`, which follows real time; numbers in
+    `KD`): 'setup' (`KD.setup` 30 s: `{t:'kdMove', x, z}` moves your castle if `castleOk`, else `{t:'kdEv', k:'bad'}` to you;
+    `{t:'kdReady', on}`: everyone ready = 3 s left) → 'play' (`KD.match` 1200 s; the Practice sandbox has no clock, `t` −1) → 'over'.
+    Kingdoms `{ i, id, name, col, x, z, hp, max (KD.castleHp 6000), bld, out, outAt, gone, ready, bot }`, colours `KD_COLORS` (8).
+    `damage(i, amount, by)` (stage 4's troops / siege will use it; the checks do now): 0 health = out (`kdEv` 'out'). Ends (online,
+    not the sandbox): one kingdom left standing (out or gone counts as beaten) = 'last'; time up = 'time': standings sort standing
+    first, then the last to fall, then score = castle health in % + 1 a building (`score()`); → `Server.kdOver` → `over {mode: 'kd',
+    standings, reason, winner, map, time}` (`showKdOver`). Joining in the setup = a castle (`freeSpot`); later = watching; leaving keeps
+    your castle (`gone`) and coming back by the same name gives it back. Quick messages `KD_SAYS` (10; `{t:'kdSay', i}`, `KD.sayGap`
+    1.2 s apart) → `kdEv` 'say' to everyone. To screens: `start.kd` / `{t:'kd', s}` = `state()` (phase, clock, every castle) on every
+    change, `{t:'kdt', ph, pt, c}` once a second, `kdEv` (go, bad, say, left, out).
+  - Map vote (lobby): every player (not only the leader) taps a card (`#kd-vote`, `renderKdVote()` in main.js) → `{t:'kdVote', map}`
+    (tap your vote again = `map: null`); the server keeps `p.kdVote` (only ready maps) and sends it in the roster as `kv`;
+    `startKingdoms` plays `tallyVotes()` (kdhost.js: most votes; a tie or no votes = one of them at random).
+  - `kdview.js` (screens): `buildKdWorld(map, G)` = the ground (one flat-shaded mesh, colour per grid point so coasts blend,
+    each triangle a touch lighter / darker), a sea floor plane the colour of deep water, a see-through sea, trees (2 kinds) and rocks
+    as InstancedMeshes (`clearTrees([{x, z, r}])` hides the ones under castles); `makeCastle(colour)` (one merged mesh: plinth, curtain
+    walls with merlons, 4 corner towers and the gatehouse with roofs in the kingdom's colour, the keep with a hip roof and a round
+    tower, banners, a well; + a waving flag: `userData.update(t)`), `mergeParts`, `makeGroundRing`.
+  - `kdgame.js` `KingdomsGame`: the camera looks at (x, z) from `dist` 22–260 m (`ZOOM_MIN` / `ZOOM_MAX`), tilting more top-down when
+    zoomed out, turned by `yaw`. PC: left-drag pans (the point under the mouse stays under it), right-drag turns (and zooms), wheel
+    zooms towards the mouse, W A S D / arrows pan, Q / E turn, + / − zoom, Space / H home, G quick messages (then 1–0), Enter / T / Y
+    chat, Tab the list, Esc pause. Touch: one finger pans, two pinch-zoom and twist-turn, a tap acts. A click / tap (no drag) in the
+    setup moves your castle; on PC a see-through castle with a green / red ring follows the mouse; red rings show where other castles
+    keep you away. HUD: phase + clock (top), Ready (setup), the kingdoms list (castle %, buildings; tap = fly there; behind a button on
+    narrow screens), buttons home / quick messages / chat / list / menu (bottom right), name labels over castles with speech bubbles,
+    a feed (chat + events), big centre text, hints. Sound: the beach ambience.
+  - `node check_kingdoms.mjs` (~1 s): the maps (land share, sea edge, 8 spots that fit, spread for 2–8 kingdoms, trees off the sea
+    and the castle spots), the vote, and on the real `server.js` with pretend players: the mode lock, room size, castles for everyone,
+    moving (good / sea / too close / after the setup), quick messages and their limit, joining in the setup / later, ready = early
+    start, the clock, a castle falling, leaving and coming back, last castle standing, time up (score), Practice (no clock, Play
+    again). Changes to kdhost.js, kdmap.js, `server.js` or `config.js` need the home server updated.
 - `check_map.mjs` — `node check_map.mjs outpost` / `node check_map.mjs quarry large` checks every area and spawn is reachable
 - `check_br.mjs` — `node check_br.mjs 300` (or `node check_br.mjs 300 0 hard` for one level; `node check_br.mjs 1 <seed>` prints a map) checks
   Level 0 layouts on the real floor: start, key, levers and exit reachable with every ordinary door shut; every room reachable; each gate the
@@ -1322,7 +1322,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Empires' `emhost.js`, `emmap.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
