@@ -186,7 +186,7 @@ const defaults = {
   name: '', sens: 1, fov: 75, volume: 0.7, ambience: 0.6, camShake: 0.5, headBob: 0.5, mapColor: 0, quality: 'auto', touchMode: 'auto', invert: false, showChat: true,
   keys: {}, crosshair: { ...DEFAULT_CROSSHAIR }, touchLayout: {}, graphics: { preset: 'auto', custom: {} },
   // last practice choices
-  practice: { kind: 'range', map: 'outpost', bots: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown' },
+  practice: { kind: 'range', map: 'outpost', bots: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown', kdBots: 3, kdLevel: 'normal' },
   drone: { ...DRONE_DEFAULTS },
 };
 function loadSettings() {
@@ -756,6 +756,9 @@ function renderPracticeMenu() {
   if (P.kind === 'em' || (P.kind === 'kd' && !kingdomsAllowed())) P.kind = 'range';     // ('em': Empires, removed in v7.7)
   if (!$('p-kdmap').options.length) for (const id of KD_MAP_IDS.filter(kdReady)) { const o = document.createElement('option'); o.value = id; o.textContent = `${KD_MAPS[id].name}: ${KD_MAPS[id].desc}`; $('p-kdmap').appendChild(o); }
   $('p-kdmap').value = kdReady(P.kdMap) ? P.kdMap : KD_MAP_IDS.find(kdReady);
+  $('p-kdbots').value = String(Math.max(0, Math.min(7, P.kdBots ?? 3)));
+  $('p-kdlevel').value = ['easy', 'normal', 'hard'].includes(P.kdLevel) ? P.kdLevel : 'normal';
+  el.querySelectorAll('.p-kdlv').forEach(e => e.classList.toggle('hidden', !(P.kdBots ?? 3)));
   if ((P.kind === 'fpv' || P.kind === 'lz') && !dronesAllowed()) P.kind = 'range';
   // Laser drones: how many bot drones, how many rounds
   $('p-lzbots').value = String(Math.max(1, Math.min(5, P.lzBots || 3)));
@@ -852,6 +855,8 @@ function bindPracticeMenu() {
   $('p-drbots').addEventListener('change', e => { P().drBots = Number(e.target.value) || 0; save(); });
   $('p-drrounds').addEventListener('change', e => { P().drRounds = Number(e.target.value) || 10; save(); });
   $('p-kdmap').addEventListener('change', e => { P().kdMap = e.target.value; save(); });
+  $('p-kdbots').addEventListener('change', e => { P().kdBots = Number(e.target.value) || 0; save(); document.querySelectorAll('.p-kdlv').forEach(x => x.classList.toggle('hidden', !P().kdBots)); });
+  $('p-kdlevel').addEventListener('change', e => { P().kdLevel = e.target.value; save(); });
   $('p-fpvlaps').addEventListener('change', e => { P().fpvLaps = Number(e.target.value) || 3; save(); });
   $('p-lzbots').addEventListener('change', e => { P().lzBots = Number(e.target.value) || 3; save(); });
   $('p-lzrounds').addEventListener('change', e => { P().lzRounds = Number(e.target.value) || 5; save(); });
@@ -874,7 +879,8 @@ function bindPracticeMenu() {
     }
     if (p.kind === 'kd') {
       if (!kingdomsAllowed()) return;
-      practice({ kind: 'kd', map: kdReady(p.kdMap) ? p.kdMap : KD_MAP_IDS.find(kdReady), sandbox: true });
+      const bots = Math.max(0, Math.min(7, p.kdBots ?? 3));
+      practice({ kind: 'kd', map: kdReady(p.kdMap) ? p.kdMap : KD_MAP_IDS.find(kdReady), sandbox: !bots, bots, level: ['easy', 'normal', 'hard'].includes(p.kdLevel) ? p.kdLevel : 'normal' });
       return;
     }
     if (p.kind === 'fpv') {
@@ -1566,7 +1572,7 @@ function showKdOver(msg) {
   // account stats (online matches only, never Practice): my kingdom's numbers, or the one I joined
   const myRow = list.find(r => r.id === app.myId) || list.find(r => (r.mates || []).includes(app.myId));
   if (myRow && msg.online && app.mode !== 'practice' && !app.botGame && acct.loggedIn()) acct.kdReport((msg.winners || []).includes(app.myId), myRow.kills, myRow.lost, myRow.built, myRow.wrecked);
-  const why = { last: 'the last castle standing', time: 'the best castle and the most buildings when time ran out', none: 'nobody was left' }[msg.reason] || '';
+  const why = { last: 'the last castle standing', time: 'the best castle and the most buildings when time ran out', none: 'nobody was left', fallen: 'your castle fell' }[msg.reason] || '';
   const won = (msg.winners || []).includes(app.myId);
   $('over-title').textContent = !win ? 'Game over' : won ? 'Your kingdom wins!' : `${win.name} wins`;
   $('over-title').style.color = won ? 'var(--accent)' : 'var(--text)';

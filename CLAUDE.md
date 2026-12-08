@@ -71,7 +71,7 @@ The only folder is `server/` (the optional home game server).
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
 - `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.2; see **Laser drones** below; `check_laser.mjs`)
 - `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
-- `kdbuild.js`, `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdmodels.js`, `kdunits.js`, `kdview.js`, `kdwar.js` — Kingdoms, the medieval strategy mode (test account only; see **Kingdoms** below; `check_kingdoms.mjs`)
+- `kdbot.js`, `kdbuild.js`, `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdmodels.js`, `kdunits.js`, `kdview.js`, `kdwar.js` — Kingdoms, the medieval strategy mode (public; see **Kingdoms** below; `check_kingdoms.mjs`)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
@@ -1233,7 +1233,7 @@ The only folder is `server/` (the optional home game server).
   no health bars, they visibly fall) · 3 (v7.9, DONE) buildings (placed freely: houses, farms, mines, barracks, towers, walls + gates,
   blacksmith, market, port, siege workshop; tiers; costs; money for doing things), resources and workers · 4 (v8.0, DONE) combat (counters per
   WorldBox / Medieval Strategie), walls and gates block until broken, siege weapons, ships, research; eliminated players can ask
-  to join another (who must accept); account stats (no leaderboard) · 5 the other two maps (v8.2, DONE; castles no longer moved) and the Practice bot mode. All medieval:
+  to join another (who must accept); account stats (no leaderboard) · 5 (DONE) the other two maps (v8.2; castles no longer moved) and the Practice bot mode (v8.3). All medieval:
   no magic, heroes or grenades. Chat + quick messages, no diplomacy.
   - `kdmap.js` (no three.js; host, screens, checks): `KD_SIZE` 320 m square, height grid every `KD_CELL` 2 m (`KD_N` 161), sea level
     y 0; kinds WATER / SAND / GRASS / FOREST / ROCK; seeded integer-hash value noise (only + − × ÷ sqrt: the same map everywhere);
@@ -1408,7 +1408,29 @@ The only folder is `server/` (the optional home game server).
     nothing (castles stay where they are put). HUD: phase + clock (top), Ready (setup), the kingdoms list (castle %, buildings; tap = fly there; behind a button on
     narrow screens), buttons home / quick messages / chat / list / menu (bottom right), name labels over castles with speech bubbles,
     a feed (chat + events), big centre text, hints. Sound: the beach ambience.
-  - `node check_kingdoms.mjs [seed]` (~4 s; seeded random numbers, so a failing run can be repeated with its seed): war (the
+  - Practice bots (stage 5, v8.3): `kdbot.js` `KdBot` (host only; one per bot kingdom, made in the `KingdomHost` constructor from
+    `opts.bots` / `opts.level`; Practice only — online `bots` is always 0). Practice menu: `#p-kdbots` (0 = "None: build alone" =
+    the sandbox, 1–7 bot kingdoms) and `#p-kdlevel` (`settings.practice.kdBots` / `kdLevel`) → `practice({kind:'kd', map, sandbox:
+    !bots, bots, level})`. Bot kingdoms are kingdoms with `bot: true`, ids `kdbot<i>`, names `KD_BOT_NAMES` (Ironvale, Ashford…; the
+    list shows "(bot)"), spread round the map with the player by `spotsFor`; not players in the room; nobody can ask to join one.
+    With bots there is the 20-minute clock, and the match ends ('fallen', "your castle fell") as soon as no player's kingdom stands.
+    A bot plays by the players' rules through the same host functions (`place`, `enqueue`, `upgrade`, `research`, `order`; `enqueue` /
+    `upgrade` were split out of the `kdTrain` / `kdUpgrade` messages for it), stepped with the troops (`step(KD.step)`, thinking every
+    `KD_BOT[level].think` s): `defend` (enemy SOLDIERS, or anyone attacking its things, within 48 m of its castle / 22 m of its
+    buildings → its soldiers not out on a wave attack them; a neighbour's workers are ignored), `research` (its `tech` list in order;
+    overdue 3 min+ it stops building until it can pay), `build` (needs in order: a house when room ≤ 3, farms (1 + workers / 6, up to
+    `farms`; more when short of food with wood to spare), barracks, a mine, blacksmith, towers (towards the nearest enemy), market,
+    2nd barracks (hard), workshop (after Siegecraft); saves up for the first it can't pay; `findPlace`: rings round the castle, facing
+    it, ≥ 3 m from other buildings, never on the gate's road, only where its workers can walk (`nav.reach` from the gate); a site
+    untouched for 2 min is pulled down; upgrades after 6 min), `train` (workers up to `workers` + 1 / 2 min, soldiers by the `mix`
+    weights at each barracks, rams / catapults at the workshop; never more soldiers than 1.4 × the wave + 4), `attack` (from `wave` s
+    with `army` soldiers: every soldier (rams too) at the nearest kingdom's castle (a player's slightly preferred); idle wave members are
+    sent on again; most of the wave gone or the target fallen → home, `again` s later, + `grow` soldiers). Levels (`KD_BOT`): easy
+    first wave ~10 min with 9, 2 farms, little research, no towers; normal ~6.7 min with 13; hard ~4.7 min with 15, more workers,
+    two barracks, knights / crossbows / rams. With an idle player: easy leaves you standing at 20 min, normal / hard take the castle
+    at ~9 / ~8 min. Workers (everyone's, kdhost.js): a builder whose nearest side of a site is boxed in picks the nearest side it can
+    walk to (`buildSpot`); a site nobody can reach is skipped for 30 s (`b.bad`), so workers keep gathering. Buildings have `at`.
+  - `node check_kingdoms.mjs [seed]` (~9 s; seeded random numbers, so a failing run can be repeated with its seed): Practice bots (kingdoms, names, spread, the clock; after 6 min each bot has houses, farms, barracks, 10+ workers, research, no debt, no overlapping buildings, a step < 3 ms; they attack within 12 min; the player's castle falling ends it with a bot winning; no joining a bot; hard does more than easy; Twin Shores and Seven Isles; no bots online; the sandbox empty); war (the
     counters; a duel; archers from range; idle soldiers going for enemies and giving up far away; workers only fighting back;
     castles shooting; knocking a house down for gold; walls blocking and broken through; a ram and a catapult on a castle; a
     castle falling with its troops and buildings; research order, time and what it opens; a port's boat, boarding, sailing to
