@@ -5,6 +5,7 @@ import { makeTexture, labelTexture, radialTexture } from './textures.js';
 import { hash2 } from './world.js';
 import { fbm } from './dronemaps.js';
 import { rotorBlades } from './dronephys.js';
+import { addTrees, addDetails, carGeometry, trainCars, turbineBlade } from './dronemodels.js';
 
 // ---------- textures (canvas, cached) ----------
 const texCache = new Map();
@@ -123,6 +124,21 @@ function screenCanvas(title, sub, small) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+// shopfronts along the bottom of tall buildings: big dark windows with mullions, a signboard band, a few lit
+const shopTex = (r) => canvasTex('shop', 256, (g, s) => {
+  g.fillStyle = '#3b3f45'; g.fillRect(0, 0, s, s);
+  const signs = ['#c8463a', '#2f7ab8', '#d8a23a', '#3f8a5a', '#7a4a9a'];
+  for (let b = 0; b < 2; b++) {
+    const x = b * 128;
+    g.fillStyle = signs[Math.floor(R(b + 40) * signs.length)]; g.fillRect(x + 6, 10, 116, 34);
+    g.fillStyle = 'rgba(255,255,255,0.75)'; for (let i = 0; i < 6; i++) g.fillRect(x + 18 + i * 16, 22, 10, 10);
+    const lit = R(b + 50) < 0.5;
+    const gr = g.createLinearGradient(0, 56, 0, 248); gr.addColorStop(0, lit ? '#6a7a80' : '#26313a'); gr.addColorStop(1, lit ? '#c8b890' : '#151b21');
+    g.fillStyle = gr; g.fillRect(x + 8, 56, 112, 192);
+    g.fillStyle = '#2a2d31'; g.fillRect(x + 62, 56, 4, 192); g.fillRect(x + 8, 150, 112, 4);
+    g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x + 12, 60, 46, 6);
+  }
+}, r);
 const padTex = (r) => canvasTex('pad', 128, (g, s) => {
   g.fillStyle = '#2b2e33'; g.fillRect(0, 0, s, s);
   g.strokeStyle = '#f0a040'; g.lineWidth = 7; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.stroke();
@@ -144,9 +160,10 @@ const MATS = {
   facade1: ['#cfc7b8', 'facade', 14, '#2a3a4a'], facade2: ['#7d8c99', 'facade', 14, '#1b2836'], facade3: ['#a8775c', 'facade', 14, '#2b2b30'], facade4: ['#e2ddd2', 'facade', 14, '#35506a'],
   glass: ['#5d8db0', 'facade', 10, '#183048'], unit: ['#b0b3b2', 'metal', 2], crane: ['#e0b028', 'metal', 2], cab: ['#d8d2c4', 'metal', 2],
   train: ['#c8ccd0', 'metal', 3], barn: ['#8e3b2c', 'crate', 3], plaster: ['#e8dcc4', 'plaster', 3], tiles: ['#a5513a', 'crate', 2], tin: ['#8a8f94', 'corr', 3],
-  silo: ['#c9cdd0', 'corr', 4], white: ['#eef0f2', 'plaster', 6], rock: ['#9a8c7a', 'rock', 6], wood: ['#7a5a3c', 'crate', 2], hay: ['#d8b860', 'sand', 2],
+  silo: ['#c9cdd0', 'corr', 4], white: ['#eef0f2', 'plaster', 6], rock: ['#9a8c7a', 'rock', 6], redrock: ['#b8744c', 'rock', 6], wood: ['#7a5a3c', 'crate', 2], hay: ['#d8b860', 'sand', 2],
   plane: ['#dfe3e6', 'plaster', 6], engine: ['#6e757c', 'metal', 2], rack: ['#3c6ea0', 'metal', 2], grate: ['#5d6166', 'metal', 1], gate: ['#ffffff', null, 1],
   tent: ['#ffffff', null, 1], bark: ['#5a4030', null, 1], leaf: ['#3a6a2a', null, 1], sidewalk: ['#a9a69e', 'concrete', 3],
+  frame: ['#3a3d42', 'metal', 2], stripe: ['#2f6eb8', null, 1], window: ['#1c242c', null, 1], tyre: ['#1a1a1a', null, 1], shop: ['#ffffff', 'shop', 8], ledge: ['#c9c4ba', null, 1],
   arenapanel: ['#3d4452', 'panel', 4], hazard: ['#e6b322', 'hazard', 1.2], crowd: ['#ffffff', 'crowd', 4.6], seat: ['#3a7ad8', null, 1],
 };
 function makeMat(key, renderer, lowTex) {
@@ -159,6 +176,7 @@ function makeMat(key, renderer, lowTex) {
   else if (kind === 'panel') map = panelTex(col, renderer);
   else if (kind === 'hazard') map = hazardTex(renderer);
   else if (kind === 'crowd') map = crowdTex(renderer);
+  else if (kind === 'shop') map = shopTex(renderer);
   else map = makeTexture(kind, col, renderer, key.length);
   const m = new THREE.MeshLambertMaterial({ map, color: kind === 'rock' ? col : '#ffffff' });
   if (kind === 'rock') m.color.multiplyScalar(1.4);
@@ -203,6 +221,14 @@ function boxGeo(s, tile) {
   g.rotateY(s.ry || 0);
   g.translate(s.x, s.y, s.z);
   return g;
+}
+// world-space uv in metres on a box's faces (x or z along, y up), for textures that must not stretch
+function uvMetres(g, tile) {
+  const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i));
+    if (ay > 0.5) uv.setXY(i, 0, 0); else uv.setXY(i, (ax > 0.5 ? p.getZ(i) : p.getX(i)) / tile, (p.getY(i) + 0.1) / 3.9);
+  }
 }
 function scaleUV(g, su, sv) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv); return g; }
 const UP = new THREE.Vector3(0, 1, 0);
@@ -378,14 +404,19 @@ export function buildDroneScene(md, renderer, G) {
   for (const s of m.solids) {
     if (s.novis || s.mat === 'gate') continue;
     const tile = (MATS[s.mat] || MATS.concrete)[2] || 3;
-    if (s.t === 'box') mg.add(s.mat, boxGeo(s, tile));
+    const mk = s.mat === 'rock' && m.groundMat === 'desert' ? 'redrock' : s.mat;      // (the canyon's rocks in its own red)
+    if (s.t === 'box' && s.mat === 'rock') mg.add(mk, rockBoxGeo(s, tile));
+    else if (s.t === 'box') mg.add(s.mat, boxGeo(s, tile));
     else if (s.t === 'cyl') { const g = new THREE.CylinderGeometry(s.r, s.r, s.y1 - s.y0, Math.max(10, Math.min(28, Math.round(s.r * 6))), 1); scaleUV(g, Math.max(1, Math.round(2 * Math.PI * s.r / tile)), (s.y1 - s.y0) / tile); g.translate(s.x, (s.y0 + s.y1) / 2, s.z); mg.add(s.mat, g); }
     else if (s.t === 'cone') { const g = new THREE.ConeGeometry(s.r, s.y1 - s.y0, 18, 1); scaleUV(g, Math.max(1, Math.round(2 * Math.PI * s.r / tile)), 1); g.translate(s.x, (s.y0 + s.y1) / 2, s.z); mg.add(s.mat, g); }
     else if (s.t === 'sph') {
       const g = s.mat === 'rock' ? lumpy(s.r, s.x * 3 + s.z) : new THREE.SphereGeometry(s.r, 16, 10);
-      scaleUV(g, Math.max(1, s.r * 2 / tile), Math.max(1, s.r / tile)); g.translate(s.x, s.y, s.z); mg.add(s.mat, g);
+      scaleUV(g, Math.max(1, s.r * 2 / tile), Math.max(1, s.r / tile)); g.translate(s.x, s.y, s.z); mg.add(mk, g);
     } else if (s.t === 'cap') mg.add(s.mat, capsuleGeo(s.a, s.b, s.r));
   }
+  // (drawn-only detail on those shapes: dronemodels.js; a geometry without uv gets plain ones)
+  const hi = G.modelDetail !== 'low';
+  addDetails(group, m, (key, g) => { if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); if (key === 'shop') uvMetres(g, 8); mg.add(key, g); }, shadows, hi);
   mg.build((key, geo) => {
     const mesh = new THREE.Mesh(geo, mat(key));
     mesh.castShadow = shadows; mesh.receiveShadow = shadows;
@@ -393,7 +424,7 @@ export function buildDroneScene(md, renderer, G) {
   });
 
   // trees
-  if (m.trees.length) addTrees(group, m.trees, shadows);
+  if (m.trees.length) addTrees(group, m.trees, shadows);      // (dronemodels.js)
   // things drawn only
   const anim = [];
   addDeco(group, m, mat, renderer, shadows, anim, lowTex);
@@ -403,9 +434,10 @@ export function buildDroneScene(md, renderer, G) {
     const r = new THREE.Group();
     const hubM = mat('white');
     const hub = new THREE.Mesh(new THREE.SphereGeometry(1.1, 12, 8), hubM); r.add(hub);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.2, 14).rotateX(-Math.PI / 2).translate(0, 0, -1.1), hubM); r.add(nose);
+    const bladeG = turbineBlade(ro.len);
     for (let k = 0; k < 3; k++) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(ro.len, 1.6, 0.35), hubM);
-      b.geometry.translate(ro.len / 2, 0, 0);
+      const b = new THREE.Mesh(bladeG, hubM);
       b.rotation.z = k * Math.PI * 2 / 3;
       b.castShadow = shadows;
       r.add(b);
@@ -428,6 +460,25 @@ export function buildDroneScene(md, renderer, G) {
   return { group, fog, far, sun, sky, gateViews, update, indoor: !!L.indoor };
 }
 
+// a block of rock (a box solid): split into ~1.5 m pieces and pushed in and out by up to 0.4 m, so it reads as broken
+// stone, not a flat slab (each face's edge vertices move the same way, so no cracks open)
+function rockBoxGeo(s, tile) {
+  const seg = (v) => Math.max(1, Math.min(24, Math.round(v / 1.5)));
+  const g = new THREE.BoxGeometry(s.sx, s.sy, s.sz, seg(s.sx), seg(s.sy), seg(s.sz));
+  const p = g.attributes.position, uv = g.attributes.uv, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = (hash2(Math.round(x * 2 + s.x * 5), Math.round(y * 2 + z * 3 + s.z * 7)) - 0.5) * 0.8;
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i));
+    if (ay > 0.5) uv.setXY(i, (x + s.x) / tile, (z + s.z) / tile); else if (ax > 0.5) uv.setXY(i, (z + s.z) / tile, (y + s.y) / tile); else uv.setXY(i, (x + s.x) / tile, (y + s.y) / tile);
+    const l = Math.max(1e-6, Math.hypot(x / s.sx, y / s.sy, z / s.sz));
+    p.setXYZ(i, x + (x / s.sx) / l * k, y + (y / s.sy) / l * k, z + (z / s.sz) / l * k);
+  }
+  g.deleteAttribute('normal'); g.computeVertexNormals();
+  g.rotateY(s.ry || 0); g.translate(s.x, s.y, s.z);
+  return g;
+}
+
 // a rock: a sphere pushed in and out
 function lumpy(r, seed) {
   const g = new THREE.IcosahedronGeometry(r, 2);
@@ -439,37 +490,6 @@ function lumpy(r, seed) {
   }
   g.computeVertexNormals();
   return g;
-}
-
-function addTrees(group, trees, shadows) {
-  const trunkG = new THREE.CylinderGeometry(0.14, 0.22, 1, 6); trunkG.translate(0, 0.5, 0);
-  const pineG = new THREE.ConeGeometry(1, 1, 8); pineG.translate(0, 0.5, 0);
-  const leafG = new THREE.IcosahedronGeometry(1, 1);
-  const lp = leafG.attributes.position;
-  for (let i = 0; i < lp.count; i++) { const k = 0.85 + 0.3 * hash2(Math.round(lp.getX(i) * 9), Math.round(lp.getY(i) * 9 + lp.getZ(i) * 5)); lp.setXYZ(i, lp.getX(i) * k, lp.getY(i) * k, lp.getZ(i) * k); }
-  leafG.computeVertexNormals();
-  const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: '#5a4030' }), trees.length);
-  const pines = trees.filter(t => t.kind === 'pine'), leaves = trees.filter(t => t.kind === 'leaf');
-  const pineM = new THREE.InstancedMesh(pineG, new THREE.MeshLambertMaterial({ color: '#ffffff' }), Math.max(1, pines.length * 2));
-  const leafM = new THREE.InstancedMesh(leafG, new THREE.MeshLambertMaterial({ color: '#ffffff' }), Math.max(1, leaves.length));
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
-  trees.forEach((t, i) => {
-    const th = t.kind === 'dead' ? t.h * 0.9 : t.kind === 'pine' ? t.h * 0.35 : t.h * 0.5;
-    m4.compose(new THREE.Vector3(t.x, t.y - 0.2, t.z), q, new THREE.Vector3(t.h / 9, th + 0.2, t.h / 9));
-    trunks.setMatrixAt(i, m4);
-  });
-  let pi = 0;
-  for (const t of pines) {
-    c.setHSL(0.3 + t.tint * 0.06, 0.45, 0.2 + t.tint * 0.08);
-    m4.compose(new THREE.Vector3(t.x, t.y + t.h * 0.2, t.z), q, new THREE.Vector3(t.r, t.h * 0.55, t.r)); pineM.setMatrixAt(pi, m4); pineM.setColorAt(pi++, c);
-    m4.compose(new THREE.Vector3(t.x, t.y + t.h * 0.5, t.z), q, new THREE.Vector3(t.r * 0.7, t.h * 0.5, t.r * 0.7)); pineM.setMatrixAt(pi, m4); pineM.setColorAt(pi++, c);
-  }
-  leaves.forEach((t, i) => {
-    c.setHSL(0.22 + t.tint * 0.1, 0.45, 0.28 + t.tint * 0.1);
-    m4.compose(new THREE.Vector3(t.x, t.y + t.h * 0.62, t.z), q.setFromAxisAngle(UP, t.tint * 6), new THREE.Vector3(t.r, t.r * 0.85, t.r)); leafM.setMatrixAt(i, m4); leafM.setColorAt(i, c);
-  });
-  pineM.count = Math.max(0, pi); leafM.count = leaves.length;
-  for (const im of [trunks, pineM, leafM]) { im.castShadow = shadows; im.receiveShadow = shadows; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; group.add(im); }
 }
 
 function addHangarShell(group, m, mat, renderer, shadows, lowTex) {
@@ -609,7 +629,7 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
       const p = new THREE.Mesh(new THREE.CircleGeometry(d.r, 24), new THREE.MeshPhongMaterial({ color: '#3d7d92', shininess: 80 }));
       p.rotation.x = -Math.PI / 2; p.position.set(d.x, 0.82, d.z); group.add(p);
     } else if (d.kind === 'cars') {
-      const n = d.floors * 10, im = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 1.3, 4.2), new THREE.MeshLambertMaterial({ color: '#ffffff' }), n);
+      const n = d.floors * 10, im = new THREE.InstancedMesh(carGeometry(), new THREE.MeshPhongMaterial({ color: '#ffffff', vertexColors: true, shininess: 60, specular: '#555555' }), n);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
       let i = 0;
       for (let f = 0; f < d.floors; f++) for (let k = 0; k < 10; k++) {
@@ -620,7 +640,8 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
       }
       im.count = i; im.castShadow = shadows; group.add(im);
     } else if (d.kind === 'train') {
-      for (let k = 0; k < 2; k++) mg.add('train', boxGeo({ x: d.x - 10 + k * 20.5, y: d.y + 1.7, z: d.z, sx: 20, sy: 3.4, sz: 3 }, 3));
+      const tr = new THREE.Mesh(trainCars(d.x, d.y, d.z), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 50, specular: '#666666' }));
+      tr.castShadow = shadows; tr.receiveShadow = shadows; group.add(tr);
     } else if (d.kind === 'lamp') {
       mg.add('steel', boxGeo({ x: d.x + 0.6, y: d.y, z: d.z, sx: 1.4, sy: 0.18, sz: 0.4 }, 2));
     } else if (d.kind === 'hook') {
