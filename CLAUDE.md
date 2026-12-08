@@ -71,7 +71,7 @@ The only folder is `server/` (the optional home game server).
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
 - `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.2; see **Laser drones** below; `check_laser.mjs`)
 - `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
-- `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdview.js` — Kingdoms, the medieval strategy mode (test account only; see **Kingdoms** below; `check_kingdoms.mjs`)
+- `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdmodels.js`, `kdunits.js`, `kdview.js` — Kingdoms, the medieval strategy mode (test account only; see **Kingdoms** below; `check_kingdoms.mjs`)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
@@ -1229,7 +1229,7 @@ The only folder is `server/` (the optional home game server).
   `this.kdHost` (`startKingdoms(cfg)`, `kdEnd`, `kdOver`). Its own client: `main.js startGame` makes a `KingdomsGame` (kdgame.js,
   `kdMode`) for `msg.mode === 'kd'`; HUD in `#kdm` (kd-* classes in style.css), `body.kd-mode` hides the 3D HUD and touch buttons.
   BUILT IN STAGES (owner's order, merge each): 1 (v7.7, DONE) remove Empires; one map with castles, the camera, lobby voting ·
-  2 troops (detailed little 3D characters, ~80 a player, wander / work on their own like WorldBox, select + command, click = stats,
+  2 (v7.8, DONE) troops (detailed little 3D characters, ~80 a player, wander / work on their own like WorldBox, select + command, click = stats,
   no health bars, they visibly fall) · 3 buildings (placed freely: houses, farms, mines, barracks, towers, walls + gates,
   blacksmith, market, port, siege workshop; tiers; costs; money for doing things), resources and workers · 4 combat (counters per
   WorldBox / Medieval Strategie), walls and gates block until broken, siege weapons, ships, research; eliminated players can ask
@@ -1253,6 +1253,41 @@ The only folder is `server/` (the optional home game server).
     your castle (`gone`) and coming back by the same name gives it back. Quick messages `KD_SAYS` (10; `{t:'kdSay', i}`, `KD.sayGap`
     1.2 s apart) → `kdEv` 'say' to everyone. To screens: `start.kd` / `{t:'kd', s}` = `state()` (phase, clock, every castle) on every
     change, `{t:'kdt', ph, pt, c}` once a second, `kdEv` (go, bad, say, left, out).
+  - Troops (stage 2): `kdunits.js` (no three.js) — `KD_UNITS` (worker, swordsman, spearman, archer: hp, atk, arm, range, rate,
+    speed, sight, train s, strong / weak lists, desc; `knight` is named in counters already, it comes with research), `ST` codes
+    (idle 0, wander 1, march 2, work 3, fight 4, dead 5; `ST_NAME` for the card), `NavGrid` (one cell per 2 m: sea (y < 0.1),
+    ROCK or steep (> 1.7 m over a cell) closed; `mark(x, z, r, ±1)` blocks / frees cells — castles `KD.castleR` 13 m; `flow(x, z)` =
+    a Dijkstra flow field to the nearest free cell (10 / 14 costs, no corner cutting, the last 12 cached until `ver` changes),
+    `next`, `left` (walking metres), `reach`, `line`, `nearestFree(x, z, max, skip)`), `formation()` (rows facing the march,
+    foot soldiers in front, archers, then workers; a spot on closed ground or on another's cell moves to the nearest unused free
+    cell). Host (`KingdomHost`): each kingdom's band `KD.start` (4 workers, 3 swordsmen, 2 spearmen, 2 archers) lines up by its gate
+    when 'play' begins (`startBand`; the gate faces the island's middle: `gateOf(k, out)`); troops step every `KD.step` 0.1 s
+    (`stepUnit`: 'march' follows the field then walks straight to its slot, giving up after 5 s without getting closer ALONG THE
+    WAY (`nav.left`) — straight-line distance made them give up going round the lake; 'guard' waits then 'stroll's to a random
+    free spot within `KD.guardR` 4.5 m (soldiers) / `KD.workR` 13 m (workers) of its anchor; slides along walls), then `separate()`
+    (2 m buckets, nobody closer than ~0.95 m, standing troops give way less). Orders `{t:'kdCmd', k: 'move'|'stop'|'home', ids, x,
+    z}` (own troops only, `KD.orders` 8 a second; only troops that can walk there go — another island needs ships (stage 4); none
+    can → `kdEv` 'noway'). Training `{t:'kdTrain', u}` / `{t:'kdUntrain', i}`: `KD.train` types at the castle, free for now (costs:
+    stage 3), queue `KD.queue` 5, `KD.unitCap` 80 a kingdom (the queue waits at the cap), out of the gate (`kdEv` 'trained').
+    To screens: `start.kd.units` (every troop) and `{t:'kdu', a, m, r}` every `KD.unitSync` 0.2 s — only new (8 numbers: id,
+    kingdom, type index, x·10, z·10, heading byte `h8`, ST, hp), changed (6: id, x·10, z·10, h8, ST, hp) and gone (2: id, how)
+    troops; ~55 KB/s per screen with 640 marching. State per kingdom adds `n` (troops), `q` (queue: type indexes), `qt` (s left
+    on the first).
+  - `kdmodels.js` `TroopView` (screens): each type is a few InstancedMeshes, one per bone (body, legL, legR, armL, armR) × (fixed
+    colours | tinted white parts × the kingdom's colour via instanceColor); `design(type)` builds them from boxes / cylinders /
+    icosahedrons (`mergeParts`); `POSE` = how each type holds its arms; `update(rings, grow)` writes every troop's matrices from
+    its drawn spot (`rx/ry/rz/rh`), walk phase and swing (`walk`, `amp`, later `act` for work / fighting and `fall` for falling)
+    + the selection rings. `UNIT_SCALE` 1.25, × `grow` (1–2.2 with the camera's distance, so they read from far away). 640 troops
+    cost < 1 ms of JavaScript a frame.
+  - Screen (kdgame.js): troops slide over one update's time to their newest spot (`stepUnits`), the walk follows their real
+    speed. Controls changed: PC left click selects (Shift adds), left drag = box, double click = all of that kind on screen,
+    right click = send them (on your castle: home), right drag = move the map, middle drag / Q / E turn; keys F army, Ctrl+A all,
+    X stop, V home, C your castle's card, Esc clears the selection first. Touch: tap selects / sends, the box button
+    (`select` icon, `.kd-touchonly`) turns the next drag into a box, the swords button = army. The card (`.kd-sel`, bottom left):
+    one troop's stats (any kingdom's: health, attack, armour, range, speed, sight, strong / weak against, what it is doing), a
+    group (counts by kind, tap one to keep only those, Stop / Home / ✕), or a castle (health, troops, training buttons + the queue
+    with a progress bar; numbers updated in place by `updateCard` so buttons keep working). A green ring marks where troops were
+    sent. The feed moved to the right, above the buttons.
   - Map vote (lobby): every player (not only the leader) taps a card (`#kd-vote`, `renderKdVote()` in main.js) → `{t:'kdVote', map}`
     (tap your vote again = `map: null`); the server keeps `p.kdVote` (only ready maps) and sends it in the roster as `kv`;
     `startKingdoms` plays `tallyVotes()` (kdhost.js: most votes; a tie or no votes = one of them at random).
@@ -1269,7 +1304,10 @@ The only folder is `server/` (the optional home game server).
     keep you away. HUD: phase + clock (top), Ready (setup), the kingdoms list (castle %, buildings; tap = fly there; behind a button on
     narrow screens), buttons home / quick messages / chat / list / menu (bottom right), name labels over castles with speech bubbles,
     a feed (chat + events), big centre text, hints. Sound: the beach ambience.
-  - `node check_kingdoms.mjs` (~1 s): the maps (land share, sea edge, 8 spots that fit, spread for 2–8 kingdoms, trees off the sea
+  - `node check_kingdoms.mjs` (~2 s): troops (the band, wandering on open ground near their spot, nobody inside anybody,
+    marching in formation and arriving, front / back order, no orders to others' troops, the sea and islets refused, stop,
+    home, the order limit, the queue, training times, the cap, step time with 160 and 640 troops, all 640 arriving from all
+    round the island, still troops not re-sent); the maps (land share, sea edge, 8 spots that fit, spread for 2–8 kingdoms, trees off the sea
     and the castle spots), the vote, and on the real `server.js` with pretend players: the mode lock, room size, castles for everyone,
     moving (good / sea / too close / after the setup), quick messages and their limit, joining in the setup / later, ready = early
     start, the clock, a castle falling, leaving and coming back, last castle standing, time up (score), Practice (no clock, Play

@@ -1,11 +1,15 @@
 // Kingdoms (test account only, for now): the game on your screen. A 3D island seen from above, bright and simple:
-// the ground, the sea, trees, rocks and every kingdom's castle. You move the camera round (drag, W A S D, wheel / pinch
-// to zoom, Q / E or a two-finger twist to turn), place your castle in the setup phase, and talk (chat + quick messages).
+// the ground, the sea, trees, rocks, every kingdom's castle and troops. You move the camera round (W A S D, right drag /
+// one finger, wheel / pinch to zoom, Q / E or a two-finger twist to turn), place your castle in the setup phase, select
+// troops (click, box, double click, the army button), send them places, train more at your castle, and talk (chat + quick
+// messages). Clicking any troop or castle shows its stats.
 // Everything is decided by the host (kdhost.js); this only draws it and sends orders.
 // Its HUD: the #kdm root and its kd-* classes (style.css).
 import * as THREE from 'three';
 import { loadKdMap, heightAt, castleOk, inMap, KD_SIZE, CASTLE_R, CASTLE_GAP, kdMapName } from './kdmap.js';
-import { KD_COLORS, KD_SAYS } from './kdhost.js';
+import { KD, KD_COLORS, KD_SAYS, unh8 } from './kdhost.js';
+import { KD_UNITS, KD_UNIT_IDS, ST_NAME } from './kdunits.js';
+import { TroopView, UNIT_SCALE } from './kdmodels.js';
 import { buildKdWorld, makeCastle, makeGroundRing } from './kdview.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
@@ -18,6 +22,7 @@ const clock = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 6
 // the camera: how far it may zoom (metres from what it looks at)
 const ZOOM_MIN = 22, ZOOM_MAX = 260;
 const DRAG = 7;          // px a press may move and still count as a tap
+const PLURAL = { worker: 'workers', swordsman: 'swordsmen', spearman: 'spearmen', archer: 'archers', knight: 'knights' };
 
 export class KingdomsGame {
   constructor({ transport, myId, roster, practice, settings, quality, onPause, kd }) {
@@ -63,6 +68,11 @@ export class KingdomsGame {
     this.castles = new Map();       // kingdom index → { model, label, ring }
     this.rings = [];                // setup: where other castles keep you away
     this.ghost = null;
+    // the troops (kdmodels.js), what is selected (my troops' ids), and what is being looked at (an enemy troop or a castle)
+    this.troops = new TroopView(this.scene, G.shadows !== 'off');
+    this.units = new Map();
+    this.sel = new Set();
+    this.inspect = null;
 
     // ---- the screen ----
     this.root = document.getElementById('kdm');
@@ -139,8 +149,10 @@ export class KingdomsGame {
     this.stAt = this.now();
     if (!first && was.ph !== s.ph && s.ph === 'play') this.clearSetup();
     this.syncCastles();
+    if (s.units) this.unitsMsg(s.units);
     if (s.ph === 'setup') this.drawRings();
     this.renderTop(); this.renderList();
+    this.selDirty = true;
   }
   onMessage(m) {
     switch (m.t) {
@@ -151,6 +163,7 @@ export class KingdomsGame {
         this.st.t = m.pt; this.st.c = m.c; this.stAt = this.now();
         return;
       }
+      case 'kdu': this.unitsMsg(m.a, m.m, m.r); return;
       case 'kdEv': this.event(m); return;
       case 'chat': if (this.settings.showChat !== false) this.feed(`<b>${esc(m.name)}:</b> ${esc(m.text)}`, 9); return;
       case 'roster': this.roster = m.roster || this.roster; return;
@@ -177,6 +190,8 @@ export class KingdomsGame {
         return;
       }
       case 'left': if (k) this.feed(`${this.nameHTML(k)} left. Their castle stays.`, 7); return;
+      case 'noway': this.hint('Your troops can\'t get there from where they are'); sfx.playDeny(); return;
+      case 'trained': if (k && this.me && k.i === this.me.i) sfx.playChime(true); return;
       case 'out':
         if (!k) return;
         this.feed(`${this.nameHTML(k)}'s castle has fallen!`, 10);
@@ -296,41 +311,158 @@ export class KingdomsGame {
   flyTo(x, z, dist = null) { this.goal = { x, z, dist }; }
   home() { const me = this.me || this.king(0); if (me) this.flyTo(me.x, me.z + 6, Math.min(this.cam.dist, 110)); }
 
+  // ---------- troops ----------
+  // the host's troop updates: a = new ones, m = moved / changed ones, r = gone ones (see KingdomHost.sendUnits)
+  unitsMsg(a = [], m = [], r = []) {
+    const t = this.now();
+    for (let i = 0; i + 7 < a.length; i += 8) {
+      const [id, k, ti, x, z, h, st, hp] = a.slice(i, i + 8), type = KD_UNIT_IDS[ti], king = this.king(k);
+      if (!type || this.units.has(id)) continue;
+      const u = { id, k, type, x: x / 10, z: z / 10, h: unh8(h), st, hp, col: KD_COLORS[(king ? king.col : k) % KD_COLORS.length], walk: Math.random() * 6, amp: 0, act: 0 };
+      u.fx = u.rx = u.x; u.fz = u.rz = u.z; u.fh = u.rh = u.h; u.at = t; u.ry = Math.max(0, heightAt(this.map, u.x, u.z));
+      this.units.set(id, u);
+      this.troops.add(u);
+    }
+    for (let i = 0; i + 5 < m.length; i += 6) {
+      const u = this.units.get(m[i]);
+      if (!u) continue;
+      u.fx = u.rx; u.fz = u.rz; u.fh = u.rh; u.at = t;
+      u.x = m[i + 1] / 10; u.z = m[i + 2] / 10; u.h = unh8(m[i + 3]); u.st = m[i + 4]; u.hp = m[i + 5];
+    }
+    for (let i = 0; i + 1 < r.length; i += 2) {
+      const u = this.units.get(r[i]);
+      if (!u) continue;
+      this.troops.remove(u);
+      this.units.delete(u.id);
+      this.sel.delete(u.id);
+      if (this.inspect && this.inspect.unit === u.id) this.inspect = null;
+    }
+    if (this.sel.size || this.inspect) this.selDirty = true;
+  }
+  // every frame: each troop slides from where it was drawn towards its newest spot over one update's time (KD.unitSync)
+  stepUnits(dt) {
+    const t = this.now(), D = KD.unitSync * 1.05;
+    for (const u of this.units.values()) {
+      const k = Math.min(1, (t - u.at) / D), px = u.rx, pz = u.rz;
+      u.rx = u.fx + (u.x - u.fx) * k; u.rz = u.fz + (u.z - u.fz) * k;
+      let dh = (u.h - u.fh) % (Math.PI * 2);
+      if (dh > Math.PI) dh -= Math.PI * 2; if (dh < -Math.PI) dh += Math.PI * 2;
+      u.rh = u.fh + dh * Math.min(1, k * 1.6);
+      u.ry = Math.max(0, heightAt(this.map, u.rx, u.rz));
+      const sp = dt > 0 ? Math.hypot(u.rx - px, u.rz - pz) / dt : 0;
+      u.amp += (Math.min(1, sp / 2.2) - u.amp) * Math.min(1, dt * 8);
+      u.walk += sp * 2.6 * dt;
+    }
+  }
+  mine(u) { const me = this.me; return !!(me && u && u.k === me.i); }
+  // the troop drawn nearest to a point on the screen (within a finger's width)
+  pickUnit(p) {
+    const v = new THREE.Vector3(), lim = this.settings.touch ? 26 : 18;
+    let best = null, bd = lim * lim;
+    for (const u of this.units.values()) {
+      v.set(u.rx, u.ry + 1.0 * UNIT_SCALE * (this.grow || 1), u.rz).project(this.camera);
+      if (v.z > 1) continue;
+      const sx = ((v.x + 1) / 2) * this.vw - p.x, sy = ((1 - v.y) / 2) * this.vh - p.y, d = sx * sx + sy * sy;
+      if (d < bd) { bd = d; best = u; }
+    }
+    return best;
+  }
+  pickCastle(g) {
+    if (!g) return null;
+    for (const k of this.st.kings || []) if (Math.hypot(k.x - g.x, k.z - g.z) < CASTLE_R + 2) return k;
+    return null;
+  }
+  // my troops inside a box on the screen
+  boxSelect(a, b, add) {
+    const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y), v = new THREE.Vector3();
+    if (!add) this.sel.clear();
+    for (const u of this.units.values()) {
+      if (!this.mine(u)) continue;
+      v.set(u.rx, u.ry + 0.9 * UNIT_SCALE, u.rz).project(this.camera);
+      const sx = ((v.x + 1) / 2) * this.vw, sy = ((1 - v.y) / 2) * this.vh;
+      if (v.z < 1 && sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) this.sel.add(u.id);
+    }
+    this.inspect = null;
+    this.selDirty = true;
+    if (this.sel.size) sfx.playClick();
+  }
+  // all my troops of one type that are on the screen (a double click / tap on one of them)
+  selectType(type) {
+    const v = new THREE.Vector3();
+    this.sel.clear();
+    for (const u of this.units.values()) {
+      if (!this.mine(u) || u.type !== type) continue;
+      v.set(u.rx, u.ry, u.rz).project(this.camera);
+      if (v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) this.sel.add(u.id);
+    }
+    this.inspect = null; this.selDirty = true;
+  }
+  // the whole army (every soldier, no workers)
+  selectArmy() {
+    this.sel.clear();
+    for (const u of this.units.values()) if (this.mine(u) && KD_UNITS[u.type].role !== 'work') this.sel.add(u.id);
+    this.inspect = null; this.selDirty = true;
+    if (!this.sel.size) this.hint('You have no soldiers yet: train some at your castle');
+    else sfx.playClick();
+  }
+  clearSel() { this.sel.clear(); this.inspect = null; this.selDirty = true; }
+  // orders for the selected troops
+  order(k, g = null) {
+    const ids = [...this.sel].filter(id => this.mine(this.units.get(id)));
+    if (!ids.length) return;
+    if (k === 'move') {
+      if (!g) return;
+      if (!inMap(g.x, g.z) || heightAt(this.map, g.x, g.z) < 0.05) { this.hint('Troops can\'t walk on water: ships come later'); sfx.playDeny(); return; }
+      this.transport.send({ t: 'kdCmd', k, ids, x: Math.round(g.x * 10) / 10, z: Math.round(g.z * 10) / 10 });
+      this.marker(g.x, g.z);
+    } else this.transport.send({ t: 'kdCmd', k, ids });
+    sfx.playClick();
+  }
+  // a ring on the ground where troops were sent
+  marker(x, z) {
+    if (this.mark) { this.scene.remove(this.mark.mesh); this.mark.mesh.geometry.dispose(); this.mark.mesh.material.dispose(); }
+    const mesh = makeGroundRing(this.map, x, z, 1.8, 0.45, 0x9cff8a, 0.9);
+    this.scene.add(mesh);
+    this.mark = { mesh, at: this.now() };
+  }
+
   // ---------- input ----------
+  // PC: left click = select (Shift adds), left drag = a box round your troops, double click = every one of that type on the
+  // screen, right click = send the selected troops there, right drag = move the map, middle drag (or Q / E) = turn.
+  // Touch: one finger moves the map, a tap selects (or sends the selected troops where you tap), two fingers zoom and
+  // turn; the box button turns the next drag into a selection box.
   bindInput() {
     const cv = this.canvas, P = new Map();
     this.keys = new Set();
     const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-    let mode = null, grab = null, start = null, moved = false, pinch = null;
+    let mode = null, grab = null, start = null, moved = false, pinch = null, button = 0, shift = false;
     const beginPinch = () => {
       const [a, b] = [...P.values()];
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x), dist: this.cam.dist, yaw: this.cam.yaw, grab: this.onPlane(mid.x, mid.y, this.cam.y) };
-      mode = 'pinch'; moved = true;
+      mode = 'pinch'; moved = true; this.drawBox(null);
     };
     this.h = {
       down: (e) => {
         if (this.paused) return;
         e.preventDefault();
         const p = pos(e);
-        P.set(e.pointerId, { ...p, button: e.button });
+        P.set(e.pointerId, { ...p });
         try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
         this.goal = null;
         if (P.size === 2) { beginPinch(); return; }
         if (P.size > 2) return;
-        start = p; moved = false;
-        mode = e.button === 2 ? 'rotate' : 'pan';
+        start = p; moved = false; button = e.button; shift = e.shiftKey;
+        const mouse = e.pointerType === 'mouse';
+        mode = mouse ? (e.button === 0 ? 'box' : e.button === 2 ? 'pan' : 'rotate') : (this.boxTool ? 'box' : 'pan');
         grab = this.onPlane(p.x, p.y, this.cam.y);
       },
       move: (e) => {
         const p = pos(e);
-        if (!P.has(e.pointerId)) {
-          // the mouse just moving: the castle's preview in the setup
-          if (e.pointerType === 'mouse') this.hover = p;
-          return;
-        }
+        if (!P.has(e.pointerId)) { if (e.pointerType === 'mouse') this.hover = p; return; }
         const q = P.get(e.pointerId), dx = p.x - q.x, dy = p.y - q.y;
         q.x = p.x; q.y = p.y;
+        if (e.pointerType === 'mouse') this.hover = p;
         if (mode === 'pinch' && P.size >= 2) {
           const [a, b] = [...P.values()];
           const d = Math.hypot(a.x - b.x, a.y - b.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
@@ -343,7 +475,11 @@ export class KingdomsGame {
         }
         if (!moved && Math.hypot(p.x - start.x, p.y - start.y) > DRAG) moved = true;
         if (!moved) return;
-        if (mode === 'rotate') { this.cam.yaw -= dx * 0.008; this.cam.dist = clamp(this.cam.dist * (1 + dy * 0.004), ZOOM_MIN, ZOOM_MAX); this.placeCamera(); }
+        if (mode === 'box') {
+          // in the setup there is nothing to select: a drag moves the map instead
+          if (this.st.ph !== 'play') { mode = 'pan'; return; }
+          this.drawBox(start, p);
+        } else if (mode === 'rotate') { this.cam.yaw -= dx * 0.008; this.cam.dist = clamp(this.cam.dist * (1 + dy * 0.004), ZOOM_MIN, ZOOM_MAX); this.placeCamera(); }
         else if (mode === 'pan' && grab) {
           const now = this.onPlane(p.x, p.y, this.cam.y);
           if (now) { this.cam.x += grab.x - now.x; this.cam.z += grab.z - now.z; this.placeCamera(); }
@@ -354,10 +490,14 @@ export class KingdomsGame {
         if (!q) return;
         P.delete(e.pointerId);
         if (mode === 'pinch') { if (P.size === 1) { const [r] = [...P.values()]; start = r; mode = 'pan'; grab = this.onPlane(r.x, r.y, this.cam.y); moved = true; } else if (!P.size) mode = null; return; }
-        if (!P.size) {
-          if (!moved && mode === 'pan' && e.type === 'pointerup') this.tap(pos(e));
-          mode = null;
+        if (P.size) return;
+        const p = pos(e), cancel = e.type !== 'pointerup';
+        if (mode === 'box' && moved) { this.drawBox(null); if (!cancel) this.boxSelect(start, p, shift); if (this.boxTool) this.setBoxTool(false); }
+        else if (!moved && !cancel) {
+          if (e.pointerType === 'mouse' && button === 2) this.command(p);
+          else if (button === 0 || e.pointerType !== 'mouse') this.tap(p, shift);
         }
+        mode = null;
       },
       leave: () => { this.hover = null; },
       wheel: (e) => {
@@ -376,37 +516,82 @@ export class KingdomsGame {
         const down = e.type === 'keydown';
         if (!down) { this.keys.delete(e.code); if (e.code === 'Tab') this.root.classList.remove('kd-list-open'); return; }
         if (this.paused) return;
-        if (e.code === 'Escape') { e.preventDefault(); if (this.saysOpen) this.toggleSays(false); else if (this.onPause) this.onPause(); return; }
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          if (this.saysOpen) this.toggleSays(false);
+          else if (this.sel.size || this.inspect) this.clearSel();
+          else if (this.onPause) this.onPause();
+          return;
+        }
         if (this.chatOpen) return;
         if (e.code === 'Enter' || e.code === 'KeyT' || e.code === 'KeyY') { e.preventDefault(); this.openChat(); return; }
         if (e.code === 'Tab') { e.preventDefault(); this.root.classList.add('kd-list-open'); return; }
         if (e.code === 'KeyG') { this.toggleSays(); return; }
         if (this.saysOpen && /^Digit[0-9]$/.test(e.code)) { const n = (Number(e.code.slice(5)) + 9) % 10; this.say(n); return; }
         if (e.code === 'Space' || e.code === 'KeyH') { e.preventDefault(); this.home(); return; }
+        if (e.code === 'KeyF') { this.selectArmy(); return; }
+        if (e.code === 'KeyA' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.sel.clear(); for (const u of this.units.values()) if (this.mine(u)) this.sel.add(u.id); this.selDirty = true; return; }
+        if (e.code === 'KeyX') { this.order('stop'); return; }
+        if (e.code === 'KeyV') { this.order('home'); return; }
+        if (e.code === 'KeyC') { const me = this.me; if (me) { this.inspect = { castle: me.i }; this.selDirty = true; this.flyTo(me.x, me.z + 6, Math.max(70, this.cam.dist)); } return; }
         if (e.code === 'Equal' || e.code === 'NumpadAdd') { this.cam.dist = clamp(this.cam.dist / 1.2, ZOOM_MIN, ZOOM_MAX); return; }
         if (e.code === 'Minus' || e.code === 'NumpadSubtract') { this.cam.dist = clamp(this.cam.dist * 1.2, ZOOM_MIN, ZOOM_MAX); return; }
         this.keys.add(e.code);
       },
-      blur: () => { this.keys.clear(); P.clear(); mode = null; },
+      blur: () => { this.keys.clear(); P.clear(); mode = null; this.drawBox(null); },
     };
     cv.addEventListener('pointerdown', this.h.down); cv.addEventListener('pointermove', this.h.move);
     cv.addEventListener('pointerup', this.h.up); cv.addEventListener('pointercancel', this.h.up);
     cv.addEventListener('pointerleave', this.h.leave); cv.addEventListener('wheel', this.h.wheel, { passive: false }); cv.addEventListener('contextmenu', this.h.ctx);
     window.addEventListener('keydown', this.h.key); window.addEventListener('keyup', this.h.key); window.addEventListener('blur', this.h.blur);
   }
+  // the selection box drawn on the screen (null = hide it)
+  drawBox(a, b) {
+    const el = this.el.box;
+    if (!a) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    el.style.left = `${Math.min(a.x, b.x)}px`; el.style.top = `${Math.min(a.y, b.y)}px`;
+    el.style.width = `${Math.abs(a.x - b.x)}px`; el.style.height = `${Math.abs(a.y - b.y)}px`;
+  }
+  setBoxTool(on) { this.boxTool = on; this.root.classList.toggle('kd-boxing', on); if (on) this.hint('Drag a box round your troops'); }
   // a click / tap on the map
-  tap(p) {
+  tap(p, add = false) {
     if (this.paused) return;
-    const g = this.groundAt(p.x, p.y);
-    if (!g) return;
-    const me = this.me;
-    if (this.st.ph === 'setup' && me && !me.out) {
-      if (!inMap(g.x, g.z)) return;
+    const g = this.groundAt(p.x, p.y), me = this.me;
+    if (this.st.ph === 'setup') {
+      if (!g || !me || me.out || !inMap(g.x, g.z)) return;
       const ok = castleOk(this.map, g.x, g.z, this.st.kings.filter(k => k !== me));
       if (!ok) { this.event({ k: 'bad' }); return; }
       this.transport.send({ t: 'kdMove', x: Math.round(g.x * 10) / 10, z: Math.round(g.z * 10) / 10 });
       sfx.playBuy();
+      return;
     }
+    const u = this.pickUnit(p), t = this.now();
+    if (u && this.mine(u)) {
+      // a double click / tap on one of mine: all of that type on the screen
+      if (this.lastTap && this.lastTap.id === u.id && t - this.lastTap.at < 0.35) { this.selectType(u.type); this.lastTap = null; sfx.playClick(); return; }
+      this.lastTap = { id: u.id, at: t };
+      if (add) { if (this.sel.has(u.id)) this.sel.delete(u.id); else this.sel.add(u.id); }
+      else { this.sel.clear(); this.sel.add(u.id); }
+      this.inspect = null; this.selDirty = true;
+      sfx.playClick();
+      return;
+    }
+    if (u) { this.inspect = { unit: u.id }; this.selDirty = true; sfx.playClick(); return; }
+    const k = this.pickCastle(g);
+    if (k) { this.inspect = { castle: k.i }; this.selDirty = true; sfx.playClick(); return; }
+    // empty ground: on a touch screen it is where the selected troops go; with a mouse it clears the selection
+    if (this.settings.touch && this.sel.size) { this.order('move', g); return; }
+    if (this.sel.size || this.inspect) this.clearSel();
+  }
+  // right click: send the selected troops there (clicking one of your castles: home)
+  command(p) {
+    if (this.paused || this.st.ph !== 'play' || !this.sel.size) return;
+    const g = this.groundAt(p.x, p.y);
+    if (!g) return;
+    const k = this.pickCastle(g);
+    if (k && this.me && k.i === this.me.i) { this.order('home'); return; }
+    this.order('move', g);
   }
 
   // ---------- the HUD ----------
@@ -416,6 +601,8 @@ export class KingdomsGame {
       <div class="kd-top"><div class="kd-phase"></div><div class="kd-sub"></div><button class="kd-ready hidden"></button></div>
       <div class="kd-list"></div>
       <div class="kd-btns">
+        <button data-b="army" aria-label="Select your army (F)">${icon('swords')}</button>
+        <button data-b="boxtool" class="kd-touchonly" aria-label="Select with a box">${icon('select')}</button>
         <button data-b="home" aria-label="Back to your castle">${icon('fort')}</button>
         <button data-b="says" aria-label="Quick messages">${icon('bell')}</button>
         <button data-b="chat" aria-label="Chat">${icon('chat')}</button>
@@ -426,17 +613,22 @@ export class KingdomsGame {
       <div class="kd-big"></div>
       <div class="kd-hint"></div>
       <div class="kd-feed"></div>
-      <div class="kd-labels"></div>`;
+      <div class="kd-labels"></div>
+      <div class="kd-sel hidden"></div>
+      <div class="kd-boxsel hidden"></div>`;
     const q = (s) => r.querySelector(s);
-    this.el = { phase: q('.kd-phase'), sub: q('.kd-sub'), ready: q('.kd-ready'), list: q('.kd-list'), says: q('.kd-says'), big: q('.kd-big'), hint: q('.kd-hint'), feed: q('.kd-feed'), labels: q('.kd-labels') };
+    this.el = { phase: q('.kd-phase'), sub: q('.kd-sub'), ready: q('.kd-ready'), list: q('.kd-list'), says: q('.kd-says'), big: q('.kd-big'), hint: q('.kd-hint'), feed: q('.kd-feed'), labels: q('.kd-labels'), sel: q('.kd-sel'), box: q('.kd-boxsel') };
     this.hudClick = (e) => {
       const b = e.target.closest('button');
       if (!b || this.paused) return;
       if (b.dataset.say != null) { this.say(Number(b.dataset.say)); return; }
+      if (this.el.sel.contains(b) && this.selClick(b)) return;
       if (b.dataset.king != null) { const k = this.king(Number(b.dataset.king)); if (k) this.flyTo(k.x, k.z + 6); return; }
       if (b === this.el.ready) { const me = this.me; if (me) this.transport.send({ t: 'kdReady', on: !me.ready }); sfx.playClick(); return; }
       switch (b.dataset.b) {
         case 'home': this.home(); return;
+        case 'army': this.selectArmy(); return;
+        case 'boxtool': this.setBoxTool(!this.boxTool); return;
         case 'says': this.toggleSays(); return;
         case 'chat': this.openChat(); return;
         case 'list': r.classList.toggle('kd-list-open'); return;
@@ -445,6 +637,77 @@ export class KingdomsGame {
     };
     r.addEventListener('click', this.hudClick);
   }
+  // ---------- the card at the bottom left: what is selected (stats), or a castle (training) ----------
+  renderSel() {
+    this.selDirty = false;
+    for (const id of [...this.sel]) if (!this.units.has(id)) this.sel.delete(id);
+    if (this.inspect && this.inspect.unit && !this.units.has(this.inspect.unit)) this.inspect = null;
+    const el = this.el.sel, list = [...this.sel].map(id => this.units.get(id));
+    let html = '';
+    if (this.inspect && this.inspect.castle != null) html = this.castleCard(this.king(this.inspect.castle));
+    else if (this.inspect && this.inspect.unit) html = this.unitCard(this.units.get(this.inspect.unit));
+    else if (list.length === 1) html = this.unitCard(list[0]);
+    else if (list.length > 1) {
+      const by = {};
+      for (const u of list) by[u.type] = (by[u.type] || 0) + 1;
+      html = `<div class="kd-ch"><b>${list.length} troops selected</b></div>
+        <div class="kd-chips">${KD_UNIT_IDS.filter(t => by[t]).map(t => `<button data-only="${t}">${by[t]} ${esc(by[t] > 1 ? PLURAL[t] : KD_UNITS[t].name.toLowerCase())}</button>`).join('')}</div>
+        <div class="kd-tip">${this.settings.touch ? 'Tap the ground to send them there' : 'Right-click the ground to send them there'}</div>
+        ${this.actsHTML()}`;
+    }
+    if (html !== this.selHTML) { this.selHTML = html; el.innerHTML = html; }
+    el.classList.toggle('hidden', !html);
+    this.updateCard();
+  }
+  actsHTML() { return `<div class="kd-acts"><button data-a="stop">Stop <small class="kbd">X</small></button><button data-a="home">Home <small class="kbd">V</small></button><button data-a="clear" aria-label="Clear the selection">✕</button></div>`; }
+  unitCard(u) {
+    if (!u) return '';
+    const T = KD_UNITS[u.type], k = this.king(u.k), mine = this.mine(u);
+    const names = (l) => l.filter(t => KD_UNITS[t]).map(t => PLURAL[t]).join(', ') || 'nobody in particular';
+    return `<div class="kd-ch"><i style="background:${KD_COLORS[(k ? k.col : 0) % KD_COLORS.length]}"></i><b>${esc(T.name)}</b><span>${mine ? 'yours' : k ? `${esc(k.name)}'s` : ''}</span></div>
+      <div class="kd-stats"><span>Health <b data-v="hp"></b> / ${T.hp}</span><span>Attack <b>${T.atk}</b></span><span>Armour <b>${T.arm}</b></span><span>Range <b>${T.range} m</b></span><span>Speed <b>${T.speed} m/s</b></span><span>Sight <b>${T.sight} m</b></span></div>
+      <div class="kd-vs"><span class="good">Strong against ${esc(names(T.strong))}</span><span class="bad">Weak against ${esc(names(T.weak))}</span></div>
+      <div class="kd-doing" data-v="doing"></div>
+      <p>${esc(T.desc)}</p>${mine ? this.actsHTML() : ''}`;
+  }
+  castleCard(k) {
+    if (!k) return '';
+    const mine = this.me && k.i === this.me.i, play = this.st.ph === 'play';
+    let h = `<div class="kd-ch"><i style="background:${KD_COLORS[k.col % KD_COLORS.length]}"></i><b>${mine ? 'Your castle' : `${esc(k.name)}'s castle`}</b><span>${k.out ? 'fallen' : ''}</span></div>
+      <div class="kd-stats"><span>Health <b data-v="chp"></b></span><span>Troops <b data-v="cn"></b> / ${this.st.cap || 80}</span><span>Buildings <b>${k.bld || 0}</b></span></div>`;
+    if (mine && !k.out) {
+      h += `<div class="kd-train">${KD.train.map(t => `<button data-train="${KD_UNIT_IDS.indexOf(t)}"${!play || k.q.length >= KD.queue ? ' disabled' : ''}><b>${esc(KD_UNITS[t].name)}</b><small>${KD_UNITS[t].train} s</small></button>`).join('')}</div>`;
+      h += k.q.length ? `<div class="kd-queue">${k.q.map((ti, i) => `<button data-untrain="${i}" title="Take it off the queue">${esc(KD_UNITS[KD_UNIT_IDS[ti]].name)}${i === 0 ? '<i data-v="bar"></i>' : ''}<span>✕</span></button>`).join('')}</div>`
+        : `<div class="kd-tip">${play ? 'Train troops: they come out of the gate.' : 'Training starts when the match begins.'}</div>`;
+    }
+    return h;
+  }
+  // the numbers on the card that change all the time (written in place, so its buttons stay pressable)
+  updateCard() {
+    const el = this.el.sel, set = (k, v) => { const e = el.querySelector(`[data-v="${k}"]`); if (e) e.textContent = v; };
+    const one = this.inspect && this.inspect.unit ? this.units.get(this.inspect.unit) : this.sel.size === 1 ? this.units.get([...this.sel][0]) : null;
+    if (one) { set('hp', Math.max(0, Math.round(one.hp))); set('doing', ST_NAME[one.st] || ''); }
+    if (this.inspect && this.inspect.castle != null) {
+      const k = this.king(this.inspect.castle);
+      if (k) {
+        set('chp', `${Math.round((k.hp / k.max) * 100)}%`); set('cn', k.n || 0);
+        const bar = el.querySelector('[data-v="bar"]');
+        if (bar && k.q.length) {
+          const full = KD_UNITS[KD_UNIT_IDS[k.q[0]]].train, left = Math.max(0, k.qt - (this.st.ph === 'play' && (k.n || 0) < (this.st.cap || 80) ? this.now() - this.stAt : 0));
+          bar.style.width = `${Math.round((1 - left / full) * 100)}%`;
+        }
+      }
+    }
+  }
+  selClick(b) {
+    if (b.dataset.only) { for (const id of [...this.sel]) { const u = this.units.get(id); if (!u || u.type !== b.dataset.only) this.sel.delete(id); } this.selDirty = true; return true; }
+    if (b.dataset.train != null) { this.transport.send({ t: 'kdTrain', u: Number(b.dataset.train) }); sfx.playBuy(); return true; }
+    if (b.dataset.untrain != null) { this.transport.send({ t: 'kdUntrain', i: Number(b.dataset.untrain) }); sfx.playClick(); return true; }
+    if (b.dataset.a === 'stop' || b.dataset.a === 'home') { this.order(b.dataset.a); return true; }
+    if (b.dataset.a === 'clear') { this.clearSel(); return true; }
+    return false;
+  }
+
   renderTop() {
     const s = this.st, me = this.me, left = s.t < 0 ? null : s.t - (this.now() - this.stAt);
     if (s.ph === 'setup') {
@@ -560,8 +823,21 @@ export class KingdomsGame {
     else if (this.ghost) this.setGhost(null);
     this.world.update(this.t);
     for (const cs of this.castles.values()) cs.model.userData.update(this.t);
+    // the troops: slide, walk, rings under the selected ones
+    this.stepUnits(dt);
+    const rings = [];
+    for (const id of this.sel) { const u = this.units.get(id); if (u) rings.push([u, '#ffffff']); }
+    if (this.inspect && this.inspect.unit) { const u = this.units.get(this.inspect.unit); if (u) rings.push([u, this.mine(u) ? '#ffffff' : '#ff5a4a']); }
+    this.grow = clamp(c.dist / 55, 1, 2.2);
+    this.troops.update(rings, this.grow);
+    if (this.mark) {
+      const a = (this.now() - this.mark.at) / 0.9;
+      if (a >= 1) { this.scene.remove(this.mark.mesh); this.mark.mesh.geometry.dispose(); this.mark.mesh.material.dispose(); this.mark = null; }
+      else { this.mark.mesh.material.opacity = 0.9 * (1 - a); }
+    }
     this.hudT = (this.hudT || 0) - dt;
-    if (this.hudT <= 0) { this.hudT = 0.25; this.renderTop(); }
+    if (this.selDirty) this.renderSel();
+    if (this.hudT <= 0) { this.hudT = 0.25; this.renderTop(); this.renderSel(); }
     this.placeLabels();
     sfx.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, c.yaw, 0);
     if (this.post) this.post.render(this.scene, this.camera);
@@ -587,11 +863,13 @@ export class KingdomsGame {
     sfx.stopAmbience();
     this.root.innerHTML = '';
     this.root.classList.add('hidden');
-    this.root.classList.remove('kd-list-open', 'kd-watch', 'kd-narrow');
+    this.root.classList.remove('kd-list-open', 'kd-watch', 'kd-narrow', 'kd-boxing');
     document.body.classList.remove('kd-mode');
     this.setGhost(null);
     for (const r of this.rings) { r.geometry.dispose(); r.material.dispose(); }
     for (const c of this.castles.values()) c.model.userData.dispose();
+    if (this.mark) { this.mark.mesh.geometry.dispose(); this.mark.mesh.material.dispose(); }
+    this.troops.dispose();
     this.world.dispose();
     if (this.post) this.post.dispose();
     this.renderer.dispose();

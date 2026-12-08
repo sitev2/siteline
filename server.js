@@ -1025,7 +1025,7 @@ export class Server {
     return {
       t: 'start', map: this.fpv ? this.fpvMap : this.dr && this.drHost ? this.drHost.mapId : this.kd && this.kdHost ? this.kdHost.mapId : this.settings.map, settings: this.settings, roster: this.roster(), practice: this.practice, phase: this.phase,
       mode: this.fpv ? 'fpv' : this.dr ? 'dr' : this.kd ? 'kd' : this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', variant: this.variant,
-      kd: this.kd && this.kdHost ? this.kdHost.state() : undefined,               // Kingdoms: the phase, the clock, every castle
+      kd: this.kd && this.kdHost ? this.kdHost.state(true) : undefined,           // Kingdoms: the phase, the clock, every castle and troop
       dr: this.dr && this.drHost ? this.drHost.state() : undefined,               // Deathrun: the round, who is the Killer, the traps
       fpv: this.fpv && this.droneHost ? this.droneHost.state() : undefined,       // FPV drones: the race so far, everyone's pad
       doors: (this.br || this.dm) && this.world && this.world.doors.length ? this.world.doors.map(d => (d.broken ? 2 : d.open ? 1 : 0)) : undefined,     // 2 = kicked in
