@@ -22,12 +22,12 @@
     // New .js files: add them to this list (libraries stay unversioned).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var files = ['accounts', 'admin', 'anim', 'audio', 'bots', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
+      var files = ['accounts', 'admin', 'anim', 'audio', 'bots', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'emgame', 'emhost', 'emmap', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '7.2';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '7.3';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -152,6 +152,7 @@
 
   <!-- ================= TOUCH CONTROLS ================= -->
   <!-- Deathrun: its own HUD (drgame.js) -->
+  <div id="emp" class="hidden"></div>
   <div id="drun" class="hidden">
     <div id="dr-top"><div id="dr-time">--:--</div><div id="dr-round"></div><div id="dr-row"><span id="dr-alive"></span><span id="dr-killer"></span></div></div>
     <div id="dr-dot"></div>
@@ -279,6 +280,7 @@
           <button class="mode-btn hidden" data-mode="fpv"><b>FPV Drones</b><small>1–6 pilots: free flight or races through gates</small></button>
           <button class="mode-btn hidden" data-mode="lz"><b>Laser Drones</b><small>2–6 pilots: shoot lasers, the last drone flying wins the round</small></button>
           <button class="mode-btn hidden" data-mode="dr"><b>Deathrun</b></button>
+          <button class="mode-btn hidden" data-mode="em"><b>Empires</b><small>Experimental: a 20-minute war of nations: research, nukes, navies, alliances</small></button>
         </div>
         <div class="ffa-list team"><h3>Players <small>free-for-all</small></h3><ul id="list-ffa"></ul></div>
         <div class="teams">
@@ -302,6 +304,8 @@
             <label class="field fpv-opt"><span>Laps</span><select id="lobby-fpvlaps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="3">3 laps</option><option value="5">5 laps</option></select></label>
             <label class="field lz-opt"><span>Rounds</span><select id="lobby-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
             <label class="field dr-opt"><span>Rounds</span><select id="lobby-drrounds"><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="15">15</option><option value="20">20</option></select></label>
+            <label class="field em-opt"><span>Map</span><select id="lobby-emmap" class="em-maps"></select></label>
+            <label class="field em-opt"><span>Nations</span><select id="lobby-emnations" class="em-nations"></select></label>
             <label class="field vb-opt"><span>Match</span><select id="lobby-vbsets"><option value="1">One set</option><option value="3">Best of 3 sets</option><option value="5">Best of 5 sets</option></select></label>
             <button id="btn-shuffle" class="ghost host-only">Shuffle teams</button>
             <button id="btn-start" class="primary host-only">Start match</button>
@@ -324,6 +328,7 @@
           <button class="pmode-btn mode-btn hidden" data-pmode="fpv"><b>FPV Drones</b><small>Free flight or a time trial</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="lz"><b>Laser Drones</b><small>Shoot it out with bot drones</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="dr"><b>Deathrun</b></button>
+          <button class="pmode-btn mode-btn hidden" data-pmode="em"><b>Empires</b><small>Experimental: 20-minute war against bot nations</small></button>
         </div>
         <label class="field p-map"><span>Map</span><select id="p-map"></select></label>
         <p class="note p-br">A new random maze every time. No guns: find the exit door and get out. Something else is in there with you: walking is quiet, sprinting (Shift) is not. Watch out for the holes in the floor. Friends can join you from the pause menu.</p>
@@ -341,6 +346,9 @@
         <p class="note p-lz">Laser drones on the Laser Arena: shoot the bot drones with your laser (once every 3 s). Blown up = out until the round ends; the last drone flying wins the round. Easier, slower flying, made for aiming. Friends can join from the pause menu (they take a bot's place).</p>
         <label class="field p-lz"><span>Bot drones</span><select id="p-lzbots"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
         <label class="field p-lz"><span>Rounds</span><select id="p-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
+        <p class="note p-em">Experimental. A 20-minute war on a map seen from above. Pick where your empire starts, then click land to send part of your army at it (the slider says how much). Build cities, forts, ports, missile silos and SAM sites; research better farming, trade, walls, navies and finally nuclear weapons; build warships to sink enemy boats; make alliances (you win together), send your allies gold and troops, cut trade with your enemies. Most land after 20 minutes wins, or 80% of the land at once. Friends can join from the pause menu while nations still pick their start.</p>
+        <label class="field p-em"><span>Map</span><select id="p-emmap" class="em-maps"></select></label>
+        <label class="field p-em"><span>Nations</span><select id="p-emnations" class="em-nations"></select></label>
         <p class="note p-dr p-drfull">Run the course to the finish line; the bot Killer fires the traps. Bot runners race you for the points. A new course every round. Friends can join from the pause menu (then you take turns as the Killer).</p>
         <p class="note p-dr p-drlearnonly">No Killer and no traps: just you, the course and a timer. Your best time is kept. R (or the restart button) starts again.</p>
         <label class="check p-dr"><input type="checkbox" id="p-drlearn"> Learn the course</label>

@@ -1212,6 +1212,57 @@ The only folder is `server/` (the optional home game server).
     leaving, late joiners watching, rejoining keeping points, a whole Practice match with bots, Learn mode. Changes to these files or
     `server.js` / `config.js` need the home server updated.
 - Conquest (a conquer-and-invade test mode, v6.7) was REMOVED at the owner's request (v6.8); its files are gone.
+- **Empires** (owner's request, v7.3: "a 1-8 players game where you have a country and you have to conquer lands and fight other players,
+  tonnes of stuff to keep it really fun, games around 20 minutes"; owner's answers: a NEW separate mode, with weapons & superweapons,
+  tech / upgrades and diplomacy extras; win = most land at 20 min or 80 % at once; test account only for now). It shares no code with the
+  removed Conquest. **Test account only**: `EMPIRES_OPEN = false` / `EMPIRES_TESTERS` (`test123`) / `empiresAllowed()` in `main.js` hide
+  the lobby + Practice "Empires" buttons (`data-mode` / `data-pmode` 'em'), re-checked in `hideBackrooms()`; the host's game tells its
+  room `{t:'settings', emOk}` and `Server` only takes mode 'em' with `settings.emOk` (Practice: always). `settings.mode = 'em'`, server
+  phase `'em'`, `this.em`, `this.emHost`. Online 2–8 people (`RULES.em`, `roomMax()`), the rest of the nations are bots
+  (`settings.emNations` 6 / 8 / 10 / 12 / 16 in all, `settings.emMap`; lobby `#lobby-emmap` / `#lobby-emnations`, Practice `#p-emmap` /
+  `#p-emnations` + the bot difficulty). No account stats. Its own client: `main.js startGame` makes an `EmpiresGame` (emgame.js, `emMode`)
+  for `msg.mode === 'em'`; its HUD lives in `#emp` (index.html) with `emp-*` / `em-*` classes in style.css, `body.emp-mode` hides the 3D HUD.
+  - `emmap.js` (no DOM; host, screens, checks): a 300 × 200 tile grid (`EM_W` / `EM_H`), terrain WATER / PLAIN / HILL / MOUNT
+    (`TERRAIN_COST` 1 / 1.6 / 2.5 to take), seeded value noise + ridged noise for hills / mountain ranges, specks and puddles tidied away.
+    `EM_MAPS`: `random` (a new seed and shape every game) and six fixed ones (our own): **Pangaea**, **Three Realms** (shape `tri`),
+    **Kingsbay** (`bay`), **Thousand Isles** (`archipelago`), **The Inland Sea** (`ring`), **The Straits** (`twin`). `makeEmMap(id, seed)`,
+    `waterBodies`, `rle` / `unrle` (the grid travels run-length coded).
+  - `emhost.js` `EmpireHost` (host's browser and home server; `Server.tick` → `emHost.tick(dt)`, fixed 0.1 s steps; numbers in `EM`):
+    'spawn' (20 s: tap land to start there) → 'play' (`matchTime` 1200 s) → 'over'. Troops grow towards a cap, gold from land and cities;
+    land attacks push the border tile by tile (terrain cost, forts ×2.2 within 7 tiles, counter-attacks cancel out); boats from ports
+    (3 at sea, 5 with Navigation). Buildings (`EM.build`, the price rises with each): city, fort, port, missile silo (needs Rocketry), SAM
+    site (needs Radar; shoots down strikes within 18 tiles: missile 90 %, nuke 70 %, H-bomb 45 %, 8 s reload). Research (`EM.tech`, 13,
+    bought with gold; `needs` chains): Farming, Trade routes, Drill, Stone walls, Navigation, Radar, Rocketry, Conscription, Industry,
+    Logistics, Steel hulls, Atomics (the nuke), Fusion (`hydrogen`: the H-bomb). Strikes (`EM.strike`, from the nearest ready silo, 12 s
+    reload, a new silo arms in 3 s): missile (radius 4, wrecks buildings, kills troops), nuke (radius 13, the land becomes empty and
+    FALLOUT for 45 s: nobody can take it; everyone is told it was launched; the target gets a warning banner + siren), H-bomb (radius 22,
+    60 s fallout). A nuke on your own / an ally's land asks first on screen. Warships (`EM.ship`: built at a port with the Navy tool, at
+    most 4, tap the sea to send one there): they sink enemy boats (300 + 45 % of the boat's size a second; a boat under fire crawls at
+    40 %; they sail to cut a boat off, `intercept`), fight enemy warships, patrol their spot. Diplomacy: alliances (ask / accept, at most 2
+    each, until broken; breaking = a traitor for 60 s: nobody allies with you and your trade suffers), gifts of gold / troops to allies,
+    embargo, trade (+5 % gold per neighbour you trade with, allies count twice, at most +35 %), quick messages (`EM_SAYS`; "Attack {n}!"
+    only to your allies). Ends: one nation left, 80 % of the land (`winShare`), everyone left allied (`bloc`: they win together), 20
+    minutes (most land; their allies share the win), or every human out. → `Server.emOver` → `over {mode: 'em', standings, reason,
+    winners, …}` (`showEmOver`). Joining in 'spawn' gets a nation (taking a bot's in a full game), later = watching; leaving hands your
+    nation to a bot until you come back by the same name. Bots (`BOT` easy / normal / hard): expand, research towards a goal (`BOT_TECH`,
+    keeping gold for it), build, sail, ally, nuke the leader (or their biggest neighbour) once they can afford it, missile SAMs / silos / forts.
+    Messages to screens: `em {s}` (state; the map + owners run-length coded when full), `emt` every step (changed tiles `c`, 5 numbers a
+    nation `n`, attacks `a`, boats `b`, warships `w`, missiles `m`, reloads `r`, `ph`, `pt`, `clock` — never `t` for anything but the
+    message type), `emEv` (go, out, ally, break, left, back, failed, sunk, shipSunk, gift, embargo, tech, launch, incoming, shot, boom,
+    say), `emAsk`. From screens: `emSpawn`, `emAttack`, `emCancel`, `emBuild`, `emTech`, `emStrike`, `emShip`, `emAlly`, `emDeny`,
+    `emBreak`, `emGive`, `emEmbargo`, `emSay`.
+  - `emgame.js` `EmpiresGame`: the 2D map (relief, owners, borders, names placed by a distance transform — faint where they would sit
+    under the bottom bar —, buildings with reload arcs, boats, warships with health bars, missile arcs + target rings, blasts and
+    shockwaves, fallout glow + countdown, SAM ranges, speech bubbles). Bottom bar: Attack | Build (city, fort, port, silo, SAM) | Navy |
+    Strike (missile, nuke, H-bomb) | Research (panel of cards) | Talk (quick messages) | Ally; a nation's card on right-click / long press
+    (ally, break, gifts, embargo, ask allies to attack). Keys: Q C F P O V N M K H L tools, B build, X strike, R research, G talk, 1–0 the
+    share of your army (localStorage `siteline-em-ratio`), WASD / arrows pan, wheel / + − / pinch zoom, Space back to you, Tab nations,
+    Enter / Y / T chat, Esc pause. Phones: icon-only buttons, the sub-menus above the bar, the nations list behind a button. Icons
+    `swords`, `city`, `fort`, `anchor`, `ally`, `boat`, `rocket`, `radar`, `ship`, `flask` (icons.js).
+  - `node check_empires.mjs` (~11 s; `quick` = fewer maps): the maps, every rule above on the real `server.js` with pretend players (mode
+    lock, room size, spawning, attacks, buildings, research, strikes and SAMs, fallout, warships, alliances / gifts / embargo / traitors /
+    messages, leaving and coming back, late joiners, every ending) and bot-only games on every map × difficulty (they research, nuke,
+    and end in about 20 minutes). Changes to emhost.js, emmap.js, `server.js` or `config.js` need the home server updated.
 - `check_map.mjs` — `node check_map.mjs outpost` / `node check_map.mjs quarry large` checks every area and spawn is reachable
 - `check_br.mjs` — `node check_br.mjs 300` (or `node check_br.mjs 300 0 hard` for one level; `node check_br.mjs 1 <seed>` prints a map) checks
   Level 0 layouts on the real floor: start, key, levers and exit reachable with every ordinary door shut; every room reachable; each gate the
@@ -1260,7 +1311,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Empires' `emhost.js`, `emmap.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
