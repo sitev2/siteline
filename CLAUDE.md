@@ -36,7 +36,7 @@ The only folder is `server/` (the optional home game server).
   (“Copy details”) or Connection check (“Copy everything”). Practice invite rooms only log when a friend connects.
 - `nettest.js` — Menu → Connection check: tests the game server(s) (status page, up to a minute: Render may be asleep), matchmaking
   (PeerJS) and direct UDP; plain-language verdict + Copy results (for school/work Wi-Fi problems)
-- `world.js` (multi-level map model, collision, wall-bang penetration), `maps.js` (map
+- `world.js` (multi-level map model, collision, wall-bang penetration; `blocked` also refuses a step up that leaves no head room — v6.9, players got wedged between Green Hills' stairs and the floor above), `maps.js` (map
   build scripts), `mapview.js` (3D scene; a wall's top/underside is hidden only by a VISIBLE wall touching it — invisible '_' spans and
   props don't count, they left see-through strips, e.g. Flame's upstairs floor edge under the '_rail'), `mapdeco.js` (visual-only dressing read from the span grid: wall caps, windows/doors, lamps, pipes, decals, distant scenery — no collision), `houses.js` (village houses: tiled roofs, windows, shutters, balconies, church/tower/inn details), `models.js` (characters with arm IK + gun models with moving parts, all built in code), `textures.js`, `audio.js` (all sound synthesised in code: 3D positional, per-map reverb, wall muffling, layered gunshots, surface footsteps (per-map loudness: `STEP_VOLUME` in `game.js` → `setStepVolume`; outpost and flame 0.6 = 40 % quieter, owner's request, landings too), reload/bolt/pump sequences timed to `anim.js`, ambience; `__test` renders buffers for checks),
   `input.js` (keyboard/mouse + touch; where a browser refuses pointer lock — some embedded browsers/webviews refuse every
@@ -47,6 +47,9 @@ The only folder is `server/` (the optional home game server).
   when every defender is dead (no waiting for the explosion). The bomb preview has no text: the part of the health bar the
   blast would take is striped (`#hp-ghost`), and the bar glows red if it would kill you.
 - `buy.js` — buy menu UI. Weapon stats, prices, money rules, spray patterns and armour maths live in `weapons.js`
+- Money from nearly everything (owner's request, v6.9): `MONEY.extra` in `weapons.js` — headshot kill, the round's first kill, assist
+  (40+ damage on someone a teammate killed), killing the bomb carrier / a defuser, an ace, $1 per damage point, surviving, a clutch, the
+  round MVP. `Server.rDmg` / `rHits` / `rKills` (reset in `newRound`), paid in `kill` and `endRound`; only in 2v2 rounds (`inRound()`).
 - Game rules follow the owner's design brief (CS-style numbers; 1 game unit = 0.0254 m). No grenades, taser or knife (the owner removed the knife).
 - Secret spoon (the owner asked for it): a melee weapon that works like a CS knife, only for the player whose name is `y1kes`
   (any capitals; `SPOON_OWNER` / `SPOON` in `weapons.js`, kept OUT of `WEAPONS` so it is never bought, dropped or counted in stats).
@@ -95,7 +98,7 @@ The only folder is `server/` (the optional home game server).
   pretend database). iPad: only from the Home Screen (iPadOS 16.4+), manifest `display` must stay `fullscreen` / `standalone`; every push must
   show a notification there, so there is no "skip it while the game is open". The owner has to do the Supabase steps in SUPABASE.md
   ("Notifications") once; `push-function.js` and the new `supabase.sql` part are not part of the home server.
-- `admin.js` — read-only Admin screen (menu link only for admins): game-wide numbers, game servers' status, every player's stats/online, playtime (v6.9).
+- `admin.js` — read-only Admin screen (menu link only for admins): game-wide numbers, game servers' status, every player's stats/online, playtime (v7.0).
   Playtime: `heartbeat` (now `heartbeat(activity, room, device)`; `accounts.heartbeat` falls back 3 → 2 → 1 arguments on an older database)
   adds the time since the player's last heartbeat (≤ 60 s; > 5 min away = a new session) to `profiles.play_seconds`, `game_seconds` (not menu /
   lobby), `mode_seconds` (per activity text, ≤ 40 keys), `sessions`, `longest_session`, `device` (phone / tablet / pc), the day's row in
