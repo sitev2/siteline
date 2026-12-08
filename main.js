@@ -31,7 +31,7 @@ import { DR } from './drhost.js';
 import { EmpiresGame } from './emgame.js';
 import { EM, EM_MAPS, EM_MAP_IDS, emMapName } from './emhost.js';
 import { initPadNav } from './padnav.js';
-import { renderPatchNotes } from './patchnotes.js';
+import { renderPatchNotes, setPatchDetail } from './patchnotes.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard'];
@@ -135,6 +135,13 @@ function dronesAllowed() {
 // Empires (experimental): a 20-minute war of nations on a flat map (owner's request: 1–8 players, research, nukes, navies,
 // alliances). Test account only for now; set EMPIRES_OPEN to true to open it to everyone (friends who join a tester's room
 // play along: the host's game tells its room, settings.emOk).
+// Detailed patch notes (owner's request, v7.5): these accounts get a "Detailed patch notes" switch in the home screen's
+// patch-notes box (patchnotes.js / patchdetails.js); everyone else sees the short notes only.
+const PATCH_DETAIL_ACCOUNTS = ['yikes', 'test123'];
+function patchDetailAllowed() {
+  const p = acct.loggedIn() && acct.currentProfile();
+  return !!(p && PATCH_DETAIL_ACCOUNTS.includes(String(p.username || '').toLowerCase()));
+}
 const EMPIRES_OPEN = false;
 const EMPIRES_TESTERS = ['test123'];
 function empiresAllowed() {
@@ -695,6 +702,7 @@ function updatePauseInvite() {
 // the Backrooms buttons show only for its testers (backroomsAllowed); for everyone else the other buttons close up.
 // Checked at start-up and whenever someone logs in or out.
 function hideBackrooms() {
+  setPatchDetail(patchDetailAllowed());     // (the detailed patch notes: some accounts only)
   const ok = backroomsAllowed(), fpv = dronesAllowed(), party = partyAllowed(), dr = deathrunAllowed();
   // Deathrun: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="dr"], [data-pmode="dr"]')) el.classList.toggle('hidden', !dr);

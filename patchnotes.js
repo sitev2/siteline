@@ -1,7 +1,10 @@
 // Patch notes on the home screen (owner's request, v6.7): every update so far, newest first, in plain words.
 // Add an entry at the TOP with every update (the same number as NUMBER in index.html). Shown by renderPatchNotes()
 // in the top-left corner of the home screen (open on wide screens, a button on phones). Plain text only (no emojis).
+// Some accounts also get a "Detailed" switch (setPatchDetail, from main.js): it shows PATCH_DETAILS (patchdetails.js, loaded
+// only then) instead of the short lines. Add a detailed entry there too with every update.
 export const PATCH_NOTES = [
+  { v: '7.5', date: '2026-12-08', items: ['Patch notes: a detailed view with a longer description of every update (selected accounts only)'] },
   { v: '7.4', date: '2026-12-08', items: [
     'Empires (experimental, test account only): you can see the troops. Soldiers march where an attack is pushing, with the number still in that attack, and every nation\'s army always shows on the map',
   ] },
@@ -136,15 +139,43 @@ const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt
 const day = (d) => { const [y, m, dd] = d.split('-').map(Number); return `${dd} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`; };
 
 // fill the home screen's patch-notes box (#patch-notes): a header that folds it, then every update
-export function renderPatchNotes(el) {
-  if (!el) return;
+let box = null, details = null, canDetail = false, loading = null;
+const detailOn = () => localStorage.getItem('siteline-patch-detail') === '1';
+function fillList() {
+  if (!box) return;
+  const list = box.querySelector('.pn-list'), detail = canDetail && detailOn() && details;
+  box.classList.toggle('detail', !!detail);
   let before = false;
-  const list = PATCH_NOTES.map(n => {
+  const entries = PATCH_NOTES.map(n => {
     const head = n.v ? `<b>Version ${esc(n.v)}</b>` : `<b>${esc(day(n.date))}</b>`;
     const sep = !n.v && !before ? (before = true, '<div class="pn-sep">Before version numbers</div>') : '';
-    return `${sep}<div class="pn-entry">${head}${n.v ? `<small>${esc(day(n.date))}</small>` : ''}<ul>${n.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
+    const items = (detail && details[n.v || n.date]) || n.items;
+    return `${sep}<div class="pn-entry">${head}${n.v ? `<small>${esc(day(n.date))}</small>` : ''}<ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
   }).join('');
-  el.innerHTML = `<button type="button" class="pn-head" aria-expanded="false"><span>Patch notes</span><small>v${esc(PATCH_NOTES[0].v)}</small><i class="pn-arrow" aria-hidden="true"></i></button><div class="pn-list">${list}</div>`;
+  // the switch (only for the accounts that may have it): short notes or a longer description of every update
+  const sw = canDetail ? `<label class="pn-detail"><input type="checkbox"${detailOn() ? ' checked' : ''}> <span>Detailed patch notes</span></label>` : '';
+  list.innerHTML = sw + entries;
+  const cb = list.querySelector('.pn-detail input');
+  if (cb) cb.addEventListener('change', () => { localStorage.setItem('siteline-patch-detail', cb.checked ? '1' : '0'); load(); fillList(); });
+}
+// the detailed notes are a separate file, only fetched once they are wanted
+function load() {
+  if (details || loading || !canDetail || !detailOn()) return;
+  loading = import('./patchdetails.js').then(m => { details = m.PATCH_DETAILS; fillList(); }).catch(() => {}).finally(() => { loading = null; });
+}
+// main.js says whether the player's account may switch to the detailed notes (checked again on login / logout)
+export function setPatchDetail(allowed) {
+  if (canDetail === !!allowed) return;
+  canDetail = !!allowed;
+  load();
+  fillList();
+}
+export function renderPatchNotes(el) {
+  if (!el) return;
+  box = el;
+  el.innerHTML = `<button type="button" class="pn-head" aria-expanded="false"><span>Patch notes</span><small>v${esc(PATCH_NOTES[0].v)}</small><i class="pn-arrow" aria-hidden="true"></i></button><div class="pn-list"></div>`;
+  fillList();
+  load();
   const head = el.querySelector('.pn-head');
   // open on wide screens, folded on phones (it would cover the menu); the player's own choice is kept
   const wide = () => window.innerWidth >= 1200;
