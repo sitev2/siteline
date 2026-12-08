@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '8.1';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '8.2';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -327,7 +327,7 @@
           <button class="pmode-btn mode-btn hidden" data-pmode="fpv"><b>FPV Drones</b><small>Free flight or a time trial</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="lz"><b>Laser Drones</b><small>Shoot it out with bot drones</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="dr"><b>Deathrun</b></button>
-          <button class="pmode-btn mode-btn hidden" data-pmode="kd"><b>Kingdoms</b><small>Test: build your medieval kingdom</small></button>
+          <button class="pmode-btn mode-btn hidden" data-pmode="kd"><b>Kingdoms</b><small>Build your medieval kingdom</small></button>
         </div>
         <label class="field p-map"><span>Map</span><select id="p-map"></select></label>
         <p class="note p-br">A new random maze every time. No guns: find the exit door and get out. Something else is in there with you: walking is quiet, sprinting (Shift) is not. Watch out for the holes in the floor. Friends can join you from the pause menu.</p>
@@ -345,7 +345,7 @@
         <p class="note p-lz">Laser drones on the Laser Arena: shoot the bot drones with your laser (once every 3 s). Blown up = out until the round ends; the last drone flying wins the round. Easier, slower flying, made for aiming. Friends can join from the pause menu (they take a bot's place).</p>
         <label class="field p-lz"><span>Bot drones</span><select id="p-lzbots"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
         <label class="field p-lz"><span>Rounds</span><select id="p-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
-        <p class="note p-kd">Test version, still being built: for now an island to build a kingdom on, alone. Place your castle in the short setup; your workers gather and build by themselves, you place buildings (the hammer), research (the flask), train troops and ships. Bot kingdoms to fight come in the next update.</p>
+        <p class="note p-kd">Build a kingdom on an island, alone. Your castle starts where it is put; your workers gather and build by themselves, you place buildings (the hammer), research (the flask), train troops and ships. Bot kingdoms to fight come in the next update.</p>
         <label class="field p-kd"><span>Map</span><select id="p-kdmap"></select></label>
         <p class="note p-dr p-drfull">Run the course to the finish line; the bot Killer fires the traps. Bot runners race you for the points. A new course every round. Friends can join from the pause menu (then you take turns as the Killer).</p>
         <p class="note p-dr p-drlearnonly">No Killer and no traps: just you, the course and a timer. Your best time is kept. R (or the restart button) starts again.</p>

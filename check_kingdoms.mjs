@@ -18,7 +18,7 @@ const { Server } = await import('./server.js');
 const { loadKdMap, heightAt, kindAt, castleOk, groundOk, spotsFor, KD_MAPS, KD_MAP_IDS, kdReady, KD_SIZE, CASTLE_GAP, CASTLE_R, WATER } = await import('./kdmap.js');
 const { KD, KD_SAYS, tallyVotes } = await import('./kdhost.js');
 const { RULES } = await import('./config.js');
-const { KD_UNITS, KD_UNIT_IDS, ST } = await import('./kdunits.js');
+const { KD_UNITS, KD_UNIT_IDS, ST, NavGrid } = await import('./kdunits.js');
 const { KD_BUILD, RES, START_RES, GOLD_FOR, NODE, CAP, placeProblem, rectCells, solidRect, hpOf, wallCells } = await import('./kdbuild.js');
 const { gateOf } = await import('./kdhost.js');
 
@@ -33,7 +33,7 @@ for (const id of KD_MAP_IDS.filter(kdReady)) {
   let land = 0, sea = 0;
   for (const k of m.K) { if (k === WATER) sea++; else land++; }
   const share = land / m.K.length;
-  ok(share > 0.3 && share < 0.7, `${id}: land is ${Math.round(share * 100)}% of the map (want 30–70 %: an island world)`);
+  ok(share > 0.22 && share < 0.7, `${id}: land is ${Math.round(share * 100)}% of the map (want 22–70 %: an island world)`);
   for (let k = 0; k <= KD_SIZE; k += 8) for (const [x, z] of [[k, 0], [k, KD_SIZE], [0, k], [KD_SIZE, k]]) ok(heightAt(m, x, z) < 0, `${id}: the map's edge at ${x}, ${z} is not sea`);
   ok(m.spots.length === 8, `${id}: has ${m.spots.length} castle spots (want 8)`);
   for (const s of m.spots) ok(castleOk(m, s.x, s.z, m.spots.filter(o => o !== s)), `${id}: castle spot ${s.x}, ${s.z} doesn't fit`);
@@ -52,6 +52,29 @@ for (const id of KD_MAP_IDS.filter(kdReady)) {
   const again = loadKdMap(id);
   ok(again === m, `${id}: the map is cached`);
   ok(!groundOk(m, KD_SIZE / 2, KD_SIZE / 2) || id !== 'crown', 'crown: a castle fits in the lake');
+  // every castle spot can walk to every other (troops can always reach an enemy without boats)
+  const nav = new NavGrid(m), f0 = nav.flow(m.spots[0].x, m.spots[0].z, 0);
+  for (const s of m.spots) ok(f0 && nav.reach(f0, s.x, s.z), `${id}: castle spot ${s.x}, ${s.z} can't be walked to from ${m.spots[0].x}, ${m.spots[0].z}`);
+  if (id !== 'crown') for (const s of m.spots) ok(m.rocks.some(([x, z]) => Math.hypot(x - s.x, z - s.z) < 55), `${id}: no rocks (for a mine) near the castle spot at ${s.x}, ${s.z}`);
+}
+// Twin Shores: four spots on each island, i and i + 4 across the strait; the sandbar is the only way across on foot
+{
+  const m = loadKdMap('twin'), C = KD_SIZE / 2;
+  for (let i = 0; i < 4; i++) ok(m.spots[i].x < C - 20 && m.spots[i + 4].x > C + 20, `twin: spots ${i} and ${i + 4} are not on different islands`);
+  for (let z = 20; z < KD_SIZE - 20; z += 4) ok(Math.abs(z - C) < 14 || heightAt(m, C, z) < 0, `twin: land in the strait at z ${z} (only the sandbar crosses it)`);
+  ok(heightAt(m, C, C) > 0.1, 'twin: the sandbar is under water');
+  const nav = new NavGrid(m);
+  for (let z = C - 16; z <= C + 16; z += 2) for (let x = C - 20; x <= C + 20; x += 2) nav.mark(x, z, 2.5, 1);
+  const f = nav.flow(m.spots[0].x, m.spots[0].z, 0);
+  ok(f && !nav.reach(f, m.spots[4].x, m.spots[4].z), 'twin: the islands can be walked between without the sandbar');
+}
+// Seven Isles: the bay in the middle is water (but for its islet), the ring's islands are joined only by the causeways
+{
+  const m = loadKdMap('reach'), C = KD_SIZE / 2;
+  for (let a = 0; a < 16; a++) ok(heightAt(m, C + Math.cos(a / 16 * Math.PI * 2) * 40, C + Math.sin(a / 16 * Math.PI * 2) * 40) < 0, 'reach: land in the bay');
+  ok(heightAt(m, C, C) > 0.1, 'reach: no islet in the bay');
+  const nav = new NavGrid(m), f = nav.flow(C, C, 0);
+  ok(!f || !nav.reach(f, m.spots[0].x, m.spots[0].z), 'reach: the islet in the bay can be walked to');
 }
 ok(!castleOk(loadKdMap('crown'), 5, 5), 'a castle fits in the open sea');
 
@@ -116,19 +139,12 @@ ok(near >= 90, `three castles start only ${near.toFixed(0)} m apart`);
 ok(new Set(H.kings.map(k => k.col)).size === 3, 'everyone has their own colour');
 srv.receive('host', { t: 'shot' });
 ok(true, 'a shooter message is ignored');
-// moving castles
+// castles can't be moved (owner, v8.2: you don't choose where you start)
 const A = H.kingOf('host'), B = H.kingOf('b');
 const free = loadKdMap('crown').spots.find(s => H.kings.every(k => Math.hypot(k.x - s.x, k.z - s.z) >= CASTLE_GAP));
-sent.length = 0;
+const ax = A.x, az = A.z;
 srv.receive('host', { t: 'kdMove', x: free.x, z: free.z });
-ok(A.x === free.x && A.z === free.z, 'a castle can be moved to a free spot in the setup');
-ok(last('kd') && last('kd').s.kings[A.i].x === free.x, 'everyone is told where it went');
-srv.receive('host', { t: 'kdMove', x: 5, z: 5 });
-ok(A.x === free.x && evs('bad').some(([id]) => id === 'host'), 'a castle can\'t go into the sea (and the player is told)');
-srv.receive('host', { t: 'kdMove', x: B.x + 10, z: B.z });
-ok(A.x === free.x, 'a castle can\'t go next to another one');
-srv.receive('host', { t: 'kdMove', x: NaN, z: 3 });
-ok(A.x === free.x, 'a broken move did something');
+ok(A.x === ax && A.z === az, 'a castle was moved in the setup (everyone starts where they are put)');
 // quick messages
 sent.length = 0;
 srv.receive('b', { t: 'kdSay', i: 0 }); srv.receive('b', { t: 'kdSay', i: 1 });
@@ -153,6 +169,8 @@ ok(evs('go').length === 1, 'everyone is told it began');
 const mx = A.x;
 srv.receive('host', { t: 'kdMove', x: free.x + 20, z: free.z });
 ok(A.x === mx, 'a castle moved after the setup');
+// (from here on every game is played on Crown Isle: the checks' spots and distances are measured on it)
+Server.prototype.voteMap = () => 'crown';
 ok(sent.some(([, m]) => m.t === 'kdt'), 'the clock is sent to the screens');
 // someone joins now: they watch
 srv.addPlayer('e', 'Eve');

@@ -1,4 +1,4 @@
-// Kingdoms (test account only, for now): the maps. No three.js, no page: the host, the home server, the screens and
+// Kingdoms: the maps. No three.js, no page: the host, the home server, the screens and
 // check_kingdoms.mjs all build the same map from these numbers. Every map is an island world KD_SIZE metres square:
 // a height grid every KD_CELL m (sea level y = 0), what grows where (sand, grass, forest, rock), the trees and rocks, and
 // eight castle spots spread round it. Only + − × ÷ and sqrt decide the ground (the same map in every browser).
@@ -15,8 +15,8 @@ export const CASTLE_GAP = 46;                  // castles at least this far apar
 // the three maps. ready: false = shown in the lobby's vote as "coming soon" (built in a later stage)
 export const KD_MAPS = {
   crown: { name: 'Crown Isle', desc: 'One big island with a lake in its heart and small islands round it.', ready: true },
-  twin: { name: 'Twin Shores', desc: 'Two islands face each other across a narrow sea.', ready: false },
-  reach: { name: 'Seven Isles', desc: 'A ring of islands round a sheltered bay.', ready: false },
+  twin: { name: 'Twin Shores', desc: 'Two islands face each other across a narrow sea, joined by one sandbar.', ready: true },
+  reach: { name: 'Seven Isles', desc: 'A ring of islands round a sheltered bay, linked by narrow causeways.', ready: true },
 };
 export const KD_MAP_IDS = Object.keys(KD_MAPS);
 export const kdReady = (id) => !!(KD_MAPS[id] && KD_MAPS[id].ready);
@@ -65,7 +65,54 @@ const SHAPES = {
     // the castles' spots: round the island, ~90 m from its middle
     spots: [[160, 70], [224, 96], [250, 160], [224, 224], [160, 250], [96, 224], [70, 160], [96, 96]],
   },
+  // two long islands, west and east, with a narrow sea between them; one low sandbar (a ford) crosses it in the middle
+  twin: {
+    seed: 53,
+    land(x, z) {
+      const isle = (cx) => { const dx = (x - cx) / 66, dz = (z - C) / 128; return 1 - Math.sqrt(dx * dx + dz * dz); };
+      let v = Math.max(isle(90), isle(230)) * 1.3;
+      v += (fbm(x / 46, z / 46, 29) - 0.5) * 0.5;
+      // the strait: open water down the middle, but for the sandbar
+      const ch = bump(x - C, 20);
+      if (ch > 0) v = v * (1 - ch) + ch * (Math.abs(z - C) < 11 ? 0.09 : -0.4);
+      return v;
+    },
+    // four castle spots on each island, listed round the map: spot i and i + 4 are on different islands
+    spots: [[84, 62], [104, 128], [104, 194], [84, 258], [236, 258], [216, 194], [216, 128], [236, 62]],
+  },
+  // seven islands in a ring round a sheltered bay (one long island holds two castles), each joined to the next by a
+  // narrow sand causeway; a rocky islet sits in the middle of the bay
+  reach: {
+    seed: 67,
+    land(x, z) {
+      const P = SLOTS, R = 31;
+      let v = -1;
+      // the long island: slots 0 and 1 joined (a capsule); the others round
+      v = Math.max(v, 1 - segDist(x, z, P[0][0], P[0][1], P[1][0], P[1][1]) / R);
+      for (let i = 2; i < 8; i++) v = Math.max(v, 1 - dist(x, z, P[i][0], P[i][1]) / R);
+      v *= 1.25;
+      v += (fbm(x / 30, z / 30, 47) - 0.5) * 0.42;
+      v = Math.max(v, 0.85 * bump(dist(x, z, C, C), 13) - 0.05);   // the islet in the bay
+      // the causeways (1–2, 2–3 … 7–0): low sand, about 8 m wide
+      for (let i = 1; i < 8; i++) {
+        const a = P[i], b = P[(i + 1) % 8], d = segDist(x, z, a[0], a[1], b[0], b[1]);
+        if (d < 4.5) v = Math.max(v, 0.09);
+      }
+      return v;
+    },
+    spots: null,                                            // (SLOTS, below)
+  },
 };
+// Seven Isles: eight castle places on a ring round the bay (slots 0 and 1 share the long island)
+const SLOTS = [];
+for (let i = 0; i < 8; i++) { const a = ((i + 0.5) / 8) * Math.PI * 2; SLOTS.push([Math.round(C + Math.cos(a) * 102), Math.round(C + Math.sin(a) * 102)]); }
+SHAPES.reach.spots = SLOTS;
+function segDist(x, z, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+  let t = l2 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return dist(x, z, ax + dx * t, az + dz * t);
+}
 
 // the map: heights, what grows where, trees, rocks, castle spots
 const cache = new Map();
@@ -109,7 +156,7 @@ function makeKdMap(id) {
   for (let z = 3; z < KD_SIZE - 3; z += 4.2) for (let x = 3; x < KD_SIZE - 3; x += 4.2) {
     const tx = x + (r() - 0.5) * 3.4, tz = z + (r() - 0.5) * 3.4, roll = r(), kind = kindAt(map, tx, tz), size = 0.8 + r() * 0.5, type = r();
     if (!(kind === FOREST ? roll < 0.78 : kind === GRASS ? roll < 0.025 : false)) continue;
-    if (map.spots.some(s => dist(s.x, s.z, tx, tz) < CASTLE_R + 4)) continue;
+    if (heightAt(map, tx, tz) < 0.4 || map.spots.some(s => dist(s.x, s.z, tx, tz) < CASTLE_R + 4)) continue;
     map.trees.push([Math.round(tx * 100) / 100, Math.round(tz * 100) / 100, Math.round(size * 100) / 100, type < 0.55 ? 0 : 1]);
   }
   // every castle spot gets a wood nearby (at least 30 trees within 42 m): nobody starts without wood

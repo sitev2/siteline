@@ -4,6 +4,7 @@
 // Everyone gets a "Detailed" switch (setPatchDetail, from main.js; it can be limited to some accounts again): it shows PATCH_DETAILS (patchdetails.js, loaded
 // only then) instead of the short lines. Add a detailed entry there too with every update.
 export const PATCH_NOTES = [
+  { v: '8.2', date: '2026-12-08', items: ['Kingdoms: two new maps to vote for, Twin Shores (two islands joined by one sandbar) and Seven Isles (a ring of islands linked by narrow causeways)', 'Kingdoms: you no longer choose where your castle starts; the setup is now a short look round before the match'] },
   { v: '8.1', date: '2026-12-08', items: ['Kingdoms is open to everyone: a medieval strategy mode for 2 to 8 players (lobby and Practice)'] },
   { v: '8.0', date: '2026-12-08', items: [
     'Kingdoms (experimental, test account only): war. Troops fight with counters (spears beat horses, horses beat archers, archers beat foot soldiers), walls and gates hold until broken, siege engines, ships, research, towers and castles that shoot back, joining another kingdom after yours falls, and stats on your account',
