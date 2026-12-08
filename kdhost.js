@@ -7,7 +7,7 @@
 // building, upgrading and pulling down buildings, walls and gates, workers who find work by themselves (building,
 // farming, mining, chopping trees, digging rocks, carrying it home), training at the barracks, the market's trade, money
 // for doing things. Stage 4 (v8.0): war (kdwar.js, added onto this class): fighting, breaking walls, siege engines,
-// ships, research, falling castles, joining another kingdom. Later: bots.
+// ships, research, falling castles, joining another kingdom. Stage 5 (v8.3): bot kingdoms in Practice (kdbot.js).
 //
 // The phases: 'setup' (KD.setup s: a look round; castles can't be moved (owner, v8.2); all ready = it ends early) → 'play' (KD.match s; in the
 // sandbox no clock) → 'over'. A castle at 0 health = that kingdom is out. Ends: one kingdom left (online), or time up: the
@@ -15,6 +15,7 @@
 import { loadKdMap, castleOk, spotsFor, findSpot, KD_MAPS, kdReady, KD_MAP_IDS, KD_SIZE } from './kdmap.js';
 import { KD_UNITS, KD_UNIT_IDS, ST, NavGrid, formation, stepSpeed, UNIT_R, isShip, isSiege } from './kdunits.js';
 import { WAR, WAR_METHODS } from './kdwar.js';
+import { KdBot, KD_BOT, KD_BOT_NAMES } from './kdbot.js';
 import {
   KD_BUILD, KD_BUILD_IDS, RES, START_RES, CAP, GOLD_FOR, NODE, BUILDERS, TIERS, costOf, canAfford, pay, refund, hpOf, TIER_NEEDS, RESEARCH,
   placeProblem, solidRect, rectCells, wallCells, besideSpot, nearBuilding, halfSize,
@@ -79,7 +80,7 @@ const isWorker = (u) => KD_UNITS[u.type].role === 'work';
 const fights = (u) => KD_UNITS[u.type].role !== 'work' && KD_UNITS[u.type].atk > 0;
 
 export class KingdomHost {
-  // opts: { map, practice, sandbox, setupTime, matchTime, turn, rand }
+  // opts: { map, practice, sandbox, setupTime, matchTime, turn, rand, bots (Practice: bot kingdoms, 0–7), level (easy | normal | hard) }
   constructor(server, opts = {}) {
     this.server = server;
     this.mapId = KD_MAPS[opts.map] && kdReady(opts.map) ? opts.map : 'crown';
@@ -109,8 +110,17 @@ export class KingdomHost {
     this.syncT = 0; this.acc = 0; this.uSyncT = 0;
     this.lastAt = now();
     const humans = [...server.players.values()].filter(p => !p.dummy && !p.bot);
-    const spots = spotsFor(this.map, Math.max(1, Math.min(KD.maxKings, humans.length)), this.turn);
+    // Practice only: bot kingdoms (kdbot.js), spread round the map with the players
+    const nb = this.practice ? Math.max(0, Math.min(KD.maxKings - Math.min(humans.length, KD.maxKings), opts.bots | 0)) : 0;
+    if (nb) this.sandbox = false;
+    const spots = spotsFor(this.map, Math.max(1, Math.min(KD.maxKings, humans.length + nb)), this.turn);
     humans.slice(0, KD.maxKings).forEach((p, k) => this.addKing(p, spots[k]));
+    this.level = KD_BOT[opts.level] ? opts.level : 'normal';
+    this.bots = [];
+    for (let i = 0; i < nb; i++) {
+      const k = this.addKing({ id: 'kdbot' + i, name: KD_BOT_NAMES[i % KD_BOT_NAMES.length], bot: true }, spots[humans.length + i]);
+      this.bots.push(new KdBot(this, k, this.level));
+    }
   }
 
   // ---------- kingdoms ----------
@@ -380,7 +390,7 @@ export class KingdomHost {
     const k = this.kings[u.k], R = KD.jobReach;
     let best = null, bd = R * R;
     for (const b of this.buildings.values()) {
-      if (b.k !== u.k || !(b.tier === 0 || b.up) || b.builders.size >= BUILDERS) continue;
+      if (b.k !== u.k || !(b.tier === 0 || b.up) || b.builders.size >= BUILDERS || b.bad > this.clock) continue;
       const d = (b.x - u.x) ** 2 + (b.z - u.z) ** 2;
       if (d < bd) { bd = d; best = b; }
     }
@@ -423,6 +433,18 @@ export class KingdomHost {
     }
     return best;
   }
+  // where a builder stands: beside the building on the side nearest it, or (that side boxed in, e.g. by rocks) the nearest
+  // side it can walk to
+  buildSpot(b, u) {
+    const nav = this.nav, s = besideSpot(nav, b.type, b.x, b.z, b.rot, u.x, u.z, u.k);
+    if (!s || nav.reach(nav.flow(s.x, s.z, u.k), u.x, u.z)) return s;
+    const f = nav.flow(u.x, u.z, u.k), r = solidRect(b.type, b.x, b.z, b.rot);
+    let best = null, bd = Infinity;
+    const try1 = (a, c) => { if (!nav.free(a, c, u.k)) return; const d = nav.left(f, a, c); if (d < bd) { bd = d; best = { x: a, z: c }; } };
+    for (let a = r.x0 - 1; a <= r.x1 + 1.01; a += 1) { try1(a, r.z0 - 1); try1(a, r.z1 + 1); }
+    for (let c = r.z0 - 1; c <= r.z1 + 1.01; c += 1) { try1(r.x0 - 1, c); try1(r.x1 + 1, c); }
+    return best;
+  }
   // where a farm's or mine's workers stand (farm: spread out over its fields; mine: by its entrance)
   workSpot(b, n) {
     if (b.type === 'farm') {
@@ -450,7 +472,7 @@ export class KingdomHost {
       // where to stand
       if (j.x == null) {
         let s = null;
-        if (j.kind === 'build') s = besideSpot(this.nav, j.b.type, j.b.x, j.b.z, j.b.rot, u.x, u.z, u.k);
+        if (j.kind === 'build') s = this.buildSpot(j.b, u);
         else if (j.kind === 'farm' || j.kind === 'mine') s = this.workSpot(j.b, [...j.b.workers].indexOf(u.id));
         else if (j.kind === 'tree') {
           // each worker on its own side of the tree
@@ -467,6 +489,8 @@ export class KingdomHost {
       if (w === 'fail') {
         // can't get there (behind rocks, on another island): this kingdom's workers leave that tree / rock alone for a minute
         if (j.kind === 'tree' || j.kind === 'rock') { const n = (j.kind === 'tree' ? this.trees : this.rocks)[j.i]; (n.bad || (n.bad = {}))[u.k] = this.clock + 60; }
+        // a building site nobody can get to: idle workers leave it alone for 30 s (or they'd try it for ever and gather nothing)
+        else if (j.kind === 'build') j.b.bad = this.clock + 30;
         this.dropJob(u); u.hold = this.clock + 3; return;
       }
       if (w === 'here') { j.phase = 'work'; j.t = 0; }
@@ -557,7 +581,7 @@ export class KingdomHost {
   }
   addBuilding(k, type, x, z, rot, tier = 0) {
     const cells = rectCells(solidRect(type, x, z, rot));
-    const b = { id: this.nextB++, k: k.i, type, x, z, rot, tier, prog: tier ? 1 : 0, up: false, hp: tier ? hpOf(type, tier) : Math.round(hpOf(type, 1) * 0.15), cells, builders: new Set(), workers: new Set(), q: [], qt: 0, sig: '' };
+    const b = { id: this.nextB++, k: k.i, type, x, z, rot, tier, at: this.clock, prog: tier ? 1 : 0, up: false, hp: tier ? hpOf(type, tier) : Math.round(hpOf(type, 1) * 0.15), cells, builders: new Set(), workers: new Set(), q: [], qt: 0, sig: '' };
     this.buildings.set(b.id, b);
     this.nav.markCells(cells, 1, k.i);
     for (const c of cells) this.cellB.set(c, b.id);
@@ -635,6 +659,28 @@ export class KingdomHost {
       if (k.out) continue;
       this.stepQueue(k, b, dt, this.unitsOf(k) < k.cap);
     }
+  }
+  // a troop into a queue (the castle's, b = null, or a building's), paid now: '' | 'money' | 'no' (players' orders and bots)
+  enqueue(k, b, type) {
+    const Q = b || k;
+    if (!KD_UNITS[type] || (b && b.tier < 1) || !this.trainAt(k, b).includes(type) || Q.q.length >= KD.queue) return 'no';
+    if (!canAfford(k.res, KD_UNITS[type].cost)) return 'money';
+    pay(k.res, KD_UNITS[type].cost);
+    Q.q.push(KD_UNIT_IDS.indexOf(type));
+    if (Q.q.length === 1) Q.qt = this.trainTime(type, b);
+    this.sendState();
+    return '';
+  }
+  // start upgrading a building of k's: '' | 'needtech' | 'money' | 'no'
+  upgrade(k, b) {
+    if (!b || b.k !== k.i || b.tier < 1 || b.tier >= TIERS || b.up) return 'no';
+    if (TIER_NEEDS[b.tier + 1] && !k.tech.has(TIER_NEEDS[b.tier + 1])) return 'needtech';
+    const cost = costOf(b.type, b.tier + 1);
+    if (!canAfford(k.res, cost)) return 'money';
+    pay(k.res, cost);
+    b.up = true; b.prog = 0;
+    this.sendState();
+    return '';
   }
   trainTime(type, b) { return KD_UNITS[type].train * (b ? KD_BUILD[b.type].speed[b.tier - 1] : 1); }
   stepQueue(k, b, dt, room) {
@@ -714,13 +760,7 @@ export class KingdomHost {
         if (!k || k.out || this.ph !== 'play' || !type) return;
         const b = m.b != null ? this.buildings.get(m.b | 0) : null;
         if (m.b != null && (!b || b.k !== k.i || b.tier < 1)) return;
-        const Q = b || k;
-        if (!this.trainAt(k, b).includes(type) || Q.q.length >= KD.queue) return;
-        if (!canAfford(k.res, KD_UNITS[type].cost)) { this.server.send(p.id, { t: 'kdEv', k: 'money' }); return; }
-        pay(k.res, KD_UNITS[type].cost);
-        Q.q.push(m.u | 0);
-        if (Q.q.length === 1) Q.qt = this.trainTime(type, b);
-        this.sendState();
+        if (this.enqueue(k, b, type) === 'money') this.server.send(p.id, { t: 'kdEv', k: 'money' });
         return;
       }
       case 'kdUntrain': {
@@ -750,13 +790,10 @@ export class KingdomHost {
       }
       case 'kdUpgrade': {
         const b = this.buildings.get(m.b | 0);
-        if (!k || k.out || this.ph !== 'play' || !b || b.k !== k.i || b.tier < 1 || b.tier >= TIERS || b.up) return;
-        if (TIER_NEEDS[b.tier + 1] && !k.tech.has(TIER_NEEDS[b.tier + 1])) { this.server.send(p.id, { t: 'kdEv', k: 'needtech', id: TIER_NEEDS[b.tier + 1] }); return; }
-        const cost = costOf(b.type, b.tier + 1);
-        if (!canAfford(k.res, cost)) { this.server.send(p.id, { t: 'kdEv', k: 'money' }); return; }
-        pay(k.res, cost);
-        b.up = true; b.prog = 0;
-        this.sendState();
+        if (!k || k.out || this.ph !== 'play' || !b || b.k !== k.i) return;
+        const why = this.upgrade(k, b);
+        if (why === 'needtech') this.server.send(p.id, { t: 'kdEv', k: 'needtech', id: TIER_NEEDS[b.tier + 1] });
+        else if (why === 'money') this.server.send(p.id, { t: 'kdEv', k: 'money' });
         return;
       }
       case 'kdDemolish': {
@@ -816,6 +853,8 @@ export class KingdomHost {
     } else if (this.ph === 'play') {
       if (!this.sandbox) {
         const left = this.standing();
+        // Practice against bots: it's over once no player's kingdom stands
+        if (this.bots.length && !left.some(k => !k.bot)) return this.finish('fallen');
         // one kingdom left (online: everyone else beaten or gone), or nobody at all
         if (left.length <= 1 && this.kings.length > 1) return this.finish(left.length ? 'last' : 'none');
         if (this.t <= 0) return this.finish('time');
@@ -827,6 +866,7 @@ export class KingdomHost {
         this.stepTraining(KD.step);
         this.stepEconomy(KD.step);
         this.stepWar(KD.step);
+        for (const b of this.bots) b.step(KD.step);
         for (const u of this.units.values()) this.stepUnit(u, KD.step);
         this.separate();
         this.separateShips();

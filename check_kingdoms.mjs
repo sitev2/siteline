@@ -1,4 +1,4 @@
-// Kingdoms: checks with no graphics. `node check_kingdoms.mjs` (~1 s)
+// Kingdoms: checks with no graphics. `node check_kingdoms.mjs [seed]` (~9 s; the Practice bot kingdoms at the end)
 // The maps (the same twice, land and sea, eight castle spots that fit, spread out, trees and rocks off the castles),
 // the lobby's map vote (most votes wins, ties and no votes pick a ready map, "coming soon" maps refused), and the match
 // on the real server.js with pretend players: the mode lock, room size, castles for everyone, the setup phase (moving a
@@ -840,6 +840,79 @@ srv.kdHost.finish('time');
 ok(srv.phase === 'over', 'Practice: results');
 srv.receive('host', { t: 'restart' });
 ok(srv.kd && srv.kdHost && srv.kdHost !== H && srv.kdHost.ph === 'setup', 'Practice: Play again starts a new one');
+
+// ---------- Practice against bot kingdoms (stage 5, kdbot.js) ----------
+{
+  const { KD_BOT_NAMES } = await import('./kdbot.js');
+  const { halfSize } = await import('./kdbuild.js');
+  const play = (map, level, bots) => {
+    const r = makeRoom(true);
+    r.addPlayer('host', 'Solo');
+    r.startBotGame({ kind: 'kd', map, sandbox: false, bots, level });
+    return r;
+  };
+  const sim = (r, secs) => { let worst = 0, sum = 0, n = 0; for (let k = 0; k < secs * 20 && r.phase !== 'over'; k++) { simNow += 50; const a = process.hrtime.bigint(); r.tick(); const d = Number(process.hrtime.bigint() - a) / 1e6; worst = Math.max(worst, d); sum += d; n++; } return { worst, avg: sum / Math.max(1, n) }; };
+  const soldiers = (H, k) => [...H.units.values()].filter(u => u.k === k.i && u.st !== ST.dead && KD_UNITS[u.type].role !== 'work').length;
+  const workersOf = (H, k) => [...H.units.values()].filter(u => u.k === k.i && u.st !== ST.dead && u.type === 'worker').length;
+  const bOf = (H, k, type, done = true) => [...H.buildings.values()].filter(b => b.k === k.i && b.type === type && (!done || b.tier >= 1)).length;
+  // the start: bot kingdoms spread round the map with the player, a clock, no sandbox
+  srv = play('crown', 'normal', 3); H = srv.kdHost;
+  ok(H.kings.length === 4 && H.kings.filter(k => k.bot).length === 3 && !H.sandbox, 'Practice with 3 bots: four kingdoms, three of them bots, not the sandbox');
+  ok(H.kings.filter(k => k.bot).every((k, i) => k.name === KD_BOT_NAMES[i]), 'the bots have their kingdoms\' names');
+  let near = Infinity;
+  for (const a of H.kings) for (const b of H.kings) if (a !== b) near = Math.min(near, Math.hypot(a.x - b.x, a.z - b.z));
+  ok(near >= 90, `four kingdoms start only ${near.toFixed(0)} m apart`);
+  ok(![...srv.players.values()].some(p => p.bot), 'bot kingdoms are not players in the room');
+  srv.receive('host', { t: 'kdReady' });
+  sim(srv, 3.2);
+  ok(H.ph === 'play' && Math.abs(H.t - KD.match) < 1, 'against bots the match has its 20-minute clock');
+  // six minutes in: each bot has built and trained by itself, on its own money
+  const perf = sim(srv, 360);
+  for (const k of H.kings.filter(q => q.bot)) {
+    ok(bOf(H, k, 'house') >= 2 && bOf(H, k, 'farm') >= 2 && bOf(H, k, 'barracks') >= 1, `${k.name}: houses ${bOf(H, k, 'house')}, farms ${bOf(H, k, 'farm')}, barracks ${bOf(H, k, 'barracks')} after 6 minutes`);
+    ok(workersOf(H, k) >= 10, `${k.name}: only ${workersOf(H, k)} workers after 6 minutes`);
+    ok(k.tech.size >= 1, `${k.name}: nothing researched after 6 minutes`);
+    ok(RES.every(r => k.res[r] >= 0), `${k.name}: spent money it didn't have`);
+    ok(k.cap > CAP.base, `${k.name}: no room for more troops`);
+  }
+  const blds = [...H.buildings.values()];
+  let overlap = 0;
+  for (const a of blds) for (const b of blds) if (a.id < b.id) { const [ax, az] = halfSize(a.type, a.rot), [bx, bz] = halfSize(b.type, b.rot); if (Math.abs(a.x - b.x) < ax + bx - 0.01 && Math.abs(a.z - b.z) < az + bz - 0.01) overlap++; }
+  ok(overlap === 0, `${overlap} bot buildings overlap`);
+  ok(perf.avg < 3 && perf.worst < 120, `a host step with three bots takes ${perf.avg.toFixed(2)} ms on average, ${perf.worst.toFixed(0)} ms at worst`);
+  // they go to war: by 12 minutes someone's army has marched on a castle
+  sim(srv, 360);
+  ok(H.bots.some(b => b.wave || b.armyWant > b.L.army) && H.kings.some(k => k.hp < k.max), 'the bots attack (a wave sent, a castle hurt) within 12 minutes');
+  ok([...H.buildings.values()].every(b => b.tier >= 1 || b.prog > 0 || H.clock - b.at < 200), 'no bot building site is left untouched for long');
+  // the player's castle falls: the match is over, a bot wins
+  if (srv.phase !== 'over') H.damage(H.kingOf('host').i, KD.castleHp);
+  sim(srv, 0.5);
+  const over = last('over');
+  ok(srv.phase === 'over' && over && over.mode === 'kd' && !over.online, 'Practice: the player\'s castle falling ends the match (no account stats)');
+  ok(over && over.standings[0].bot && over.winner === over.standings[0].id, 'Practice: a bot kingdom wins it');
+  // a bot kingdom can't be asked to let you in
+  ok(!H.ask(srv.players.get('host'), H.kings.find(k => k.bot && !k.out).i), 'nobody can ask to join a bot kingdom');
+  // harder bots do more
+  const size = (level) => { const r = play('crown', level, 2); r.receive('host', { t: 'kdReady' }); sim(r, 3.2); sim(r, 420); const h = r.kdHost; return h.kings.filter(k => k.bot).reduce((n, k) => n + soldiers(h, k) + k.kills + [...h.buildings.values()].filter(b => b.k === k.i).length + k.tech.size * 3, 0); };
+  const e = size('easy'), hd = size('hard');
+  ok(hd > e * 1.2, `hard bots (${hd}) don't do much more than easy ones (${e}) in 7 minutes`);
+  // the other maps: they build there too, and every site gets built
+  for (const map of ['twin', 'reach']) {
+    const r = play(map, 'normal', 3); r.receive('host', { t: 'kdReady' }); sim(r, 3.2); sim(r, 300);
+    const h = r.kdHost;
+    for (const k of h.kings.filter(q => q.bot && !q.out)) ok(bOf(h, k, 'farm', false) >= 1 && soldiers(h, k) + k.lost >= 8, `${map}: ${k.name} built ${bOf(h, k, 'farm')} farms, ${bOf(h, k, 'barracks')} barracks, trained ${soldiers(h, k) + k.lost} soldiers in 5 minutes`);
+    ok([...h.buildings.values()].every(b => b.tier >= 1 || b.prog > 0 || h.clock - b.at < 200), `${map}: a bot building site left untouched`);
+  }
+  // never online: a room's match has no bots, whatever the lobby says
+  const on = makeRoom(false);
+  on.addPlayer('host', 'Ace'); on.addPlayer('b', 'Bee');
+  on.receive('host', { t: 'settings', kdOk: true, mode: 'kd' });
+  on.receive('host', { t: 'startMatch' });
+  ok(on.kdHost && on.kdHost.bots.length === 0 && on.kdHost.kings.every(k => !k.bot), 'no bot kingdoms online');
+  // the sandbox stays empty
+  const sb = makeRoom(true); sb.addPlayer('host', 'Solo'); sb.startBotGame({ kind: 'kd', map: 'crown', sandbox: true, bots: 0 });
+  ok(sb.kdHost.sandbox && sb.kdHost.kings.length === 1 && !sb.kdHost.bots.length, 'building alone: no bots, no clock');
+}
 
 console.log(`${checks - bad} / ${checks} checks passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 if (bad) process.exit(1);

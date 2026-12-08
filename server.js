@@ -1117,7 +1117,7 @@ export class Server {
     if (this.kd) this.kdEnd();
     const humans = [...this.players.values()];
     if (cfg.kind === 'kd') {
-      // Kingdoms in Practice: build alone on an empty map (bot kingdoms: a later stage)
+      // Kingdoms in Practice: build alone on an empty map (sandbox), or against cfg.bots bot kingdoms (cfg.level)
       this.settings.mode = 'kd';
       this.startKingdoms(cfg);
       return;
@@ -1833,7 +1833,7 @@ export class Server {
   }
 
   // ---------- Kingdoms (kdhost.js; test account only, for now) ----------
-  // cfg (Practice only): { map, sandbox }. Online: 2–8 players, the map with the most votes (kdVote in the lobby).
+  // cfg (Practice only): { map, sandbox, bots, level }. Online: 2–8 players, the map with the most votes (kdVote in the lobby).
   startKingdoms(cfg = null) {
     const n = this.humans().length, R = RULES.kd;
     if (!cfg && (n < R.minPlayers || n > R.maxPlayers || !this.settings.kdOk)) {
@@ -1856,7 +1856,7 @@ export class Server {
       Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, ammo: {}, armor: 0, helmet: false, kit: false, money: 0, alive: false, kills: 0, deaths: 0, hs: 0, dmg: 0 });
     }
     const map = cfg ? cfg.map : this.voteMap();
-    this.kdHost = new KingdomHost(this, { map, practice: !!cfg, sandbox: !!(cfg && cfg.sandbox !== false), setupTime: cfg && cfg.setupTime, matchTime: cfg && cfg.matchTime, turn: Math.floor(Math.random() * 8) });
+    this.kdHost = new KingdomHost(this, { map, practice: !!cfg, sandbox: !!(cfg && cfg.sandbox !== false), setupTime: cfg && cfg.setupTime, matchTime: cfg && cfg.matchTime, turn: Math.floor(Math.random() * 8), bots: cfg ? cfg.bots | 0 : 0, level: cfg && cfg.level });
     this.phase = 'kd';
     this.broadcast(this.startMsg());
     this.broadcastRoster();

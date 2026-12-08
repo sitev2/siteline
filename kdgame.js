@@ -1307,7 +1307,7 @@ export class KingdomsGame {
   }
   renderList() {
     const kings = [...(this.st.kings || [])].sort((a, b) => (a.out - b.out) || (b.hp / b.max - a.hp / a.max) || (a.i - b.i));
-    this.el.list.innerHTML = `<div class="kd-lhead">${esc(kdMapName(this.st.map))}</div>` + kings.map(k => `<button class="kd-row${k.id === this.myId ? ' me' : ''}${k.out ? ' out' : ''}${k.gone ? ' gone' : ''}" data-king="${k.i}"><i style="background:${KD_COLORS[k.col % KD_COLORS.length]}"></i><span>${esc(k.name)}</span><small>${k.out ? 'fallen' : `${Math.round((k.hp / k.max) * 100)}%`}</small><em>${k.bld || 0}</em></button>`).join('');
+    this.el.list.innerHTML = `<div class="kd-lhead">${esc(kdMapName(this.st.map))}</div>` + kings.map(k => `<button class="kd-row${k.id === this.myId ? ' me' : ''}${k.out ? ' out' : ''}${k.gone ? ' gone' : ''}" data-king="${k.i}"><i style="background:${KD_COLORS[k.col % KD_COLORS.length]}"></i><span>${esc(k.name)}${k.bot ? ' (bot)' : ''}</span><small>${k.out ? 'fallen' : `${Math.round((k.hp / k.max) * 100)}%`}</small><em>${k.bld || 0}</em></button>`).join('');
   }
   toggleSays(on = !this.saysOpen) { this.saysOpen = on; this.el.says.classList.toggle('hidden', !on); if (on) sfx.playClick(); }
   say(i) { if (!KD_SAYS[i]) return; this.transport.send({ t: 'kdSay', i }); this.toggleSays(false); }
