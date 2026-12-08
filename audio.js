@@ -1114,6 +1114,22 @@ export function playRun(kind, pos = null, gain = 1) {
   if (!cache.has(key)) cache.set(key, RUNS[kind]());
   play(cache.get(key), { pos, gain, ref: pos ? 4 : 1, roll: 1, air: 70, wet: pos ? 0.4 : 0.1, important: kind !== 'slide' && kind !== 'whoosh', rate: kind === 'crash' || kind === 'slam' ? 0.92 + Math.random() * 0.16 : 1 });
 }
+// Kingdoms: battle sounds (all made here): swords clashing, a bow's twang, a stone landing, a building falling down, someone
+// falling, a war horn (your kingdom is under attack), a ship's hull creaking
+const KDS = {
+  clash: () => buf(0.35, (x, sr) => { partials(x, sr, 0, [[2350, 0.5, 0.07], [3720, 0.35, 0.05], [5100, 0.2, 0.04]], 1); noiseHit(x, sr, 0, 'highpass', 3000, 0.5, 0.01, 1, 0.0004); normalize(x, 0.5); }),
+  bow: () => buf(0.3, (x, sr) => { for (let i = 0; i < 0.22 * sr; i++) { const t = i / sr; x[i] += Math.sin(2 * Math.PI * (190 - 60 * t) * t) * Math.exp(-t * 22) * 0.6; } sweepNoise(x, sr, 0.01, 0.2, 2600, 900, 0.5, 0.5, 0.3); normalize(x, 0.4); }),
+  thud: () => buf(0.9, (x, sr) => { thump(x, sr, 0, 120, 45, 0.18, 1, 2); grains(x, sr, 0.02, 0.6, 40, 1800, 1.2, 0.6); normalize(x, 0.8); }),
+  crumble: () => buf(1.8, (x, sr) => { thump(x, sr, 0, 90, 35, 0.3, 1, 2); grains(x, sr, 0, 1.6, 90, 1500, 0.8, 0.9); sweepNoise(x, sr, 0.05, 1.5, 900, 200, 0.6, 0.7, 0.5); normalize(x, 0.9); }),
+  fall: () => buf(0.45, (x, sr) => { thump(x, sr, 0, 160, 70, 0.08, 0.8, 2); click(x, sr, 0.02, 1600, 3, 0.3); normalize(x, 0.45); }),
+  horn: () => buf(2.2, (x, sr) => { for (let i = 0; i < 2 * sr; i++) { const t = i / sr, env = Math.min(1, t * 4) * Math.min(1, (2 - t) * 2.5); const f = 146 + (t > 0.9 ? 49 : 0); x[i] += (Math.sin(2 * Math.PI * f * t) + 0.5 * Math.sin(4 * Math.PI * f * t) + 0.25 * Math.sin(6 * Math.PI * f * t)) * env * 0.35; } normalize(x, 0.55); }),
+};
+export function playKd(kind, pos = null, gain = 1) {
+  if (!ctx || !KDS[kind]) return;
+  const key = `kd:${kind}`;
+  if (!cache.has(key)) cache.set(key, KDS[kind]());
+  play(cache.get(key), { pos, gain, ref: pos ? 14 : 1, roll: 0.8, air: 160, wet: pos ? 0.25 : 0.1, important: kind === 'horn' || kind === 'crumble', rate: 0.94 + Math.random() * 0.12 });
+}
 // quiet, tense music: a low pulse, a slow two-note bass, a cold pad and the odd tick, made once per course (16 s loop)
 let music = null;
 export function startRunMusic(theme = 'factory') {

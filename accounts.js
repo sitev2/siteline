@@ -226,6 +226,8 @@ export const isAdmin = () => rpc('is_admin');
 // FPV drone leaderboard (supabase.sql: drone_laps / drone_laser): anyone can read; logged in to add your own
 export const droneLap = (map, ms) => rpc('drone_lap', { p_map: map, p_ms: Math.round(ms) });
 export const droneLaserReport = (won, rounds, kills) => rpc('drone_laser_report', { p_won: !!won, p_rounds: rounds | 0, p_kills: kills | 0 });
+// Kingdoms: one online match's numbers on the account (supabase.sql kd_report: at most once every 2 minutes)
+export const kdReport = (won, kills, lost, built, wrecked) => rpc('kd_report', { p_won: !!won, p_kills: kills | 0, p_lost: lost | 0, p_built: built | 0, p_wrecked: wrecked | 0 }).then(() => loadProfile()).catch(() => null);
 export const droneBoard = (map) => call('/rest/v1/rpc/drone_board', { method: 'POST', body: { p_map: map }, auth: loggedIn() });
 export const adminOverview = () => rpc('admin_overview');
 export const adminPlayers = () => rpc('admin_players');

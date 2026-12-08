@@ -1155,6 +1155,25 @@ body.touch #kdm .kd-touchonly { display: grid !important; }
 #kdm.kd-narrow .kd-place { left: calc(10px + var(--sal)); transform: none; max-width: 46vw; }
 #kdm.kd-narrow.kd-placing .kd-hint { left: calc(10px + var(--sal)); transform: none; bottom: calc(140px + var(--sab)); }
 body.touch #kdm .kd-place small.kbd { display: none; }
+/* war (stage 4): the "under attack" button, research cards, out-of-the-game and join requests */
+#kdm .kd-alert { left: 50%; top: calc(96px + var(--sat)); transform: translateX(-50%); padding: 8px 14px; border-radius: 10px; border: 1px solid #ffab8f; background: rgba(150,30,20,.82); font-weight: 700; display: flex; gap: 8px; align-items: center; }
+#kdm .kd-alert.hidden { display: none; }
+#kdm .kd-alert small { font-weight: 400; opacity: .85; }
+#kdm .kd-research .kd-bl button em { font-style: normal; font-size: .8rem; opacity: .85; display: block; position: relative; }
+#kdm .kd-research .kd-bl button em.done { color: #9be89a; }
+#kdm .kd-research .kd-bl button em.now { color: #ffe39a; }
+#kdm .kd-research .kd-bl button em.now i { position: absolute; left: 0; bottom: -3px; height: 3px; background: #ffe39a; }
+#kdm .kd-research .kd-bl button.done { opacity: .6; }
+#kdm .kd-research .kd-bl button:disabled { cursor: default; }
+#kdm .kd-out, #kdm .kd-asks { left: 50%; top: calc(140px + var(--sat)); transform: translateX(-50%); width: min(440px, 90vw); padding: 12px 14px; border-radius: 12px; background: rgba(10,22,32,.88); pointer-events: auto; display: grid; gap: 8px; font-family: var(--body); text-align: center; }
+#kdm .kd-out.hidden, #kdm .kd-asks.hidden { display: none; }
+#kdm .kd-out b { font-family: var(--display); font-size: 1.2rem; }
+#kdm .kd-out div { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+#kdm .kd-out button, #kdm .kd-asks button { padding: 7px 12px; border-radius: 9px; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.08); display: inline-flex; gap: 6px; align-items: center; }
+#kdm .kd-out button i { width: 11px; height: 11px; border-radius: 3px; }
+#kdm .kd-asks { top: calc(96px + var(--sat)); z-index: 4; }
+#kdm .kd-asks div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
+#kdm .kd-asks button.yes { background: rgba(60,160,80,.75); border-color: #9be8a8; font-weight: 700; }
 /* narrow screens (phones): the kingdoms' list behind a button, bigger buttons */
 #kdm.kd-narrow .kd-listbtn { display: grid !important; }
 #kdm.kd-narrow .kd-list { display: none; }
