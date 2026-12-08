@@ -4,6 +4,9 @@
 // Everyone gets a "Detailed" switch (setPatchDetail, from main.js; it can be limited to some accounts again): it shows PATCH_DETAILS (patchdetails.js, loaded
 // only then) instead of the short lines. Add a detailed entry there too with every update.
 export const PATCH_NOTES = [
+  { v: '7.8', date: '2026-12-08', items: [
+    'Kingdoms (experimental, test account only): troops. Workers, swordsmen, spearmen and archers that wander and stand guard on their own; select them (click, box or double click) and send them anywhere in formation; train more at your castle; click any troop or castle to see its stats',
+  ] },
   { v: '7.7', date: '2026-12-08', items: [
     'Kingdoms (experimental, test account only): a new medieval strategy mode seen from above, replacing Empires. This first part: the Crown Isle map with a castle for every player, the camera, the setup at the start, quick messages, and voting for the map in the lobby',
   ] },

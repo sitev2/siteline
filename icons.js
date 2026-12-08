@@ -7,7 +7,7 @@ const L = (w) => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-l
 
 const PATHS = {
   // Kingdoms (kdgame.js): two crossed swords (attack), a city, a fort / castle (a tower with battlements), a port (an anchor),
-  // a boat, a warship, a flask (research)
+  // a boat, a warship, a flask (research), a dashed box with a pointer (box-select troops)
   swords: `<path ${S} d="M4 4l10.5 10.5M20 4L9.5 14.5M13 16l3 3M11 16l-3 3M15.5 14.5l4 4M8.5 14.5l-4 4M17 21l4-4M7 21l-4-4"/>`,
   city: `<path ${S} d="M3 21V11l5-4 5 4v10zM13 21V6l4-3 4 3v15M2 21h20"/><path ${S} d="M7 15h2M7 18h2M16 9h2M16 13h2M16 17h2"/>`,
   fort: `<path ${S} d="M5 21V8h2.5v2h2.5V8h4v2h2.5V8H19v13zM3 21h18"/><path ${S} d="M10 21v-4a2 2 0 0 1 4 0v4"/>`,
@@ -15,6 +15,7 @@ const PATHS = {
   boat: `<path ${S} d="M3 15h18l-3 5H6zM12 15V3l6 9h-6"/>`,
   ship: `<path ${S} d="M2 15h20l-3 5H5zM6 15v-3h9v3M9 12V9h4v3M13 10.5h5"/>`,
   flask: `<path ${S} d="M9 3h6M10 3v6l-5.5 9.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7.5 15h9"/>`,
+  select: `<path ${S} stroke-dasharray="3 2.2" d="M3 3h14v10H3z"/><path ${S} d="M12 10l2.2 10 2.4-3.6 3.6 3.6 1.6-1.6-3.6-3.6 3.6-2.4z"/>`,
   chat: `<path ${S} d="M4 5h16v11H10l-5 4v-4H4z"/>`,
   // a bell (notifications)
   bell: `<path ${S} d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path ${S} d="M10 21h4"/>`,

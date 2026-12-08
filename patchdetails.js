@@ -4,6 +4,16 @@
 // before version numbers. Add an entry with every update, the same as in PATCH_NOTES. Plain words for players, no emojis;
 // test-account-only things only as "experimental, test account only" (never name the account), and never the secret spoon.
 export const PATCH_DETAILS = {
+  '7.8': [
+    'Kingdoms (experimental, test account only), part 2 of 5: troops',
+    'Four kinds, each a little 3D person you can tell apart at a glance: a worker in a straw hat with an axe, a swordsman in mail with a helmet, sword and kite shield, a spearman with a kettle hat, a long spear and a round shield, and an archer in a hood with a bow and a quiver. Their tunics, hoods and shields are in your kingdom\'s colour',
+    'Every kingdom starts with 11 (4 workers, 3 swordsmen, 2 spearmen, 2 archers) and can have up to 80. Click or tap your castle (or press C) to train more: they come out of the gate one after another (6 to 11 seconds each, up to 5 waiting)',
+    'Left alone they look after themselves: soldiers stand guard and stroll round their spot, workers wander further. Gathering comes with buildings in the next update',
+    'Selecting: click a troop (Shift adds more), drag a box round several, double click one to pick every one of that kind on the screen, or press the swords button (F) for your whole army. On a phone, tap a troop, or use the box button and drag',
+    'Orders: right-click (or tap) the ground and the selected troops march there in formation, soldiers in front, archers behind, workers at the back. They find their way round the lake, rocks and castles; they can\'t cross the sea yet. Stop (X) and Home (V) are on the card',
+    'Click any troop or castle, yours or someone else\'s, to see its stats: health, attack, armour, range, speed, sight, what it is strong and weak against, and what it is doing. Fighting comes in part 4',
+    'The camera: right-drag (or one finger) moves the map now that left-drag selects',
+  ],
   '7.7': [
     'Kingdoms (experimental, test account only): the first part of a new real-time strategy mode for 2 to 8 players, everyone for themselves. Empires has been removed and Kingdoms takes its place',
     'You look down on a bright 3D island world from above. Drag (or W A S D) to move round, the mouse wheel or a pinch to zoom, Q and E or a two-finger twist to turn, Space or the castle button to fly back home',

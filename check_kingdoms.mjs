@@ -201,6 +201,169 @@ tick(srv, 0.2);
 over = last('over');
 ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left: the one still here wins');
 
+// ---------- troops (stage 2) ----------
+{
+  const { KD_UNITS, KD_UNIT_IDS, ST, NavGrid, formation } = await import('./kdunits.js');
+  const { gateOf } = await import('./kdhost.js');
+  srv = makeRoom(false);
+  srv.addPlayer('host', 'Ace'); srv.addPlayer('b', 'Bee');
+  srv.receive('host', { t: 'settings', kdOk: true, mode: 'kd' });
+  srv.receive('host', { t: 'startMatch' });
+  H = srv.kdHost;
+  ok(H.units.size === 0, 'troops exist before the match begins');
+  srv.receive('host', { t: 'kdTrain', u: 1 });
+  ok(H.kingOf('host').q.length === 0, 'training was taken in the setup');
+  tick(srv, KD.setup + 0.2);
+  const A = H.kingOf('host'), B = H.kingOf('b'), band = Object.values(KD.start).reduce((a, b) => a + b, 0);
+  ok(H.unitsOf(A) === band && H.unitsOf(B) === band, `each kingdom starts with ${band} troops`);
+  const mineOf = (k) => [...H.units.values()].filter(u => u.k === k.i);
+  for (const type of Object.keys(KD.start)) ok(mineOf(A).filter(u => u.type === type).length === KD.start[type], `the band has ${KD.start[type]} ${type}s`);
+  ok(mineOf(A).every(u => Math.hypot(u.x - A.x, u.z - A.z) < 40 && Math.hypot(u.x - A.x, u.z - A.z) > KD.castleR), 'the band stands just outside its castle');
+  const kdu = sent.filter(([id, m]) => id === 'host' && m.t === 'kdu');
+  ok(kdu.length && kdu.reduce((n, [, m]) => n + m.a.length / 8, 0) === band * 2, 'the screens are told about every new troop');
+  // a late joiner (watching) gets every troop in the start message
+  srv.addPlayer('w', 'Wat');
+  const ws = sent.filter(([id, m]) => id === 'w' && m.t === 'start').pop();
+  ok(ws && ws[1].kd.units.length === band * 2 * 8, 'someone joining sees every troop');
+  // wandering on their own: they stay on open ground and near their spot
+  const anchors = new Map(mineOf(A).map(u => [u.id, [u.ax, u.az]]));
+  let onBad = 0, far = 0;
+  for (let s = 0; s < 60; s++) {
+    tick(srv, 1);
+    for (const u of H.units.values()) {
+      if (!H.nav.free(u.x, u.z)) onBad++;
+      const a = anchors.get(u.id);
+      if (a && Math.hypot(u.x - a[0], u.z - a[1]) > (KD_UNITS[u.type].role === 'work' ? KD.workR : KD.guardR) + 3) far++;
+    }
+  }
+  ok(!onBad, `troops stood on closed ground ${onBad} times`);
+  ok(!far, `troops wandered off from their spot ${far} times`);
+  const moved = mineOf(A).filter(u => Math.hypot(u.x - anchors.get(u.id)[0], u.z - anchors.get(u.id)[1]) > 0.5 || u.task !== 'guard').length;
+  ok(moved >= band / 2, `only ${moved} of ${band} troops moved about by themselves in a minute`);
+  let close = 0;
+  const all = [...H.units.values()];
+  for (const u of all) for (const v of all) if (u.id < v.id && Math.hypot(u.x - v.x, u.z - v.z) < 0.5) close++;
+  ok(close === 0, `${close} pairs of troops stand inside each other`);
+  // orders: march to a spot on the island in formation
+  const target = { x: KD_SIZE / 2 + 30, z: KD_SIZE / 2 - 30 };
+  const tgt = H.nav.nearestFree(target.x, target.z);
+  const army = mineOf(A).map(u => u.id);
+  srv.receive('host', { t: 'kdCmd', k: 'move', ids: army, x: tgt.x, z: tgt.z });
+  ok(mineOf(A).every(u => u.task === 'march'), 'everyone ordered is marching');
+  ok(new Set(mineOf(A).map(u => `${u.gx},${u.gz}`)).size === band, 'every troop has its own place in the formation');
+  let arrived = 0;
+  for (let s = 0; s < 120 && arrived < band; s++) { tick(srv, 1); arrived = mineOf(A).filter(u => u.task !== 'march').length; }
+  ok(arrived === band, `only ${arrived} of ${band} troops finished their march in 2 minutes`);
+  const near = mineOf(A).filter(u => Math.hypot(u.x - tgt.x, u.z - tgt.z) < 18).length;
+  ok(near >= band - 1, `only ${near} of ${band} troops got to where they were sent`);
+  // soldiers in front, archers and workers behind (along the way they marched)
+  // (checked on formation() itself: deterministic)
+  {
+    const nav = H.nav, fake = [];
+    for (const [t, n] of [['archer', 3], ['worker', 3], ['swordsman', 3]]) for (let i = 0; i < n; i++) fake.push({ type: t, x: tgt.x - 30 + i, z: tgt.z });
+    const f = formation(nav, fake, tgt.x, tgt.z, 1, 0), along = (s) => s.x;
+    const avg = (t) => { const l = f.filter(s => s.u.type === t); return l.reduce((a, s) => a + along(s), 0) / l.length; };
+    ok(avg('swordsman') > avg('archer') && avg('archer') > avg('worker'), 'the formation puts soldiers in front, archers next, workers behind');
+  }
+  // someone else's troops can't be ordered
+  const theirs = mineOf(B).map(u => u.id), before = mineOf(B).map(u => [u.x, u.z, u.task]);
+  srv.receive('host', { t: 'kdCmd', k: 'move', ids: theirs, x: tgt.x, z: tgt.z });
+  ok(mineOf(B).every((u, i) => u.task !== 'march' || before[i][2] === 'march'), 'a player ordered someone else\'s troops');
+  // the sea: no way there (and the player is told)
+  sent.length = 0;
+  srv.receive('host', { t: 'kdCmd', k: 'move', ids: army, x: 4, z: 4 });
+  ok(sent.some(([id, m]) => id === 'host' && m.t === 'kdEv' && m.k === 'noway') || mineOf(A).every(u => u.task !== 'march'), 'an order into the open sea was not refused');
+  // an islet off the coast: can't be walked to
+  const m0 = loadKdMap('crown');
+  const islet = [[54, 52], [266, 50], [270, 268], [50, 266]].map(([x, z]) => H.nav.nearestFree(x, z, 10)).find(Boolean);
+  ok(!!islet, 'there is an islet to test with');
+  if (islet) {
+    sent.length = 0;
+    srv.receive('host', { t: 'kdCmd', k: 'move', ids: army, x: islet.x, z: islet.z });
+    ok(mineOf(A).every(u => u.task !== 'march') && sent.some(([id, m]) => id === 'host' && m.t === 'kdEv' && m.k === 'noway'), 'troops were sent across the sea to an islet');
+  }
+  void m0;
+  // stop and home
+  srv.receive('host', { t: 'kdCmd', k: 'move', ids: army, x: tgt.x + 20, z: tgt.z + 10 });
+  tick(srv, 1);
+  srv.receive('host', { t: 'kdCmd', k: 'stop', ids: army });
+  ok(mineOf(A).every(u => u.task === 'guard'), 'stop: everyone stands where they are');
+  srv.receive('host', { t: 'kdCmd', k: 'home', ids: army });
+  for (let s = 0; s < 120 && mineOf(A).some(u => u.task === 'march'); s++) tick(srv, 1);
+  const g = gateOf(A, 22);
+  ok(mineOf(A).filter(u => Math.hypot(u.x - g.x, u.z - g.z) < 20).length >= band - 1, 'home: they march back to the castle gate');
+  // orders are limited (8 a second)
+  let taken = 0;
+  for (let n = 0; n < 20; n++) { const r = H.order(A, { k: 'stop', ids: army }); if (r) taken++; }
+  ok(taken === KD.orders, `${taken} orders taken in one moment (want ${KD.orders})`);
+  tick(srv, 1.1);
+  // training at the castle: queue, time, where they come out, the cap
+  sent.length = 0;
+  for (let n = 0; n < 7; n++) srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('archer') });
+  ok(A.q.length === KD.queue, `the queue took ${A.q.length} (want ${KD.queue})`);
+  srv.receive('host', { t: 'kdTrain', u: 99 });
+  srv.receive('host', { t: 'kdUntrain', i: 4 });
+  ok(A.q.length === KD.queue - 1, 'taking one off the queue');
+  const n0 = H.unitsOf(A);
+  tick(srv, KD_UNITS.archer.train - 0.5);
+  ok(H.unitsOf(A) === n0, 'a troop was trained too soon');
+  tick(srv, 1);
+  ok(H.unitsOf(A) === n0 + 1, 'a troop comes out when its time is up');
+  const fresh = [...H.units.values()].pop();
+  ok(fresh.type === 'archer' && fresh.k === A.i && Math.hypot(fresh.x - A.x, fresh.z - A.z) < 30, 'the new archer comes out by its castle');
+  ok(sent.some(([id, m]) => id === 'b' && m.t === 'kdu' && m.a.includes(fresh.id)), 'everyone is told about the new troop');
+  tick(srv, KD_UNITS.archer.train * 3 + 1);
+  ok(H.unitsOf(A) === n0 + 4 && A.q.length === 0, 'the whole queue is trained one after another');
+  // the cap: no more than 80
+  while (H.unitsOf(A) < KD.unitCap) H.spawn(A, 'worker', A.x + 20, A.z);
+  srv.receive('host', { t: 'kdTrain', u: 0 });
+  tick(srv, KD_UNITS.worker.train + 2);
+  ok(H.unitsOf(A) === KD.unitCap && A.q.length === 1, `the castle trained past the cap of ${KD.unitCap}`);
+  // a big battle's worth of troops: how long a step takes
+  for (const k of H.kings) while (H.unitsOf(k) < KD.unitCap) H.spawn(k, KD_UNIT_IDS[H.unitsOf(k) % 4], k.x + 20, k.z + 5);
+  for (const k of H.kings) H.order(k, { k: 'move', ids: mineOf(k).map(u => u.id), x: KD_SIZE / 2 + 20, z: KD_SIZE / 2 + 20 });
+  let worst = 0;
+  const t1 = Date.now();
+  for (let s = 0; s < 200; s++) { const a = Date.now(); simNow += 100; srv.tick(); worst = Math.max(worst, Date.now() - a); }
+  console.log(`  ${H.units.size} troops: a step takes ${((Date.now() - t1) / 200).toFixed(2)} ms on average, ${worst} ms at worst`);
+  ok(worst < 60, `a step with ${H.units.size} troops took ${worst} ms`);
+  // the unit updates: only troops that changed are sent
+  sent.length = 0;
+  for (const u of H.units.values()) H.guard(u, u.x, u.z), u.wait = 99;
+  tick(srv, 6); sent.length = 0; tick(srv, 1);
+  const quiet = sent.filter(([id, m]) => id === 'host' && m.t === 'kdu');
+  const resent = quiet.reduce((n, [, m]) => n + m.m.length / 6, 0);
+  ok(resent < H.units.size * 0.05, `${resent} troops standing still were sent again`);
+}
+
+// eight full kingdoms (640 troops) marching at once: the host keeps up
+{
+  srv = makeRoom(false);
+  const names = ['Ace', 'Bee', 'Cid', 'Dot', 'Eve', 'Fay', 'Gus', 'Hal'];
+  names.forEach((n, i) => srv.addPlayer(i ? `p${i}` : 'host', n));
+  srv.receive('host', { t: 'settings', kdOk: true, mode: 'kd' });
+  srv.receive('host', { t: 'startMatch' });
+  H = srv.kdHost;
+  ok(H.kings.length === 8, 'eight kingdoms');
+  tick(srv, KD.setup + 0.2);
+  const { KD_UNIT_IDS } = await import('./kdunits.js');
+  for (const k of H.kings) while (H.unitsOf(k) < KD.unitCap) H.spawn(k, KD_UNIT_IDS[H.unitsOf(k) % 4], k.x + 18, k.z);
+  ok(H.units.size === 640, `${H.units.size} troops (want 640)`);
+  for (const k of H.kings) { k.orders = []; H.order(k, { k: 'move', ids: [...H.units.values()].filter(u => u.k === k.i).map(u => u.id), x: KD_SIZE / 2 + 25, z: KD_SIZE / 2 }); }
+  let worst = 0, bytes = 0;
+  sent.length = 0;
+  const t1 = Date.now();
+  for (let s = 0; s < 300; s++) { const a = Date.now(); simNow += 100; srv.tick(); worst = Math.max(worst, Date.now() - a); }
+  for (const [id, m] of sent) if (id === 'host' && m.t === 'kdu') bytes += JSON.stringify(m).length;
+  console.log(`  640 troops marching: a step takes ${((Date.now() - t1) / 300).toFixed(2)} ms on average, ${worst} ms at worst; ${(bytes / 30 / 1024).toFixed(1)} KB/s to each screen`);
+  ok(worst < 80, `a step with 640 troops took ${worst} ms`);
+  ok(bytes / 30 < 120 * 1024, `the troop updates need ${(bytes / 30 / 1024).toFixed(0)} KB/s`);
+  for (let s = 0; s < 900; s++) { simNow += 100; srv.tick(); }
+  const there = [...H.units.values()].filter(u => Math.hypot(u.x - (KD_SIZE / 2 + 25), u.z - KD_SIZE / 2) < 45).length;
+  ok(there >= 600, `only ${there} of 640 troops sent from all round the island got there in 2 minutes`);
+  ok([...H.units.values()].every(u => H.nav.free(u.x, u.z)), 'a troop ended up on closed ground in the crowd');
+}
+
 // ---------- Practice: alone on an empty map ----------
 srv = makeRoom(true);
 srv.addPlayer('host', 'Solo');
