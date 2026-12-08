@@ -690,6 +690,29 @@ li.online .fwho small { color: #8fe0a2; }
 .admin-table th, .admin-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .admin-table tr.online .fdot { background: #6fdc8c; opacity: 1; }
 .admin-table .fdot { display: inline-block; vertical-align: middle; }
+.admin-table th { cursor: pointer; user-select: none; }
+.admin-table th.sorted { color: var(--text, #fff); }
+.admin-table th.sorted::after { content: ' ' attr(data-dir); font-size: .6rem; }
+.admin-table tbody tr { cursor: pointer; }
+.admin-table tbody tr:hover { background: rgba(255,255,255,.04); }
+.admin-table tbody tr.picked { background: rgba(255,255,255,.09); }
+.admin-panel .note.bad { color: var(--danger); }
+.admin-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-tabs button.on { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.45); }
+.vbars { display: flex; align-items: flex-end; gap: 3px; height: 120px; margin-top: 10px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; }
+.vbar { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.vbar span { display: block; width: 100%; background: #6fdc8c; border-radius: 3px 3px 0 0; opacity: .8; }
+.vbar:hover span { opacity: 1; }
+.vbar:last-child span { background: #9be8ae; }
+.vbar-axis { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .72rem; margin: 4px 2px 6px; }
+.admin-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px 24px; }
+.hbars { display: grid; gap: 5px; margin: 8px 0; font-size: .82rem; }
+.hbar { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; align-items: center; gap: 8px; }
+.hbar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-track { height: 10px; border-radius: 5px; background: rgba(255,255,255,.06); overflow: hidden; }
+.hbar-fill { display: block; height: 100%; background: #6fdc8c; border-radius: 5px; }
+.hbar-val { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.admin-detail { margin: 14px 0; padding: 14px; border: 1px solid rgba(111,220,140,.4); border-radius: 12px; background: rgba(255,255,255,.03); }
 .acct-newpass { display: grid; gap: 10px; padding: 12px; border: 1px solid rgba(240,160,64,.4); border-radius: 12px; }
 #btn-acct-forgot, #btn-acct-changepass { justify-self: start; }
 

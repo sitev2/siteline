@@ -98,7 +98,13 @@ The only folder is `server/` (the optional home game server).
   pretend database). iPad: only from the Home Screen (iPadOS 16.4+), manifest `display` must stay `fullscreen` / `standalone`; every push must
   show a notification there, so there is no "skip it while the game is open". The owner has to do the Supabase steps in SUPABASE.md
   ("Notifications") once; `push-function.js` and the new `supabase.sql` part are not part of the home server.
-- `admin.js` — read-only Admin screen (menu link only for admins): game-wide numbers, game servers' status, every player's stats/online.
+- `admin.js` — read-only Admin screen (menu link only for admins): game-wide numbers, game servers' status, every player's stats/online, playtime (v7.0).
+  Playtime: `heartbeat` (now `heartbeat(activity, room, device)`; `accounts.heartbeat` falls back 3 → 2 → 1 arguments on an older database)
+  adds the time since the player's last heartbeat (≤ 60 s; > 5 min away = a new session) to `profiles.play_seconds`, `game_seconds` (not menu /
+  lobby), `mode_seconds` (per activity text, ≤ 40 keys), `sessions`, `longest_session`, `device` (phone / tablet / pc), the day's row in
+  `play_days`, and the day's most-online in `online_peaks`. Admin screen: tiles (players, playtime, matches & friends), a 30-day chart
+  (playtime / players / most online / new), time per mode, devices, Backrooms progress, a sortable player table, and a detail view per player
+  (click a row; `admin_player(name)`: playtime per day, friends' names, request counts). Logged-in players only.
   Admins = `public.admins`, filled by `supabase.sql` from the username `test123` only (owner's test account; others are removed from `admins`) at the time it's run.
   `admin_overview()` / `admin_players()` check `is_admin()`. Never expose emails, passwords or chat text (owner agreed).
 - `icons.js` — white line icons (SVG drawn in code) used INSTEAD of emojis everywhere (owner's choice): `<i data-icon="cart">` in HTML

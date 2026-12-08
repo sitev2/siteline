@@ -2,6 +2,7 @@
 // Add an entry at the TOP with every update (the same number as NUMBER in index.html). Shown by renderPatchNotes()
 // in the top-left corner of the home screen (open on wide screens, a button on phones). Plain text only (no emojis).
 export const PATCH_NOTES = [
+  { v: '7.0', date: '2026-12-08', items: ['Behind the scenes: the game now keeps track of playtime for logged-in players'] },
   { v: '6.9', date: '2026-12-08', items: [
     'Green Hills houses: no more getting wedged between the stairs and the floor above',
     '2v2: money for nearly everything: headshots, the first kill, assists, killing the bomb carrier or a defuser, an ace, damage dealt, surviving, a clutch and the round MVP',
