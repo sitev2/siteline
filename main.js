@@ -144,7 +144,7 @@ function patchDetailAllowed() {
   const p = acct.loggedIn() && acct.currentProfile();
   return !!(p && PATCH_DETAIL_ACCOUNTS.includes(String(p.username || '').toLowerCase()));
 }
-const KINGDOMS_OPEN = false;
+const KINGDOMS_OPEN = true;
 const KINGDOMS_TESTERS = ['test123'];
 function kingdomsAllowed() {
   if (KINGDOMS_OPEN) return true;

@@ -4,6 +4,7 @@
 // before version numbers. Add an entry with every update, the same as in PATCH_NOTES. Plain words for players, no emojis;
 // test-account-only things only as "experimental, test account only" (never name the account), and never the secret spoon.
 export const PATCH_DETAILS = {
+  '8.1': ['Kingdoms is now open to every player: build a kingdom on an island, train troops, research, sail and siege; the last castle standing wins (2 to 8 players online, or build alone in Practice). Two more maps and bot kingdoms are still to come'],
   '8.0': [
     'Kingdoms (experimental, test account only), part 4 of 5: war',
     'Fighting: select troops and right-click (tap) an enemy troop, building or castle to attack it. Left alone, your soldiers go for enemies who come close (but not too far from where they stand), and anyone hit hits back. No health bars: hurt troops keep fighting until they fall over, and the fallen lie there a little while. Arrows, crossbow bolts and stones fly across the battlefield; damaged buildings smoke and burn',
