@@ -1,12 +1,12 @@
 // Kingdoms (test account only, for now): the game on your screen. A 3D island seen from above, bright and simple:
 // the ground, the sea, trees, rocks, every kingdom's castle and troops. You move the camera round (W A S D, right drag /
-// one finger, wheel / pinch to zoom, Q / E or a two-finger twist to turn), place your castle in the setup phase, select
+// one finger, wheel / pinch to zoom, Q / E or a two-finger twist to turn), look round in the short setup (everyone starts where they are put), select
 // troops (click, box, double click, the army button), send them places, train more at your castle, and talk (chat + quick
 // messages). Clicking any troop or castle shows its stats.
 // Everything is decided by the host (kdhost.js); this only draws it and sends orders.
 // Its HUD: the #kdm root and its kd-* classes (style.css).
 import * as THREE from 'three';
-import { loadKdMap, heightAt, castleOk, inMap, KD_SIZE, CASTLE_R, CASTLE_GAP, kdMapName } from './kdmap.js';
+import { loadKdMap, heightAt, inMap, KD_SIZE, CASTLE_R, kdMapName } from './kdmap.js';
 import { KD, KD_COLORS, KD_SAYS, unh8 } from './kdhost.js';
 import { KD_UNITS, KD_UNIT_IDS, ST, ST_NAME, WORKING, NavGrid, isShip } from './kdunits.js';
 import { KD_BUILD, KD_BUILD_IDS, RES, costOf, costText, canAfford, hpOf, placeProblem, PLACE_WHY, solidRect, rectCells, wallCells, halfSize, RESEARCH, RESEARCH_IDS, TIER_NEEDS } from './kdbuild.js';
@@ -70,8 +70,6 @@ export class KingdomsGame {
     this.world = buildKdWorld(this.map, G);
     this.scene.add(this.world.group);
     this.castles = new Map();       // kingdom index → { model, label, ring }
-    this.rings = [];                // setup: where other castles keep you away
-    this.ghost = null;
     // the troops (kdmodels.js), what is selected (my troops' ids), and what is being looked at (an enemy troop or a castle)
     this.troops = new TroopView(this.scene, G.shadows !== 'off');
     this.units = new Map();
@@ -133,7 +131,7 @@ export class KingdomsGame {
     this.t = 0;
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
-    if (this.st.ph === 'setup') this.flash(me ? 'Place your castle' : 'Setup', me ? (this.settings.touch ? 'Tap a spot on the island to move it there, or keep this one' : 'Click a spot on the island to move it there, or keep this one') : 'The match starts soon');
+    if (this.st.ph === 'setup') this.flash(me ? 'Your castle' : 'Get ready', me ? 'This is where your kingdom starts. Look round the map: the match begins soon' : 'The match starts soon');
   }
 
   now() { return performance.now() / 1000; }
@@ -183,7 +181,6 @@ export class KingdomsGame {
     this.bq = new Map((s.bq || []).map(([id, q, qt]) => [id, { q, qt }]));
     this.navDirty = true;
     if (this.buildOpen) this.renderBuildMenu();
-    if (s.ph === 'setup') this.drawRings();
     this.renderTop(); this.renderList();
     this.selDirty = true;
   }
@@ -219,10 +216,6 @@ export class KingdomsGame {
       case 'go':
         this.flash(this.st.sandbox ? 'Build freely' : 'The match begins!', this.st.sandbox ? 'No clock, nobody to beat: try things out' : 'Last castle standing wins');
         sfx.playChime(true);
-        return;
-      case 'bad':
-        this.hint('Your castle can\'t go there: it needs dry, flat ground, away from the other castles');
-        sfx.playDeny();
         return;
       case 'say': {
         const text = KD_SAYS[e.s] || '';
@@ -306,50 +299,7 @@ export class KingdomsGame {
     }
     if (this.treesDirty) { this.treesDirty = false; this.world.clearTrees(kings.map(k => ({ x: k.x, z: k.z, r: CASTLE_R + 3 }))); }
   }
-  // setup: rings round the other castles (yours can't go inside them)
-  drawRings() {
-    for (const r of this.rings) { this.scene.remove(r); r.geometry.dispose(); r.material.dispose(); }
-    this.rings = [];
-    const me = this.me;
-    if (!me) return;
-    for (const k of this.st.kings) {
-      if (k === me) continue;
-      const r = makeGroundRing(this.map, k.x, k.z, CASTLE_GAP, 1.2, 0xff5a4a, 0.35);
-      this.rings.push(r); this.scene.add(r);
-    }
-  }
-  clearSetup() {
-    for (const r of this.rings) { this.scene.remove(r); r.geometry.dispose(); r.material.dispose(); }
-    this.rings = [];
-    this.setGhost(null);
-    this.renderTop();
-  }
-  // setup: a see-through castle where yours would go (the mouse), green = fits, red = doesn't
-  setGhost(p) {
-    const drop = (r) => { if (r) { this.scene.remove(r); r.geometry.dispose(); r.material.dispose(); } };
-    if (!p) { if (this.ghost) { this.scene.remove(this.ghost.group); drop(this.ghost.ring); this.ghost.group.userData.dispose(); this.ghost = null; } return; }
-    const me = this.me;
-    if (!me) return;
-    if (!this.ghost) {
-      const group = makeCastle(KD_COLORS[me.col % KD_COLORS.length]);
-      group.userData.mesh.material.dispose();
-      group.userData.mesh.material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.45, depthWrite: false });
-      group.userData.flag.visible = false;
-      group.traverse(o => { o.castShadow = false; });
-      this.scene.add(group);
-      this.ghost = { group, ring: null, x: null, z: null };
-    }
-    const g = this.ghost, x = Math.round(p.x * 10) / 10, z = Math.round(p.z * 10) / 10;
-    if (g.x === x && g.z === z) return;
-    g.x = x; g.z = z;
-    const ok = castleOk(this.map, x, z, this.st.kings.filter(k => k !== me));
-    g.group.position.set(x, Math.max(0, heightAt(this.map, x, z)), z);
-    g.group.rotation.y = Math.atan2(KD_SIZE / 2 - x, KD_SIZE / 2 - z);
-    drop(g.ring);
-    g.ring = makeGroundRing(this.map, x, z, CASTLE_R + 1, 1, ok ? 0x6dff7a : 0xff4a3a, 0.7);
-    this.scene.add(g.ring);
-    g.ok = ok;
-  }
+  clearSetup() { this.renderTop(); }
 
   // ---------- the camera ----------
   pitch() { return 0.82 + ((this.cam.dist - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN)) * 0.42; }
@@ -671,14 +621,7 @@ export class KingdomsGame {
   tap(p, add = false) {
     if (this.paused) return;
     const g = this.groundAt(p.x, p.y), me = this.me;
-    if (this.st.ph === 'setup') {
-      if (!g || !me || me.out || !inMap(g.x, g.z)) return;
-      const ok = castleOk(this.map, g.x, g.z, this.st.kings.filter(k => k !== me));
-      if (!ok) { this.event({ k: 'bad' }); return; }
-      this.transport.send({ t: 'kdMove', x: Math.round(g.x * 10) / 10, z: Math.round(g.z * 10) / 10 });
-      sfx.playBuy();
-      return;
-    }
+    if (this.st.ph === 'setup') return;               // (everyone starts where they are put: nothing to do yet)
     if (this.place) { this.placeTap(g); return; }
     const u = this.pickUnit(p), t = this.now();
     if (u && this.mine(u)) {
@@ -1352,7 +1295,7 @@ export class KingdomsGame {
     const s = this.st, me = this.me, left = s.t < 0 ? null : s.t - (this.now() - this.stAt);
     if (s.ph === 'setup') {
       this.el.phase.textContent = `Setup ${clock(left)}`;
-      this.el.sub.textContent = me ? (this.settings.touch ? 'Tap the island to move your castle' : 'Click the island to move your castle') : 'The match starts soon';
+      this.el.sub.textContent = me ? 'Look round the map: the match starts soon' : 'The match starts soon';
     } else if (s.ph === 'play') {
       this.el.phase.textContent = left == null ? kdMapName(s.map) : clock(left);
       this.el.sub.textContent = s.sandbox ? 'Practice: build freely' : me ? (me.out ? 'Your castle has fallen: watching' : 'Last castle standing wins') : 'Watching';
@@ -1458,9 +1401,6 @@ export class KingdomsGame {
     this.sun.position.set(c.x + 70, 140, c.z + 50); this.sun.target.position.set(c.x, 0, c.z);
     if (sh.right !== span) { sh.left = -span; sh.right = span; sh.top = span; sh.bottom = -span; sh.near = 10; sh.far = 420; sh.updateProjectionMatrix(); }
     this.scene.fog.near = c.dist * 2.2; this.scene.fog.far = c.dist * 6 + 300;
-    // the setup's castle preview under the mouse
-    if (this.st.ph === 'setup' && this.me && this.hover && !this.paused) { const g = this.groundAt(this.hover.x, this.hover.y); this.setGhost(g && inMap(g.x, g.z) ? g : null); }
-    else if (this.ghost) this.setGhost(null);
     this.world.update(this.t);
     for (const cs of this.castles.values()) cs.model.userData.update(this.t);
     // buildings: placing one (follows the mouse), walls, trees that were chopped or grew back, the chosen one's outline
@@ -1519,8 +1459,6 @@ export class KingdomsGame {
     this.root.classList.add('hidden');
     this.root.classList.remove('kd-list-open', 'kd-watch', 'kd-narrow', 'kd-boxing', 'kd-placing');
     document.body.classList.remove('kd-mode');
-    this.setGhost(null);
-    for (const r of this.rings) { r.geometry.dispose(); r.material.dispose(); }
     for (const c of this.castles.values()) c.model.userData.dispose();
     if (this.mark) { this.mark.mesh.geometry.dispose(); this.mark.mesh.material.dispose(); }
     this.cancelPlace();

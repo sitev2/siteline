@@ -1,4 +1,4 @@
-// Kingdoms (test account only, for now): the match on the host (the host's browser and the home server; server.js makes
+// Kingdoms: the match on the host (the host's browser and the home server; server.js makes
 // a KingdomHost in startKingdoms and hands it every 'kd…' message and every tick). It decides everything; the screens
 // (kdgame.js) only draw it and send orders.
 // Stage 1 (v7.7): the map, a castle for every player, the setup phase (move your castle), the 20-minute clock, the win
@@ -9,7 +9,7 @@
 // for doing things. Stage 4 (v8.0): war (kdwar.js, added onto this class): fighting, breaking walls, siege engines,
 // ships, research, falling castles, joining another kingdom. Later: bots.
 //
-// The phases: 'setup' (KD.setup s: everyone may move their castle; all ready = it ends early) → 'play' (KD.match s; in the
+// The phases: 'setup' (KD.setup s: a look round; castles can't be moved (owner, v8.2); all ready = it ends early) → 'play' (KD.match s; in the
 // sandbox no clock) → 'over'. A castle at 0 health = that kingdom is out. Ends: one kingdom left (online), or time up: the
 // best score wins (castle health in % + 1 a building), see standings().
 import { loadKdMap, castleOk, spotsFor, findSpot, KD_MAPS, kdReady, KD_MAP_IDS, KD_SIZE } from './kdmap.js';
@@ -21,7 +21,7 @@ import {
 } from './kdbuild.js';
 
 export const KD = {
-  setup: 30,            // s: the setup phase
+  setup: 15,            // s: the setup phase (a look round before it starts: everyone starts where they are put)
   match: 1200,          // s: a match (20 minutes)
   castleHp: 6000,       // a castle's health
   castleR: 13,          // m round a castle's middle that nobody can walk through
@@ -690,17 +690,6 @@ export class KingdomHost {
   msg(p, m) {
     const k = this.kingOf(p.id);
     switch (m.t) {
-      case 'kdMove': {
-        // setup only: move your castle (somewhere dry and flat, away from the others)
-        if (!k || k.out || this.ph !== 'setup' || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
-        const x = r1(m.x), z = r1(m.z), others = this.kings.filter(q => q !== k);
-        if (!castleOk(this.map, x, z, others)) { this.server.send(p.id, { t: 'kdEv', k: 'bad' }); return; }
-        this.nav.mark(k.x, k.z, KD.castleR, -1);
-        k.x = x; k.z = z; k.ready = false;
-        this.nav.mark(k.x, k.z, KD.castleR, 1);
-        this.sendState();
-        return;
-      }
       case 'kdReady': {
         // setup: everyone ready = it ends in 3 s
         if (!k || this.ph !== 'setup') return;

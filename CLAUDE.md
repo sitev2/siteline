@@ -1233,17 +1233,21 @@ The only folder is `server/` (the optional home game server).
   no health bars, they visibly fall) · 3 (v7.9, DONE) buildings (placed freely: houses, farms, mines, barracks, towers, walls + gates,
   blacksmith, market, port, siege workshop; tiers; costs; money for doing things), resources and workers · 4 (v8.0, DONE) combat (counters per
   WorldBox / Medieval Strategie), walls and gates block until broken, siege weapons, ships, research; eliminated players can ask
-  to join another (who must accept); account stats (no leaderboard) · 5 the other two maps and the Practice bot mode. All medieval:
+  to join another (who must accept); account stats (no leaderboard) · 5 the other two maps (v8.2, DONE; castles no longer moved) and the Practice bot mode. All medieval:
   no magic, heroes or grenades. Chat + quick messages, no diplomacy.
   - `kdmap.js` (no three.js; host, screens, checks): `KD_SIZE` 320 m square, height grid every `KD_CELL` 2 m (`KD_N` 161), sea level
     y 0; kinds WATER / SAND / GRASS / FOREST / ROCK; seeded integer-hash value noise (only + − × ÷ sqrt: the same map everywhere);
-    the map's edge is always sea. `KD_MAPS` (`ready` flags): **Crown Isle** ('crown', ready: a big island, a lake in its heart,
-    4 islets in the corners), **Twin Shores** ('twin'), **Seven Isles** ('reach') — the last two "coming soon" (stage 5), shown
-    disabled in the vote. `loadKdMap(id)` (cached; heights `H`, kinds `K`, 8 castle `spots`, `trees` [x, z, size, type], `rocks`),
+    the map's edge is always sea. `KD_MAPS` (`ready` flags): **Crown Isle** ('crown': a big island, a lake in its heart,
+    4 islets in the corners), **Twin Shores** ('twin', v8.2: two long islands, x 90 / 230, a strait down x 160 that only a sandbar
+    crosses (|z − 160| < 11); spots listed round the map so spot i and i + 4 are on different islands) and **Seven Isles** ('reach',
+    v8.2: 8 `SLOTS` on a ring of 102 m round the bay, slots 0 + 1 one long island, the rest round islands, neighbours joined by
+    ~8 m sand causeways (`segDist`), a rocky islet in the bay only boats reach) — all ready (an unready map would show as "coming
+    soon" in the vote). Each map's `seed` was picked so every castle spot can walk to every other and has rocks within 55 m
+    (checked). `loadKdMap(id)` (cached; heights `H`, kinds `K`, 8 castle `spots`, `trees` [x, z, size, type], `rocks`),
     `heightAt`, `kindAt`, `groundOk` / `castleOk` (dry, not rock, height spread < 2.6 m in `CASTLE_R` 10 m, `CASTLE_GAP` 46 m from
     every other castle), `findSpot`, `spotsFor(map, n, turn)` (n castles spread evenly round the 8), `paintKdPreview` (the vote cards).
   - `kdhost.js` `KingdomHost` (host's browser and home server; `Server.tick` → `kdHost.tick()`, which follows real time; numbers in
-    `KD`): 'setup' (`KD.setup` 30 s: `{t:'kdMove', x, z}` moves your castle if `castleOk`, else `{t:'kdEv', k:'bad'}` to you;
+    `KD`): 'setup' (`KD.setup` 15 s: a look round; castles CAN'T be moved (owner, v8.2: you don't choose where you start; no `kdMove`);
     `{t:'kdReady', on}`: everyone ready = 3 s left) → 'play' (`KD.match` 1200 s; the Practice sandbox has no clock, `t` −1) → 'over'.
     Kingdoms `{ i, id, name, col, x, z, hp, max (KD.castleHp 6000), bld, out, outAt, gone, ready, bot }`, colours `KD_COLORS` (8).
     `damage(i, amount, by)` (stage 4's troops / siege will use it; the checks do now): 0 health = out (`kdEv` 'out'). Ends (online,
@@ -1400,9 +1404,8 @@ The only folder is `server/` (the optional home game server).
   - `kdgame.js` `KingdomsGame`: the camera looks at (x, z) from `dist` 22–260 m (`ZOOM_MIN` / `ZOOM_MAX`), tilting more top-down when
     zoomed out, turned by `yaw`. PC: left-drag pans (the point under the mouse stays under it), right-drag turns (and zooms), wheel
     zooms towards the mouse, W A S D / arrows pan, Q / E turn, + / − zoom, Space / H home, G quick messages (then 1–0), Enter / T / Y
-    chat, Tab the list, Esc pause. Touch: one finger pans, two pinch-zoom and twist-turn, a tap acts. A click / tap (no drag) in the
-    setup moves your castle; on PC a see-through castle with a green / red ring follows the mouse; red rings show where other castles
-    keep you away. HUD: phase + clock (top), Ready (setup), the kingdoms list (castle %, buildings; tap = fly there; behind a button on
+    chat, Tab the list, Esc pause. Touch: one finger pans, two pinch-zoom and twist-turn, a tap acts. A click / tap in the setup does
+    nothing (castles stay where they are put). HUD: phase + clock (top), Ready (setup), the kingdoms list (castle %, buildings; tap = fly there; behind a button on
     narrow screens), buttons home / quick messages / chat / list / menu (bottom right), name labels over castles with speech bubbles,
     a feed (chat + events), big centre text, hints. Sound: the beach ambience.
   - `node check_kingdoms.mjs [seed]` (~4 s; seeded random numbers, so a failing run can be repeated with its seed): war (the
@@ -1419,9 +1422,9 @@ The only folder is `server/` (the optional home game server).
     late joiners get it all; 5 minutes of nobody touching it with nobody on closed ground); troops (the band, wandering on open ground near their spot, nobody inside anybody,
     marching in formation and arriving, front / back order, no orders to others' troops, the sea and islets refused, stop,
     home, the order limit, the queue, training times, the cap, step time with 160 and 640 troops, all 640 arriving from all
-    round the island, still troops not re-sent); the maps (land share, sea edge, 8 spots that fit, spread for 2–8 kingdoms, trees off the sea
+    round the island, still troops not re-sent); the maps (land share, sea edge, 8 spots that fit, spread for 2–8 kingdoms, every spot walkable from every other, Twin Shores crossed only by its sandbar, Seven Isles' bay, trees off the sea
     and the castle spots), the vote, and on the real `server.js` with pretend players: the mode lock, room size, castles for everyone,
-    moving (good / sea / too close / after the setup), quick messages and their limit, joining in the setup / later, ready = early
+    castles never moved, quick messages and their limit, joining in the setup / later, ready = early
     start, the clock, a castle falling, leaving and coming back, last castle standing, time up (score), Practice (no clock, Play
     again). Changes to kdhost.js, kdmap.js, `server.js` or `config.js` need the home server updated.
 - `check_map.mjs` — `node check_map.mjs outpost` / `node check_map.mjs quarry large` checks every area and spawn is reachable

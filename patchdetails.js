@@ -4,6 +4,7 @@
 // before version numbers. Add an entry with every update, the same as in PATCH_NOTES. Plain words for players, no emojis;
 // test-account-only things only as "experimental, test account only" (never name the account), and never the secret spoon.
 export const PATCH_DETAILS = {
+  '8.2': ['Two new Kingdoms maps, both playable in the lobby vote and in Practice. Twin Shores: two long islands with four castle places each and a narrow sea between them; the only way across on foot is one low sandbar in the middle, so it is the place to fight over (or go round by boat). Seven Isles: seven islands in a ring round a sheltered bay, one castle place on each (the long one has two), each island joined to the next by a narrow sand causeway about 8 m wide, easy to wall off; a rocky islet in the middle of the bay can only be reached by boat. Every castle place on both maps has woods and rocks (for a mine) close by, and every castle can be walked to from every other.', 'Castles can no longer be moved at the start: everyone starts at the place the game gives them, spread evenly round the map. The setup before a match is now 15 seconds (was 30) to look round; when everyone presses Ready it starts 3 seconds later.'],
   '8.1': ['Kingdoms is now open to every player: build a kingdom on an island, train troops, research, sail and siege; the last castle standing wins (2 to 8 players online, or build alone in Practice). Two more maps and bot kingdoms are still to come'],
   '8.0': [
     'Kingdoms (experimental, test account only), part 4 of 5: war',
