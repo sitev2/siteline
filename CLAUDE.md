@@ -19,8 +19,9 @@ The only folder is `server/` (the optional home game server).
   `#patch-notes` (from `init()` in main.js). Open on screens ≥ 1200 px wide (closing it is remembered: localStorage `siteline-patch-open`),
   a fold-out button on smaller ones. **Add an entry at the TOP with every update you merge** (same number as `NUMBER`), in plain words for
   players. Never mention the secret spoon or test-account-only things by more than "experimental, test account only".
-  Detailed patch notes (owner's request, v7.5): the accounts in `PATCH_DETAIL_ACCOUNTS` in `main.js` (`yikes`, `test123`; any capitals)
-  get a "Detailed patch notes" switch at the top of the list (`setPatchDetail(allowed)` from `hideBackrooms()`, so it follows login /
+  Detailed patch notes (owner's request, v7.5; **for everyone since v7.6**, owner: "make the detailed patch notes for everyone"):
+  `PATCH_DETAIL_OPEN = true` in `main.js` (set it to false to limit it to `PATCH_DETAIL_ACCOUNTS` again: `yikes`, `test123`, any capitals),
+  so every player, logged in or not, gets a "Detailed patch notes" switch at the top of the list (`setPatchDetail(allowed)` from `hideBackrooms()`, so it follows login /
   logout; the choice is kept in localStorage `siteline-patch-detail`). Switched on, each entry shows its longer description from
   `patchdetails.js` (`PATCH_DETAILS`, keyed by version, or by date for entries without one; loaded with a dynamic import only then).
   **Add a detailed entry there too with every update** (a few lines on what changed and how it works, numbers welcome), same rules:

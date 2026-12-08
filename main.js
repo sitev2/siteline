@@ -135,10 +135,12 @@ function dronesAllowed() {
 // Empires (experimental): a 20-minute war of nations on a flat map (owner's request: 1–8 players, research, nukes, navies,
 // alliances). Test account only for now; set EMPIRES_OPEN to true to open it to everyone (friends who join a tester's room
 // play along: the host's game tells its room, settings.emOk).
-// Detailed patch notes (owner's request, v7.5): these accounts get a "Detailed patch notes" switch in the home screen's
-// patch-notes box (patchnotes.js / patchdetails.js); everyone else sees the short notes only.
+// Detailed patch notes (owner's request, v7.5; for everyone since v7.6): a "Detailed patch notes" switch in the home screen's
+// patch-notes box (patchnotes.js / patchdetails.js). Set PATCH_DETAIL_OPEN to false to limit it to PATCH_DETAIL_ACCOUNTS again.
+const PATCH_DETAIL_OPEN = true;
 const PATCH_DETAIL_ACCOUNTS = ['yikes', 'test123'];
 function patchDetailAllowed() {
+  if (PATCH_DETAIL_OPEN) return true;
   const p = acct.loggedIn() && acct.currentProfile();
   return !!(p && PATCH_DETAIL_ACCOUNTS.includes(String(p.username || '').toLowerCase()));
 }
