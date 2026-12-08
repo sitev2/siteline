@@ -2,6 +2,7 @@
 // Add an entry at the TOP with every update (the same number as NUMBER in index.html). Shown by renderPatchNotes()
 // in the top-left corner of the home screen (open on wide screens, a button on phones). Plain text only (no emojis).
 export const PATCH_NOTES = [
+  { v: '7.2', date: '2026-12-08', items: ['Deathrun: an experimental test course and speed readout (test account only)'] },
   { v: '7.1', date: '2026-12-08', items: [
     'Drone leaderboard (Menu → Drone leaderboard): best laps on every race circuit, and Laser Drones wins and kills. Log in to get on it',
     'Drone maps look better: new trees, bushes on the grass, shopfronts and rooftops in the city, proper cars and a real train, detailed tanks, containers and the hangar\'s plane, smoother turbine blades and broken red rock in the canyon',

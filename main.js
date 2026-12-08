@@ -26,7 +26,7 @@ import { DroneGame, droneSettings, DRONE_DEFAULTS, STICK_MODES } from './drone.j
 import { DRONE_MAPS, existingMaps, droneMapName, droneKind } from './dronemaps.js';
 import { FLIGHT_NAMES } from './dronephys.js';
 import { DeathrunGame } from './drgame.js';
-import { DR_MAPS, DR_MAP_IDS, drMapName } from './drmaps.js';
+import { DR_MAPS, DR_MAP_IDS, DR_TEST_MAP_IDS, drMapName } from './drmaps.js';
 import { DR } from './drhost.js';
 import { initPadNav } from './padnav.js';
 import { renderPatchNotes } from './patchnotes.js';
@@ -137,6 +137,13 @@ function deathrunAllowed() {
   const p = acct.loggedIn() && acct.currentProfile();
   return !!(p && DEATHRUN_TESTERS.includes(String(p.username || '').toLowerCase()));
 }
+// Deathrun test courses (the Baseplate, Learn mode) and the speed readout: only the test account (owner's request, v7.1)
+const DR_TEST_ACCOUNTS = ['test123'];
+function drTestAllowed() {
+  const p = acct.loggedIn() && acct.currentProfile();
+  return !!(p && DR_TEST_ACCOUNTS.includes(String(p.username || '').toLowerCase()));
+}
+const drMapOk = (id) => !!DR_MAPS[id] && (!DR_MAPS[id].test || drTestAllowed());
 // Minigames and Volleyball: only the test account sees them for now (owner's request, v3.2). Set PARTY_OPEN to true to open them to all.
 // Friends who join a tester's room still play along; only the mode buttons are hidden.
 const PARTY_OPEN = false;
@@ -726,9 +733,13 @@ function renderPracticeMenu() {
   if (P.kind === 'dr' && !deathrunAllowed()) P.kind = 'range';
   // Deathrun: learn a course (which one), or run against the bot Killer (bot runners, rounds)
   el.classList.toggle('dr-learn', !!P.drLearn);
-  if (!$('p-drmap').options.length) { for (const [v, t] of [['random', 'A random course'], ...DR_MAP_IDS.map(id => [id, DR_MAPS[id].name])]) { const o = document.createElement('option'); o.value = v; o.textContent = t; $('p-drmap').appendChild(o); } }
+  const drIds = [...DR_MAP_IDS, ...(drTestAllowed() ? DR_TEST_MAP_IDS : [])];
+  if ($('p-drmap').options.length !== drIds.length + 1) {
+    $('p-drmap').textContent = '';
+    for (const [v, t] of [['random', 'A random course'], ...drIds.map(id => [id, DR_MAPS[id].name + (DR_MAPS[id].test ? ' (test)' : '')])]) { const o = document.createElement('option'); o.value = v; o.textContent = t; $('p-drmap').appendChild(o); }
+  }
   $('p-drlearn').checked = !!P.drLearn;
-  $('p-drmap').value = P.drMap === 'random' || DR_MAPS[P.drMap] ? P.drMap : 'random';
+  $('p-drmap').value = P.drMap === 'random' || drMapOk(P.drMap) ? P.drMap : 'random';
   $('p-drbots').value = String(Math.max(0, Math.min(4, P.drBots ?? 2)));
   $('p-drrounds').value = String(DR.rounds.includes(P.drRounds) ? P.drRounds : 10);
   if ((P.kind === 'mg' || P.kind === 'vb') && !partyAllowed()) P.kind = 'range';
@@ -837,7 +848,7 @@ function bindPracticeMenu() {
     }
     if (p.kind === 'dr') {
       if (!deathrunAllowed()) return;
-      practice({ kind: 'dr', learn: !!p.drLearn, map: p.drLearn && DR_MAPS[p.drMap] ? p.drMap : 'random', bots: p.drBots ?? 2, rounds: p.drRounds || 10, level: p.level });
+      practice({ kind: 'dr', learn: !!p.drLearn, map: p.drLearn && drMapOk(p.drMap) ? p.drMap : 'random', bots: p.drBots ?? 2, rounds: p.drRounds || 10, level: p.level });
       return;
     }
     if ((p.kind === 'vb' || p.kind === 'mg') && !partyAllowed()) return;
@@ -1282,7 +1293,7 @@ function startGame(msg) {
   document.body.classList.add('in-game');
   if (msg.mode === 'dr') {
     // Deathrun: its own game (drgame.js)
-    app.game = new DeathrunGame({ transport: { send: sendToServer }, myId: app.myId, roster: msg.roster, map: msg.map, practice: !!msg.practice, settings, quality: resolvedQuality(), isHost: app.mode !== 'client', onPause: showPause, dr: msg.dr });
+    app.game = new DeathrunGame({ transport: { send: sendToServer }, myId: app.myId, showSpeed: drTestAllowed(), roster: msg.roster, map: msg.map, practice: !!msg.practice, settings, quality: resolvedQuality(), isHost: app.mode !== 'client', onPause: showPause, dr: msg.dr });
     if (window.__debug) window.__game = app.game;
     if (!settings.touch) showPause(true);
     activityChanged();
