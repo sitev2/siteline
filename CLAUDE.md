@@ -98,7 +98,13 @@ The only folder is `server/` (the optional home game server).
   pretend database). iPad: only from the Home Screen (iPadOS 16.4+), manifest `display` must stay `fullscreen` / `standalone`; every push must
   show a notification there, so there is no "skip it while the game is open". The owner has to do the Supabase steps in SUPABASE.md
   ("Notifications") once; `push-function.js` and the new `supabase.sql` part are not part of the home server.
-- `admin.js` — read-only Admin screen (menu link only for admins): game-wide numbers, game servers' status, every player's stats/online.
+- `admin.js` — read-only Admin screen (menu link only for admins): game-wide numbers, game servers' status, every player's stats/online, playtime (v7.0).
+  Playtime: `heartbeat` (now `heartbeat(activity, room, device)`; `accounts.heartbeat` falls back 3 → 2 → 1 arguments on an older database)
+  adds the time since the player's last heartbeat (≤ 60 s; > 5 min away = a new session) to `profiles.play_seconds`, `game_seconds` (not menu /
+  lobby), `mode_seconds` (per activity text, ≤ 40 keys), `sessions`, `longest_session`, `device` (phone / tablet / pc), the day's row in
+  `play_days`, and the day's most-online in `online_peaks`. Admin screen: tiles (players, playtime, matches & friends), a 30-day chart
+  (playtime / players / most online / new), time per mode, devices, Backrooms progress, a sortable player table, and a detail view per player
+  (click a row; `admin_player(name)`: playtime per day, friends' names, request counts). Logged-in players only.
   Admins = `public.admins`, filled by `supabase.sql` from the username `test123` only (owner's test account; others are removed from `admins`) at the time it's run.
   `admin_overview()` / `admin_players()` check `is_admin()`. Never expose emails, passwords or chat text (owner agreed).
 - `icons.js` — white line icons (SVG drawn in code) used INSTEAD of emojis everywhere (owner's choice): `<i data-icon="cart">` in HTML
@@ -1068,13 +1074,13 @@ The only folder is `server/` (the optional home game server).
     v4.7: the stick dead zone and curve, turning that eases in and stops when let go, the pilot's time passed on in `dsnap`); full races on the real host code with
     pretend pilots (countdown, out-of-order / far-away gates turned down, laps, places, the 45 s, late joiners, leaving, Play again, free
     flight online, fpvOk, the room size, ending free flight). Changes to `server.js`, `config.js` or the drone files need the home server updated.
-- Drone leaderboard (owner's request, v7.0): `droneboard.js` (Menu → "Drone leaderboard", `#dboard` screen, `#btn-dboard` shown wherever
+- Drone leaderboard (owner's request, v7.1): `droneboard.js` (Menu → "Drone leaderboard", `#dboard` screen, `#btn-dboard` shown wherever
   `dronesAllowed()`): tabs for each race circuit (`DRONE_MAPS` kind 'race': best lap, fastest first) + Laser Drones (wins, then kills).
   Supabase (`supabase.sql`): tables `drone_laps` (best lap per player per map) / `drone_laser`, RPCs `drone_lap(map, ms)` (≥ 4 s, keeps
   the best, returns best + rank), `drone_laser_report(won, rounds, kills)` (once a minute, clamped), `drone_board(map | 'laser')` (top
   25 + your line; guests can read). `submitDroneResult` runs from main.js's drone results screens (`boardLine`): races (Practice too) send
   your best lap; Laser Drones only online with no bots. Needs the owner to re-run `supabase.sql`.
-- Drone map models (v7.0, owner: "update the models for the drone maps"): `dronemodels.js`, drawn only (collision unchanged): `addTrees`
+- Drone map models (v7.1, owner: "update the models for the drone maps"): `dronemodels.js`, drawn only (collision unchanged): `addTrees`
   (5-tier pines, clustered crowns, branching dead trees), `addDetails` (tank bands + ladders, container frames + door bars, wall copings,
   building cornices / shopfronts (`shop` texture) / ledges, the hangar plane's windows, stripe, gear and engine rings, low bushes on grass
   away from pads, gates, water and buildings), `carGeometry`, `trainCars`, `turbineBlade`; `rockBoxGeo` in droneview.js (broken rock
