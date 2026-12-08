@@ -15,6 +15,14 @@ const PATHS = {
   boat: `<path ${S} d="M3 15h18l-3 5H6zM12 15V3l6 9h-6"/>`,
   ship: `<path ${S} d="M2 15h20l-3 5H5zM6 15v-3h9v3M9 12V9h4v3M13 10.5h5"/>`,
   flask: `<path ${S} d="M9 3h6M10 3v6l-5.5 9.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7.5 15h9"/>`,
+  // Kingdoms' resources and building tools: a coin (gold), logs (wood), a stone block (stone), an ear of wheat (food), a
+  // hammer (build), an arrow up (upgrade)
+  coin: `<circle ${S} cx="12" cy="12" r="8.5"/><path ${S} d="M14.5 9a2.5 2 0 0 0-2.5-1.5c-1.6 0-2.6.9-2.6 2s1 1.6 2.6 2 2.6.9 2.6 2-1 2-2.6 2a2.6 2 0 0 1-2.6-1.5M12 6v1.5M12 16.5V18"/>`,
+  wood: `<path ${S} d="M5 9h12M5 15h12"/><ellipse ${S} cx="5" cy="12" rx="2" ry="3"/><path ${S} d="M17 9a2 3 0 0 1 0 6M4 21l2-3M20 6l-3 2"/><circle ${S} cx="5" cy="12" r=".6"/>`,
+  stone: `<path ${S} d="M4 17l2-7 6-3 6 2 2 7-6 3z M6 10l6 3 8 3M12 13l2 7"/>`,
+  food: `<path ${S} d="M12 21V8M12 8c-2-1-2.5-3-2-5 2 .5 2.5 3 2 5zM12 8c2-1 2.5-3 2-5-2 .5-2.5 3-2 5zM12 13c-2.4-.5-3.6-2.4-3.4-4.6 2.3.2 3.5 2.2 3.4 4.6zM12 13c2.4-.5 3.6-2.4 3.4-4.6-2.3.2-3.5 2.2-3.4 4.6zM12 18c-2.4-.5-3.6-2.4-3.4-4.6 2.3.2 3.5 2.2 3.4 4.6zM12 18c2.4-.5 3.6-2.4 3.4-4.6-2.3.2-3.5 2.2-3.4 4.6z"/>`,
+  hammer: `<path ${S} d="M13 4l7 7-2.5 2.5-7-7zM12 8l-8.5 8.5a1.6 1.6 0 0 0 2.3 2.3L14.3 10.3M15 5l2-2 4 4-2 2"/>`,
+  up: `<path ${S} d="M12 20V5M6 11l6-6 6 6"/>`,
   select: `<path ${S} stroke-dasharray="3 2.2" d="M3 3h14v10H3z"/><path ${S} d="M12 10l2.2 10 2.4-3.6 3.6 3.6 1.6-1.6-3.6-3.6 3.6-2.4z"/>`,
   chat: `<path ${S} d="M4 5h16v11H10l-5 4v-4H4z"/>`,
   // a bell (notifications)

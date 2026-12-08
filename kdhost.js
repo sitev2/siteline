@@ -2,15 +2,21 @@
 // a KingdomHost in startKingdoms and hands it every 'kd…' message and every tick). It decides everything; the screens
 // (kdgame.js) only draw it and send orders.
 // Stage 1 (v7.7): the map, a castle for every player, the setup phase (move your castle), the 20-minute clock, the win
-// rules, quick messages. Stage 2 (v7.8): troops (kdunits.js): a starting band, training at the castle, wandering and
-// standing guard on their own, and orders (march in formation, stop, go home). Later stages add buildings, workers'
-// gathering, combat, siege, ships, research and bots.
+// rules, quick messages. Stage 2 (v7.8): troops (kdunits.js): a starting band, training, wandering and standing guard on
+// their own, orders (march in formation, stop, go home). Stage 3 (v7.9): buildings and resources (kdbuild.js): placing,
+// building, upgrading and pulling down buildings, walls and gates, workers who find work by themselves (building,
+// farming, mining, chopping trees, digging rocks, carrying it home), training at the barracks, the market's trade, money
+// for doing things. Later stages add combat, siege, ships, research and bots.
 //
 // The phases: 'setup' (KD.setup s: everyone may move their castle; all ready = it ends early) → 'play' (KD.match s; in the
 // sandbox no clock) → 'over'. A castle at 0 health = that kingdom is out. Ends: one kingdom left (online), or time up: the
 // best score wins (castle health in % + 1 a building), see standings().
 import { loadKdMap, castleOk, spotsFor, findSpot, KD_MAPS, kdReady, KD_MAP_IDS, KD_SIZE } from './kdmap.js';
 import { KD_UNITS, KD_UNIT_IDS, ST, NavGrid, formation, stepSpeed, UNIT_R } from './kdunits.js';
+import {
+  KD_BUILD, KD_BUILD_IDS, RES, START_RES, CAP, GOLD_FOR, NODE, BUILDERS, TIERS, costOf, canAfford, pay, refund, hpOf,
+  placeProblem, solidRect, rectCells, wallCells, besideSpot, nearBuilding, halfSize,
+} from './kdbuild.js';
 
 export const KD = {
   setup: 30,            // s: the setup phase
@@ -22,13 +28,17 @@ export const KD = {
   sync: 1,              // s between clock updates to the screens
   step: 0.1,            // s: one step of the troops
   unitSync: 0.2,        // s between the troops' updates to the screens
-  unitCap: 80,          // troops a kingdom may have
-  queue: 5,             // troops waiting to be trained at once
+  unitCap: CAP.max,     // troops a kingdom may have at most (houses raise its own limit up to this)
+  queue: 5,             // troops waiting to be trained at one building
   start: { worker: 4, swordsman: 3, spearman: 2, archer: 2 },   // each kingdom's band when the match begins
-  train: ['worker', 'swordsman', 'spearman', 'archer'],          // what the castle trains (stage 2: free, it only takes time)
+  train: ['worker'],    // what the castle trains (soldiers: the barracks)
   orders: 8,            // orders a second a player may give
   guardR: 4.5,          // m a soldier wanders round where it was told to stand
-  workR: 13,            // m a worker wanders round its spot
+  workR: 13,            // m an idle worker wanders round its spot
+  jobReach: 90,         // m a worker looks round for work by itself
+  hold: 20,             // s a worker you moved stays put before looking for work again
+  builds: 6,            // buildings a second a player may place
+  trade: 50,            // resources a trade at the market
 };
 // the kingdoms' colours (index = colour) and their names
 export const KD_COLORS = ['#e2453c', '#3a7fe0', '#3fb34f', '#f1c22e', '#9a5bd6', '#f08a22', '#2cc2c6', '#ec6fae'];
@@ -53,10 +63,17 @@ export function gateOf(k, out = 15.5) {
 // headings travel as one byte
 export const h8 = (h) => Math.round((h / (Math.PI * 2)) * 256) & 255;
 export const unh8 = (b) => (b / 256) * Math.PI * 2;
+// a kingdom's troop limit: the castle's own room + its finished houses
+export function capOf(buildings, k) {
+  let cap = CAP.base;
+  for (const b of buildings) if (b.k === k && b.type === 'house' && b.tier >= 1) for (let t = 0; t < b.tier; t++) cap += KD_BUILD.house.cap[t];
+  return Math.min(CAP.max, cap);
+}
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const now = () => performance.now() / 1000;
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+const isWorker = (u) => KD_UNITS[u.type].role === 'work';
 
 export class KingdomHost {
   // opts: { map, practice, sandbox, setupTime, matchTime, turn, rand }
@@ -73,8 +90,12 @@ export class KingdomHost {
     this.turn = opts.turn ?? 0;                         // which of the map's spots the first kingdom gets
     this.kings = [];
     this.units = new Map();                             // id → troop
-    this.nextId = 1;
-    this.adds = []; this.dels = [];                     // troops to tell the screens about at the next update
+    this.buildings = new Map();                         // id → building
+    this.nextId = 1; this.nextB = 1;
+    this.adds = []; this.dels = []; this.bDels = []; this.treeCh = []; this.rockCh = [];   // news for the screens' next update
+    // the map's trees and rocks as things to gather (left: what is still in them)
+    this.trees = this.map.trees.map(([x, z]) => ({ x, z, left: NODE.tree, jobs: 0, gone: false, under: false, regrow: 0 }));
+    this.rocks = this.map.rocks.map(([x, z]) => ({ x, z, left: NODE.rock, jobs: 0, gone: false, under: false, spot: null }));
     this.ph = 'setup';
     this.t = this.setupTime;                            // s left in this phase (null: no clock)
     this.clock = 0;                                     // s since the match began
@@ -91,7 +112,7 @@ export class KingdomHost {
     let col = 0;
     while (used.has(col)) col++;
     const s = spot || this.freeSpot() || this.map.spots[0];
-    const k = { i: this.kings.length, id: p.id, name: p.name, col, x: s.x, z: s.z, hp: KD.castleHp, max: KD.castleHp, bld: 0, out: false, outAt: null, gone: false, ready: false, bot: !!p.bot, sayAt: -9, q: [], qt: 0, orders: [] };
+    const k = { i: this.kings.length, id: p.id, name: p.name, col, x: s.x, z: s.z, hp: KD.castleHp, max: KD.castleHp, bld: 0, out: false, outAt: null, gone: false, ready: false, bot: !!p.bot, sayAt: -9, q: [], qt: 0, orders: [], builds: [], res: { ...START_RES }, cap: CAP.base, boost: 0, earned: 0 };
     this.kings.push(k);
     this.nav.mark(k.x, k.z, KD.castleR, 1);
     return k;
@@ -109,6 +130,9 @@ export class KingdomHost {
   // still in the match: castle standing and the player here (a bot's kingdom always counts)
   standing() { return this.kings.filter(k => !k.out && !k.gone); }
   unitsOf(k) { let n = 0; for (const u of this.units.values()) if (u.k === k.i && u.st !== ST.dead) n++; return n; }
+  bList() { return [...this.buildings.values()]; }
+  // gold and the other resources (and gold earned, for the results)
+  earn(k, r, n) { k.res[r] = (k.res[r] || 0) + n; if (r === 'gold') k.earned += n; }
 
   // a friend joins: in the setup phase they get a kingdom; someone who left gets theirs back; otherwise they watch
   join(p) {
@@ -127,12 +151,23 @@ export class KingdomHost {
     this.sendState();
   }
 
+  // ---------- trees and rocks ----------
+  // the trees and rocks under castles can't be used (the screens hide those trees too)
+  clearUnderCastles() {
+    for (const list of [this.trees, this.rocks]) for (const t of list) t.under = this.kings.some(k => Math.hypot(k.x - t.x, k.z - t.z) < 16);
+  }
+  // where a worker stands to dig a rock (rocks on the outcrops may have nowhere to stand)
+  rockSpot(r) {
+    if (r.spot === null) r.spot = this.nav.nearestFree(r.x, r.z, 3) || false;
+    return r.spot || null;
+  }
+
   // ---------- troops ----------
   spawn(k, type, x, z, h = 0) {
     const T = KD_UNITS[type];
-    const p = this.nav.free(x, z) ? { x, z } : this.nav.nearestFree(x, z, 30);
+    const p = this.nav.free(x, z, k.i) ? { x, z } : this.nav.nearestFree(x, z, 30, null, k.i);
     if (!p) return null;
-    const u = { id: this.nextId++, k: k.i, type, x: p.x, z: p.z, h, hp: T.hp, st: ST.idle, task: 'guard', ax: p.x, az: p.z, gx: p.x, gz: p.z, wait: 0.5 + this.rand() * 2, field: null, stuck: 0, kills: 0, born: this.clock, sx: null };
+    const u = { id: this.nextId++, k: k.i, type, x: p.x, z: p.z, h, hp: T.hp, st: ST.idle, task: 'guard', ax: p.x, az: p.z, gx: p.x, gz: p.z, wait: 0.5 + this.rand() * 2, field: null, stuck: 0, kills: 0, born: this.clock, sx: null, job: null, load: 0, loadKind: null, hold: 0 };
     this.units.set(u.id, u);
     this.adds.push(u);
     return u;
@@ -146,7 +181,8 @@ export class KingdomHost {
     }
     for (const s of formation(this.nav, list, g.x, g.z, g.fx, g.fz)) { s.u.x = s.x; s.u.z = s.z; s.u.ax = s.x; s.u.az = s.z; }
   }
-  // an order for some of my troops: move (to x, z, in formation), stop (stand where they are), home (back to the castle)
+  // an order for some of my troops: move (to x, z, in formation), stop (stand where they are), home (back to the castle),
+  // work (workers: build / farm / mine at building b, chop tree i, dig rock i)
   order(k, m) {
     const t = this.clock;
     k.orders = k.orders.filter(a => t - a < 1);
@@ -156,11 +192,17 @@ export class KingdomHost {
     const list = [];
     for (const id of ids) { const u = this.units.get(id); if (u && u.k === k.i && u.st !== ST.dead && !list.includes(u)) list.push(u); }
     if (!list.length) return false;
-    if (m.k === 'stop') { for (const u of list) this.guard(u, u.x, u.z); return true; }
+    if (m.k === 'stop') { for (const u of list) { this.dropJob(u); this.guard(u, u.x, u.z); u.hold = this.clock + KD.hold; } return true; }
+    if (m.k === 'work') {
+      const workers = list.filter(isWorker);
+      let given = 0;
+      for (const u of workers) if (this.giveJob(u, m)) given++;
+      return given > 0;
+    }
     let x = m.x, z = m.z;
     if (m.k === 'home') { const g = gateOf(k, 22); x = g.x; z = g.z; }
     else if (m.k !== 'move' || !Number.isFinite(x) || !Number.isFinite(z)) return false;
-    const f = this.nav.flow(Math.max(0, Math.min(KD_SIZE, x)), Math.max(0, Math.min(KD_SIZE, z)));
+    const f = this.nav.flow(Math.max(0, Math.min(KD_SIZE, x)), Math.max(0, Math.min(KD_SIZE, z)), k.i);
     if (!f) return false;
     // only those who can walk there (troops on another island stay put: they need a ship, stage 4)
     const go = list.filter(u => this.nav.reach(f, u.x, u.z));
@@ -172,23 +214,60 @@ export class KingdomHost {
     if (Math.hypot(fx, fz) < 1) { const g = gateOf(k); fx = g.fx; fz = g.fz; }
     for (const s of formation(this.nav, go, f.x, f.z, fx, fz)) {
       const u = s.u;
+      this.dropJob(u);
       u.task = 'march'; u.field = f; u.gx = s.x; u.gz = s.z; u.st = ST.march; u.stuck = 0; u.best = Infinity;
+      u.hold = this.clock + KD.hold;
     }
     return true;
   }
   guard(u, x, z) { u.task = 'guard'; u.ax = x; u.az = z; u.gx = x; u.gz = z; u.field = null; u.wait = 1 + this.rand() * 3; u.st = ST.idle; }
+  // walk one step towards a spot along the way (straight if clear, else the flow field). 'here', 'go' or 'fail'
+  walk(u, x, z, dt, near = 0.35) {
+    const nav = this.nav, d = Math.hypot(x - u.x, z - u.z);
+    if (d < near) return 'here';
+    let tx = x, tz = z;
+    if (!(d < 14 && nav.line(u.x, u.z, x, z, u.k))) {
+      if (!u.wf || u.wf.ver !== nav.ver || u.wx !== x || u.wz !== z) { u.wf = nav.flow(x, z, u.k); u.wx = x; u.wz = z; u.wbest = Infinity; u.wstuck = 0; }
+      const n = nav.next(u.wf, u.x, u.z);
+      if (!n) return 'fail';
+      tx = n.x; tz = n.z;
+    }
+    const left = tx === x && tz === z ? d : nav.left(u.wf, u.x, u.z);
+    if (left < (u.wbest ?? Infinity) - 0.2) { u.wbest = left; u.wstuck = 0; }
+    else {
+      u.wstuck = (u.wstuck || 0) + dt;
+      // close enough and someone is in the way (another worker on the same job): that will do
+      if (d < 1.6 && u.wstuck > 1.2) { u.wbest = Infinity; u.wstuck = 0; return 'here'; }
+      if (u.wstuck > 6) { u.wbest = Infinity; u.wstuck = 0; return 'fail'; }
+    }
+    this.stepToward(u, tx, tz, dt, 1);
+    return 'go';
+  }
+  stepToward(u, tx, tz, dt, mul) {
+    const nav = this.nav, dx = tx - u.x, dz = tz - u.z, dl = Math.hypot(dx, dz);
+    if (dl < 1e-4) return;
+    const want = Math.atan2(dx, dz), turn = angDiff(u.h, want);
+    u.h += Math.max(-9 * dt, Math.min(9 * dt, turn));
+    const sp = stepSpeed(this.map, u.type, u.x, u.z) * mul * (Math.abs(turn) > 1.6 ? 0.3 : 1);
+    const step = Math.min(dl, sp * dt), nx = u.x + (dx / dl) * step, nz = u.z + (dz / dl) * step;
+    if (nav.free(nx, nz, u.k)) { u.x = nx; u.z = nz; }
+    else if (nav.free(nx, u.z, u.k)) u.x = nx;
+    else if (nav.free(u.x, nz, u.k)) u.z = nz;
+    else u.stuck += dt;
+  }
   // one step of one troop
   stepUnit(u, dt) {
     if (u.st === ST.dead) return;
     const nav = this.nav, T = KD_UNITS[u.type];
+    if (u.task === 'job') { this.stepJob(u, dt); return; }
     let tx = null, tz = null;
     if (u.task === 'march') {
       const d = Math.hypot(u.gx - u.x, u.gz - u.z);
       if (d < 0.3) { this.guard(u, u.gx, u.gz); return; }
-      if (d < 12 && nav.line(u.x, u.z, u.gx, u.gz)) { tx = u.gx; tz = u.gz; }
+      if (d < 12 && nav.line(u.x, u.z, u.gx, u.gz, u.k)) { tx = u.gx; tz = u.gz; }
       else {
         const n = u.field && u.field.ver === nav.ver ? nav.next(u.field, u.x, u.z) : null;
-        if (!n && u.field && u.field.ver !== nav.ver) { u.field = nav.flow(u.field.x, u.field.z); return; }
+        if (!n && u.field && u.field.ver !== nav.ver) { u.field = nav.flow(u.field.x, u.field.z, u.k); return; }
         if (!n) { this.guard(u, u.x, u.z); return; }
         tx = n.x; tz = n.z;
       }
@@ -199,71 +278,354 @@ export class KingdomHost {
       if (Math.hypot(u.gx - u.x, u.gz - u.z) < 0.3 || (u.stuck += dt) > 8) { u.task = 'guard'; u.wait = 2 + this.rand() * 5; u.st = ST.idle; return; }
       tx = u.gx; tz = u.gz;
     } else {
-      // standing guard / wandering about on their own: now and then a short walk round their spot
+      // standing guard / wandering about on their own: now and then a short walk round their spot. Idle workers look
+      // for work by themselves (unless you just told them where to stand)
       u.st = ST.idle;
       if ((u.wait -= dt) > 0) return;
+      if (isWorker(u) && this.ph === 'play' && this.clock >= u.hold && this.autoJob(u)) return;
       const R = T.role === 'work' ? KD.workR : KD.guardR, a = this.rand() * Math.PI * 2, r = (0.3 + this.rand() * 0.7) * R;
       const px = u.ax + Math.cos(a) * r, pz = u.az + Math.sin(a) * r;
-      if (nav.free(px, pz) && nav.line(u.x, u.z, px, pz)) { u.task = 'stroll'; u.gx = px; u.gz = pz; u.stuck = 0; u.st = ST.wander; }
+      if (nav.free(px, pz, u.k) && nav.line(u.x, u.z, px, pz, u.k)) { u.task = 'stroll'; u.gx = px; u.gz = pz; u.stuck = 0; u.st = ST.wander; }
       else u.wait = 0.6 + this.rand();
       return;
     }
-    // walk towards (tx, tz): turn first if facing away, slide along anything in the way
-    const dx = tx - u.x, dz = tz - u.z, dl = Math.hypot(dx, dz);
-    if (dl < 1e-4) return;
-    const want = Math.atan2(dx, dz), turn = angDiff(u.h, want);
-    u.h += Math.max(-9 * dt, Math.min(9 * dt, turn));
-    const sp = stepSpeed(this.map, u.type, u.x, u.z) * (u.task === 'stroll' ? 0.55 : 1) * (Math.abs(turn) > 1.6 ? 0.3 : 1);
-    const step = Math.min(dl, sp * dt), nx = u.x + (dx / dl) * step, nz = u.z + (dz / dl) * step;
-    if (nav.free(nx, nz)) { u.x = nx; u.z = nz; }
-    else if (nav.free(nx, u.z)) u.x = nx;
-    else if (nav.free(u.x, nz)) u.z = nz;
-    else u.stuck += dt;
+    this.stepToward(u, tx, tz, dt, u.task === 'stroll' ? 0.55 : 1);
   }
-  // troops don't stand inside each other: push apart (only onto open ground)
-  separate() {
-    const B = 2, grid = new Map(), min = UNIT_R * 2.1;
-    for (const u of this.units.values()) {
-      if (u.st === ST.dead) continue;
-      const key = Math.floor(u.x / B) * 1000 + Math.floor(u.z / B);
-      let l = grid.get(key);
-      if (!l) grid.set(key, l = []);
-      l.push(u);
+
+  // ---------- workers' jobs ----------
+  // a job: { kind: 'build' | 'farm' | 'mine' | 'tree' | 'rock', b (building) or i (tree / rock), phase: 'go' | 'work' | 'carry', x, z }
+  setJob(u, job) {
+    this.dropJob(u);
+    u.job = job; u.task = 'job'; u.wf = null; u.wbest = Infinity; u.wstuck = 0; u.st = ST.walk;
+    if (job.b) (job.kind === 'build' ? job.b.builders : job.b.workers).add(u.id);
+    if (job.kind === 'tree') this.trees[job.i].jobs++;
+    if (job.kind === 'rock') this.rocks[job.i].jobs++;
+  }
+  dropJob(u) {
+    const j = u.job;
+    if (!j) return;
+    if (j.b) { j.b.builders.delete(u.id); j.b.workers.delete(u.id); }
+    if (j.kind === 'tree') this.trees[j.i].jobs = Math.max(0, this.trees[j.i].jobs - 1);
+    if (j.kind === 'rock') this.rocks[j.i].jobs = Math.max(0, this.rocks[j.i].jobs - 1);
+    u.job = null;
+    if (u.task === 'job') this.guard(u, u.x, u.z);
+  }
+  // the player's order: work there (a building of yours, a tree, a rock)
+  giveJob(u, m) {
+    if (m.b != null) {
+      const b = this.buildings.get(m.b | 0);
+      if (!b || b.k !== u.k) return false;
+      if (b.tier === 0 || b.up) { if (b.builders.size >= BUILDERS * 2) return false; this.setJob(u, { kind: 'build', b, phase: 'go' }); }
+      else if (b.type === 'farm' || b.type === 'mine') { if (b.workers.size >= this.jobsOf(b)) return false; this.setJob(u, { kind: b.type, b, phase: 'go' }); }
+      else return false;
+    } else if (m.tree != null) {
+      const t = this.trees[m.tree | 0];
+      if (!t || t.gone || t.under) return false;
+      this.setJob(u, { kind: 'tree', i: m.tree | 0, phase: 'go' });
+    } else if (m.rock != null) {
+      const r = this.rocks[m.rock | 0];
+      if (!r || r.gone || r.under || !this.rockSpot(r)) return false;
+      this.setJob(u, { kind: 'rock', i: m.rock | 0, phase: 'go' });
+    } else return false;
+    u.hold = 0;
+    return true;
+  }
+  jobsOf(b) { const J = KD_BUILD[b.type].jobs; return J ? J[Math.max(1, b.tier) - 1] : 0; }
+  // an idle worker looks round for something to do: building first, then the farms and mines, then trees or rocks
+  // (whichever its kingdom has less of). Nothing near: it wanders as before
+  autoJob(u) {
+    const k = this.kings[u.k], R = KD.jobReach;
+    let best = null, bd = R * R;
+    for (const b of this.buildings.values()) {
+      if (b.k !== u.k || !(b.tier === 0 || b.up) || b.builders.size >= BUILDERS) continue;
+      const d = (b.x - u.x) ** 2 + (b.z - u.z) ** 2;
+      if (d < bd) { bd = d; best = b; }
     }
-    for (const u of this.units.values()) {
-      if (u.st === ST.dead) continue;
-      const bx = Math.floor(u.x / B), bz = Math.floor(u.z / B);
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-        const l = grid.get((bx + i) * 1000 + bz + j);
-        if (!l) continue;
-        for (const v of l) {
-          if (v.id <= u.id) continue;
-          let dx = v.x - u.x, dz = v.z - u.z, d = Math.hypot(dx, dz);
-          if (d >= min) continue;
-          if (d < 1e-3) { dx = Math.cos(u.id); dz = Math.sin(u.id); d = 1; }
-          // whoever is standing still gives way less than whoever walks into them
-          const push = (min - d) / 2, wu = u.task === 'guard' ? 0.35 : 1, wv = v.task === 'guard' ? 0.35 : 1, s = push * 2 / (wu + wv);
-          const ux = u.x - (dx / d) * s * wu, uz = u.z - (dz / d) * s * wu, vx = v.x + (dx / d) * s * wv, vz = v.z + (dz / d) * s * wv;
-          if (this.nav.free(ux, uz)) { u.x = ux; u.z = uz; }
-          if (this.nav.free(vx, vz)) { v.x = vx; v.z = vz; }
+    if (best) { this.setJob(u, { kind: 'build', b: best, phase: 'go' }); return true; }
+    bd = R * R;
+    for (const b of this.buildings.values()) {
+      if (b.k !== u.k || b.tier < 1 || (b.type !== 'farm' && b.type !== 'mine') || b.workers.size >= this.jobsOf(b)) continue;
+      const d = (b.x - u.x) ** 2 + (b.z - u.z) ** 2;
+      if (d < bd) { bd = d; best = b; }
+    }
+    if (best) { this.setJob(u, { kind: best.type, b: best, phase: 'go' }); return true; }
+    // trees and rocks: the ones with the shortest round trip (from the worker, then home to the castle's gate along the
+    // way: a tree just behind the rocks can be a long walk)
+    const wantStone = k.res.stone + 40 < k.res.wood * 0.6, g = gateOf(k), home = this.nav.flow(g.x, g.z, u.k);
+    for (const kind of wantStone ? ['rock', 'tree'] : ['tree', 'rock']) {
+      const list = kind === 'tree' ? this.trees : this.rocks, cap = kind === 'tree' ? NODE.treeJobs : NODE.rockJobs;
+      let bi = -1, bs = Infinity;
+      list.forEach((t, i) => {
+        if (t.gone || t.under || t.jobs >= cap || (t.bad && t.bad[u.k] > this.clock)) return;
+        const d = Math.hypot(t.x - u.x, t.z - u.z);
+        if (d > 80) return;
+        const back = this.nav.left(home, t.x, t.z), walk = back < Infinity ? back : Math.hypot(t.x - g.x, t.z - g.z) * 1.5;
+        const score = d + walk;
+        if (score < bs && walk < 110 && (kind === 'tree' || this.rockSpot(t))) { bs = score; bi = i; }
+      });
+      if (bi >= 0) { this.setJob(u, { kind, i: bi, phase: 'go' }); return true; }
+    }
+    return false;
+  }
+  // the nearest place a worker can leave wood or stone: the castle's gate or a finished house
+  dropSpot(u) {
+    const k = this.kings[u.k], g = gateOf(k, 15.5);
+    let best = this.nav.nearestFree(g.x, g.z, 8, null, u.k), bd = best ? (best.x - u.x) ** 2 + (best.z - u.z) ** 2 : Infinity;
+    for (const b of this.buildings.values()) {
+      if (b.k !== u.k || b.type !== 'house' || b.tier < 1) continue;
+      if ((b.x - u.x) ** 2 + (b.z - u.z) ** 2 > bd) continue;
+      const s = besideSpot(this.nav, b.type, b.x, b.z, b.rot, u.x, u.z, u.k);
+      if (s) { const d = (s.x - u.x) ** 2 + (s.z - u.z) ** 2; if (d < bd) { bd = d; best = s; } }
+    }
+    return best;
+  }
+  // where a farm's or mine's workers stand (farm: spread out over its fields; mine: by its entrance)
+  workSpot(b, n) {
+    if (b.type === 'farm') {
+      const [hx, hz] = halfSize(b.type, b.rot), s = solidRect(b.type, b.x, b.z, b.rot);
+      for (let tries = 0; tries < 12; tries++) {
+        const a = (n * 0.618 + tries * 0.37) % 1, c = ((n * 0.382) + tries * 0.23) % 1;
+        const px = b.x - hx + 1 + a * (hx * 2 - 2), pz = b.z - hz + 1 + c * (hz * 2 - 2);
+        if (px > s.x0 - 0.6 && px < s.x1 + 0.6 && pz > s.z0 - 0.6 && pz < s.z1 + 0.6) continue;
+        if (this.nav.free(px, pz, b.k)) return { x: px, z: pz };
+      }
+    }
+    // the front: away from the "back" of the building
+    const fx = [0, 1, 0, -1][b.rot & 3], fz = [1, 0, -1, 0][b.rot & 3];
+    return besideSpot(this.nav, b.type, b.x, b.z, b.rot, b.x + fx * 20 + (n - 1) * 3 * fz, b.z + fz * 20 + (n - 1) * 3 * fx, b.k);
+  }
+  stepJob(u, dt) {
+    const j = u.job, k = this.kings[u.k];
+    if (!j) { this.guard(u, u.x, u.z); return; }
+    // the job is gone (building pulled down / destroyed, tree or rock used up)?
+    if (j.b && !this.buildings.has(j.b.id)) { this.dropJob(u); return; }
+    if (j.kind === 'build' && !(j.b.tier === 0 || j.b.up)) { this.dropJob(u); u.wait = 0.2; return; }
+    if (j.kind === 'tree' && j.phase !== 'carry' && (this.trees[j.i].gone)) { if (u.load > 0) { j.phase = 'carry'; j.x = null; } else { this.dropJob(u); u.wait = 0.2; return; } }
+    if (j.kind === 'rock' && j.phase !== 'carry' && (this.rocks[j.i].gone)) { if (u.load > 0) { j.phase = 'carry'; j.x = null; } else { this.dropJob(u); u.wait = 0.2; return; } }
+    if (j.phase === 'go') {
+      // where to stand
+      if (j.x == null) {
+        let s = null;
+        if (j.kind === 'build') s = besideSpot(this.nav, j.b.type, j.b.x, j.b.z, j.b.rot, u.x, u.z, u.k);
+        else if (j.kind === 'farm' || j.kind === 'mine') s = this.workSpot(j.b, [...j.b.workers].indexOf(u.id));
+        else if (j.kind === 'tree') {
+          // each worker on its own side of the tree
+          const t = this.trees[j.i];
+          for (let a = 0; a < 6 && !s; a++) { const ang = u.id * 2.4 + a * 1.05, px = t.x + Math.cos(ang) * 1.0, pz = t.z + Math.sin(ang) * 1.0; if (this.nav.free(px, pz, u.k)) s = { x: px, z: pz }; }
+          if (!s) s = this.nav.nearestFree(t.x, t.z, 3, null, u.k);
         }
+        else s = this.rockSpot(this.rocks[j.i]);
+        if (!s) { this.dropJob(u); u.hold = this.clock + 4; return; }
+        j.x = s.x; j.z = s.z;
+      }
+      u.st = ST.walk;
+      const w = this.walk(u, j.x, j.z, dt, j.kind === 'build' ? 0.6 : 0.4);
+      if (w === 'fail') {
+        // can't get there (behind rocks, on another island): this kingdom's workers leave that tree / rock alone for a minute
+        if (j.kind === 'tree' || j.kind === 'rock') { const n = (j.kind === 'tree' ? this.trees : this.rocks)[j.i]; (n.bad || (n.bad = {}))[u.k] = this.clock + 60; }
+        this.dropJob(u); u.hold = this.clock + 3; return;
+      }
+      if (w === 'here') { j.phase = 'work'; j.t = 0; }
+      return;
+    }
+    if (j.phase === 'work') {
+      j.t += dt;
+      // face the work
+      const fx = j.b ? j.b.x : (j.kind === 'tree' ? this.trees[j.i] : this.rocks[j.i]).x, fz = j.b ? j.b.z : (j.kind === 'tree' ? this.trees[j.i] : this.rocks[j.i]).z;
+      u.h += angDiff(u.h, Math.atan2(fx - u.x, fz - u.z)) * Math.min(1, dt * 6);
+      if (j.kind === 'build') {
+        const b = j.b, B = KD_BUILD[b.type];
+        u.st = ST.build;
+        b.prog = Math.min(1, b.prog + dt / (B.time * Math.max(1, b.tier + (b.up ? 1 : 0))));
+        if (b.tier === 0) b.hp = Math.max(b.hp, Math.round(hpOf(b.type, 1) * (0.15 + 0.85 * b.prog)));
+        if (b.prog >= 1) this.finishBuilding(b);
+        return;
+      }
+      if (j.kind === 'farm' || j.kind === 'mine') {
+        const b = j.b, B = KD_BUILD[b.type], t = b.tier - 1;
+        u.st = j.kind === 'farm' ? ST.farm : ST.dig;
+        if (j.kind === 'farm') this.earn(k, 'food', B.rate[t] * dt);
+        else { this.earn(k, 'stone', B.rate[t] * dt); this.earn(k, 'gold', B.gold[t] * dt); }
+        return;
+      }
+      // a tree or a rock: work it until the load is full (or it is used up), then carry the load home
+      const node = j.kind === 'tree' ? this.trees[j.i] : this.rocks[j.i], rate = j.kind === 'tree' ? NODE.chop : NODE.dig;
+      u.st = j.kind === 'tree' ? ST.chop : ST.dig;
+      const got = Math.min(rate * dt, node.left, NODE.load - u.load);
+      node.left -= got; u.load += got; u.loadKind = j.kind === 'tree' ? 'wood' : 'stone';
+      if (node.left <= 1e-6) {
+        node.gone = true;
+        if (j.kind === 'tree') { node.regrow = this.clock + NODE.treeRegrow; this.treeCh.push(j.i, 0); }
+        else this.rockCh.push(j.i, 0);
+      }
+      if (u.load >= NODE.load - 1e-6 || node.gone) { j.phase = 'carry'; j.x = null; }
+      return;
+    }
+    if (j.phase === 'carry') {
+      if (j.x == null) { const s = this.dropSpot(u); if (!s) { this.dropJob(u); return; } j.x = s.x; j.z = s.z; }
+      u.st = u.loadKind === 'stone' ? ST.carryStone : ST.carryWood;
+      const w = this.walk(u, j.x, j.z, dt, 1.2);
+      if (w === 'fail') { j.x = null; u.hold = this.clock + 2; this.dropJob(u); return; }
+      if (w === 'here') {
+        // home with the load: into the kingdom's stores, and a little gold for the work
+        this.earn(k, u.loadKind || 'wood', Math.round(u.load));
+        this.earn(k, 'gold', GOLD_FOR.load);
+        u.load = 0;
+        const node = j.kind === 'tree' ? this.trees[j.i] : this.rocks[j.i];
+        if (!node.gone) { j.phase = 'go'; j.x = null; }
+        else { this.dropJob(u); u.wait = 0.2; }
       }
     }
   }
-  // the castles train troops one after another (while the kingdom has room for more)
+
+  // ---------- buildings ----------
+  // put a building down (the player pays now; workers come and build it)
+  place(k, m) {
+    const type = m.type, B = KD_BUILD[type];
+    if (!B) return 'unknown';
+    const t = this.clock;
+    k.builds = k.builds.filter(a => t - a < 1);
+    if (k.builds.length >= KD.builds) return 'busy';
+    k.builds.push(t);
+    if (B.wall) {
+      // a wall: one segment a cell, from (x, z) to (x2, z2)
+      if (![m.x, m.z, m.x2, m.z2].every(Number.isFinite)) return 'unknown';
+      const cells = wallCells(m.x, m.z, m.x2, m.z2).filter(c => {
+        const p = this.nav.centre(c);
+        return !placeProblem(this.map, this.nav, this.kings, this.bList(), k, 'wall', p.x, p.z, 0);
+      });
+      if (!cells.length) return placeProblem(this.map, this.nav, this.kings, this.bList(), k, 'wall', m.x, m.z, 0) || 'busy';
+      const cost = costOf('wall', 1);
+      if (!canAfford(k.res, cost, cells.length)) return 'money';
+      pay(k.res, cost, cells.length);
+      for (const c of cells) { const p = this.nav.centre(c); this.addBuilding(k, 'wall', p.x, p.z, 0); }
+      return '';
+    }
+    const rot = (m.rot | 0) & 3, x = Math.round(m.x * 2) / 2, z = Math.round(m.z * 2) / 2;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return 'unknown';
+    const why = placeProblem(this.map, this.nav, this.kings, this.bList(), k, type, x, z, rot);
+    if (why) return why;
+    const cost = costOf(type, 1);
+    if (!canAfford(k.res, cost)) return 'money';
+    pay(k.res, cost);
+    this.addBuilding(k, type, x, z, rot);
+    return '';
+  }
+  addBuilding(k, type, x, z, rot, tier = 0) {
+    const cells = rectCells(solidRect(type, x, z, rot));
+    const b = { id: this.nextB++, k: k.i, type, x, z, rot, tier, prog: tier ? 1 : 0, up: false, hp: tier ? hpOf(type, tier) : Math.round(hpOf(type, 1) * 0.15), cells, builders: new Set(), workers: new Set(), q: [], qt: 0, sig: '' };
+    this.buildings.set(b.id, b);
+    this.nav.markCells(cells, 1);
+    // troops standing there step aside; trees and rocks under it go
+    const [hx, hz] = halfSize(type, rot);
+    for (const u of this.units.values()) {
+      if (u.st === ST.dead || this.nav.free(u.x, u.z, u.k)) continue;
+      const p = this.nav.nearestFree(u.x, u.z, 20, null, u.k);
+      if (p) { u.x = p.x; u.z = p.z; if (u.task === 'guard') { u.ax = p.x; u.az = p.z; } }
+    }
+    this.trees.forEach((t, i) => { if (!t.gone && Math.abs(t.x - x) < hx + 0.8 && Math.abs(t.z - z) < hz + 0.8) { t.gone = true; t.regrow = Infinity; this.treeCh.push(i, 0); } });
+    this.rocks.forEach((r, i) => { if (!r.gone && Math.abs(r.x - x) < hx + 0.8 && Math.abs(r.z - z) < hz + 0.8) { r.gone = true; this.rockCh.push(i, 0); } });
+    if (tier) this.afterBuilt(b);
+    return b;
+  }
+  finishBuilding(b) {
+    const k = this.kings[b.k], first = b.tier === 0;
+    b.tier = first ? 1 : Math.min(TIERS, b.tier + 1);
+    b.up = false; b.prog = 1;
+    b.hp = hpOf(b.type, b.tier);
+    for (const id of [...b.builders]) { const u = this.units.get(id); if (u) { b.builders.delete(id); u.job = null; this.guard(u, u.x, u.z); u.wait = 0.3; } }
+    this.earn(k, 'gold', first ? GOLD_FOR.built : GOLD_FOR.upgraded);
+    this.afterBuilt(b);
+    this.event({ k: first ? 'built' : 'upgraded', n: k.i, b: b.id, type: b.type, tier: b.tier });
+  }
+  // a building that just became usable (or better): gates open for their own side; limits and bonuses change
+  afterBuilt(b) {
+    if (KD_BUILD[b.type].gate) { this.nav.markCells(b.cells, -1); this.nav.setGate(b.cells, b.k); }
+    this.recount(this.kings[b.k]);
+    this.sendState();
+  }
+  recount(k) {
+    const list = this.bList().filter(b => b.k === k.i);
+    k.bld = list.filter(b => b.tier >= 1 && !KD_BUILD[b.type].wall).length;
+    k.cap = capOf(list, k.i);
+    k.boost = Math.max(0, ...list.filter(b => b.type === 'blacksmith' && b.tier >= 1).map(b => KD_BUILD.blacksmith.boost[b.tier - 1]));
+  }
+  // pull a building down (refund: everything if it was never finished, half of the first tier's cost otherwise; a
+  // running upgrade is paid back in full)
+  removeBuilding(b, refundIt = true) {
+    const k = this.kings[b.k];
+    if (refundIt) {
+      if (b.tier === 0) refund(k.res, costOf(b.type, 1), 1);
+      else { refund(k.res, costOf(b.type, 1), 0.5); if (b.up) refund(k.res, costOf(b.type, b.tier + 1), 1); }
+      for (const ti of b.q) refund(k.res, KD_UNITS[KD_UNIT_IDS[ti]].cost, 1);
+    }
+    for (const id of [...b.builders, ...b.workers]) { const u = this.units.get(id); if (u && u.job && u.job.b === b) this.dropJob(u); }
+    if (KD_BUILD[b.type].gate && b.tier >= 1) this.nav.setGate(b.cells, -1);
+    else this.nav.markCells(b.cells, -1);
+    this.buildings.delete(b.id);
+    this.bDels.push(b.id);
+    this.recount(k);
+    this.sendState();
+  }
+
+  // ---------- training (the castle: workers; barracks: soldiers) ----------
+  trainAt(k, b) { return b ? KD_BUILD[b.type].train || [] : KD.train; }
   stepTraining(dt) {
     for (const k of this.kings) {
-      if (k.out || !k.q.length) continue;
-      if (this.unitsOf(k) >= KD.unitCap) continue;
-      k.qt -= dt;
-      if (k.qt > 0) continue;
-      const type = KD_UNIT_IDS[k.q.shift()], g = gateOf(k);
-      const u = this.spawn(k, type, g.x, g.z, Math.atan2(g.fx, g.fz));
+      if (k.out) continue;
+      const room = this.unitsOf(k) < k.cap;
+      this.stepQueue(k, null, dt, room);
+    }
+    for (const b of this.buildings.values()) {
+      if (!b.q.length || b.tier < 1) continue;
+      const k = this.kings[b.k];
+      if (k.out) continue;
+      this.stepQueue(k, b, dt, this.unitsOf(k) < k.cap);
+    }
+  }
+  trainTime(type, b) { return KD_UNITS[type].train * (b ? KD_BUILD[b.type].speed[b.tier - 1] : 1); }
+  stepQueue(k, b, dt, room) {
+    const Q = b || k;
+    if (!Q.q.length || !room) return;
+    Q.qt -= dt;
+    if (Q.qt > 0) return;
+    const type = KD_UNIT_IDS[Q.q.shift()];
+    let u;
+    if (b) {
+      const fx = [0, 1, 0, -1][b.rot & 3], fz = [1, 0, -1, 0][b.rot & 3], s = besideSpot(this.nav, b.type, b.x, b.z, b.rot, b.x + fx * 30, b.z + fz * 30, k.i);
+      u = s ? this.spawn(k, type, s.x, s.z, Math.atan2(fx, fz)) : null;
+      if (u) { const p = this.nav.nearestFree(s.x + fx * 5 + (this.rand() - 0.5) * 6, s.z + fz * 5 + (this.rand() - 0.5) * 6, 8, null, k.i); if (p) { u.task = 'stroll'; u.gx = p.x; u.gz = p.z; u.ax = p.x; u.az = p.z; u.st = ST.wander; } }
+    } else {
+      const g = gateOf(k);
+      u = this.spawn(k, type, g.x, g.z, Math.atan2(g.fx, g.fz));
       // a new troop steps out of the gate and waits a little way in front of it
-      if (u) { const f = gateOf(k, 19 + this.rand() * 6); const p = this.nav.nearestFree(f.x + (this.rand() - 0.5) * 8, f.z + (this.rand() - 0.5) * 8, 10); if (p) { u.task = 'stroll'; u.gx = p.x; u.gz = p.z; u.ax = p.x; u.az = p.z; u.st = ST.wander; } }
-      k.qt = k.q.length ? KD_UNITS[KD_UNIT_IDS[k.q[0]]].train : 0;
-      this.event({ k: 'trained', n: k.i, u: u ? u.id : 0 });
-      this.sendState();
+      if (u) { const f = gateOf(k, 19 + this.rand() * 6); const p = this.nav.nearestFree(f.x + (this.rand() - 0.5) * 8, f.z + (this.rand() - 0.5) * 8, 10, null, k.i); if (p) { u.task = 'stroll'; u.gx = p.x; u.gz = p.z; u.ax = p.x; u.az = p.z; u.st = ST.wander; } }
+    }
+    Q.qt = Q.q.length ? this.trainTime(KD_UNIT_IDS[Q.q[0]], b) : 0;
+    this.event({ k: 'trained', n: k.i, u: u ? u.id : 0 });
+    this.sendState();
+  }
+
+  // ---------- money that comes in by itself: the castle, markets, ports' fishing; trees growing back ----------
+  stepEconomy(dt) {
+    for (const k of this.kings) if (!k.out) this.earn(k, 'gold', GOLD_FOR.income * dt);
+    for (const b of this.buildings.values()) {
+      if (b.tier < 1) continue;
+      const k = this.kings[b.k], B = KD_BUILD[b.type];
+      if (k.out) continue;
+      if (B.income) this.earn(k, 'gold', B.income[b.tier - 1] * dt);
+      if (B.fish) this.earn(k, 'food', B.fish[b.tier - 1] * dt);
+    }
+    this.regrowT = (this.regrowT || 0) - dt;
+    if (this.regrowT <= 0) {
+      this.regrowT = 2;
+      this.trees.forEach((t, i) => {
+        if (!t.gone || t.regrow > this.clock) return;
+        // only where nothing stands now
+        const c = this.nav.cell(t.x, t.z);
+        if (c < 0 || this.nav.block[c]) { t.regrow = this.clock + 30; return; }
+        t.gone = false; t.left = NODE.tree; t.jobs = 0; this.treeCh.push(i, 1);
+      });
     }
   }
 
@@ -301,26 +663,68 @@ export class KingdomHost {
         return;
       }
       case 'kdTrain': {
-        // train a troop at the castle (it joins the queue)
+        // train a troop (it joins the queue; paid now): at the castle (no b) or at one of your buildings
         const type = KD_UNIT_IDS[m.u | 0];
-        if (!k || k.out || this.ph !== 'play' || !KD.train.includes(type) || k.q.length >= KD.queue) return;
-        k.q.push(m.u | 0);
-        if (k.q.length === 1) k.qt = KD_UNITS[type].train;
+        if (!k || k.out || this.ph !== 'play' || !type) return;
+        const b = m.b != null ? this.buildings.get(m.b | 0) : null;
+        if (m.b != null && (!b || b.k !== k.i || b.tier < 1)) return;
+        const Q = b || k;
+        if (!this.trainAt(k, b).includes(type) || Q.q.length >= KD.queue) return;
+        if (!canAfford(k.res, KD_UNITS[type].cost)) { this.server.send(p.id, { t: 'kdEv', k: 'money' }); return; }
+        pay(k.res, KD_UNITS[type].cost);
+        Q.q.push(m.u | 0);
+        if (Q.q.length === 1) Q.qt = this.trainTime(type, b);
         this.sendState();
         return;
       }
       case 'kdUntrain': {
-        // take one off the queue (the first one restarts with the next in line)
+        // take one off a queue (paid back; the first one restarts with the next in line)
         const i = m.i | 0;
-        if (!k || i < 0 || i >= k.q.length) return;
-        k.q.splice(i, 1);
-        if (i === 0) k.qt = k.q.length ? KD_UNITS[KD_UNIT_IDS[k.q[0]]].train : 0;
+        const b = m.b != null ? this.buildings.get(m.b | 0) : null;
+        if (!k || (m.b != null && (!b || b.k !== k.i))) return;
+        const Q = b || k;
+        if (i < 0 || i >= Q.q.length) return;
+        refund(k.res, KD_UNITS[KD_UNIT_IDS[Q.q[i]]].cost, 1);
+        Q.q.splice(i, 1);
+        if (i === 0) Q.qt = Q.q.length ? this.trainTime(KD_UNIT_IDS[Q.q[0]], b) : 0;
         this.sendState();
         return;
       }
       case 'kdCmd': {
         if (!k || k.out || this.ph !== 'play') return;
-        if (!this.order(k, m) && m.k === 'move') this.server.send(p.id, { t: 'kdEv', k: 'noway' });
+        if (!this.order(k, m) && (m.k === 'move' || m.k === 'work')) this.server.send(p.id, { t: 'kdEv', k: m.k === 'work' ? 'nowork' : 'noway' });
+        return;
+      }
+      case 'kdBuild': {
+        if (!k || k.out || this.ph !== 'play') return;
+        const why = this.place(k, m);
+        if (why) this.server.send(p.id, { t: 'kdEv', k: 'nobuild', why });
+        else this.sendState();
+        return;
+      }
+      case 'kdUpgrade': {
+        const b = this.buildings.get(m.b | 0);
+        if (!k || k.out || this.ph !== 'play' || !b || b.k !== k.i || b.tier < 1 || b.tier >= TIERS || b.up) return;
+        const cost = costOf(b.type, b.tier + 1);
+        if (!canAfford(k.res, cost)) { this.server.send(p.id, { t: 'kdEv', k: 'money' }); return; }
+        pay(k.res, cost);
+        b.up = true; b.prog = 0;
+        this.sendState();
+        return;
+      }
+      case 'kdDemolish': {
+        const b = this.buildings.get(m.b | 0);
+        if (!k || !b || b.k !== k.i || this.ph !== 'play') return;
+        this.removeBuilding(b);
+        return;
+      }
+      case 'kdTrade': {
+        // the market: sell KD.trade of wood / stone / food for gold, or buy them
+        const r = m.r, mk = this.bList().filter(b => b.k === (k && k.i) && b.type === 'market' && b.tier >= 1).sort((a, b) => b.tier - a.tier)[0];
+        if (!k || k.out || this.ph !== 'play' || !mk || !['wood', 'stone', 'food'].includes(r)) return;
+        const rate = KD_BUILD.market.trade[mk.tier - 1], n = KD.trade;
+        if (m.buy) { const price = Math.round(n * (1.2 - rate)); if (k.res.gold < price) { this.server.send(p.id, { t: 'kdEv', k: 'money' }); return; } k.res.gold -= price; k.res[r] += n; }
+        else { if (k.res[r] < n) { this.server.send(p.id, { t: 'kdEv', k: 'money' }); return; } k.res[r] -= n; this.earn(k, 'gold', Math.round(n * rate)); }
         return;
       }
     }
@@ -349,6 +753,7 @@ export class KingdomHost {
     if (this.ph === 'setup' && this.t <= 0) {
       this.ph = 'play';
       this.t = this.sandbox ? null : this.matchTime;
+      this.clearUnderCastles();
       for (const k of this.kings) { k.ready = false; this.startBand(k); }
       this.event({ k: 'go' });
       this.sendState();
@@ -359,11 +764,12 @@ export class KingdomHost {
         if (left.length <= 1 && this.kings.length > 1) return this.finish(left.length ? 'last' : 'none');
         if (this.t <= 0) return this.finish('time');
       }
-      // the troops, in fixed steps
+      // the troops and the economy, in fixed steps
       this.acc = Math.min(this.acc + dt, KD.step * 5);
       while (this.acc >= KD.step) {
         this.acc -= KD.step;
         this.stepTraining(KD.step);
+        this.stepEconomy(KD.step);
         for (const u of this.units.values()) this.stepUnit(u, KD.step);
         this.separate();
       }
@@ -373,12 +779,43 @@ export class KingdomHost {
     this.syncT -= dt;
     if (this.syncT <= 0) { this.syncT = KD.sync; this.server.broadcast({ t: 'kdt', ph: this.ph, pt: this.t == null ? -1 : r1(this.t), c: r1(this.clock) }); }
   }
+  // troops don't stand inside each other: push apart (only onto open ground)
+  separate() {
+    const B = 2, grid = new Map(), min = UNIT_R * 2.1;
+    for (const u of this.units.values()) {
+      if (u.st === ST.dead) continue;
+      const key = Math.floor(u.x / B) * 1000 + Math.floor(u.z / B);
+      let l = grid.get(key);
+      if (!l) grid.set(key, l = []);
+      l.push(u);
+    }
+    const still = (u) => u.task === 'guard' || (u.task === 'job' && u.job && u.job.phase === 'work');
+    for (const u of this.units.values()) {
+      if (u.st === ST.dead) continue;
+      const bx = Math.floor(u.x / B), bz = Math.floor(u.z / B);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const l = grid.get((bx + i) * 1000 + bz + j);
+        if (!l) continue;
+        for (const v of l) {
+          if (v.id <= u.id) continue;
+          let dx = v.x - u.x, dz = v.z - u.z, d = Math.hypot(dx, dz);
+          if (d >= min) continue;
+          if (d < 1e-3) { dx = Math.cos(u.id); dz = Math.sin(u.id); d = 1; }
+          // whoever is standing still gives way less than whoever walks into them
+          const push = (min - d) / 2, wu = still(u) ? 0.35 : 1, wv = still(v) ? 0.35 : 1, s = push * 2 / (wu + wv);
+          const ux = u.x - (dx / d) * s * wu, uz = u.z - (dz / d) * s * wu, vx = v.x + (dx / d) * s * wv, vz = v.z + (dz / d) * s * wv;
+          if (this.nav.free(ux, uz, u.k)) { u.x = ux; u.z = uz; }
+          if (this.nav.free(vx, vz, v.k)) { v.x = vx; v.z = vz; }
+        }
+      }
+    }
+  }
 
   // the score at the end: castle health in % + 1 a building; standing kingdoms first, then the last to fall
   score(k) { return Math.round((k.hp / k.max) * 100) + k.bld; }
   standings() {
     return [...this.kings].sort((a, b) => (a.out - b.out) || (b.out ? (b.outAt - a.outAt) : 0) || (this.score(b) - this.score(a)) || (a.gone - b.gone) || (a.i - b.i))
-      .map(k => ({ n: k.i, id: k.id, name: k.name, col: k.col, hp: Math.round((k.hp / k.max) * 100), bld: k.bld, score: this.score(k), out: k.out, outAt: k.outAt == null ? null : Math.round(k.outAt), gone: k.gone, bot: k.bot, units: this.unitsOf(k) }));
+      .map(k => ({ n: k.i, id: k.id, name: k.name, col: k.col, hp: Math.round((k.hp / k.max) * 100), bld: k.bld, score: this.score(k), out: k.out, outAt: k.outAt == null ? null : Math.round(k.outAt), gone: k.gone, bot: k.bot, units: this.unitsOf(k), gold: Math.round(k.earned) }));
   }
   finish(reason) {
     if (this.ph === 'over') return;
@@ -391,17 +828,31 @@ export class KingdomHost {
   // ---------- to the screens ----------
   // a troop as numbers: id, kingdom, type, x·10, z·10, heading byte, what it does, health
   unitRow(u) { return [u.id, u.k, KD_UNIT_IDS.indexOf(u.type), Math.round(u.x * 10), Math.round(u.z * 10), h8(u.h), u.st, Math.round(u.hp)]; }
+  // a building as numbers: id, kingdom, type, x·10, z·10, turn, tier (0 = being built), upgrading, progress %, health
+  bRow(b) { return [b.id, b.k, KD_BUILD_IDS.indexOf(b.type), Math.round(b.x * 10), Math.round(b.z * 10), b.rot, b.tier, b.up ? 1 : 0, Math.floor(b.prog * 100), Math.round(b.hp)]; }
+  resRow(k) { return [k.i, ...RES.map(r => Math.floor(k.res[r] || 0))]; }
   state(full = false) {
     const s = {
-      ph: this.ph, t: this.t == null ? -1 : r1(this.t), c: r1(this.clock), map: this.mapId, sandbox: this.sandbox, setup: this.setupTime, match: this.matchTime, cap: KD.unitCap,
-      kings: this.kings.map(k => ({ i: k.i, id: k.id, name: k.name, col: k.col, x: k.x, z: k.z, hp: Math.round(k.hp), max: k.max, bld: k.bld, out: k.out, gone: k.gone, ready: k.ready, bot: k.bot, n: this.unitsOf(k), q: k.q, qt: r1(k.qt) })),
+      ph: this.ph, t: this.t == null ? -1 : r1(this.t), c: r1(this.clock), map: this.mapId, sandbox: this.sandbox, setup: this.setupTime, match: this.matchTime,
+      kings: this.kings.map(k => ({
+        i: k.i, id: k.id, name: k.name, col: k.col, x: k.x, z: k.z, hp: Math.round(k.hp), max: k.max, bld: k.bld, out: k.out, gone: k.gone, ready: k.ready, bot: k.bot,
+        n: this.unitsOf(k), cap: k.cap, boost: k.boost, q: k.q, qt: r1(k.qt), res: RES.map(r => Math.floor(k.res[r] || 0)),
+      })),
+      // the buildings' training queues: [building id, [types…], s left on the first]
+      bq: this.bList().filter(b => b.q.length).map(b => [b.id, b.q, r1(b.qt)]),
     };
-    if (full) s.units = [...this.units.values()].filter(u => u.st !== ST.dead).flatMap(u => this.unitRow(u));
+    if (full) {
+      s.units = [...this.units.values()].filter(u => u.st !== ST.dead).flatMap(u => this.unitRow(u));
+      s.blds = this.bList().flatMap(b => this.bRow(b));
+      s.trees = this.trees.flatMap((t, i) => (t.gone ? [i] : []));
+      s.rocks = this.rocks.flatMap((r, i) => (r.gone ? [i] : []));
+    }
     return s;
   }
   sendState() { this.server.broadcast({ t: 'kd', s: this.state() }); }
   event(e) { this.server.broadcast({ t: 'kdEv', ...e }); }
-  // the troops that are new, gone or have moved since the last update (positions to 0.1 m, headings to a byte)
+  // what changed since the last update: troops (new, moved, gone), buildings (new or changed, gone), trees and rocks used up
+  // or grown back, and everyone's resources (only when they changed)
   sendUnits() {
     const a = [], m = [], r = [];
     const added = new Set();
@@ -416,6 +867,22 @@ export class KingdomHost {
     }
     for (const d of this.dels) r.push(...d);
     this.dels = [];
-    if (a.length || m.length || r.length) this.server.broadcast({ t: 'kdu', a, m, r });
+    const b = [];
+    for (const bd of this.buildings.values()) {
+      const row = this.bRow(bd), sig = row.join(',');
+      if (sig !== bd.sig) { bd.sig = sig; b.push(...row); }
+    }
+    const res = [];
+    for (const k of this.kings) {
+      const row = this.resRow(k), sig = row.join(',');
+      if (sig !== k.resSig) { k.resSig = sig; res.push(...row); }
+    }
+    const msg = { t: 'kdu', a, m, r };
+    if (b.length) msg.b = b;
+    if (this.bDels.length) { msg.rb = this.bDels; this.bDels = []; }
+    if (this.treeCh.length) { msg.tr = this.treeCh; this.treeCh = []; }
+    if (this.rockCh.length) { msg.rk = this.rockCh; this.rockCh = []; }
+    if (res.length) msg.res = res;
+    if (a.length || m.length || r.length || msg.b || msg.rb || msg.tr || msg.rk || msg.res) this.server.broadcast(msg);
   }
 }

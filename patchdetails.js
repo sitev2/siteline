@@ -4,6 +4,17 @@
 // before version numbers. Add an entry with every update, the same as in PATCH_NOTES. Plain words for players, no emojis;
 // test-account-only things only as "experimental, test account only" (never name the account), and never the secret spoon.
 export const PATCH_DETAILS = {
+  '7.9': [
+    'Kingdoms (experimental, test account only), part 3 of 5: buildings, resources and workers',
+    'Four resources, shown at the top left with your troops and how much room you have: gold, wood, stone and food. Everyone starts with 150 gold, 200 wood, 100 stone and 200 food',
+    'The hammer button (or B) opens the build menu: house, farm, mine, barracks, tower, wall, gate, blacksmith, market, port and siege workshop, each with its cost. A see-through building follows the mouse, green where it fits and red where it does not (with the reason). R turns it; a click puts it down (Shift keeps building more). On a phone: tap where it goes, then Build. Walls go in a line: click where it starts, then where it ends',
+    'Your land is round your castle and round your other buildings, so building outwards lets you build further. Nothing can go on someone else\'s land, in the water or on the rocks; a mine has to touch rocks, a port has to sit on the coast with its pier over the water',
+    'Workers look after themselves: they build what you put down, then work the farms and mines, and otherwise chop trees and dig rocks (whichever you have less of), carrying each load home to the castle or a house. Select workers and right-click (or tap) a tree, rock, building site, farm or mine to send them there. A worker you move waits 20 seconds before going back to work. Chopped trees grow back after 4 minutes',
+    'Every building has three tiers: click it to see what it does, upgrade it (workers build the upgrade) or pull it down (half the cost back, or everything if it was never finished)',
+    'What they do: houses give room for 5 more troops (then +4, +4); farms grow food (2 to 4 workers); mines give stone and some gold (3 to 5 workers); the barracks trains swordsmen, spearmen and archers (faster when upgraded), while the castle now trains workers; the blacksmith gives every troop +1 attack and armour (up to +3); the market brings in gold by itself and trades wood, stone and food for gold and back; the port\'s fishing boats bring food; walls block everyone, and your gates let only your own troops through. Towers, ships and the siege workshop start working in the next update',
+    'Money for doing things: every load a worker carries home, every building finished and every upgrade earns gold, and the castle brings in a little gold by itself',
+    'Troops cost something now (workers food; soldiers food plus gold or wood), paid when you queue them and paid back if you take them off the queue. Clicking a worker shows what it is doing (chopping, carrying wood home, farming, building…)',
+  ],
   '7.8': [
     'Kingdoms (experimental, test account only), part 2 of 5: troops',
     'Four kinds, each a little 3D person you can tell apart at a glance: a worker in a straw hat with an axe, a swordsman in mail with a helmet, sword and kite shield, a spearman with a kettle hat, a long spear and a round shield, and an archer in a hood with a bow and a quiver. Their tunics, hoods and shields are in your kingdom\'s colour',

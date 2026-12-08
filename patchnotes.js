@@ -4,6 +4,9 @@
 // Everyone gets a "Detailed" switch (setPatchDetail, from main.js; it can be limited to some accounts again): it shows PATCH_DETAILS (patchdetails.js, loaded
 // only then) instead of the short lines. Add a detailed entry there too with every update.
 export const PATCH_NOTES = [
+  { v: '7.9', date: '2026-12-08', items: [
+    'Kingdoms (experimental, test account only): buildings and resources. Gold, wood, stone and food; place houses, farms, mines, barracks, towers, walls and gates, a blacksmith, a market, a port and a siege workshop anywhere on your land; three tiers each; workers build, farm, mine and chop on their own',
+  ] },
   { v: '7.8', date: '2026-12-08', items: [
     'Kingdoms (experimental, test account only): troops. Workers, swordsmen, spearmen and archers that wander and stand guard on their own; select them (click, box or double click) and send them anywhere in formation; train more at your castle; click any troop or castle to see its stats',
   ] },

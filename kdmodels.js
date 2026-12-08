@@ -7,7 +7,7 @@
 // their matrices from where it is, which way it faces and how far its walk has got (legs and arms swing).
 import * as THREE from 'three';
 import { mergeParts } from './kdview.js';
-import { KD_UNIT_IDS } from './kdunits.js';
+import { KD_UNIT_IDS, ST } from './kdunits.js';
 
 export const UNIT_SCALE = 1.25;            // the people are drawn a bit bigger than life, so they read from above
 const CAP = 8 * 90;                        // most troops of one type on the map
@@ -133,6 +133,11 @@ export class TroopView {
     this.rings.count = 0; this.rings.frustumCulled = false; this.rings.renderOrder = 4;
     this.rings.setColorAt(0, new THREE.Color(1, 1, 1));
     scene.add(this.rings);
+    // loads on workers' backs: a bundle of logs, a block of stone
+    const logs = mergeParts([0, 1, 2].map(i => [cyl(0.09, 0.75, 6), WOOD, MR(-0.1 + (i % 2) * 0.2, 0.08 + (i === 2 ? 0.16 : 0), 0, 0, 0, Math.PI / 2)]));
+    const block = mergeParts([[box(0.36, 0.3, 0.3), 0xa8a39a, MR(0, 0.1, 0, 0.2, 0.3, 0)], [box(0.42, 0.06, 0.06), 0x6b4a2c, MR(0, 0.3, 0)]]);
+    this.loads = { [ST.carryWood]: new THREE.InstancedMesh(logs, mat, CAP), [ST.carryStone]: new THREE.InstancedMesh(block, mat, CAP) };
+    for (const l of Object.values(this.loads)) { l.count = 0; l.frustumCulled = false; l.castShadow = shadows; scene.add(l); }
     this.m = new THREE.Matrix4(); this.l = new THREE.Matrix4(); this.o = new THREE.Matrix4();
     this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(UNIT_SCALE, UNIT_SCALE, UNIT_SCALE);
     this.up = new THREE.Vector3(0, 1, 0); this.c = new THREE.Color();
@@ -162,6 +167,7 @@ export class TroopView {
   update(selected = [], grow = 1) {
     const { m, l, o, q, v, s, up } = this;
     s.setScalar(UNIT_SCALE * grow);
+    const loadN = { [ST.carryWood]: 0, [ST.carryStone]: 0 };
     for (const type of KD_UNIT_IDS) {
       const T = this.types[type], pose = POSE[type];
       for (const p of T.parts) p.mesh.count = T.list.length;
@@ -182,9 +188,12 @@ export class TroopView {
           o.multiplyMatrices(m, l);
           p.mesh.setMatrixAt(i, o);
         }
+        const L = this.loads[u.st];
+        if (L) { l.makeTranslation(0, 1.12, -0.27); o.multiplyMatrices(m, l); L.setMatrixAt(loadN[u.st]++, o); }
       });
       for (const p of T.parts) p.mesh.instanceMatrix.needsUpdate = true;
     }
+    for (const [st, L] of Object.entries(this.loads)) { L.count = loadN[st]; L.instanceMatrix.needsUpdate = true; }
     // selection rings
     const R = this.rings;
     let n = 0;
@@ -200,10 +209,11 @@ export class TroopView {
     R.instanceMatrix.needsUpdate = true;
     if (R.instanceColor) R.instanceColor.needsUpdate = true;
   }
-  setShadows(on) { for (const T of Object.values(this.types)) for (const p of T.parts) p.mesh.castShadow = on && p.bone === 'body'; }
+  setShadows(on) { for (const T of Object.values(this.types)) for (const p of T.parts) p.mesh.castShadow = on && p.bone === 'body'; for (const L of Object.values(this.loads)) L.castShadow = on; }
   dispose() {
     for (const T of Object.values(this.types)) for (const p of T.parts) { this.scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.dispose(); }
     this.scene.remove(this.rings); this.rings.geometry.dispose(); this.rings.material.dispose(); this.rings.dispose();
+    for (const L of Object.values(this.loads)) { this.scene.remove(L); L.geometry.dispose(); L.dispose(); }
     this.mat.dispose();
   }
 }

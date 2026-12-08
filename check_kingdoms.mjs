@@ -7,11 +7,20 @@
 // leaving and coming back, late joiners (a castle in the setup, watching after it), Practice alone (no clock), Play again.
 let simNow = 0;
 globalThis.performance = { now: () => simNow };
+// seeded random numbers (castle spots, wandering): `node check_kingdoms.mjs 7` repeats run 7 exactly
+{
+  let seed = (Number(process.argv[2]) || Date.now()) >>> 0;
+  console.log(`  (seed ${seed})`);
+  Math.random = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
 globalThis.setInterval = () => 0;
 const { Server } = await import('./server.js');
 const { loadKdMap, heightAt, kindAt, castleOk, groundOk, spotsFor, KD_MAPS, KD_MAP_IDS, kdReady, KD_SIZE, CASTLE_GAP, CASTLE_R, WATER } = await import('./kdmap.js');
 const { KD, KD_SAYS, tallyVotes } = await import('./kdhost.js');
 const { RULES } = await import('./config.js');
+const { KD_UNITS, KD_UNIT_IDS, ST } = await import('./kdunits.js');
+const { KD_BUILD, RES, START_RES, GOLD_FOR, NODE, CAP, placeProblem, rectCells, solidRect, hpOf, wallCells } = await import('./kdbuild.js');
+const { gateOf } = await import('./kdhost.js');
 
 let bad = 0, checks = 0;
 const ok = (c, t) => { checks++; if (!c) { bad++; console.log('  FAIL', t); } };
@@ -37,6 +46,7 @@ for (const id of KD_MAP_IDS.filter(kdReady)) {
     if (n <= 4) ok(near >= 90, `${id}: ${n} kingdoms could start further apart than ${near.toFixed(0)} m`);
   }
   ok(m.trees.length > 200 && m.rocks.length > 20, `${id}: ${m.trees.length} trees, ${m.rocks.length} rocks`);
+  for (const sp of m.spots) { const n = m.trees.filter(([x, z]) => { const d = Math.hypot(x - sp.x, z - sp.z); return d < 42 && d > CASTLE_R + 4; }).length; ok(n >= 30, `${id}: only ${n} trees near the castle spot at ${sp.x}, ${sp.z}`); }
   for (const [x, z] of m.trees) ok(kindAt(m, x, z) !== WATER && heightAt(m, x, z) > 0.2, `${id}: a tree in the sea at ${x}, ${z}`);
   for (const s of m.spots) ok(!m.trees.some(([x, z]) => Math.hypot(x - s.x, z - s.z) < CASTLE_R + 3), `${id}: trees on castle spot ${s.x}, ${s.z}`);
   const again = loadKdMap(id);
@@ -203,8 +213,7 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
 
 // ---------- troops (stage 2) ----------
 {
-  const { KD_UNITS, KD_UNIT_IDS, ST, NavGrid, formation } = await import('./kdunits.js');
-  const { gateOf } = await import('./kdhost.js');
+  const { formation } = await import('./kdunits.js');
   srv = makeRoom(false);
   srv.addPlayer('host', 'Ace'); srv.addPlayer('b', 'Bee');
   srv.receive('host', { t: 'settings', kdOk: true, mode: 'kd' });
@@ -233,7 +242,8 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
     for (const u of H.units.values()) {
       if (!H.nav.free(u.x, u.z)) onBad++;
       const a = anchors.get(u.id);
-      if (a && Math.hypot(u.x - a[0], u.z - a[1]) > (KD_UNITS[u.type].role === 'work' ? KD.workR : KD.guardR) + 3) far++;
+      // (workers go off to work by themselves: only soldiers stay round their spot)
+      if (a && KD_UNITS[u.type].role !== 'work' && Math.hypot(u.x - a[0], u.z - a[1]) > KD.guardR + 3) far++;
     }
   }
   ok(!onBad, `troops stood on closed ground ${onBad} times`);
@@ -254,8 +264,10 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   let arrived = 0;
   for (let s = 0; s < 120 && arrived < band; s++) { tick(srv, 1); arrived = mineOf(A).filter(u => u.task !== 'march').length; }
   ok(arrived === band, `only ${arrived} of ${band} troops finished their march in 2 minutes`);
-  const near = mineOf(A).filter(u => Math.hypot(u.x - tgt.x, u.z - tgt.z) < 18).length;
-  ok(near >= band - 1, `only ${near} of ${band} troops got to where they were sent`);
+  // (workers head off to work 20 s after they stop: count the soldiers)
+  const fighters = mineOf(A).filter(u => u.type !== 'worker');
+  const near = fighters.filter(u => Math.hypot(u.x - tgt.x, u.z - tgt.z) < 18).length;
+  ok(near >= fighters.length - 1, `only ${near} of ${fighters.length} soldiers got to where they were sent`);
   // soldiers in front, archers and workers behind (along the way they marched)
   // (checked on formation() itself: deterministic)
   {
@@ -291,34 +303,39 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   srv.receive('host', { t: 'kdCmd', k: 'home', ids: army });
   for (let s = 0; s < 120 && mineOf(A).some(u => u.task === 'march'); s++) tick(srv, 1);
   const g = gateOf(A, 22);
-  ok(mineOf(A).filter(u => Math.hypot(u.x - g.x, u.z - g.z) < 20).length >= band - 1, 'home: they march back to the castle gate');
+  ok(fighters.filter(u => Math.hypot(u.x - g.x, u.z - g.z) < 20).length >= fighters.length - 1, 'home: they march back to the castle gate');
   // orders are limited (8 a second)
   let taken = 0;
   for (let n = 0; n < 20; n++) { const r = H.order(A, { k: 'stop', ids: army }); if (r) taken++; }
   ok(taken === KD.orders, `${taken} orders taken in one moment (want ${KD.orders})`);
   tick(srv, 1.1);
-  // training at the castle: queue, time, where they come out, the cap
+  // training at the castle (workers): queue, time, cost, where they come out, the cap
   sent.length = 0;
-  for (let n = 0; n < 7; n++) srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('archer') });
+  srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('archer') });
+  ok(A.q.length === 0, 'the castle trained an archer (soldiers come from the barracks)');
+  const food0 = A.res.food;
+  for (let n = 0; n < 7; n++) srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('worker') });
+  ok(Math.abs(A.res.food - (food0 - KD.queue * KD_UNITS.worker.cost.food)) < 1, 'training is paid for when it is queued');
   ok(A.q.length === KD.queue, `the queue took ${A.q.length} (want ${KD.queue})`);
   srv.receive('host', { t: 'kdTrain', u: 99 });
   srv.receive('host', { t: 'kdUntrain', i: 4 });
-  ok(A.q.length === KD.queue - 1, 'taking one off the queue');
+  ok(A.q.length === KD.queue - 1 && Math.abs(A.res.food - (food0 - (KD.queue - 1) * KD_UNITS.worker.cost.food)) < 1, 'taking one off the queue (paid back)');
   const n0 = H.unitsOf(A);
-  tick(srv, KD_UNITS.archer.train - 0.5);
+  tick(srv, KD_UNITS.worker.train - 0.5);
   ok(H.unitsOf(A) === n0, 'a troop was trained too soon');
   tick(srv, 1);
   ok(H.unitsOf(A) === n0 + 1, 'a troop comes out when its time is up');
   const fresh = [...H.units.values()].pop();
-  ok(fresh.type === 'archer' && fresh.k === A.i && Math.hypot(fresh.x - A.x, fresh.z - A.z) < 30, 'the new archer comes out by its castle');
+  ok(fresh.type === 'worker' && fresh.k === A.i && Math.hypot(fresh.x - A.x, fresh.z - A.z) < 30, 'the new worker comes out by its castle');
   ok(sent.some(([id, m]) => id === 'b' && m.t === 'kdu' && m.a.includes(fresh.id)), 'everyone is told about the new troop');
-  tick(srv, KD_UNITS.archer.train * 3 + 1);
+  tick(srv, KD_UNITS.worker.train * 3 + 1);
   ok(H.unitsOf(A) === n0 + 4 && A.q.length === 0, 'the whole queue is trained one after another');
-  // the cap: no more than 80
-  while (H.unitsOf(A) < KD.unitCap) H.spawn(A, 'worker', A.x + 20, A.z);
+  // the cap: no more than the kingdom has room for
+  while (H.unitsOf(A) < A.cap) H.spawn(A, 'worker', A.x + 20, A.z);
+  A.res.food += 100;
   srv.receive('host', { t: 'kdTrain', u: 0 });
   tick(srv, KD_UNITS.worker.train + 2);
-  ok(H.unitsOf(A) === KD.unitCap && A.q.length === 1, `the castle trained past the cap of ${KD.unitCap}`);
+  ok(H.unitsOf(A) === A.cap && A.q.length === 1, `the castle trained past its room for ${A.cap}`);
   // a big battle's worth of troops: how long a step takes
   for (const k of H.kings) while (H.unitsOf(k) < KD.unitCap) H.spawn(k, KD_UNIT_IDS[H.unitsOf(k) % 4], k.x + 20, k.z + 5);
   for (const k of H.kings) H.order(k, { k: 'move', ids: mineOf(k).map(u => u.id), x: KD_SIZE / 2 + 20, z: KD_SIZE / 2 + 20 });
@@ -346,7 +363,6 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   H = srv.kdHost;
   ok(H.kings.length === 8, 'eight kingdoms');
   tick(srv, KD.setup + 0.2);
-  const { KD_UNIT_IDS } = await import('./kdunits.js');
   for (const k of H.kings) while (H.unitsOf(k) < KD.unitCap) H.spawn(k, KD_UNIT_IDS[H.unitsOf(k) % 4], k.x + 18, k.z);
   ok(H.units.size === 640, `${H.units.size} troops (want 640)`);
   for (const k of H.kings) { k.orders = []; H.order(k, { k: 'move', ids: [...H.units.values()].filter(u => u.k === k.i).map(u => u.id), x: KD_SIZE / 2 + 25, z: KD_SIZE / 2 }); }
@@ -359,9 +375,216 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   ok(worst < 80, `a step with 640 troops took ${worst} ms`);
   ok(bytes / 30 < 120 * 1024, `the troop updates need ${(bytes / 30 / 1024).toFixed(0)} KB/s`);
   for (let s = 0; s < 900; s++) { simNow += 100; srv.tick(); }
-  const there = [...H.units.values()].filter(u => Math.hypot(u.x - (KD_SIZE / 2 + 25), u.z - KD_SIZE / 2) < 45).length;
-  ok(there >= 600, `only ${there} of 640 troops sent from all round the island got there in 2 minutes`);
+  // (workers go off to work once they have stood still a while: count the soldiers)
+  const soldiers = [...H.units.values()].filter(u => KD_UNITS[u.type].role !== 'work');
+  const there = soldiers.filter(u => Math.hypot(u.x - (KD_SIZE / 2 + 25), u.z - KD_SIZE / 2) < 45).length;
+  ok(there >= soldiers.length * 0.93, `only ${there} of ${soldiers.length} soldiers sent from all round the island got there in 2 minutes`);
   ok([...H.units.values()].every(u => H.nav.free(u.x, u.z)), 'a troop ended up on closed ground in the crowd');
+}
+
+// ---------- buildings, resources and workers (stage 3) ----------
+{
+  srv = makeRoom(false);
+  srv.addPlayer('host', 'Ace'); srv.addPlayer('b', 'Bee');
+  srv.receive('host', { t: 'settings', kdOk: true, mode: 'kd' });
+  srv.receive('host', { t: 'startMatch' });
+  H = srv.kdHost;
+  tick(srv, KD.setup + 0.2);
+  const A = H.kingOf('host'), B = H.kingOf('b');
+  const unitsOf = (k) => [...H.units.values()].filter(u => u.k === k.i);
+  ok(RES.every(r => A.res[r] >= START_RES[r]), 'everyone starts with resources');
+  // a spot for a building near a kingdom (searching round its gate)
+  const spotFor = (k, type, rot = 0, from = gateOf(k, 36)) => {
+    for (let r = 0; r < 70; r += 2) for (let a = 0; a < 24; a++) {
+      const x = Math.round((from.x + Math.cos(a / 24 * 6.283) * r) * 2) / 2, z = Math.round((from.z + Math.sin(a / 24 * 6.283) * r) * 2) / 2;
+      if (!placeProblem(H.map, H.nav, H.kings, H.bList(), k, type, x, z, rot)) return { x, z };
+    }
+    return null;
+  };
+  const build = (who, type, at, rot = 0) => { sent.length = 0; srv.receive(who, { t: 'kdBuild', type, x: at.x, z: at.z, rot }); return sent.find(([id, m]) => id === who && m.t === 'kdEv' && m.k === 'nobuild'); };
+  // placing: land, water, someone else's land, money
+  const hs = spotFor(A, 'house');
+  ok(!!hs, 'there is room for a house by the castle');
+  const wood0 = A.res.wood;
+  ok(!build('host', 'house', hs), 'a house can be put down on your land');
+  const house = H.bList().find(b => b.k === A.i && b.type === 'house');
+  ok(house && house.tier === 0 && house.prog === 0, 'it starts as a building site');
+  ok(A.res.wood === wood0 - KD_BUILD.house.cost[0].wood, 'and is paid for at once');
+  ok(build('host', 'house', hs), 'two buildings in the same place');
+  ok(build('host', 'house', { x: 5, z: 5 }), 'a building in the sea');
+  ok(build('host', 'house', { x: B.x + 30, z: B.z }), 'a building on someone else\'s land');
+  ok(build('host', 'house', { x: KD_SIZE / 2, z: KD_SIZE / 2 }) || Math.hypot(A.x - KD_SIZE / 2, A.z - KD_SIZE / 2) < 62, 'a building far from your land');
+  const poorRes = { ...A.res };
+  A.res.wood = 5;
+  const hs2 = spotFor(A, 'house');
+  const why = build('host', 'house', hs2);
+  ok(why && why[1].why === 'money', 'a building you can\'t pay for');
+  A.res = poorRes;
+  // nobody walks through a building; troops standing there step aside
+  const cells = rectCells(solidRect('house', house.x, house.z, house.rot));
+  ok(cells.length > 4 && cells.every(c => H.nav.block[c] > 0), 'a building site blocks the ground');
+  ok([...H.units.values()].every(u => H.nav.free(u.x, u.z, u.k)), 'a troop stands inside a building');
+  // workers come and build it by themselves; it gives gold when done
+  const gold0 = A.res.gold;
+  for (let s = 0; s < 60 && house.tier === 0; s++) tick(srv, 1);
+  ok(house.tier === 1 && house.hp === hpOf('house', 1), `the workers built the house by themselves (${house.tier ? 'done' : Math.round(house.prog * 100) + '%'})`);
+  ok(A.res.gold > gold0 + GOLD_FOR.built - 1, 'finishing a building earns gold');
+  ok(A.cap === CAP.base + KD_BUILD.house.cap[0], `a house gives room for 5 more troops (cap ${A.cap})`);
+  ok(A.bld === 1, 'the house counts as a building for the score');
+  ok(sent.some(([id, m]) => id === 'b' && m.t === 'kdu' && m.b && m.b.includes(house.id)), 'everyone is told about the building');
+  // upgrading: paid, built again by workers, more room
+  srv.receive('host', { t: 'kdUpgrade', b: house.id });
+  ok(house.up && house.tier === 1, 'an upgrade starts');
+  for (let s = 0; s < 80 && house.up; s++) tick(srv, 1);
+  ok(house.tier === 2 && !house.up && A.cap === CAP.base + 9, `the upgrade finished (tier ${house.tier}, cap ${A.cap})`);
+  // a farm: workers go there and grow food
+  const fs = spotFor(A, 'farm');
+  ok(fs && !build('host', 'farm', fs), 'a farm can be put down');
+  const farm = H.bList().find(b => b.type === 'farm' && b.k === A.i);
+  ok(farm && rectCells(solidRect('farm', farm.x, farm.z, farm.rot)).length < rectCells({ x0: farm.x - 6, z0: farm.z - 6, x1: farm.x + 6, z1: farm.z + 6 }).length / 2, 'only the farm\'s barn blocks the ground (its fields are open)');
+  for (let s = 0; s < 90 && farm.tier === 0; s++) tick(srv, 1);
+  ok(farm.tier === 1, 'the farm got built');
+  for (let s = 0; s < 90 && farm.workers.size < 2; s++) tick(srv, 1);
+  ok(farm.workers.size === 2, `the farm has ${farm.workers.size} workers (want 2)`);
+  tick(srv, 15);
+  const food1 = A.res.food;
+  tick(srv, 10);
+  ok(A.res.food - food1 > 2 * KD_BUILD.farm.rate[0] * 10 * 0.8, `the farm grows food (${(A.res.food - food1).toFixed(1)} in 10 s)`);
+  ok(unitsOf(A).filter(u => u.st === ST.farm).length === 2, 'two workers are farming');
+  // a mine needs rocks next to it
+  const ms = spotFor(A, 'mine', 0, { x: A.x, z: A.z });
+  let farFromRock = 0, mineThere = 0;
+  for (let z = A.z - 50; z <= A.z + 50; z += 4) for (let x = A.x - 50; x <= A.x + 50; x += 4) {
+    if (placeProblem(H.map, H.nav, H.kings, H.bList(), A, 'house', x, z, 0)) continue;
+    let rock = false;
+    for (let dz = -11; dz <= 11 && !rock; dz += 2) for (let dx = -11; dx <= 11 && !rock; dx += 2) if (H.nav.base[H.nav.cell(x + dx, z + dz)] === 2) rock = true;
+    if (rock) continue;
+    farFromRock++;
+    if (!placeProblem(H.map, H.nav, H.kings, H.bList(), A, 'mine', x, z, 0)) mineThere++;
+  }
+  ok(farFromRock > 0 && mineThere === 0, `a mine fits away from the rocks (${mineThere} of ${farFromRock} spots)`);
+  if (ms) {
+    A.res.wood += 200; A.res.stone += 100;
+    ok(!build('host', 'mine', ms), 'a mine by the rocks');
+  }
+  // chopping trees: a worker fetches wood, carries it home and gets paid
+  A.res.wood += 0;
+  const wk = unitsOf(A).find(u => u.type === 'worker' && u.task !== 'job') || H.spawn(A, 'worker', A.x + 18, A.z);
+  // (a tree it can walk to, that nobody else is working on)
+  const home = H.nav.flow(gateOf(A).x, gateOf(A).z, A.i);
+  const ti = H.trees.findIndex(t => { if (t.gone || t.under || t.jobs >= 2 || H.nav.left(home, t.x, t.z) > 60) return false; const p = H.nav.nearestFree(t.x, t.z, 3, null, A.i); return p && H.nav.reach(H.nav.flow(p.x, p.z, A.i), wk.x, wk.z); });
+  ok(ti >= 0, 'a tree to chop near the castle');
+  const woodBefore = A.res.wood;
+  srv.receive('host', { t: 'kdCmd', k: 'work', ids: [wk.id], tree: ti });
+  ok(wk.job && wk.job.kind === 'tree', 'a worker can be sent to chop a tree');
+  let carried = false, chopped = false;
+  for (let s = 0; s < 120 && !(carried && A.res.wood > woodBefore); s++) { tick(srv, 0.5); if (wk.st === ST.chop) chopped = true; if (wk.st === ST.carryWood) carried = true; }
+  ok(chopped && carried && A.res.wood >= woodBefore + NODE.load - 1, `the worker chopped, carried and delivered wood (${A.res.wood - woodBefore})`);
+  ok(H.trees[ti].left < NODE.tree, 'the tree has less wood in it');
+  // a tree used up disappears and grows back later
+  H.trees[ti].left = 1;
+  if (wk.job && wk.job.kind !== 'tree') srv.receive('host', { t: 'kdCmd', k: 'work', ids: [wk.id], tree: ti });
+  for (let s = 0; s < 90 && !H.trees[ti].gone; s++) tick(srv, 0.5);
+  tick(srv, 0.3);
+  ok(H.trees[ti].gone && sent.some(([id, m]) => id === 'host' && m.t === 'kdu' && m.tr && m.tr.includes(ti)), 'a tree used up is gone (and the screens are told)');
+  H.trees[ti].regrow = H.clock + 1;
+  tick(srv, 3.5);
+  ok(!H.trees[ti].gone, 'it grows back');
+  // pulling down: half back for a finished building, everything for a site
+  const wood2 = A.res.wood;
+  srv.receive('host', { t: 'kdDemolish', b: house.id });
+  ok(!H.buildings.has(house.id) && A.res.wood >= wood2 + Math.floor(KD_BUILD.house.cost[0].wood / 2), 'pulling a building down pays half back');
+  ok(cells.every(c => !H.nav.block[c]), 'its ground is open again');
+  ok(A.cap === CAP.base, 'its room for troops is gone');
+  srv.receive('b', { t: 'kdDemolish', b: farm.id });
+  ok(H.buildings.has(farm.id), 'someone pulled down someone else\'s building');
+  // walls: a line of segments, paid per piece, blocking everyone; a gate lets only its owner through
+  A.res.stone += 500; A.res.wood += 200;
+  const g1 = gateOf(A, 42), side = { x: -g1.fz, z: g1.fx };
+  const wa = { x: g1.x - side.x * 14, z: g1.z - side.z * 14 }, wb = { x: g1.x + side.x * 14, z: g1.z + side.z * 14 };
+  const stone0 = A.res.stone;
+  sent.length = 0;
+  srv.receive('host', { t: 'kdBuild', type: 'wall', x: wa.x, z: wa.z, x2: wb.x, z2: wb.z });
+  const walls = H.bList().filter(b => b.type === 'wall' && b.k === A.i);
+  const could = wallCells(wa.x, wa.z, wb.x, wb.z).length;
+  ok(walls.length >= 3 && walls.length <= could, `a wall line of ${walls.length} pieces (${could} cells on the line)`);
+  ok(Math.abs(A.res.stone - (stone0 - walls.length * KD_BUILD.wall.cost[0].stone)) < 1, 'each piece of wall is paid for');
+  for (const w of walls) { w.prog = 1; H.finishBuilding(w); }
+  ok(walls.every(w => H.nav.block[w.cells[0]] > 0), 'walls block the ground');
+  // a gate on another line: open to its own kingdom, closed to others
+  const gs = spotFor(A, 'gate', 0, gateOf(A, 50));
+  if (gs) {
+    ok(!build('host', 'gate', gs), 'a gate can be put down');
+    const gate = H.bList().find(b => b.type === 'gate' && b.k === A.i);
+    ok(gate.cells.every(c => H.nav.block[c] > 0), 'a gate being built blocks everyone');
+    gate.prog = 1; H.finishBuilding(gate);
+    ok(gate.cells.every(c => H.nav.freeCell(c, A.i) && !H.nav.freeCell(c, B.i)), 'a finished gate is open for its kingdom and shut to others');
+    srv.receive('host', { t: 'kdDemolish', b: gate.id });
+    ok(gate.cells.every(c => H.nav.freeCell(c, B.i)), 'pulling a gate down opens its ground to everyone');
+  }
+  // the barracks trains soldiers (paid), the market trades, the blacksmith makes troops stronger
+  const bs = spotFor(A, 'barracks');
+  ok(bs && !build('host', 'barracks', bs), 'a barracks can be put down');
+  const bar = H.bList().find(b => b.type === 'barracks' && b.k === A.i);
+  srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('archer'), b: bar.id });
+  ok(bar.q.length === 0, 'a barracks still being built trained a troop');
+  bar.prog = 1; H.finishBuilding(bar);
+  const n1 = H.unitsOf(A);
+  A.cap = 80;
+  const before = { ...A.res };
+  srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('archer'), b: bar.id });
+  srv.receive('host', { t: 'kdTrain', u: KD_UNIT_IDS.indexOf('worker'), b: bar.id });
+  ok(bar.q.length === 1 && A.res.wood === before.wood - KD_UNITS.archer.cost.wood, 'the barracks trains archers (paid), not workers');
+  tick(srv, KD_UNITS.archer.train + 0.5);
+  const arch = [...H.units.values()].pop();
+  ok(H.unitsOf(A) === n1 + 1 && arch.type === 'archer' && Math.hypot(arch.x - bar.x, arch.z - bar.z) < 20, 'the archer comes out by the barracks');
+  const mk = spotFor(A, 'market');
+  A.res.wood += 200; A.res.gold += 100;
+  if (mk && !build('host', 'market', mk)) {
+    const m = H.bList().find(b => b.type === 'market' && b.k === A.i);
+    m.prog = 1; H.finishBuilding(m);
+    const g0 = A.res.gold, w0 = A.res.wood;
+    srv.receive('host', { t: 'kdTrade', r: 'wood' });
+    ok(A.res.wood === w0 - KD.trade && Math.abs(A.res.gold - (g0 + KD.trade * KD_BUILD.market.trade[0])) < 1, 'the market sells wood for gold');
+    srv.receive('host', { t: 'kdTrade', r: 'stone', buy: true });
+    ok(A.res.stone > 0 && A.res.gold < g0 + KD.trade * KD_BUILD.market.trade[0], 'and buys stone');
+    const g1b = A.res.gold;
+    tick(srv, 10);
+    ok(A.res.gold - g1b > (GOLD_FOR.income + KD_BUILD.market.income[0]) * 10 * 0.9, 'the market brings in gold by itself');
+  } else ok(false, 'no room for a market');
+  const bk = spotFor(A, 'blacksmith');
+  A.res.wood += 200; A.res.stone += 200; A.res.gold += 200;
+  if (bk && !build('host', 'blacksmith', bk)) {
+    const s = H.bList().find(b => b.type === 'blacksmith' && b.k === A.i);
+    s.prog = 1; H.finishBuilding(s);
+    ok(A.boost === 1, 'a blacksmith makes your troops +1 stronger');
+  } else ok(false, 'no room for a blacksmith');
+  // a port goes on the coast with its pier over the water
+  const coast = [];
+  for (let z = 10; z < KD_SIZE - 10; z += 2) for (let x = 10; x < KD_SIZE - 10; x += 2) for (let rot = 0; rot < 4; rot++) if (!placeProblem(H.map, H.nav, H.kings, H.bList(), A, 'port', x, z, rot)) coast.push({ x, z, rot });
+  ok(coast.length > 0, 'there is somewhere on the coast for a port');
+  if (coast.length) { const c = coast[0]; const sea = rectCells({ x0: c.x - 5, z0: c.z - 5, x1: c.x + 5, z1: c.z + 5 }).filter(cc => H.nav.base[cc] === 1).length; ok(sea > 8, 'the port\'s pier is over the water'); }
+  // workers left alone find work: every idle worker goes off to build, farm, mine, chop or dig
+  const idleBefore = unitsOf(A).filter(u => u.type === 'worker');
+  for (const u of idleBefore) { H.dropJob(u); H.guard(u, u.x, u.z); u.hold = 0; }
+  tick(srv, 8);
+  ok(unitsOf(A).filter(u => u.type === 'worker' && u.task === 'job').length >= idleBefore.length - 1, 'idle workers found work by themselves');
+  // a moved worker stays put for a while
+  const mw = unitsOf(A).find(u => u.type === 'worker');
+  srv.receive('host', { t: 'kdCmd', k: 'move', ids: [mw.id], x: A.x + 30, z: A.z });
+  tick(srv, 8);
+  ok(mw.task !== 'job', 'a worker you moved went back to work at once');
+  // the screens get every building, resources, trees and rocks gone
+  srv.addPlayer('late', 'Lat');
+  const ls = sent.filter(([id, m]) => id === 'late' && m.t === 'start').pop();
+  ok(ls && ls[1].kd.blds.length === H.buildings.size * 10 && Array.isArray(ls[1].kd.trees) && ls[1].kd.kings[A.i].res.length === 4, 'someone joining gets every building, the resources and the used trees');
+  // the score counts finished buildings (not walls)
+  ok(A.bld === H.bList().filter(b => b.k === A.i && b.tier >= 1 && b.type !== 'wall').length, 'the score counts finished buildings, not walls');
+  // the economy for 5 minutes with nobody touching it: workers keep busy, nothing ends up in a building or the sea
+  let bad = 0;
+  for (let s = 0; s < 300; s++) { tick(srv, 1); for (const u of H.units.values()) if (!H.nav.free(u.x, u.z, u.k)) bad++; }
+  ok(!bad, `troops stood on closed ground ${bad} times while working`);
+  ok(A.res.gold > 0 && A.res.food > 0, 'the kingdom earned resources by itself');
 }
 
 // ---------- Practice: alone on an empty map ----------
