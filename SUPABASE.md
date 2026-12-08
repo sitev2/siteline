@@ -107,9 +107,15 @@ How it works, in short: the button asks the device for permission and saves its 
 
 Notes: the text in a notification is the message as it was saved (the swear filter runs when it is written and shown in the game). Supabase's free plan includes 500,000 function calls a month, far more than friend messages will use.
 
+## Drone leaderboard
+
+Menu → **Drone leaderboard** shows the best laps on each race circuit and the Laser Drones table (online matches without bots). It needs the newer `supabase.sql` (run it again as in *Updating the database after a game update*). Until then the screen says the leaderboard isn't set up yet. A logged-in player's results are added when a race or match ends; laps under 4 seconds are refused, and a Laser Drones match counts at most once a minute.
+
 ## Admin screen
 
 The account **test123** gets an **Admin** link on the home screen. It shows game-wide numbers (players, who's online, matches, messages, database size), whether the game servers answer, and every player's stats and last time online. It is read-only and never shows emails, passwords or chat messages.
+
+Since version 7.0 it also shows **playtime**: total, today, this week, sessions, time spent on each mode, devices (phone / tablet / PC), the most players online at once, a chart of the last 30 days, and a detail view for each player (click their row). Playtime only starts counting after you **run `supabase.sql` again** (SQL Editor → paste all of it → Run), and only for logged-in players.
 
 The admin is set when you run `supabase.sql`: it looks up who owns the username at that moment, and removes anyone else from the admin list. So **create the test123 account before running it** (otherwise someone else could sign up with that name later and become admin when you next run it), and give it a strong password. To change who is admin, edit the username in the "admin view" part of `supabase.sql` and run it again.
 

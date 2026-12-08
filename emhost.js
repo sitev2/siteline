@@ -1,27 +1,11 @@
 // Empires (experimental, test account only): a 20-minute war of nations on a flat map, 1–8 people + bot nations.
-// Its own mode, separate from Conquest (it only borrows Conquest's map maker, cqmap.js). Runs on the host: the host's
+// Its own mode (the map: emmap.js). Runs on the host: the host's
 // browser and the home server. Owns the map, every nation's troops and gold, attacks pushing borders tile by tile,
 // buildings (cities, forts, ports, missile silos, SAM sites), boats and warships, research, missiles and nuclear
 // strikes with their fallout, and diplomacy (alliances that last until broken, gifts, embargoes, trade, quick messages).
 // Screens only send what their player asks for (em* messages) and draw what comes back.
-import { makeCqMap, waterBodies, rle, WATER, TERRAIN_COST } from './cqmap.js';
-
-export const EM_W = 300, EM_H = 200;
-// the maps (all our own shapes; fixed seeds, the same every game) and the random one
-export const EM_MAPS = {
-  random: { name: 'A new world', sub: 'random every game' },
-  pangaea: { name: 'Pangaea', sub: 'one huge continent', shape: 'continent', seed: 50311 },
-  triad: { name: 'Three Realms', sub: 'three lands, narrow seas', shape: 'tri', seed: 70417 },
-  bay: { name: 'Kingsbay', sub: 'a continent round a deep bay', shape: 'bay', seed: 61283 },
-  isles: { name: 'Thousand Isles', sub: 'islands: ports and navies matter', shape: 'archipelago', seed: 33091 },
-  inland: { name: 'The Inland Sea', sub: 'a ring of land round a sea', shape: 'ring', seed: 81779 },
-  straits: { name: 'The Straits', sub: 'two lands across a strait', shape: 'twin', seed: 12007 },
-};
-export const EM_MAP_IDS = Object.keys(EM_MAPS);
-export const emMapName = (id) => (EM_MAPS[id] || EM_MAPS.random).name;
-export function makeEmMap(id, seed) {
-  return makeCqMap(EM_MAPS[id] ? id : 'random', seed, { W: EM_W, H: EM_H, maps: EM_MAPS, shapes: ['continent', 'tri', 'bay', 'archipelago', 'ring', 'twin'], scale: 40 });
-}
+import { makeEmMap, waterBodies, rle, WATER, TERRAIN_COST, EM_MAPS } from './emmap.js';
+export { EM_W, EM_H, EM_MAPS, EM_MAP_IDS, emMapName, makeEmMap } from './emmap.js';
 
 export const EM = {
   maxNations: 16,

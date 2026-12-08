@@ -618,12 +618,77 @@ function ice() {
   return finishCourse(b, -14, x + 2);
 }
 
+// The baseplate (test account only): a big flat plate to try out the moves, no traps. The start room opens onto a
+// 40 m wide plate: a straight runway (z −4 … 4) for hopping and sliding, and rows of things to test beside it —
+// hurdles of rising height, walls to climb, bars to slide under, gaps to jump, steps, ladder towers. A finish line at
+// the runway's far end (Learn mode times you). Falling between things only drops you on the plate.
+function baseplate() {
+  const b = new Builder('baseplate', 'Baseplate', 'base');
+  b.c.backTo = { x: 2, y: 0, z: 0, yaw: -Math.PI / 2 };
+  b.wallMat = 'wall2';
+  P.start(b, 0, { indoor: true });
+  const X1 = 160, Z1 = 40, y = 0;
+  b.floor(0, X1 + 14, -CW, Z1);
+  // the edge: a low wall all round, invisible above it
+  const edge = (x0, z0, x1, z1) => { b.box(x0, y - 1, z0, x1, y + 1, z1, 'wall2'); b.box(x0, y + 1, z0, x1, 80, z1, INV, 3); };
+  edge(-0.6, CW, 0, Z1);                   // west, beside the start room
+  edge(0, Z1, X1 + 14, Z1 + 0.6);          // north
+  edge(0, -CW - 0.6, X1 + 14, -CW);        // south (the runway's side)
+  edge(X1 + 14, -CW - 0.6, X1 + 14.6, Z1 + 0.6);
+  b.box(-14, -30, -CW - 1.2, X1 + 16, 80, -CW - 0.6, INV, 3);
+  b.box(-14, -30, Z1 + 0.6, X1 + 16, 80, Z1 + 1.2, INV, 3);
+  // hurdles (z 6 … 10): 0.5 m to 2.2 m
+  let x = 10;
+  for (const h of [0.5, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 1.9, 2.0, 2.2]) { b.box(x, y, 6, x + 0.8, y + h, 10, 'crate'); x += 9; }
+  // walls to climb (z 13 … 17): 1.5 m to 4 m
+  x = 10;
+  for (const h of [1.5, 2.0, 2.3, 2.6, 3.0, 3.4, 3.8]) { b.box(x, y, 13, x + 2, y + h, 17, 'wall'); x += 12; }
+  // bars to slide under (z 20 … 24): the bar's underside 0.8 m to 1.5 m
+  x = 10;
+  for (const h of [0.8, 0.95, 1.05, 1.2, 1.5]) {
+    b.box(x, y + h, 20, x + 0.5, y + h + 0.45, 24, 'pipe');
+    b.box(x, y + h + 0.45, 20, x + 0.5, y + 4, 24, 'wall2');
+    b.box(x, y, 19.4, x + 0.5, y + 4, 20, 'wall2'); b.box(x, y, 24, x + 0.5, y + 4, 24.6, 'wall2');
+    x += 14;
+  }
+  // gaps to jump (z 27 … 31): 1 m high blocks, gaps of 2 … 9 m (a miss lands on the plate)
+  x = 8;
+  for (const g of [2, 3, 4, 5, 6, 7, 8, 9, 0]) { b.box(x, y, 27, x + 3, y + 1, 31, 'wall2'); x += 3 + g; }
+  // steps (z 34 … 38): stairs of 0.25, 0.4, 0.5 and 0.55 m steps (0.5 is the most you walk up)
+  x = 8;
+  for (const st of [0.25, 0.4, 0.5, 0.55]) {
+    for (let k = 0; k < 6; k++) b.box(x + k * 1.2, y, 34, x + k * 1.2 + 1.2, y + st * (k + 1), 38, 'wall2');
+    b.box(x + 7.2, y, 34, x + 10, y + st * 6, 38, 'wall2');
+    x += 18;
+  }
+  // ladder towers (z 34 … 38): 4 m and 8 m, a ladder up their west face
+  for (const [tx, h] of [[90, 4], [104, 8]]) {
+    b.box(tx, y, 34, tx + 4, y + h, 38, 'wall');
+    b.ladder(tx, y, y + h + 0.3, 35.4, 36.6, [-1, 0]);
+    b.c.deco.push({ k: 'ladder', x: tx, y0: y, y1: y + h, z: 36 });
+  }
+  b.node(X1, 0);
+  b.section('the plate', 0, X1);
+  b.c.finish = { x: X1, z0: -CW, z1: Z1, y };
+  b.c.deco.push({ k: 'finish', x: X1, y });
+  b.section('the finish', X1, X1 + 14);
+  const c = b.c;
+  c.bounds = { x0: -14, x1: X1 + 15, z0: -CW - 0.6, z1: Z1 + 0.6 };
+  c.floorMin = -1;
+  c.L = X1;
+  c.test = true;
+  return c;
+}
+
 export const DR_MAPS = {
   factory: { name: 'Steelworks', desc: 'A steel works: presses, saws, lasers, conveyor belts and pistons.', build: factory },
   temple: { name: 'Sunken Temple', desc: 'Sandstone halls: spears, pendulums, fire, a rolling boulder and a flood.', build: temple },
   ice: { name: 'Frozen Peak', desc: 'A snowy mountain pass: launch pads, ice floes, a turntable, icicles and an avalanche.', build: ice },
+  // (test account only, Learn mode only: never in the random rotation)
+  baseplate: { name: 'Baseplate', desc: 'A flat test plate: hurdles, walls, bars, gaps, steps and ladders. No traps.', build: baseplate, test: true },
 };
-export const DR_MAP_IDS = Object.keys(DR_MAPS);
+export const DR_MAP_IDS = Object.keys(DR_MAPS).filter(id => !DR_MAPS[id].test);
+export const DR_TEST_MAP_IDS = Object.keys(DR_MAPS).filter(id => DR_MAPS[id].test);
 export const isDrMap = (id) => !!DR_MAPS[id];
 const cache = new Map();
 export function loadCourse(id) {

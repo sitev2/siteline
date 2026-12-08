@@ -25,6 +25,13 @@ const THEMES = {
     steps: { floor: 'snow', grate: 'wood', crate: 'wood', wall2: 'hard', stone: 'hard' },
     amb: 'snow', room: 'snow', lamp: '#fff8ee', snow: true,
   },
+  // the test baseplate: plain grey with a 1 m grid (to judge distances and heights)
+  base: {
+    sky: ['#86a9c9', '#dde8f0'], fog: '#cfdbe4', sun: '#ffffff', sunI: 2.3, hemi: ['#e4edf4', '#8a8f94'], hemiI: 1.1, ground: '#5a5e62',
+    mats: { floor: 'basegrid', wall: 'baseblue', wall2: 'baseblock', ceil: 'roof', pit: 'pit', crate: 'baseorange', pipe: 'pipe', belt: 'belt', tiles: 'tiles', trim: 'hazard', grate: 'grate', stone: 'baseblock' },
+    steps: { floor: 'hard', crate: 'hard', wall: 'hard', wall2: 'hard' },
+    amb: 'snow', room: 'snow', lamp: '#ffffff',
+  },
 };
 export function themeOf(course) { return THEMES[course.theme] || THEMES.factory; }
 // the footstep sound of a box's material (for the game)
@@ -65,6 +72,11 @@ const TEXDRAW = {
   goldband: [(g, S, r) => { g.fillStyle = '#9c7a32'; g.fillRect(0, 0, S, S); noise(g, S, r, 0, 0.2, 1500); g.fillStyle = 'rgba(255,230,150,0.35)'; for (let x = 0; x < S; x += 32) g.fillRect(x, 0, 6, S); }, 1],
   beam: [(g, S, r) => { g.fillStyle = '#6a4a2a'; g.fillRect(0, 0, S, S); for (let i = 0; i < 40; i++) { g.strokeStyle = `rgba(40,25,10,${0.1 + r() * 0.2})`; g.lineWidth = 1 + r() * 2; g.beginPath(); const y = r() * S; g.moveTo(0, y); g.lineTo(S, y + (r() - 0.5) * 10); g.stroke(); } }, 1.5],
   planks: [(g, S, r) => { g.fillStyle = '#7a5a38'; g.fillRect(0, 0, S, S); for (let x = 0; x < S; x += 32) { g.fillStyle = `rgba(0,0,0,${0.05 + r() * 0.12})`; g.fillRect(x, 0, 32, S); g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(x, 0, 2, S); } noise(g, S, r, 0, 0.1, 1500); }, 2],
+  // the baseplate: 1 m squares (each picture covers 4 m), a bolder line every 4 m
+  basegrid: [(g, S) => { g.fillStyle = '#8c9094'; g.fillRect(0, 0, S, S); g.strokeStyle = 'rgba(255,255,255,0.28)'; g.lineWidth = 2; for (let k = S / 4; k < S; k += S / 4) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, S); g.moveTo(0, k); g.lineTo(S, k); g.stroke(); } g.strokeStyle = 'rgba(30,32,36,0.55)'; g.lineWidth = 4; g.strokeRect(0, 0, S, S); }, 4],
+  baseblock: [(g, S) => { g.fillStyle = '#c3c7cb'; g.fillRect(0, 0, S, S); g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 2; for (let k = 0; k <= S; k += S / 4) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, S); g.moveTo(0, k); g.lineTo(S, k); g.stroke(); } }, 4],
+  baseblue: [(g, S) => { g.fillStyle = '#5b7fae'; g.fillRect(0, 0, S, S); g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 2; for (let k = 0; k <= S; k += S / 4) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, S); g.moveTo(0, k); g.lineTo(S, k); g.stroke(); } }, 4],
+  baseorange: [(g, S) => { g.fillStyle = '#d98a3a'; g.fillRect(0, 0, S, S); g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2; for (let k = 0; k <= S; k += S / 4) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, S); g.moveTo(0, k); g.lineTo(S, k); g.stroke(); } }, 4],
   // ice
   snowstone: [(g, S, r) => { g.fillStyle = '#c9d2da'; g.fillRect(0, 0, S, S); noise(g, S, r, 0, 0.12, 3000); g.strokeStyle = 'rgba(80,95,110,0.35)'; g.lineWidth = 3; for (let k = 0; k <= S; k += S / 2) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, S); g.moveTo(0, k); g.lineTo(S, k); g.stroke(); } for (let i = 0; i < 14; i++) { g.fillStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.ellipse(r() * S, r() * S, 10 + r() * 30, 6 + r() * 14, r() * 3, 0, 7); g.fill(); } }, 2],
   icewall: [(g, S, r) => { g.fillStyle = '#8fb9d6'; g.fillRect(0, 0, S, S); for (let i = 0; i < 30; i++) { g.strokeStyle = `rgba(255,255,255,${0.15 + r() * 0.25})`; g.lineWidth = 1 + r() * 3; g.beginPath(); const x = r() * S; g.moveTo(x, 0); g.lineTo(x + (r() - 0.5) * 60, S); g.stroke(); } noise(g, S, r, 0, 0.12, 1500); }, 3],
@@ -342,6 +354,7 @@ export function buildCourseScene(course, renderer, G) {
 
 // things far off round the course: chimneys and tanks, dunes and ruins, snowy peaks (out of reach)
 function scenery(course, add, M, th) {
+  if (course.theme === 'base') return;
   let seed = 9;
   const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const L = course.L;

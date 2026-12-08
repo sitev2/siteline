@@ -2,8 +2,8 @@
 // land, every nation's territory, names and armies, buildings, boats, warships, missiles in flight, blasts and fallout.
 // You pick where you start, then click (tap) land to send that share of your army at it. Build, research, strike, sail,
 // and deal with the other nations. Everything is decided by the host (emhost.js); this only draws it and sends orders.
-// It shares Conquest's HUD look (the #cq root and its cq-* classes, style.css) but none of its game code.
-import { unrle, waterBodies, WATER, PLAIN, HILL, TERRAIN_NAME } from './cqmap.js';
+// Its HUD: the #emp root and its emp-* / em-* classes (style.css).
+import { unrle, waterBodies, WATER, PLAIN, HILL, TERRAIN_NAME } from './emmap.js';
 import { EM, EM_BUILD_KINDS, EM_TECH_IDS, EM_STRIKES, EM_SAYS, SAY_ALLIES, emMapName } from './emhost.js';
 import { icon } from './icons.js';
 import * as sfx from './audio.js';
@@ -58,7 +58,7 @@ export class EmpiresGame {
 
     this.canvas = document.createElement('canvas');
     this.canvas.id = 'game-canvas';
-    this.canvas.classList.add('cq-canvas');
+    this.canvas.classList.add('emp-canvas');
     document.getElementById('stage').appendChild(this.canvas);
     this.g = this.canvas.getContext('2d');
     this.terrain = this.drawTerrain();
@@ -69,11 +69,10 @@ export class EmpiresGame {
     this.ownDirty = true;
     this.labels = []; this.labelT = 0;
 
-    this.root = document.getElementById('cq');
+    this.root = document.getElementById('emp');
     this.root.classList.remove('hidden');
-    this.root.classList.add('em');
     this.buildHud();
-    document.body.classList.add('cq-mode');
+    document.body.classList.add('emp-mode');
     document.body.classList.toggle('touch', !!settings.touch);
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     this.bindInput();
@@ -411,7 +410,7 @@ export class EmpiresGame {
         if (e.code === 'Space') { e.preventDefault(); this.centerOnMe(); return; }
         if (e.code === 'Equal' || e.code === 'NumpadAdd') this.zoomAt(this.vw / 2, this.vh / 2, 1.25);
         if (e.code === 'Minus' || e.code === 'NumpadSubtract') this.zoomAt(this.vw / 2, this.vh / 2, 0.8);
-        if (e.code === 'Tab') { e.preventDefault(); this.root.classList.toggle('cq-board-open'); }
+        if (e.code === 'Tab') { e.preventDefault(); this.root.classList.toggle('emp-board-open'); }
       },
       blur: () => { if (this.keys) this.keys.clear(); },
     };
@@ -550,20 +549,20 @@ export class EmpiresGame {
     const r = this.root;
     const sub = (name, kinds) => `<div class="em-sub hidden" data-sub="${name}">${kinds.map(k => `<button type="button" data-tool="${k}" title="${esc(TOOL_TIP[k] || '')}">${icon(TOOL_ICON[k])}<span>${TOOL_NAME[k]}</span><small></small></button>`).join('')}</div>`;
     r.innerHTML = `
-      <div class="cq-top"><div class="cq-phase"></div><div class="cq-sub"></div></div>
-      <div class="cq-me"></div>
-      <div class="cq-side"><button class="cq-board-btn" type="button" aria-label="Nations">${icon('list')}</button><div class="cq-board"></div><div class="cq-feed"></div></div>
-      <div class="cq-btns"><button type="button" data-cq="center" aria-label="Your land">${icon('map')}</button><button type="button" data-cq="chat" aria-label="Chat">${icon('chat')}</button><button type="button" data-cq="menu" aria-label="Menu">${icon('pause')}</button></div>
-      <div class="cq-attacks"></div>
+      <div class="emp-top"><div class="emp-phase"></div><div class="emp-goal"></div></div>
+      <div class="emp-me"></div>
+      <div class="emp-side"><button class="emp-board-btn" type="button" aria-label="Nations">${icon('list')}</button><div class="emp-board"></div><div class="emp-feed"></div></div>
+      <div class="emp-btns"><button type="button" data-emp="center" aria-label="Your land">${icon('map')}</button><button type="button" data-emp="chat" aria-label="Chat">${icon('chat')}</button><button type="button" data-emp="menu" aria-label="Menu">${icon('pause')}</button></div>
+      <div class="emp-attacks"></div>
       <div class="em-warn hidden"></div>
-      <div class="cq-big"></div>
-      <div class="cq-hint"></div>
-      <div class="cq-asks"></div>
-      <div class="cq-bottom">
+      <div class="emp-big"></div>
+      <div class="emp-hint"></div>
+      <div class="emp-asks"></div>
+      <div class="emp-bottom">
         ${sub('build', ['city', 'fort', 'port', 'silo', 'sam'])}
         ${sub('strike', ['missile', 'nuke', 'hbomb'])}
-        <label class="cq-ratio"><span>Send <b class="cq-ratio-txt"></b> of your army</span><input type="range" min="10" max="100" step="5"></label>
-        <div class="cq-tools">
+        <label class="emp-ratio"><span>Send <b class="emp-ratio-txt"></b> of your army</span><input type="range" min="10" max="100" step="5"></label>
+        <div class="emp-tools">
           <button type="button" data-tool="attack" title="Attack (Q)">${icon('swords')}<span>Attack</span></button>
           <button type="button" data-group="build" title="Build (B)">${icon('city')}<span>Build</span></button>
           <button type="button" data-tool="ship" title="Navy (N): tap your port to build a warship, the sea to send one">${icon('ship')}<span>Navy</span><small></small></button>
@@ -574,19 +573,19 @@ export class EmpiresGame {
         </div>
       </div>
       <div class="em-panel hidden"></div>
-      <div class="cq-pop hidden"></div>`;
+      <div class="emp-pop hidden"></div>`;
     const q = (c) => r.querySelector(c);
-    this.el = { phase: q('.cq-phase'), sub: q('.cq-sub'), me: q('.cq-me'), board: q('.cq-board'), feed: q('.cq-feed'), attacks: q('.cq-attacks'), big: q('.cq-big'), hint: q('.cq-hint'), asks: q('.cq-asks'), ratio: q('.cq-ratio input'), ratioTxt: q('.cq-ratio-txt'), tools: q('.cq-bottom'), pop: q('.cq-pop'), panel: q('.em-panel'), warn: q('.em-warn') };
+    this.el = { phase: q('.emp-phase'), sub: q('.emp-goal'), me: q('.emp-me'), board: q('.emp-board'), feed: q('.emp-feed'), attacks: q('.emp-attacks'), big: q('.emp-big'), hint: q('.emp-hint'), asks: q('.emp-asks'), ratio: q('.emp-ratio input'), ratioTxt: q('.emp-ratio-txt'), tools: q('.emp-bottom'), pop: q('.emp-pop'), panel: q('.em-panel'), warn: q('.em-warn') };
     this.setRatio(this.ratio);
     this.el.ratio.addEventListener('input', () => this.setRatio(Number(this.el.ratio.value) / 100));
     for (const b of r.querySelectorAll('[data-tool]')) b.addEventListener('click', () => this.setTool(b.dataset.tool));
     for (const b of r.querySelectorAll('[data-group]')) b.addEventListener('click', () => this.toggleSub(b.dataset.group));
     for (const b of r.querySelectorAll('[data-panel]')) b.addEventListener('click', () => this.togglePanel(b.dataset.panel));
     this.renderTools();
-    r.querySelector('.cq-board-btn').addEventListener('click', () => r.classList.toggle('cq-board-open'));
-    r.querySelector('[data-cq="center"]').addEventListener('click', () => this.centerOnMe());
-    r.querySelector('[data-cq="chat"]').addEventListener('click', () => this.openChat());
-    r.querySelector('[data-cq="menu"]').addEventListener('click', () => this.onPause && this.onPause());
+    r.querySelector('.emp-board-btn').addEventListener('click', () => r.classList.toggle('emp-board-open'));
+    r.querySelector('[data-emp="center"]').addEventListener('click', () => this.centerOnMe());
+    r.querySelector('[data-emp="chat"]').addEventListener('click', () => this.openChat());
+    r.querySelector('[data-emp="menu"]').addEventListener('click', () => this.onPause && this.onPause());
     this.el.attacks.addEventListener('click', (e) => { const b = e.target.closest('[data-cancel]'); if (b) { this.transport.send({ t: 'emCancel', to: Number(b.dataset.cancel) }); sfx.playClick(); } });
     this.el.board.addEventListener('click', (e) => { const row = e.target.closest('[data-n]'); if (!row) return; const l = this.labels.find(q2 => q2.o === Number(row.dataset.n)); if (l) this.lookAt(l.x, l.y); });
     this.el.warn.addEventListener('click', () => { if (this.warnAt) this.lookAt(this.warnAt.x, this.warnAt.y); });
@@ -605,11 +604,11 @@ export class EmpiresGame {
     } else { this.el.phase.textContent = 'Game over'; this.el.sub.textContent = ''; }
     if (me) {
       const n = this.num(me.i), pct = 100 * n.tiles / this.land, trade = Math.round((n.mul - 1) * 100);
-      this.el.me.innerHTML = `<div class="cq-name"><i style="background:${EM_COLORS[me.i % NC]}"></i>${esc(me.name)}${me.alive ? '' : ' <small>(conquered)</small>'}</div>`
-        + (me.alive ? `<div class="cq-row"><span>Troops</span><b>${fmt(n.troops)}</b><small>/ ${fmt(n.cap)}</small></div><div class="cq-bar"><i style="width:${clamp(100 * n.troops / n.cap, 0, 100)}%"></i></div>`
-          + `<div class="cq-row"><span>Gold</span><b>${fmt(n.gold)}</b><small>+${Math.round(this.goldRate)}/s</small></div><div class="cq-row"><span>Land</span><b>${pct.toFixed(1)}%</b><small>${me.tech.length ? `${me.tech.length} research` : ''}</small></div>`
-          + `<div class="cq-row"><span>Trade</span><b>${me.partners || 0}</b><small>partner${me.partners === 1 ? '' : 's'} · gold ${trade >= 0 ? '+' : ''}${trade}%</small></div>`
-          + (me.traitor ? `<div class="cq-row em-bad"><span>Traitor</span><small>${me.traitor} s: gold halved, land easier to take</small></div>` : '') : '<div class="cq-row"><span>Watching the rest of the game</span></div>');
+      this.el.me.innerHTML = `<div class="emp-name"><i style="background:${EM_COLORS[me.i % NC]}"></i>${esc(me.name)}${me.alive ? '' : ' <small>(conquered)</small>'}</div>`
+        + (me.alive ? `<div class="emp-row"><span>Troops</span><b>${fmt(n.troops)}</b><small>/ ${fmt(n.cap)}</small></div><div class="emp-bar"><i style="width:${clamp(100 * n.troops / n.cap, 0, 100)}%"></i></div>`
+          + `<div class="emp-row"><span>Gold</span><b>${fmt(n.gold)}</b><small>+${Math.round(this.goldRate)}/s</small></div><div class="emp-row"><span>Land</span><b>${pct.toFixed(1)}%</b><small>${me.tech.length ? `${me.tech.length} research` : ''}</small></div>`
+          + `<div class="emp-row"><span>Trade</span><b>${me.partners || 0}</b><small>partner${me.partners === 1 ? '' : 's'} · gold ${trade >= 0 ? '+' : ''}${trade}%</small></div>`
+          + (me.traitor ? `<div class="emp-row em-bad"><span>Traitor</span><small>${me.traitor} s: gold halved, land easier to take</small></div>` : '') : '<div class="emp-row"><span>Watching the rest of the game</span></div>');
       for (const b of this.root.querySelectorAll('[data-tool]')) {
         const k = b.dataset.tool, sm = b.querySelector('small');
         if (!sm) continue;
@@ -621,16 +620,16 @@ export class EmpiresGame {
         b.classList.toggle('locked', !!locked);
       }
     } else {
-      this.el.me.innerHTML = '<div class="cq-name">Watching</div><div class="cq-row"><span>You joined after the start: you play the next game</span></div>';
+      this.el.me.innerHTML = '<div class="emp-name">Watching</div><div class="emp-row"><span>You joined after the start: you play the next game</span></div>';
     }
-    this.root.classList.toggle('cq-out', !me || !me.alive || this.ph !== 'play');
+    this.root.classList.toggle('emp-out', !me || !me.alive || this.ph !== 'play');
     if (me && me.alive) {
-      const rows = this.attacks.filter(a => a.from === me.i).map(a => `<div class="cq-atk">${icon('swords')}<span>${a.to >= 0 ? this.nm(a.to) : 'Empty land'}</span><b>${fmt(a.troops)}</b><button type="button" data-cancel="${a.to}" aria-label="Pull back">✕</button></div>`);
-      for (const b of this.boats.values()) if (b.n === me.i) rows.push(`<div class="cq-atk">${icon('boat')}<span>Boat at sea</span><b>${fmt(b.troops)}</b></div>`);
+      const rows = this.attacks.filter(a => a.from === me.i).map(a => `<div class="emp-atk">${icon('swords')}<span>${a.to >= 0 ? this.nm(a.to) : 'Empty land'}</span><b>${fmt(a.troops)}</b><button type="button" data-cancel="${a.to}" aria-label="Pull back">✕</button></div>`);
+      for (const b of this.boats.values()) if (b.n === me.i) rows.push(`<div class="emp-atk">${icon('boat')}<span>Boat at sea</span><b>${fmt(b.troops)}</b></div>`);
       const ships = this.myShips();
-      if (ships.length) rows.push(`<div class="cq-atk">${icon('ship')}<span>Warships</span><b>${ships.length}</b></div>`);
+      if (ships.length) rows.push(`<div class="emp-atk">${icon('ship')}<span>Warships</span><b>${ships.length}</b></div>`);
       const on = this.attacks.filter(a => a.to === me.i);
-      for (const a of on) rows.push(`<div class="cq-atk cq-in">${icon('warn')}<span>${this.nm(a.from)} attacks</span><b>${fmt(a.troops)}</b></div>`);
+      for (const a of on) rows.push(`<div class="emp-atk emp-in">${icon('warn')}<span>${this.nm(a.from)} attacks</span><b>${fmt(a.troops)}</b></div>`);
       this.el.attacks.innerHTML = rows.join('');
     } else this.el.attacks.innerHTML = '';
     this.renderBoard();
@@ -647,12 +646,12 @@ export class EmpiresGame {
     this.el.board.innerHTML = top.map((r) => {
       const ally = me && this.allied(me.i, r.n.i), emb = me && (me.embargo.includes(r.n.i) || r.n.embargo.includes(me.i));
       const nuke = r.n.tech.includes('hydrogen') ? 'H' : r.n.tech.includes('atomics') ? 'N' : '';
-      return `<div class="cq-nrow${r.n === me ? ' me' : ''}${r.n.alive ? '' : ' dead'}" data-n="${r.n.i}"><em>${list.indexOf(r) + 1}</em><i style="background:${EM_COLORS[r.n.i % NC]}"></i><span>${esc(r.n.name)}${ally ? ` ${icon('ally')}` : ''}${r.n.traitor ? ` ${icon('warn')}` : ''}${emb ? ` ${icon('lock')}` : ''}${nuke ? ` <b class="em-nk">${nuke}</b>` : ''}</span><b>${(100 * r.tiles / this.land).toFixed(1)}%</b><small>${r.n.alive ? fmt(r.troops) : 'out'}</small></div>`;
+      return `<div class="emp-nrow${r.n === me ? ' me' : ''}${r.n.alive ? '' : ' dead'}" data-n="${r.n.i}"><em>${list.indexOf(r) + 1}</em><i style="background:${EM_COLORS[r.n.i % NC]}"></i><span>${esc(r.n.name)}${ally ? ` ${icon('ally')}` : ''}${r.n.traitor ? ` ${icon('warn')}` : ''}${emb ? ` ${icon('lock')}` : ''}${nuke ? ` <b class="em-nk">${nuke}</b>` : ''}</span><b>${(100 * r.tiles / this.land).toFixed(1)}%</b><small>${r.n.alive ? fmt(r.troops) : 'out'}</small></div>`;
     }).join('');
   }
   addFeed(html, secs = 8) {
     const el = document.createElement('div');
-    el.className = 'cq-line';
+    el.className = 'emp-line';
     el.innerHTML = html;
     this.el.feed.appendChild(el);
     while (this.el.feed.children.length > 6) this.el.feed.firstChild.remove();
@@ -720,7 +719,7 @@ export class EmpiresGame {
     if (!n) return;
     sfx.playChime(true);
     const el = document.createElement('div');
-    el.className = 'cq-ask';
+    el.className = 'emp-ask';
     el.innerHTML = `${icon('ally')}<span>${this.nm(from)} asks for an alliance (until one of you breaks it; you win together)</span><button type="button" class="yes">Accept</button><button type="button" class="no">No</button>`;
     const done = () => { clearTimeout(el.timer); el.remove(); };
     el.querySelector('.yes').addEventListener('click', () => { this.transport.send({ t: 'emAlly', n: from }); done(); });
@@ -749,7 +748,7 @@ export class EmpiresGame {
           b.push(btn('embargo', 'lock', emb ? 'Trade with them again' : 'Embargo: stop trading'));
           if (me.allies.length) b.push(btn('call', 'flag', 'Ask your allies to attack them'));
         }
-        html += `<div class="cq-pop-btns">${b.join('')}</div>`;
+        html += `<div class="emp-pop-btns">${b.join('')}</div>`;
       }
     }
     const p = this.el.pop;
@@ -771,7 +770,7 @@ export class EmpiresGame {
   }
   confirmPop(text, yes, fn) {
     const p = this.el.pop;
-    p.innerHTML = `<small>${esc(text)}</small><div class="cq-pop-btns"><button type="button" data-y>${esc(yes)}</button><button type="button" data-n>Cancel</button></div>`;
+    p.innerHTML = `<small>${esc(text)}</small><div class="emp-pop-btns"><button type="button" data-y>${esc(yes)}</button><button type="button" data-n>Cancel</button></div>`;
     p.classList.remove('hidden');
     p.style.left = `${this.vw / 2 - 130}px`; p.style.top = `${this.vh / 2 - 60}px`;
     this.pop = {};
@@ -1045,8 +1044,8 @@ export class EmpiresGame {
     clearTimeout(this.bigT);
     this.root.innerHTML = '';
     this.root.classList.add('hidden');
-    this.root.classList.remove('cq-board-open', 'cq-out', 'em');
-    document.body.classList.remove('cq-mode');
+    this.root.classList.remove('emp-board-open', 'emp-out');
+    document.body.classList.remove('emp-mode');
     cv.remove();
   }
 }

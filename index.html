@@ -22,12 +22,12 @@
     // New .js files: add them to this list (libraries stay unversioned).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var files = ['accounts', 'admin', 'anim', 'audio', 'bots', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cqgame', 'cqhost', 'cqmap', 'emgame', 'emhost', 'cymap', 'cyphoto', 'cyview', 'drone', 'dronehost', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
+      var files = ['accounts', 'admin', 'anim', 'audio', 'bots', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'emgame', 'emhost', 'emmap', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '6.8';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '7.3';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -151,12 +151,12 @@
   </div>
 
   <!-- ================= TOUCH CONTROLS ================= -->
-  <!-- Conquest (experimental): its own HUD, filled in by cqgame.js -->
-  <div id="cq" class="hidden"></div>
   <!-- Deathrun: its own HUD (drgame.js) -->
+  <div id="emp" class="hidden"></div>
   <div id="drun" class="hidden">
     <div id="dr-top"><div id="dr-time">--:--</div><div id="dr-round"></div><div id="dr-row"><span id="dr-alive"></span><span id="dr-killer"></span></div></div>
     <div id="dr-dot"></div>
+    <div id="dr-speed" class="hidden"><b>0.0 m/s</b><span></span></div>
     <div id="dr-bigwrap"><div id="dr-big"></div><div id="dr-sub"></div></div>
     <div id="dr-hint"></div>
     <div id="dr-feed"></div>
@@ -249,6 +249,7 @@
           <button id="btn-account" class="link">Account</button>
           <button id="btn-settings" class="link">Settings</button>
           <button id="btn-nettest" class="link">Connection check</button>
+          <button id="btn-dboard" class="link">Drone leaderboard</button>
           <button id="btn-admin" class="link hidden">Admin</button>
         </div>
         <div id="version" class="version"></div>
@@ -279,7 +280,6 @@
           <button class="mode-btn hidden" data-mode="fpv"><b>FPV Drones</b><small>1–6 pilots: free flight or races through gates</small></button>
           <button class="mode-btn hidden" data-mode="lz"><b>Laser Drones</b><small>2–6 pilots: shoot lasers, the last drone flying wins the round</small></button>
           <button class="mode-btn hidden" data-mode="dr"><b>Deathrun</b></button>
-          <button class="mode-btn hidden" data-mode="cq"><b>Conquest</b><small>Experimental: grow your nation, invade the others</small></button>
           <button class="mode-btn hidden" data-mode="em"><b>Empires</b><small>Experimental: a 20-minute war of nations: research, nukes, navies, alliances</small></button>
         </div>
         <div class="ffa-list team"><h3>Players <small>free-for-all</small></h3><ul id="list-ffa"></ul></div>
@@ -304,8 +304,6 @@
             <label class="field fpv-opt"><span>Laps</span><select id="lobby-fpvlaps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="3">3 laps</option><option value="5">5 laps</option></select></label>
             <label class="field lz-opt"><span>Rounds</span><select id="lobby-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
             <label class="field dr-opt"><span>Rounds</span><select id="lobby-drrounds"><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="15">15</option><option value="20">20</option></select></label>
-            <label class="field cq-opt"><span>Map</span><select id="lobby-cqmap" class="cq-maps"></select></label>
-            <label class="field cq-opt"><span>Nations</span><select id="lobby-cqnations" class="cq-nations"></select></label>
             <label class="field em-opt"><span>Map</span><select id="lobby-emmap" class="em-maps"></select></label>
             <label class="field em-opt"><span>Nations</span><select id="lobby-emnations" class="em-nations"></select></label>
             <label class="field vb-opt"><span>Match</span><select id="lobby-vbsets"><option value="1">One set</option><option value="3">Best of 3 sets</option><option value="5">Best of 5 sets</option></select></label>
@@ -330,7 +328,6 @@
           <button class="pmode-btn mode-btn hidden" data-pmode="fpv"><b>FPV Drones</b><small>Free flight or a time trial</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="lz"><b>Laser Drones</b><small>Shoot it out with bot drones</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="dr"><b>Deathrun</b></button>
-          <button class="pmode-btn mode-btn hidden" data-pmode="cq"><b>Conquest</b><small>Experimental: you against bot nations</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="em"><b>Empires</b><small>Experimental: 20-minute war against bot nations</small></button>
         </div>
         <label class="field p-map"><span>Map</span><select id="p-map"></select></label>
@@ -349,9 +346,6 @@
         <p class="note p-lz">Laser drones on the Laser Arena: shoot the bot drones with your laser (once every 3 s). Blown up = out until the round ends; the last drone flying wins the round. Easier, slower flying, made for aiming. Friends can join from the pause menu (they take a bot's place).</p>
         <label class="field p-lz"><span>Bot drones</span><select id="p-lzbots"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
         <label class="field p-lz"><span>Rounds</span><select id="p-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
-        <p class="note p-cq">Experimental. A map seen from above: pick where your nation starts, then click land to send part of your army at it (the slider says how much). Empty land makes you grow; more land means more troops and gold. Build cities, forts and ports, send boats over the sea, make alliances. Most land after 10 minutes wins. Friends can join from the pause menu while nations are still picking where they start.</p>
-        <label class="field p-cq"><span>Map</span><select id="p-cqmap" class="cq-maps"></select></label>
-        <label class="field p-cq"><span>Nations</span><select id="p-cqnations" class="cq-nations"></select></label>
         <p class="note p-em">Experimental. A 20-minute war on a map seen from above. Pick where your empire starts, then click land to send part of your army at it (the slider says how much). Build cities, forts, ports, missile silos and SAM sites; research better farming, trade, walls, navies and finally nuclear weapons; build warships to sink enemy boats; make alliances (you win together), send your allies gold and troops, cut trade with your enemies. Most land after 20 minutes wins, or 80% of the land at once. Friends can join from the pause menu while nations still pick their start.</p>
         <label class="field p-em"><span>Map</span><select id="p-emmap" class="em-maps"></select></label>
         <label class="field p-em"><span>Nations</span><select id="p-emnations" class="em-nations"></select></label>
@@ -559,22 +553,81 @@
       </div>
     </section>
 
+    <section id="dboard" class="screen hidden">
+      <div class="panel admin-panel">
+        <div class="admin-top"><h2>Drone leaderboard</h2><button id="dboard-refresh" class="secondary small">Refresh</button></div>
+        <div id="dboard-tabs" class="tabs" role="tablist"></div>
+        <p id="dboard-how" class="note"></p>
+        <p id="dboard-msg" class="note friend-msg"></p>
+        <div class="admin-table-wrap">
+          <table class="admin-table dboard-table">
+            <thead><tr id="dboard-head"></tr></thead>
+            <tbody id="dboard-rows"></tbody>
+          </table>
+        </div>
+        <p id="dboard-me" class="note dboard-me"></p>
+        <button class="ghost back">Back</button>
+      </div>
+    </section>
+
     <section id="admin" class="screen hidden">
       <div class="panel admin-panel">
         <div class="admin-top"><h2>Admin</h2><button id="admin-refresh" class="secondary small">Refresh</button></div>
         <p id="admin-msg" class="note friend-msg"></p>
-        <p class="note">Read-only. Players' emails, passwords and chat messages are never shown.</p>
+        <p class="note">Read-only. Players' emails, passwords and chat messages are never shown. Playtime counts logged-in players only.</p>
+        <p id="admin-old" class="note bad hidden">Playtime, devices and the 30-day chart need the database updated: run supabase.sql again in Supabase (see SUPABASE.md).</p>
+        <h3>Players</h3>
         <div id="admin-stats" class="stat-grid"></div>
         <p id="admin-activity" class="note"></p>
+        <h3>Playtime</h3>
+        <div id="admin-play" class="stat-grid"></div>
+        <div class="admin-top">
+          <h3>Last 30 days</h3>
+          <div id="admin-chart-kind" class="admin-tabs">
+            <button class="secondary small" data-k="seconds">Playtime</button>
+            <button class="secondary small" data-k="players">Players</button>
+            <button class="secondary small" data-k="peak">Most online</button>
+            <button class="secondary small" data-k="new">New players</button>
+          </div>
+        </div>
+        <div id="admin-chart" class="vbars"></div>
+        <div class="vbar-axis"></div>
+        <div class="admin-cols">
+          <div><h3>Time spent on each mode</h3><div id="admin-modes" class="hbars"></div></div>
+          <div>
+            <h3>Devices (active this month)</h3><div id="admin-devices" class="hbars"></div>
+            <h3>Backrooms progress</h3><div id="admin-br" class="hbars"></div>
+          </div>
+        </div>
+        <h3>Matches and friends</h3>
+        <div id="admin-game" class="stat-grid"></div>
         <h3>Game servers</h3>
         <ul id="admin-servers" class="admin-servers"></ul>
+        <div id="admin-detail" class="admin-detail hidden">
+          <div class="admin-top"><h2 id="admin-detail-name"></h2><button id="admin-detail-close" class="secondary small">Close</button></div>
+          <p id="admin-detail-status" class="note"></p>
+          <h3>Playtime</h3>
+          <div id="admin-d-play" class="stat-grid"></div>
+          <h3>Playtime per day (last 30 days)</h3>
+          <div id="admin-d-chart" class="vbars"></div>
+          <div class="vbar-axis"></div>
+          <div class="admin-cols">
+            <div><h3>Time on each mode</h3><div id="admin-d-modes" class="hbars"></div></div>
+            <div><h3>Kills with each gun</h3><div id="admin-d-guns" class="hbars"></div></div>
+          </div>
+          <h3>Stats</h3>
+          <div id="admin-d-stats" class="stat-grid"></div>
+          <h3>Friends</h3>
+          <p id="admin-d-friends" class="note"></p>
+        </div>
         <div class="admin-top">
           <h3 id="admin-count">Players</h3>
           <input id="admin-search" placeholder="Search players" autocomplete="off" spellcheck="false">
         </div>
+        <p class="note">Click a player for everything about them. Click a column's title to sort by it.</p>
         <div class="admin-table-wrap">
           <table class="admin-table">
-            <thead><tr><th>Player</th><th>Status</th><th>Joined</th><th>Matches</th><th>Kills / deaths</th><th>K/D</th><th>HS%</th><th>DM wins</th><th>Favourite</th><th>Last match</th><th>Friends</th><th>Msgs (7 d)</th><th>Balance</th></tr></thead>
+            <thead id="admin-head"></thead>
             <tbody id="admin-players"></tbody>
           </table>
         </div>

@@ -13,7 +13,7 @@
 //     research, build silos / SAMs / warships and strike; the host's step stays quick
 let simNow = 0;
 globalThis.performance = { now: () => simNow };
-const { rle, unrle, WATER } = await import('./cqmap.js');
+const { rle, unrle, WATER } = await import('./emmap.js');
 const { EmpireHost, EM, EM_MAPS, EM_MAP_IDS, makeEmMap, EM_SAYS, SAY_ALLIES } = await import('./emhost.js');
 const { Server } = await import('./server.js');
 const { RULES } = await import('./config.js');
@@ -92,9 +92,9 @@ const EM_TECH_ALL = Object.keys(EM.tech);
   nine.receive('p0', { t: 'settings', emOk: true, mode: 'em' });
   nine.receive('p0', { t: 'startMatch' });
   ok(!nine.em, 'nine people online: too many');
-  const cqs = room(2);
-  cqs.receive('p0', { t: 'settings', cqOk: true, emOk: true, mode: 'cq' });
-  ok(cqs.settings.mode === 'cq', 'Conquest is still its own choice');
+  const cq = room(2);
+  cq.receive('p0', { t: 'settings', emOk: true, mode: 'cq' });
+  ok(cq.settings.mode !== 'cq', 'the removed Conquest mode can\'t be picked');
 }
 
 // an online game: 2 players, 8 nations, Pangaea

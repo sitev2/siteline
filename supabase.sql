@@ -319,17 +319,82 @@ language sql security definer set search_path = public stable as $$
 $$;
 revoke all on function public.unread_latest() from public, anon, authenticated;
 
--- heartbeat again, now also reporting unread messages (with the newest ones' text) and saving the room code you're in
--- (friends see it and get a "Join" button, so they can jump into your game without an invite)
+-- ---------- playtime (for the admin screen) ----------
+-- Each heartbeat adds the time since the one before (at most 60 s, so a closed tab never counts) to the player's
+-- playtime, to the day's total, and to whatever they were doing then. A gap of over 5 minutes starts a new session.
+-- Only real time can be added: calling heartbeat faster never adds more than the clock has moved.
+alter table public.profiles add column if not exists play_seconds    bigint  not null default 0;   -- game open
+alter table public.profiles add column if not exists game_seconds    bigint  not null default 0;   -- in a game (not menu / lobby)
+alter table public.profiles add column if not exists mode_seconds    jsonb   not null default '{}'::jsonb;   -- per activity
+alter table public.profiles add column if not exists sessions        integer not null default 0;
+alter table public.profiles add column if not exists session_start   timestamptz;
+alter table public.profiles add column if not exists longest_session integer not null default 0;   -- seconds
+alter table public.profiles add column if not exists device          text;                         -- phone / tablet / pc
+
+create table if not exists public.play_days (
+  user_id      uuid not null references public.profiles(id) on delete cascade,
+  day          date not null,
+  seconds      integer not null default 0,
+  game_seconds integer not null default 0,
+  primary key (user_id, day)
+);
+alter table public.play_days enable row level security;
+revoke all on public.play_days from anon, authenticated;
+
+-- the most players online at once, per day
+create table if not exists public.online_peaks (
+  day  date primary key,
+  peak integer not null default 0,
+  at   timestamptz
+);
+alter table public.online_peaks enable row level security;
+revoke all on public.online_peaks from anon, authenticated;
+
+-- heartbeat again, now also reporting unread messages (with the newest ones' text), saving the room code you're in
+-- (friends see it and get a "Join" button, so they can jump into your game without an invite), counting playtime
+-- and saving what kind of device you're on
 alter table public.profiles add column if not exists room text;
 drop function if exists public.heartbeat(text);
-create or replace function public.heartbeat(p_activity text, p_room text default null) returns json
+drop function if exists public.heartbeat(text, text);
+create or replace function public.heartbeat(p_activity text, p_room text default null, p_device text default null) returns json
 language plpgsql security definer set search_path = public as $$
-declare me uuid := auth.uid();
+declare
+  me uuid := auth.uid();
+  prev timestamptz; prev_act text; started timestamptz;
+  gap double precision; secs int := 0; game_add int := 0; fresh boolean; n int;
 begin
   if me is null then raise exception 'not logged in'; end if;
-  update public.profiles set last_seen = now(), activity = left(coalesce(p_activity, ''), 40),
-    room = case when upper(p_room) ~ '^[A-Z0-9]{4,8}$' then upper(p_room) end where id = me;
+  select last_seen, activity, session_start into prev, prev_act, started from public.profiles where id = me;
+  gap := extract(epoch from now() - prev);
+  fresh := prev is null or started is null or gap > 300;
+  if not fresh and gap > 0 then
+    secs := least(60, round(gap))::int;
+    prev_act := coalesce(nullif(prev_act, ''), 'Online');
+    if prev_act not in ('In the menu', 'In a lobby', 'Online') then game_add := secs; end if;
+  end if;
+  update public.profiles set
+    last_seen = now(), activity = left(coalesce(p_activity, ''), 40),
+    room = case when upper(p_room) ~ '^[A-Z0-9]{4,8}$' then upper(p_room) end,
+    device = case when p_device in ('phone', 'tablet', 'pc') then p_device else device end,
+    play_seconds = play_seconds + secs,
+    game_seconds = game_seconds + game_add,
+    mode_seconds = case when secs > 0 and (mode_seconds ? prev_act or (select count(*) from jsonb_object_keys(mode_seconds)) < 40)
+                        then mode_seconds || jsonb_build_object(prev_act, coalesce((mode_seconds->>prev_act)::bigint, 0) + secs)
+                        else mode_seconds end,
+    sessions = sessions + (case when fresh then 1 else 0 end),
+    session_start = case when fresh then now() else session_start end,
+    longest_session = case when fresh then longest_session
+                           else greatest(longest_session, extract(epoch from now() - session_start)::int) end
+  where id = me;
+  if secs > 0 then
+    insert into public.play_days (user_id, day, seconds, game_seconds) values (me, current_date, secs, game_add)
+    on conflict (user_id, day) do update set seconds = play_days.seconds + excluded.seconds,
+                                             game_seconds = play_days.game_seconds + excluded.game_seconds;
+  end if;
+  select count(*) into n from public.profiles where last_seen > now() - interval '90 seconds';
+  insert into public.online_peaks (day, peak, at) values (current_date, n, now())
+  on conflict (day) do update set peak = excluded.peak, at = excluded.at where online_peaks.peak < excluded.peak;
+  if random() < 0.002 then delete from public.play_days where day < current_date - 400; end if;
   delete from public.game_invites where created_at < now() - interval '10 minutes';
   return json_build_object(
     'requests', (select count(*) from public.friends where friend_id = me and not accepted),
@@ -375,7 +440,7 @@ $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['send_message(uuid, text)', 'chat_history(uuid, bigint)', 'unread_counts()', 'heartbeat(text, text)', 'remove_friend(uuid)', 'friend_list()'] loop
+  foreach f in array array['send_message(uuid, text)', 'chat_history(uuid, bigint)', 'unread_counts()', 'heartbeat(text, text, text)', 'remove_friend(uuid)', 'friend_list()'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
@@ -427,11 +492,17 @@ begin
   return json_build_object(
     'players',          (select count(*) from public.profiles),
     'online_now',       (select count(*) from public.profiles where last_seen > now() - interval '90 seconds'),
+    'in_game_now',      (select count(*) from public.profiles where last_seen > now() - interval '90 seconds'
+                           and coalesce(activity, '') not in ('', 'In the menu', 'In a lobby')),
     'active_24h',       (select count(*) from public.profiles where last_seen > now() - interval '24 hours'),
     'active_7d',        (select count(*) from public.profiles where last_seen > now() - interval '7 days'),
+    'active_30d',       (select count(*) from public.profiles where last_seen > now() - interval '30 days'),
+    'new_24h',          (select count(*) from public.profiles where created_at > now() - interval '24 hours'),
     'new_7d',           (select count(*) from public.profiles where created_at > now() - interval '7 days'),
     'matches',          (select coalesce(sum(matches_played), 0) from public.profiles),
     'kills',            (select coalesce(sum(kills), 0) from public.profiles),
+    'headshots',        (select coalesce(sum(headshots), 0) from public.profiles),
+    'damage',           (select coalesce(sum(damage), 0) from public.profiles),
     'matches_24h',      (select count(*) from public.profiles where last_report > now() - interval '24 hours'),
     'friendships',      (select count(*) from public.friends where accepted),
     'pending_requests', (select count(*) from public.friends where not accepted),
@@ -443,6 +514,33 @@ begin
     'activities',       (select coalesce(json_object_agg(a, n), '{}'::json) from (
                            select coalesce(nullif(activity, ''), 'Online') as a, count(*) as n from public.profiles
                            where last_seen > now() - interval '90 seconds' group by 1) x),
+    -- playtime
+    'play_total',       (select coalesce(sum(play_seconds), 0) from public.profiles),
+    'game_total',       (select coalesce(sum(game_seconds), 0) from public.profiles),
+    'play_today',       (select coalesce(sum(seconds), 0) from public.play_days where day = current_date),
+    'play_7d',          (select coalesce(sum(seconds), 0) from public.play_days where day > current_date - 7),
+    'sessions',         (select coalesce(sum(sessions), 0) from public.profiles),
+    'longest_session',  (select coalesce(max(longest_session), 0) from public.profiles),
+    'peak_today',       (select coalesce(max(peak), 0) from public.online_peaks where day = current_date),
+    'peak_ever',        (select coalesce(max(peak), 0) from public.online_peaks),
+    'peak_ever_day',    (select day from public.online_peaks order by peak desc, day desc limit 1),
+    'modes',            (select coalesce(json_object_agg(k, v), '{}'::json) from (
+                           select e.key as k, sum(e.value::bigint) as v from public.profiles p, jsonb_each_text(p.mode_seconds) e
+                           group by e.key) x),
+    'devices',          (select coalesce(json_object_agg(d, n), '{}'::json) from (
+                           select coalesce(device, 'unknown') as d, count(*) as n from public.profiles
+                           where last_seen > now() - interval '30 days' group by 1) x),
+    'br_levels',        (select coalesce(json_object_agg(l, n), '{}'::json) from (
+                           select br_level as l, count(*) as n from public.profiles group by 1) x),
+    'push_devices',     (select count(*) from public.push_subs),
+    'push_players',     (select count(distinct user_id) from public.push_subs),
+    'days',             (select coalesce(json_agg(json_build_object('day', d.day, 'seconds', coalesce(s.seconds, 0),
+                                   'players', coalesce(s.players, 0), 'peak', coalesce(k.peak, 0),
+                                   'new', (select count(*) from public.profiles p where p.created_at::date = d.day)) order by d.day), '[]'::json)
+                         from (select (current_date - g)::date as day from generate_series(0, 29) g) d
+                         left join (select day, sum(seconds) as seconds, count(*) as players from public.play_days
+                                    where day > current_date - 30 group by day) s on s.day = d.day
+                         left join public.online_peaks k on k.day = d.day),
     'checked_at',       now());
 end $$;
 
@@ -455,8 +553,15 @@ begin
     select p.username, p.created_at, p.last_seen,
       (p.last_seen > now() - interval '90 seconds') as online,
       case when p.last_seen > now() - interval '90 seconds' then p.activity end as activity,
+      case when p.last_seen > now() - interval '90 seconds' then p.room end as room,
+      case when p.last_seen > now() - interval '90 seconds' then extract(epoch from now() - p.session_start)::int end as session_now,
       p.kills, p.deaths, p.headshots, p.damage, p.matches_played, p.matches_won, p.rounds_won, p.dm_wins,
-      p.weapon_kills, p.balance_cents, p.last_report,
+      p.weapon_kills, p.balance_cents, p.last_report, p.br_level,
+      p.play_seconds, p.game_seconds, p.mode_seconds, p.sessions, p.longest_session, p.device,
+      (select coalesce(sum(d.seconds), 0) from public.play_days d where d.user_id = p.id and d.day = current_date) as play_today,
+      (select coalesce(sum(d.seconds), 0) from public.play_days d where d.user_id = p.id and d.day > current_date - 7) as play_7d,
+      (select count(*) from public.play_days d where d.user_id = p.id) as days_played,
+      (select count(*) from public.push_subs s where s.user_id = p.id) as push_devices,
       (select count(*) from public.friends f where f.accepted and p.id in (f.user_id, f.friend_id)) as friends,
       (select count(*) from public.messages m where m.from_id = p.id and m.created_at > now() - interval '7 days') as messages_7d,
       exists (select 1 from public.admins a where a.user_id = p.id) as admin
@@ -465,10 +570,34 @@ begin
     limit 500) x);
 end $$;
 
+-- One player in detail: playtime per day (last 30 days) and their friends (names only, never chat text).
+create or replace function public.admin_player(p_username text) returns json
+language plpgsql security definer set search_path = public stable as $$
+declare uid uuid;
+begin
+  if not public.is_admin() then raise exception 'Admins only.'; end if;
+  select id into uid from public.profiles where lower(username) = lower(trim(p_username));
+  if uid is null then raise exception 'No player is called "%".', p_username; end if;
+  return json_build_object(
+    'days', (select coalesce(json_agg(json_build_object('day', d.day, 'seconds', coalesce(s.seconds, 0),
+                    'game', coalesce(s.game_seconds, 0)) order by d.day), '[]'::json)
+             from (select (current_date - g)::date as day from generate_series(0, 29) g) d
+             left join public.play_days s on s.user_id = uid and s.day = d.day),
+    'first_day', (select min(day) from public.play_days where user_id = uid),
+    'friends', (select coalesce(json_agg(json_build_object('name', p.username,
+                       'online', p.last_seen > now() - interval '90 seconds') order by lower(p.username)), '[]'::json)
+                from public.friends f
+                join public.profiles p on p.id = case when f.user_id = uid then f.friend_id else f.user_id end
+                where f.accepted and uid in (f.user_id, f.friend_id)),
+    'requests_out', (select count(*) from public.friends where user_id = uid and not accepted),
+    'requests_in',  (select count(*) from public.friends where friend_id = uid and not accepted),
+    'messages_total', (select count(*) from public.messages where from_id = uid));
+end $$;
+
 do $$
 declare f text;
 begin
-  foreach f in array array['is_admin()', 'admin_overview()', 'admin_players()'] loop
+  foreach f in array array['is_admin()', 'admin_overview()', 'admin_players()', 'admin_player(text)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
@@ -592,3 +721,92 @@ create trigger push_after_message after insert on public.messages
 drop trigger if exists push_after_invite on public.game_invites;
 create trigger push_after_invite after insert on public.game_invites
   for each row execute function public.push_after_insert('invite');
+
+-- ---------- FPV drone leaderboard (v7.1) ----------
+-- Best lap on each race circuit (the game sends your best lap when a race ends), and Laser Drones (online
+-- matches without bots: matches won, rounds won, kills). Anyone can READ the boards (guests too); only a
+-- logged-in player can add their own result, and only through these functions.
+create table if not exists public.drone_laps (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  map     text not null check (map ~ '^[a-z0-9_]{1,24}$'),
+  best_ms integer not null check (best_ms > 0),
+  at      timestamptz not null default now(),
+  primary key (user_id, map)
+);
+alter table public.drone_laps enable row level security;
+revoke all on public.drone_laps from anon, authenticated;
+
+create table if not exists public.drone_laser (
+  user_id    uuid primary key references public.profiles(id) on delete cascade,
+  matches    integer not null default 0,
+  wins       integer not null default 0,
+  rounds_won integer not null default 0,
+  kills      integer not null default 0,
+  last_at    timestamptz
+);
+alter table public.drone_laser enable row level security;
+revoke all on public.drone_laser from anon, authenticated;
+
+-- a new best lap (ms). Laps under 4 s can't be real on any circuit. Returns your best and your place.
+create or replace function public.drone_lap(p_map text, p_ms integer) returns json
+language plpgsql security definer set search_path = public as $$
+declare v integer; r integer;
+begin
+  if auth.uid() is null then raise exception 'not logged in'; end if;
+  if p_map is null or p_map !~ '^[a-z0-9_]{1,24}$' then raise exception 'bad map'; end if;
+  if p_ms is null or p_ms < 4000 or p_ms > 3600000 then raise exception 'bad time'; end if;
+  insert into public.drone_laps (user_id, map, best_ms) values (auth.uid(), p_map, p_ms)
+    on conflict (user_id, map) do update set best_ms = least(drone_laps.best_ms, excluded.best_ms),
+      at = case when excluded.best_ms < drone_laps.best_ms then now() else drone_laps.at end;
+  select best_ms into v from public.drone_laps where user_id = auth.uid() and map = p_map;
+  select count(*) + 1 into r from public.drone_laps where map = p_map and best_ms < v;
+  return json_build_object('best', v, 'rank', r);
+end $$;
+revoke all on function public.drone_lap(text, integer) from public, anon;
+grant execute on function public.drone_lap(text, integer) to authenticated;
+
+-- one finished online Laser Drones match (at most one a minute; numbers kept to what a match can hold)
+create or replace function public.drone_laser_report(p_won boolean, p_rounds integer, p_kills integer) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not logged in'; end if;
+  if exists (select 1 from public.drone_laser where user_id = auth.uid() and last_at > now() - interval '60 seconds') then return; end if;
+  insert into public.drone_laser (user_id, matches, wins, rounds_won, kills, last_at)
+    values (auth.uid(), 1, case when p_won then 1 else 0 end, least(greatest(coalesce(p_rounds, 0), 0), 8), least(greatest(coalesce(p_kills, 0), 0), 40), now())
+    on conflict (user_id) do update set matches = drone_laser.matches + 1, wins = drone_laser.wins + excluded.wins,
+      rounds_won = drone_laser.rounds_won + excluded.rounds_won, kills = drone_laser.kills + excluded.kills, last_at = now();
+end $$;
+revoke all on function public.drone_laser_report(boolean, integer, integer) from public, anon;
+grant execute on function public.drone_laser_report(boolean, integer, integer) to authenticated;
+
+-- a board: p_map = a circuit's id (best laps, fastest first) or 'laser' (most wins, then kills). The top 25
+-- usernames and numbers, plus your own line (when logged in) even if you are further down.
+create or replace function public.drone_board(p_map text) returns json
+language plpgsql security definer set search_path = public stable as $$
+declare top json; mine json;
+begin
+  if p_map = 'laser' then
+    select coalesce(json_agg(t), '[]'::json) into top from (
+      select p.username as name, l.wins, l.rounds_won as rounds, l.kills, l.matches
+      from public.drone_laser l join public.profiles p on p.id = l.user_id
+      order by l.wins desc, l.kills desc, l.matches asc limit 25) t;
+    if auth.uid() is not null then
+      select json_build_object('name', p.username, 'wins', l.wins, 'rounds', l.rounds_won, 'kills', l.kills, 'matches', l.matches,
+        'rank', (select count(*) + 1 from public.drone_laser o where o.wins > l.wins or (o.wins = l.wins and o.kills > l.kills)))
+        into mine from public.drone_laser l join public.profiles p on p.id = l.user_id where l.user_id = auth.uid();
+    end if;
+  else
+    select coalesce(json_agg(t), '[]'::json) into top from (
+      select p.username as name, d.best_ms as ms, d.at
+      from public.drone_laps d join public.profiles p on p.id = d.user_id
+      where d.map = p_map order by d.best_ms asc, d.at asc limit 25) t;
+    if auth.uid() is not null then
+      select json_build_object('name', p.username, 'ms', d.best_ms,
+        'rank', (select count(*) + 1 from public.drone_laps o where o.map = p_map and o.best_ms < d.best_ms))
+        into mine from public.drone_laps d join public.profiles p on p.id = d.user_id where d.user_id = auth.uid() and d.map = p_map;
+    end if;
+  end if;
+  return json_build_object('top', top, 'me', mine);
+end $$;
+revoke all on function public.drone_board(text) from public;
+grant execute on function public.drone_board(text) to anon, authenticated;

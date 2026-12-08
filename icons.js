@@ -6,14 +6,14 @@ const F = 'fill="currentColor" stroke="none"';
 const L = (w) => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`;
 
 const PATHS = {
-  // Conquest: attack (two crossed swords), a city, a fort (a tower with battlements), a port (an anchor), an alliance (two linked rings), a boat
+  // Empires: attack (two crossed swords), a city, a fort (a tower with battlements), a port (an anchor), an alliance (two
+  // linked rings), a boat, a rocket (silos, strikes), a radar dish (SAM sites), a warship, a flask (research)
   swords: `<path ${S} d="M4 4l10.5 10.5M20 4L9.5 14.5M13 16l3 3M11 16l-3 3M15.5 14.5l4 4M8.5 14.5l-4 4M17 21l4-4M7 21l-4-4"/>`,
   city: `<path ${S} d="M3 21V11l5-4 5 4v10zM13 21V6l4-3 4 3v15M2 21h20"/><path ${S} d="M7 15h2M7 18h2M16 9h2M16 13h2M16 17h2"/>`,
   fort: `<path ${S} d="M5 21V8h2.5v2h2.5V8h4v2h2.5V8H19v13zM3 21h18"/><path ${S} d="M10 21v-4a2 2 0 0 1 4 0v4"/>`,
   anchor: `<circle ${S} cx="12" cy="5" r="2"/><path ${S} d="M12 7v14M8 11h8M4.5 13.5A7.5 7.5 0 0 0 12 21a7.5 7.5 0 0 0 7.5-7.5"/>`,
   ally: `<circle ${S} cx="9" cy="12" r="5"/><circle ${S} cx="15" cy="12" r="5"/>`,
   boat: `<path ${S} d="M3 15h18l-3 5H6zM12 15V3l6 9h-6"/>`,
-  // Empires: a rocket (silos, strikes), a radar dish (SAM sites), a warship, a flask (research)
   rocket: `<path ${S} d="M12 2.5c3 2.5 4 6 3.5 11.5h-7C8 8.5 9 5 12 2.5zM8.5 14L6 18h4M15.5 14L18 18h-4M10.5 18l1.5 3.5 1.5-3.5"/><circle ${S} cx="12" cy="9" r="1.5"/>`,
   radar: `<path ${S} d="M4 6a9 9 0 0 0 12 12zM10 12l6-6M17 4a4 4 0 0 1 3 3M12 18v3M8 21h8"/>`,
   ship: `<path ${S} d="M2 15h20l-3 5H5zM6 15v-3h9v3M9 12V9h4v3M13 10.5h5"/>`,

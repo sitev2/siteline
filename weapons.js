@@ -204,6 +204,19 @@ export const MONEY = {
   lossLadder: [1400, 1900, 2400, 2900, 3400],
   plantTeamBonus: 600, plantBonus: 300, defuseBonus: 300,
   teamkill: -300,
+  // small extras for nearly everything you do in a round (owner's request: "money from pretty much everything")
+  extra: {
+    headshot: 100,     // a kill with a headshot
+    firstKill: 200,    // the round's first kill
+    assist: 150,       // 40+ damage to someone a teammate then killed
+    carrier: 200,      // killed the bomb carrier
+    defuser: 300,      // killed someone defusing the bomb
+    ace: 400,          // killed every enemy in the round yourself
+    perDamage: 1,      // $ per point of damage dealt to enemies (paid at the round's end)
+    survive: 200,      // alive at the round's end
+    clutch: 300,       // won the round as the last one standing on your team
+    mvp: 250,          // most damage on the winning team
+  },
 };
 
 export function canTeamBuy(w, team) { return w.team === 'both' || w.team === team; }

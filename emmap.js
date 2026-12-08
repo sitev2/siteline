@@ -1,24 +1,28 @@
-// Conquest (experimental, test account only): the map. A grid of tiles seen from above, each water, plains, hills or
+// Empires (experimental, test account only): the map. A grid of tiles seen from above, each water, plains, hills or
 // mountains. Made on the host only (seeded) and sent to everyone as run-lengths, so every screen has exactly the same map.
 // Fixed maps are fixed seeds + shapes (the same every game); 'random' is a new world every game. All our own shapes.
-// No three.js here: the host, the home server and check_conquest.mjs use it too.
+// No three.js here: the host (emhost.js), the home server, the screens (emgame.js) and check_empires.mjs use it.
 
-export const CQ_W = 240, CQ_H = 160;
+export const EM_W = 300, EM_H = 200;
 export const WATER = 0, PLAIN = 1, HILL = 2, MOUNT = 3;
 // how much harder a tile is to take (troops a tile × this)
 export const TERRAIN_COST = [0, 1, 1.6, 2.5];
 export const TERRAIN_NAME = ['Water', 'Plains', 'Hills', 'Mountains'];
 
-// fixed maps (shape + seed) and the random one
-export const CQ_MAPS = {
+// the maps (shape + seed, the same every game) and the random one
+export const EM_MAPS = {
   random: { name: 'A new world', sub: 'random every game' },
-  crown: { name: 'Crownland', sub: 'one big continent with lakes', shape: 'continent', seed: 7351 },
-  twins: { name: 'The Twin Isles', sub: 'two islands across a strait', shape: 'twin', seed: 4129 },
-  shards: { name: 'The Shards', sub: 'an archipelago: boats matter', shape: 'archipelago', seed: 9907 },
-  ring: { name: 'Ringsea', sub: 'land round an inland sea', shape: 'ring', seed: 2213 },
+  pangaea: { name: 'Pangaea', sub: 'one huge continent', shape: 'continent', seed: 50311 },
+  triad: { name: 'Three Realms', sub: 'three lands, narrow seas', shape: 'tri', seed: 70417 },
+  bay: { name: 'Kingsbay', sub: 'a continent round a deep bay', shape: 'bay', seed: 61283 },
+  isles: { name: 'Thousand Isles', sub: 'islands: ports and navies matter', shape: 'archipelago', seed: 33091 },
+  inland: { name: 'The Inland Sea', sub: 'a ring of land round a sea', shape: 'ring', seed: 81779 },
+  straits: { name: 'The Straits', sub: 'two lands across a strait', shape: 'twin', seed: 12007 },
 };
-export const CQ_MAP_IDS = Object.keys(CQ_MAPS);
-export const cqMapName = (id) => (CQ_MAPS[id] || CQ_MAPS.random).name;
+export const EM_MAP_IDS = Object.keys(EM_MAPS);
+export const emMapName = (id) => (EM_MAPS[id] || EM_MAPS.random).name;
+const SHAPES = ['continent', 'tri', 'bay', 'archipelago', 'ring', 'twin'];
+const SCALE = 40;          // the size of the land's lumps (noise), in tiles
 
 // ---- seeded value noise ----
 function hash(x, y, s) {
@@ -56,9 +60,9 @@ function mask(shape, x, y, W, H, r) {
       return m * 1.4;
     }
     case 'ring': { const d = ell(0.5, 0.5, 0.47, 0.47), inner = ell(0.5, 0.5, 0.2, 0.25); return Math.min(d, 0.45 - inner * 1.3); }
-    // (Empires) three lands with narrow seas between them
+    // three lands with narrow seas between them
     case 'tri': return Math.max(ell(0.22, 0.29, 0.19, 0.25), ell(0.78, 0.29, 0.19, 0.25), ell(0.5, 0.78, 0.23, 0.19)) * 1.5 - 0.25;
-    // (Empires) one land with a bay cut deep into it from the south
+    // one land with a bay cut deep into it from the south
     case 'bay': return Math.min(ell(0.5, 0.48, 0.47, 0.45), 0.5 - ell(0.5, 0.95, 0.1, 0.42) * 1.4);
     default: return ell(0.5, 0.5, 0.48, 0.47);
   }
@@ -84,16 +88,13 @@ function regions(t, W, H, same) {
   return out;
 }
 
-// make the map: { id, name, W, H, t (Uint8Array of terrain), land (count of land tiles), seed }
-// opts (Empires): { W, H, maps (its own list of maps), shapes (for 'random'), scale (noise size) }; without them, Conquest's
-export function makeCqMap(id, seed = null, opts = {}) {
-  const maps = opts.maps || CQ_MAPS;
-  const def = maps[id] && id !== 'random' ? maps[id] : null;
+// make the map: { id, name, shape, W, H, t (Uint8Array of terrain), land (count of land tiles), seed }
+export function makeEmMap(id, seed = null) {
+  const def = EM_MAPS[id] && id !== 'random' ? EM_MAPS[id] : null;
   const s = def ? def.seed : (seed ?? Math.floor(Math.random() * 1e9));
   const r = rng(s);
-  const shapes = opts.shapes || ['continent', 'twin', 'archipelago', 'ring'];
-  const shape = def ? def.shape : shapes[Math.floor(r() * shapes.length)];
-  const W = opts.W || CQ_W, H = opts.H || CQ_H, sc = opts.scale || 34, rs = opts.scale ? opts.scale * 0.765 : 26;
+  const shape = def ? def.shape : SHAPES[Math.floor(r() * SHAPES.length)];
+  const W = EM_W, H = EM_H, sc = SCALE, rs = SCALE * 0.765;
   const extra = { blobs: [] };
   if (shape === 'archipelago') {
     // islands on a loose 4 × 3 grid (spread out, so they don't run together), one or two cells left as open sea

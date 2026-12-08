@@ -33,7 +33,8 @@ const ord = (n) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}t
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export class DeathrunGame {
-  constructor({ transport, myId, roster, map, practice, settings, quality, isHost, onPause, dr }) {
+  constructor({ transport, myId, roster, map, practice, settings, quality, isHost, onPause, dr, showSpeed }) {
+    this.showSpeed = !!showSpeed;      // the speed readout (test account only)
     this.transport = transport; this.myId = myId; this.practice = practice; this.settings = settings;
     this.isHost = isHost; this.onPause = onPause;
     this.drMode = true;
@@ -68,7 +69,8 @@ export class DeathrunGame {
     document.body.classList.add('dr-mode');
     document.body.classList.toggle('touch', !!settings.touch);
     const $ = (id) => document.getElementById(id);
-    this.el = { top: $('dr-top'), time: $('dr-time'), round: $('dr-round'), alive: $('dr-alive'), killer: $('dr-killer'), big: $('dr-big'), sub: $('dr-sub'), hint: $('dr-hint'), feed: $('dr-feed'), chat: $('dr-chat'), board: $('dr-board'), flash: $('dr-flash'), spec: $('dr-spec'), specName: $('dr-spec-name'), trigger: $('btn-trigger'), slide: $('btn-slide') };
+    this.el = { top: $('dr-top'), time: $('dr-time'), round: $('dr-round'), alive: $('dr-alive'), killer: $('dr-killer'), big: $('dr-big'), sub: $('dr-sub'), hint: $('dr-hint'), feed: $('dr-feed'), chat: $('dr-chat'), board: $('dr-board'), flash: $('dr-flash'), spec: $('dr-spec'), specName: $('dr-spec-name'), trigger: $('btn-trigger'), slide: $('btn-slide'), speed: $('dr-speed') };
+    this.el.speed.classList.toggle('hidden', !this.showSpeed);
     this.el.feed.innerHTML = ''; this.el.chat.innerHTML = '';
     $('dr-spec-prev').innerHTML = icon('prev'); $('dr-spec-next').innerHTML = icon('next');
     this.specHandlers = [[$('dr-spec-prev'), () => this.cycleSpec(-1)], [$('dr-spec-next'), () => this.cycleSpec(1)]];
@@ -161,6 +163,7 @@ export class DeathrunGame {
   }
   // put me where the round starts me
   toStart() {
+    this.topSpeed = 0;
     const c = this.course, role = this.role;
     const s = role === 'k' ? c.killer : c.spawns[((this.st.spots || {})[this.myId] ?? 0) % c.spawns.length];
     this.me = makeRunner(s.x, s.y, s.z, s.yaw);
@@ -683,6 +686,16 @@ export class DeathrunGame {
       E.big.textContent = bigText; E.big.style.color = bigCol; E.sub.textContent = bigSub;
       E.big.classList.toggle('show', !!bigText);
     }
+    // the speed readout (test account only): how fast you move across the ground, and up/down
+    if (this.showSpeed && this.me) {
+      const v = this.me.v, h = Math.hypot(v[0], v[2]), txt = `${h.toFixed(1)} m/s`;
+      if (this.hudSpeed !== txt) {
+        this.hudSpeed = txt;
+        E.speed.firstChild.textContent = txt;
+        E.speed.lastChild.textContent = `up ${v[1].toFixed(1)} · top ${(this.topSpeed = Math.max(this.topSpeed || 0, h)).toFixed(1)}`;
+        E.speed.classList.toggle('fast', h > RUN.speed + 0.3);
+      } else this.topSpeed = Math.max(this.topSpeed || 0, h);
+    }
     if (this.hudT > 0) return;
     this.hudT = 0.1;
     // the top: time, round, runners left, the Killer
@@ -758,6 +771,7 @@ export class DeathrunGame {
 
   destroy() {
     this.running = false;
+    this.el.speed.classList.add('hidden');
     this.closeChat();
     const box = document.getElementById('chat-box'), input = document.getElementById('chat-input');
     box.removeEventListener('submit', this.chatHandlers.submit);

@@ -36,7 +36,7 @@ The only folder is `server/` (the optional home game server).
   (“Copy details”) or Connection check (“Copy everything”). Practice invite rooms only log when a friend connects.
 - `nettest.js` — Menu → Connection check: tests the game server(s) (status page, up to a minute: Render may be asleep), matchmaking
   (PeerJS) and direct UDP; plain-language verdict + Copy results (for school/work Wi-Fi problems)
-- `world.js` (multi-level map model, collision, wall-bang penetration), `maps.js` (map
+- `world.js` (multi-level map model, collision, wall-bang penetration; `blocked` also refuses a step up that leaves no head room — v6.9, players got wedged between Green Hills' stairs and the floor above), `maps.js` (map
   build scripts), `mapview.js` (3D scene; a wall's top/underside is hidden only by a VISIBLE wall touching it — invisible '_' spans and
   props don't count, they left see-through strips, e.g. Flame's upstairs floor edge under the '_rail'), `mapdeco.js` (visual-only dressing read from the span grid: wall caps, windows/doors, lamps, pipes, decals, distant scenery — no collision), `houses.js` (village houses: tiled roofs, windows, shutters, balconies, church/tower/inn details), `models.js` (characters with arm IK + gun models with moving parts, all built in code), `textures.js`, `audio.js` (all sound synthesised in code: 3D positional, per-map reverb, wall muffling, layered gunshots, surface footsteps (per-map loudness: `STEP_VOLUME` in `game.js` → `setStepVolume`; outpost and flame 0.6 = 40 % quieter, owner's request, landings too), reload/bolt/pump sequences timed to `anim.js`, ambience; `__test` renders buffers for checks),
   `input.js` (keyboard/mouse + touch; where a browser refuses pointer lock — some embedded browsers/webviews refuse every
@@ -47,6 +47,9 @@ The only folder is `server/` (the optional home game server).
   when every defender is dead (no waiting for the explosion). The bomb preview has no text: the part of the health bar the
   blast would take is striped (`#hp-ghost`), and the bar glows red if it would kill you.
 - `buy.js` — buy menu UI. Weapon stats, prices, money rules, spray patterns and armour maths live in `weapons.js`
+- Money from nearly everything (owner's request, v6.9): `MONEY.extra` in `weapons.js` — headshot kill, the round's first kill, assist
+  (40+ damage on someone a teammate killed), killing the bomb carrier / a defuser, an ace, $1 per damage point, surviving, a clutch, the
+  round MVP. `Server.rDmg` / `rHits` / `rKills` (reset in `newRound`), paid in `kill` and `endRound`; only in 2v2 rounds (`inRound()`).
 - Game rules follow the owner's design brief (CS-style numbers; 1 game unit = 0.0254 m). No grenades, taser or knife (the owner removed the knife).
 - Secret spoon (the owner asked for it): a melee weapon that works like a CS knife, only for the player whose name is `y1kes`
   (any capitals; `SPOON_OWNER` / `SPOON` in `weapons.js`, kept OUT of `WEAPONS` so it is never bought, dropped or counted in stats).
@@ -95,7 +98,13 @@ The only folder is `server/` (the optional home game server).
   pretend database). iPad: only from the Home Screen (iPadOS 16.4+), manifest `display` must stay `fullscreen` / `standalone`; every push must
   show a notification there, so there is no "skip it while the game is open". The owner has to do the Supabase steps in SUPABASE.md
   ("Notifications") once; `push-function.js` and the new `supabase.sql` part are not part of the home server.
-- `admin.js` — read-only Admin screen (menu link only for admins): game-wide numbers, game servers' status, every player's stats/online.
+- `admin.js` — read-only Admin screen (menu link only for admins): game-wide numbers, game servers' status, every player's stats/online, playtime (v7.0).
+  Playtime: `heartbeat` (now `heartbeat(activity, room, device)`; `accounts.heartbeat` falls back 3 → 2 → 1 arguments on an older database)
+  adds the time since the player's last heartbeat (≤ 60 s; > 5 min away = a new session) to `profiles.play_seconds`, `game_seconds` (not menu /
+  lobby), `mode_seconds` (per activity text, ≤ 40 keys), `sessions`, `longest_session`, `device` (phone / tablet / pc), the day's row in
+  `play_days`, and the day's most-online in `online_peaks`. Admin screen: tiles (players, playtime, matches & friends), a 30-day chart
+  (playtime / players / most online / new), time per mode, devices, Backrooms progress, a sortable player table, and a detail view per player
+  (click a row; `admin_player(name)`: playtime per day, friends' names, request counts). Logged-in players only.
   Admins = `public.admins`, filled by `supabase.sql` from the username `test123` only (owner's test account; others are removed from `admins`) at the time it's run.
   `admin_overview()` / `admin_players()` check `is_admin()`. Never expose emails, passwords or chat text (owner agreed).
 - `icons.js` — white line icons (SVG drawn in code) used INSTEAD of emojis everywhere (owner's choice): `<i data-icon="cart">` in HTML
@@ -1065,6 +1074,17 @@ The only folder is `server/` (the optional home game server).
     v4.7: the stick dead zone and curve, turning that eases in and stops when let go, the pilot's time passed on in `dsnap`); full races on the real host code with
     pretend pilots (countdown, out-of-order / far-away gates turned down, laps, places, the 45 s, late joiners, leaving, Play again, free
     flight online, fpvOk, the room size, ending free flight). Changes to `server.js`, `config.js` or the drone files need the home server updated.
+- Drone leaderboard (owner's request, v7.1): `droneboard.js` (Menu → "Drone leaderboard", `#dboard` screen, `#btn-dboard` shown wherever
+  `dronesAllowed()`): tabs for each race circuit (`DRONE_MAPS` kind 'race': best lap, fastest first) + Laser Drones (wins, then kills).
+  Supabase (`supabase.sql`): tables `drone_laps` (best lap per player per map) / `drone_laser`, RPCs `drone_lap(map, ms)` (≥ 4 s, keeps
+  the best, returns best + rank), `drone_laser_report(won, rounds, kills)` (once a minute, clamped), `drone_board(map | 'laser')` (top
+  25 + your line; guests can read). `submitDroneResult` runs from main.js's drone results screens (`boardLine`): races (Practice too) send
+  your best lap; Laser Drones only online with no bots. Needs the owner to re-run `supabase.sql`.
+- Drone map models (v7.1, owner: "update the models for the drone maps"): `dronemodels.js`, drawn only (collision unchanged): `addTrees`
+  (5-tier pines, clustered crowns, branching dead trees), `addDetails` (tank bands + ladders, container frames + door bars, wall copings,
+  building cornices / shopfronts (`shop` texture) / ledges, the hangar plane's windows, stripe, gear and engine rings, low bushes on grass
+  away from pads, gates, water and buildings), `carGeometry`, `trainCars`, `turbineBlade`; `rockBoxGeo` in droneview.js (broken rock
+  blocks; the canyon's rocks use `redrock`). Model detail Low drops ladders, door bars, ledges and the bushes.
 - **Laser drones** (owner's request, v6.2; `settings.mode = 'lz'`, its own lobby + Practice button "Laser Drones", shown wherever FPV drones
   are (`dronesAllowed()`, the same `fpvOk`). Runs on the FPV drone engine: server `this.fpv` + `this.lz`, phase 'fpv', start message
   mode 'fpv' on map `laserarena` (`LASER_MAP`); `droneHost` is a `LaserHost` (laserhost.js) instead of a `DroneHost`; on screens
@@ -1191,94 +1211,58 @@ The only folder is `server/` (the optional home game server).
     finishes and traps that didn't go off rejected, button reach and cooldown), time up, the AFK Killer, the Killer leaving, every runner
     leaving, late joiners watching, rejoining keeping points, a whole Practice match with bots, Learn mode. Changes to these files or
     `server.js` / `config.js` need the home server updated.
-- **Conquest** (owner's request, v6.7: "an experimental gamemode, only for test 123, similar to frontwars.io or any other conquer and
-  invade multiplayer game"; owner's answers: fixed maps AND a random one every game, a flat 2D map, buildings + boats + alliances, ~10 min
-  with up to 12 nations). **Test account only**: `CONQUEST_OPEN = false` / `CONQUEST_TESTERS` (`test123`) / `conquestAllowed()` in `main.js`
-  hide the lobby + Practice "Conquest" buttons (`data-mode` / `data-pmode` 'cq'), re-checked on login/logout in `hideBackrooms()`; the host's
-  game tells its room `{t:'settings', cqOk}` and `Server` only takes mode 'cq' with `settings.cqOk` (Practice: always). Set
-  `CONQUEST_OPEN = true` to open it to everyone. `settings.mode = 'cq'`, server phase `'cq'`, `this.cq`, `this.cqHost`. Online 2–8 people
-  (`RULES.cq`, `roomMax()`), the rest of the nations are bots (`settings.cqNations` 4 / 6 / 8 / 10 / 12 in all, `settings.cqMap`;
-  lobby `#lobby-cqmap` / `#lobby-cqnations`, Practice `#p-cqmap` / `#p-cqnations` + the bot difficulty). No account stats.
-  Its own client like the drones / Deathrun: `main.js startGame` makes a `ConquestGame` (cqgame.js, `cqMode`) for `msg.mode === 'cq'`.
-  - `cqmap.js` (no DOM; host, screens, checks): a 240 × 160 tile grid (`CQ_W` / `CQ_H`), terrain WATER / PLAIN / HILL / MOUNT
-    (`TERRAIN_COST` 1 / 1.6 / 2.5 to take), seeded value noise. `CQ_MAPS`: `random` (a new seed and shape every game) and four fixed ones
-    (our own): **Crown** (one big continent), **Twin Shores** (two lands across a strait), **The Shards** (islands on a jittered 4 × 3 grid),
-    **The Ring** (a ring of land round an inland sea). Ridged noise for hills (top 28 % of the land) and mountains (top 8 %); land specks
-    < 25 tiles and lakes < 10 tiles are removed. `makeCqMap(id, seed)`, `waterBodies`, `rle` / `unrle` (the grid travels run-length coded).
-  - `cqhost.js` `ConquestHost` (made in `Server.startConquest(cfg)`; host's browser and home server; `Server.tick` → `cqHost.tick(dt)`,
-    fixed 0.1 s steps). Numbers in `CQ`. Phases: 'spawn' (`spawnTime` 15 s: click land to pick where you start, a disc of radius 4 + a
-    capital city; bots and anyone who didn't pick get a spot) → 'play' (`matchTime` 600 s) → 'over'. Troops grow towards a cap
-    (`1200 + 55·tiles^0.82 + 4000·cities`, fastest at half), gold from land and cities. Clicking land sends the slider's share of your army
-    (`cqAttack {i, r}`): next to your border = a land attack that pushes the front tile by tile (cost per tile by terrain, the defender's
-    troops per tile, forts ×2.2 within 7 tiles, empty land `neutralCost` 4); an attack on someone attacking you cancels out first; across
-    water from a port = a boat (`maxBoats` 3, speed 12 tiles/s, BFS over the sea, landing costs ×1.5). `cqCancel` brings 80 % back.
-    Buildings (`cqBuild {i, k}`, own land; price rises with each one): city 1000 (+4000 cap, +4 gold/s), fort 600, port 800 (coast only).
-    Alliances: `cqAlly {n}` asks (`cqAsk` to them, 20 s), asking back / accepting makes it (180 s, can't attack each other), `cqDeny`,
-    `cqBreak` = a traitor for 30 s (their land is cheaper to take). Out at 0 tiles (their gold goes to whoever took the last tile).
-    Ends: one nation left, someone holds 80 % of the land (`winShare`), 10 minutes (most land wins), or every human out (only once a human
-    has played: `hadHuman`). → `Server.cqOver` → `over {mode: 'cq', standings, reason, winner, map, time}` (`showCqOver` in main.js).
-    Joining: during 'spawn' you get a nation (a full game: you take a bot's), later you watch; leaving hands your nation to a bot and you
-    get it back by the same name (`gone`). Bots (`BOT` easy / normal / hard): expand at a share of their cap, attack weaker neighbours,
-    build, sail, accept / break alliances. Messages to screens: `cq {s}` (state without the grid), `cqt` every step (changed tiles
-    `c`, everyone's numbers `n`, attacks `a`, boats `b`, `ph`, `pt`, `clock` — NOT `t` for the phase time: it overwrote the message type),
-    `cqEv {k: go|out|ally|break|end|left|back|sunk}`, `cqAsk`; the start message carries `cq: state(true)` (map + owners, RLE).
-  - `cqgame.js` `ConquestGame`: a 2D canvas (terrain picture 4 px a tile with relief shading; owners as a tile-sized ImageData drawn crisp
-    with borders; names + troops placed by a distance transform; buildings, boats, attack arrows), HUD in `#cq` (`body.cq-mode` hides the
-    3D HUD and touch controls): your troops / cap, gold, land; timer + goal line; leaderboard + feed; your attacks; the slider "Send x % of
-    your army" (keys 1–0, saved in localStorage `siteline-cq-ratio`); tools Attack / City / Fort / Port / Ally (Q C F P L); WASD / arrows pan,
-    + / − / wheel / pinch zoom, Space = back to you, Tab leaderboard, Enter / Y chat, Esc pause; right-click or a long press (0.52 s) = a
-    nation's card (ally / break / cancel). Colours `CQ_COLORS` (12). Phones: a compact bottom bar, the leaderboard folds behind a button.
-  - `node check_conquest.mjs` (~3 s): the maps (same seed = same map, land shares, water round the edge, RLE, The Shards has 6+ islands),
-    the rules on the real `server.js` with pretend players (mode lock, room size, spawning, attacks, counters, cancel, buildings and prices,
-    boats, alliances + traitors, leaving / coming back, late joiners watching, every ending), and bot-only games on every map × difficulty.
-    Changes to these files or `server.js` / `config.js` need the home server updated.
-- **Empires** (owner's request, v6.8: "a 1-8 players game where you have a country and you have to conquer lands and fight other players,
-  tonnes of stuff to keep it really fun, games around 20 minutes"; owner's answers: a NEW separate mode (Conquest stays as it is), with
-  weapons & superweapons, tech / upgrades and diplomacy extras; win = most land at 20 min or 80 % at once; test account only for now).
-  **Test account only**: `EMPIRES_OPEN = false` / `EMPIRES_TESTERS` (`test123`) / `empiresAllowed()` in `main.js` hide the lobby + Practice
-  "Empires" buttons (`data-mode` / `data-pmode` 'em'), re-checked in `hideBackrooms()`; the host's game tells its room `{t:'settings', emOk}`
-  and `Server` only takes mode 'em' with `settings.emOk` (Practice: always). `settings.mode = 'em'`, server phase `'em'`, `this.em`,
-  `this.emHost`. Online 2–8 people (`RULES.em`, `roomMax()`), the rest of the nations are bots (`settings.emNations` 6 / 8 / 10 / 12 / 16 in
-  all, `settings.emMap`; lobby `#lobby-emmap` / `#lobby-emnations`, Practice `#p-emmap` / `#p-emnations` + the bot difficulty). No account stats.
-  Its own client: `main.js startGame` makes an `EmpiresGame` (emgame.js, `emMode`) for `msg.mode === 'em'`; it reuses Conquest's HUD root
-  `#cq` and `.cq-*` classes, with `#cq.em` extras in style.css (`body.cq-mode`).
-  - Maps (`EM_MAPS` in emhost.js, made by `makeCqMap(id, seed, { maps, W: 300, H: 200, scale: 40 })` — cqmap.js takes `opts` now; with no
-    opts Conquest's maps are exactly as before): a 300 × 200 grid; `random` (new every game) and six fixed ones (our own): **Pangaea**,
-    **Three Realms** (shape `tri`), **Kingsbay** (`bay`), **Thousand Isles**, **The Inland Sea**, **The Straits**.
+- Conquest (a conquer-and-invade test mode, v6.7) was REMOVED at the owner's request (v6.8); its files are gone.
+- **Empires** (owner's request, v7.3: "a 1-8 players game where you have a country and you have to conquer lands and fight other players,
+  tonnes of stuff to keep it really fun, games around 20 minutes"; owner's answers: a NEW separate mode, with weapons & superweapons,
+  tech / upgrades and diplomacy extras; win = most land at 20 min or 80 % at once; test account only for now). It shares no code with the
+  removed Conquest. **Test account only**: `EMPIRES_OPEN = false` / `EMPIRES_TESTERS` (`test123`) / `empiresAllowed()` in `main.js` hide
+  the lobby + Practice "Empires" buttons (`data-mode` / `data-pmode` 'em'), re-checked in `hideBackrooms()`; the host's game tells its
+  room `{t:'settings', emOk}` and `Server` only takes mode 'em' with `settings.emOk` (Practice: always). `settings.mode = 'em'`, server
+  phase `'em'`, `this.em`, `this.emHost`. Online 2–8 people (`RULES.em`, `roomMax()`), the rest of the nations are bots
+  (`settings.emNations` 6 / 8 / 10 / 12 / 16 in all, `settings.emMap`; lobby `#lobby-emmap` / `#lobby-emnations`, Practice `#p-emmap` /
+  `#p-emnations` + the bot difficulty). No account stats. Its own client: `main.js startGame` makes an `EmpiresGame` (emgame.js, `emMode`)
+  for `msg.mode === 'em'`; its HUD lives in `#emp` (index.html) with `emp-*` / `em-*` classes in style.css, `body.emp-mode` hides the 3D HUD.
+  - `emmap.js` (no DOM; host, screens, checks): a 300 × 200 tile grid (`EM_W` / `EM_H`), terrain WATER / PLAIN / HILL / MOUNT
+    (`TERRAIN_COST` 1 / 1.6 / 2.5 to take), seeded value noise + ridged noise for hills / mountain ranges, specks and puddles tidied away.
+    `EM_MAPS`: `random` (a new seed and shape every game) and six fixed ones (our own): **Pangaea**, **Three Realms** (shape `tri`),
+    **Kingsbay** (`bay`), **Thousand Isles** (`archipelago`), **The Inland Sea** (`ring`), **The Straits** (`twin`). `makeEmMap(id, seed)`,
+    `waterBodies`, `rle` / `unrle` (the grid travels run-length coded).
   - `emhost.js` `EmpireHost` (host's browser and home server; `Server.tick` → `emHost.tick(dt)`, fixed 0.1 s steps; numbers in `EM`):
-    'spawn' (20 s: tap land to start there) → 'play' (`matchTime` 1200 s) → 'over'. Troops, gold, land attacks (terrain cost, forts ×2.2
-    within 7 tiles, counter-attacks cancel out), boats from ports (3 at sea, 5 with Navigation), like Conquest. Buildings (`EM.build`, the
-    price rises with each): city, fort, port, missile silo (needs Rocketry), SAM site (needs Radar; shoots down strikes within 18 tiles:
-    missile 90 %, nuke 70 %, H-bomb 45 %, 8 s reload). Research (`EM.tech`, 13, bought with gold; `needs` chains): Farming, Trade routes,
-    Drill, Stone walls, Navigation, Radar, Rocketry, Conscription, Industry, Logistics, Steel hulls, Atomics (the nuke), Fusion
-    (`hydrogen`: the H-bomb). Strikes (`EM.strike`, from the nearest ready silo, 12 s reload, a new silo arms in 3 s): missile (radius 4,
-    wrecks buildings, kills troops), nuke (radius 13, the land becomes empty and FALLOUT for 45 s: nobody can take it; everyone is told
-    it was launched; the target gets a warning banner + siren), H-bomb (radius 22, 60 s fallout). A nuke on your own / an ally's land
-    asks first on screen. Warships (`EM.ship`: built at a port with the Navy tool, at most 4, tap the sea to send one there): they sink
-    enemy boats (damage = 300 + 45 % of the boat's size a second; a boat under fire crawls at 40 %; they sail to cut a boat off,
-    `intercept`), fight enemy warships, patrol their spot. Diplomacy: alliances (ask / accept, at most 2 each, until broken; breaking =
-    a traitor for 60 s: nobody allies with you and your trade suffers), gifts of gold / troops to allies, embargo, trade (+5 % gold per
-    neighbour you trade with, allies count twice, at most +35 %), quick messages (`EM_SAYS`; "Attack {n}!" only to your allies).
-    Ends: one nation left, 80 % of the land (`winShare`), everyone left allied (`bloc`: they win together), 20 minutes (most land; their
-    allies share the win), or every human out. → `Server.emOver` → `over {mode: 'em', standings, reason, winners, …}` (`showEmOver`).
-    Joining in 'spawn' gets a nation (taking a bot's in a full game), later = watching; leaving hands your nation to a bot until you come
-    back by the same name. Bots (`BOT` easy / normal / hard): expand, research towards a goal (`BOT_TECH`, keeping gold for it), build,
-    sail, ally, nuke the leader (or their biggest neighbour) once they can afford it, missile SAMs / silos / forts.
+    'spawn' (20 s: tap land to start there) → 'play' (`matchTime` 1200 s) → 'over'. Troops grow towards a cap, gold from land and cities;
+    land attacks push the border tile by tile (terrain cost, forts ×2.2 within 7 tiles, counter-attacks cancel out); boats from ports
+    (3 at sea, 5 with Navigation). Buildings (`EM.build`, the price rises with each): city, fort, port, missile silo (needs Rocketry), SAM
+    site (needs Radar; shoots down strikes within 18 tiles: missile 90 %, nuke 70 %, H-bomb 45 %, 8 s reload). Research (`EM.tech`, 13,
+    bought with gold; `needs` chains): Farming, Trade routes, Drill, Stone walls, Navigation, Radar, Rocketry, Conscription, Industry,
+    Logistics, Steel hulls, Atomics (the nuke), Fusion (`hydrogen`: the H-bomb). Strikes (`EM.strike`, from the nearest ready silo, 12 s
+    reload, a new silo arms in 3 s): missile (radius 4, wrecks buildings, kills troops), nuke (radius 13, the land becomes empty and
+    FALLOUT for 45 s: nobody can take it; everyone is told it was launched; the target gets a warning banner + siren), H-bomb (radius 22,
+    60 s fallout). A nuke on your own / an ally's land asks first on screen. Warships (`EM.ship`: built at a port with the Navy tool, at
+    most 4, tap the sea to send one there): they sink enemy boats (300 + 45 % of the boat's size a second; a boat under fire crawls at
+    40 %; they sail to cut a boat off, `intercept`), fight enemy warships, patrol their spot. Diplomacy: alliances (ask / accept, at most 2
+    each, until broken; breaking = a traitor for 60 s: nobody allies with you and your trade suffers), gifts of gold / troops to allies,
+    embargo, trade (+5 % gold per neighbour you trade with, allies count twice, at most +35 %), quick messages (`EM_SAYS`; "Attack {n}!"
+    only to your allies). Ends: one nation left, 80 % of the land (`winShare`), everyone left allied (`bloc`: they win together), 20
+    minutes (most land; their allies share the win), or every human out. → `Server.emOver` → `over {mode: 'em', standings, reason,
+    winners, …}` (`showEmOver`). Joining in 'spawn' gets a nation (taking a bot's in a full game), later = watching; leaving hands your
+    nation to a bot until you come back by the same name. Bots (`BOT` easy / normal / hard): expand, research towards a goal (`BOT_TECH`,
+    keeping gold for it), build, sail, ally, nuke the leader (or their biggest neighbour) once they can afford it, missile SAMs / silos / forts.
     Messages to screens: `em {s}` (state; the map + owners run-length coded when full), `emt` every step (changed tiles `c`, 5 numbers a
-    nation `n`, attacks `a`, boats `b`, warships `w`, missiles `m`, reloads `r`, `ph`, `pt`, `clock`), `emEv` (go, out, ally, break,
-    left, back, failed, sunk, shipSunk, gift, embargo, tech, launch, incoming, shot, boom, say), `emAsk`. From screens: `emSpawn`,
-    `emAttack`, `emCancel`, `emBuild`, `emTech`, `emStrike`, `emShip`, `emAlly`, `emDeny`, `emBreak`, `emGive`, `emEmbargo`, `emSay`.
+    nation `n`, attacks `a`, boats `b`, warships `w`, missiles `m`, reloads `r`, `ph`, `pt`, `clock` — never `t` for anything but the
+    message type), `emEv` (go, out, ally, break, left, back, failed, sunk, shipSunk, gift, embargo, tech, launch, incoming, shot, boom,
+    say), `emAsk`. From screens: `emSpawn`, `emAttack`, `emCancel`, `emBuild`, `emTech`, `emStrike`, `emShip`, `emAlly`, `emDeny`,
+    `emBreak`, `emGive`, `emEmbargo`, `emSay`.
   - `emgame.js` `EmpiresGame`: the 2D map (relief, owners, borders, names placed by a distance transform — faint where they would sit
     under the bottom bar —, buildings with reload arcs, boats, warships with health bars, missile arcs + target rings, blasts and
     shockwaves, fallout glow + countdown, SAM ranges, speech bubbles). Bottom bar: Attack | Build (city, fort, port, silo, SAM) | Navy |
     Strike (missile, nuke, H-bomb) | Research (panel of cards) | Talk (quick messages) | Ally; a nation's card on right-click / long press
     (ally, break, gifts, embargo, ask allies to attack). Keys: Q C F P O V N M K H L tools, B build, X strike, R research, G talk, 1–0 the
     share of your army (localStorage `siteline-em-ratio`), WASD / arrows pan, wheel / + − / pinch zoom, Space back to you, Tab nations,
-    Enter / Y / T chat, Esc pause. Phones: icon-only buttons, the sub-menus above the bar.
+    Enter / Y / T chat, Esc pause. Phones: icon-only buttons, the sub-menus above the bar, the nations list behind a button. Icons
+    `swords`, `city`, `fort`, `anchor`, `ally`, `boat`, `rocket`, `radar`, `ship`, `flask` (icons.js).
   - `node check_empires.mjs` (~11 s; `quick` = fewer maps): the maps, every rule above on the real `server.js` with pretend players (mode
     lock, room size, spawning, attacks, buildings, research, strikes and SAMs, fallout, warships, alliances / gifts / embargo / traitors /
     messages, leaving and coming back, late joiners, every ending) and bot-only games on every map × difficulty (they research, nuke,
-    and end in about 20 minutes). Changes to emhost.js, cqmap.js, `server.js` or `config.js` need the home server updated.
+    and end in about 20 minutes). Changes to emhost.js, emmap.js, `server.js` or `config.js` need the home server updated.
 - `check_map.mjs` — `node check_map.mjs outpost` / `node check_map.mjs quarry large` checks every area and spawn is reachable
 - `check_br.mjs` — `node check_br.mjs 300` (or `node check_br.mjs 300 0 hard` for one level; `node check_br.mjs 1 <seed>` prints a map) checks
   Level 0 layouts on the real floor: start, key, levers and exit reachable with every ordinary door shut; every room reachable; each gate the
@@ -1327,7 +1311,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Conquest's `cqhost.js`, `cqmap.js`, Empires' `emhost.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Empires' `emhost.js`, `emmap.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

@@ -185,16 +185,28 @@ export function favouriteWeapon(p) {
 
 // ---------- friends, online status and game invites (see supabase.sql) ----------
 const rpc = (name, body = {}) => call(`/rest/v1/rpc/${name}`, { method: 'POST', body });
-// sends the room code too, so friends can join; falls back if supabase.sql hasn't been re-run yet
-let oldBeat = false;
+// what kind of device this is (only 'phone' / 'tablet' / 'pc'), for the admin screen's playtime numbers
+function deviceKind() {
+  const touch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+  if (!touch) return 'pc';
+  return Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet';
+}
+// sends the room code (so friends can join) and the device kind; falls back step by step when supabase.sql
+// hasn't been re-run yet: 3 = activity + room + device, 2 = activity + room, 1 = activity only
+let beatArgs = 3;
+const missingFn = (e) => e.status === 404 || /could not find the function|schema cache|heartbeat/i.test(e.raw || '');
 export async function heartbeat(activity, room) {
-  if (!oldBeat) {
+  if (beatArgs === 3) {
+    try { return await rpc('heartbeat', { p_activity: activity, p_room: room || null, p_device: deviceKind() }); } catch (e) {
+      // (test e.raw / e.status, never e.message: that is the friendly text, and testing it made every heartbeat fail silently)
+      if (!missingFn(e)) throw e;
+      beatArgs = 2;
+    }
+  }
+  if (beatArgs === 2) {
     try { return await rpc('heartbeat', { p_activity: activity, p_room: room || null }); } catch (e) {
-      // The database only has the older one-argument heartbeat (supabase.sql not re-run since). This used to test
-      // e.message, which is the friendly text and never matched: every heartbeat then failed silently, so everyone
-      // showed as offline and invites never arrived.
-      if (!(e.status === 404 || /could not find the function|schema cache|heartbeat/i.test(e.raw || ''))) throw e;
-      oldBeat = true;
+      if (!missingFn(e)) throw e;
+      beatArgs = 1;
     }
   }
   return rpc('heartbeat', { p_activity: activity });
@@ -211,5 +223,10 @@ export const chatHistory = (id, after = 0) => rpc('chat_history', { p_other: id,
 export const pushSave = (endpoint, p256dh, auth) => rpc('push_save', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth });
 export const pushRemove = (endpoint) => rpc('push_remove', { p_endpoint: endpoint });
 export const isAdmin = () => rpc('is_admin');
+// FPV drone leaderboard (supabase.sql: drone_laps / drone_laser): anyone can read; logged in to add your own
+export const droneLap = (map, ms) => rpc('drone_lap', { p_map: map, p_ms: Math.round(ms) });
+export const droneLaserReport = (won, rounds, kills) => rpc('drone_laser_report', { p_won: !!won, p_rounds: rounds | 0, p_kills: kills | 0 });
+export const droneBoard = (map) => call('/rest/v1/rpc/drone_board', { method: 'POST', body: { p_map: map }, auth: loggedIn() });
 export const adminOverview = () => rpc('admin_overview');
 export const adminPlayers = () => rpc('admin_players');
+export const adminPlayer = (name) => rpc('admin_player', { p_username: name });
