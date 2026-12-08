@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '6.8';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '6.9';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -547,18 +547,60 @@
       <div class="panel admin-panel">
         <div class="admin-top"><h2>Admin</h2><button id="admin-refresh" class="secondary small">Refresh</button></div>
         <p id="admin-msg" class="note friend-msg"></p>
-        <p class="note">Read-only. Players' emails, passwords and chat messages are never shown.</p>
+        <p class="note">Read-only. Players' emails, passwords and chat messages are never shown. Playtime counts logged-in players only.</p>
+        <p id="admin-old" class="note bad hidden">Playtime, devices and the 30-day chart need the database updated: run supabase.sql again in Supabase (see SUPABASE.md).</p>
+        <h3>Players</h3>
         <div id="admin-stats" class="stat-grid"></div>
         <p id="admin-activity" class="note"></p>
+        <h3>Playtime</h3>
+        <div id="admin-play" class="stat-grid"></div>
+        <div class="admin-top">
+          <h3>Last 30 days</h3>
+          <div id="admin-chart-kind" class="admin-tabs">
+            <button class="secondary small" data-k="seconds">Playtime</button>
+            <button class="secondary small" data-k="players">Players</button>
+            <button class="secondary small" data-k="peak">Most online</button>
+            <button class="secondary small" data-k="new">New players</button>
+          </div>
+        </div>
+        <div id="admin-chart" class="vbars"></div>
+        <div class="vbar-axis"></div>
+        <div class="admin-cols">
+          <div><h3>Time spent on each mode</h3><div id="admin-modes" class="hbars"></div></div>
+          <div>
+            <h3>Devices (active this month)</h3><div id="admin-devices" class="hbars"></div>
+            <h3>Backrooms progress</h3><div id="admin-br" class="hbars"></div>
+          </div>
+        </div>
+        <h3>Matches and friends</h3>
+        <div id="admin-game" class="stat-grid"></div>
         <h3>Game servers</h3>
         <ul id="admin-servers" class="admin-servers"></ul>
+        <div id="admin-detail" class="admin-detail hidden">
+          <div class="admin-top"><h2 id="admin-detail-name"></h2><button id="admin-detail-close" class="secondary small">Close</button></div>
+          <p id="admin-detail-status" class="note"></p>
+          <h3>Playtime</h3>
+          <div id="admin-d-play" class="stat-grid"></div>
+          <h3>Playtime per day (last 30 days)</h3>
+          <div id="admin-d-chart" class="vbars"></div>
+          <div class="vbar-axis"></div>
+          <div class="admin-cols">
+            <div><h3>Time on each mode</h3><div id="admin-d-modes" class="hbars"></div></div>
+            <div><h3>Kills with each gun</h3><div id="admin-d-guns" class="hbars"></div></div>
+          </div>
+          <h3>Stats</h3>
+          <div id="admin-d-stats" class="stat-grid"></div>
+          <h3>Friends</h3>
+          <p id="admin-d-friends" class="note"></p>
+        </div>
         <div class="admin-top">
           <h3 id="admin-count">Players</h3>
           <input id="admin-search" placeholder="Search players" autocomplete="off" spellcheck="false">
         </div>
+        <p class="note">Click a player for everything about them. Click a column's title to sort by it.</p>
         <div class="admin-table-wrap">
           <table class="admin-table">
-            <thead><tr><th>Player</th><th>Status</th><th>Joined</th><th>Matches</th><th>Kills / deaths</th><th>K/D</th><th>HS%</th><th>DM wins</th><th>Favourite</th><th>Last match</th><th>Friends</th><th>Msgs (7 d)</th><th>Balance</th></tr></thead>
+            <thead id="admin-head"></thead>
             <tbody id="admin-players"></tbody>
           </table>
         </div>
