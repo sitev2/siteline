@@ -4,6 +4,15 @@
 // before version numbers. Add an entry with every update, the same as in PATCH_NOTES. Plain words for players, no emojis;
 // test-account-only things only as "experimental, test account only" (never name the account), and never the secret spoon.
 export const PATCH_DETAILS = {
+  '7.7': [
+    'Kingdoms (experimental, test account only): the first part of a new real-time strategy mode for 2 to 8 players, everyone for themselves. Empires has been removed and Kingdoms takes its place',
+    'You look down on a bright 3D island world from above. Drag (or W A S D) to move round, the mouse wheel or a pinch to zoom, Q and E or a two-finger twist to turn, Space or the castle button to fly back home',
+    'Everyone starts with a castle. A short setup (30 seconds) comes first: click or tap the island to move your castle somewhere else (dry, flat ground, away from the other castles), then press Ready. When everyone is ready it starts in 3 seconds',
+    'The aim: the last castle standing wins. If several are still standing after 20 minutes, the best score wins: castle health in % plus one point for every building',
+    'In the lobby everyone votes for the map by tapping its card; the one with the most votes is played (a tie: one of them at random). Crown Isle is ready; two more maps come later',
+    'Chat and ten quick messages (the bell button, or G then a number) show as speech bubbles over your castle',
+    'Practice: build alone on an empty map with no clock. Troops, buildings, workers, battles, siege, ships, research and bot kingdoms come in the next updates',
+  ],
   '7.6': [
     'Detailed patch notes for everyone: the "Detailed patch notes" box at the top of this list now shows for every player, logged in or not',
     'Tick it and every update shows a longer description of what changed and how it works, instead of the short line. Your choice is remembered on this device',

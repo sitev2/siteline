@@ -28,8 +28,8 @@ import { FLIGHT_NAMES } from './dronephys.js';
 import { DeathrunGame } from './drgame.js';
 import { DR_MAPS, DR_MAP_IDS, DR_TEST_MAP_IDS, drMapName } from './drmaps.js';
 import { DR } from './drhost.js';
-import { EmpiresGame } from './emgame.js';
-import { EM, EM_MAPS, EM_MAP_IDS, emMapName } from './emhost.js';
+import { KingdomsGame } from './kdgame.js';
+import { KD_MAPS, KD_MAP_IDS, kdReady, kdMapName, paintKdPreview } from './kdmap.js';
 import { initPadNav } from './padnav.js';
 import { renderPatchNotes, setPatchDetail } from './patchnotes.js';
 
@@ -132,9 +132,9 @@ function dronesAllowed() {
 }
 // Deathrun: open to everyone (owner: "release it", v5.9). Set DEATHRUN_OPEN to false to limit it to DEATHRUN_TESTERS again
 // (friends who join their room play along; the host's game tells its room it may: settings.drOk).
-// Empires (experimental): a 20-minute war of nations on a flat map (owner's request: 1–8 players, research, nukes, navies,
-// alliances). Test account only for now; set EMPIRES_OPEN to true to open it to everyone (friends who join a tester's room
-// play along: the host's game tells its room, settings.emOk).
+// Kingdoms (owner's request, v7.7; it replaced Empires): a real-time 3D medieval strategy game, 2–8 players free-for-all,
+// last castle standing (kdgame.js / kdhost.js / kdmap.js). Test account only for now; set KINGDOMS_OPEN to true to open
+// it to everyone (friends who join a tester's room play along: the host's game tells its room, settings.kdOk).
 // Detailed patch notes (owner's request, v7.5; for everyone since v7.6): a "Detailed patch notes" switch in the home screen's
 // patch-notes box (patchnotes.js / patchdetails.js). Set PATCH_DETAIL_OPEN to false to limit it to PATCH_DETAIL_ACCOUNTS again.
 const PATCH_DETAIL_OPEN = true;
@@ -144,12 +144,12 @@ function patchDetailAllowed() {
   const p = acct.loggedIn() && acct.currentProfile();
   return !!(p && PATCH_DETAIL_ACCOUNTS.includes(String(p.username || '').toLowerCase()));
 }
-const EMPIRES_OPEN = false;
-const EMPIRES_TESTERS = ['test123'];
-function empiresAllowed() {
-  if (EMPIRES_OPEN) return true;
+const KINGDOMS_OPEN = false;
+const KINGDOMS_TESTERS = ['test123'];
+function kingdomsAllowed() {
+  if (KINGDOMS_OPEN) return true;
   const p = acct.loggedIn() && acct.currentProfile();
-  return !!(p && EMPIRES_TESTERS.includes(String(p.username || '').toLowerCase()));
+  return !!(p && KINGDOMS_TESTERS.includes(String(p.username || '').toLowerCase()));
 }
 const DEATHRUN_OPEN = true;
 const DEATHRUN_TESTERS = ['test123'];
@@ -186,7 +186,7 @@ const defaults = {
   name: '', sens: 1, fov: 75, volume: 0.7, ambience: 0.6, camShake: 0.5, headBob: 0.5, mapColor: 0, quality: 'auto', touchMode: 'auto', invert: false, showChat: true,
   keys: {}, crosshair: { ...DEFAULT_CROSSHAIR }, touchLayout: {}, graphics: { preset: 'auto', custom: {} },
   // last practice choices
-  practice: { kind: 'range', map: 'outpost', bots: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, emMap: 'random', emNations: 10 },
+  practice: { kind: 'range', map: 'outpost', bots: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown' },
   drone: { ...DRONE_DEFAULTS },
 };
 function loadSettings() {
@@ -709,10 +709,10 @@ function hideBackrooms() {
   // Deathrun: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="dr"], [data-pmode="dr"]')) el.classList.toggle('hidden', !dr);
   if (!dr && settings.practice.kind === 'dr') settings.practice.kind = 'range';
-  // Empires: test account only (experimental)
-  const em = empiresAllowed();
-  for (const el of document.querySelectorAll('[data-mode="em"], [data-pmode="em"]')) el.classList.toggle('hidden', !em);
-  if (!em && settings.practice.kind === 'em') settings.practice.kind = 'range';
+  // Kingdoms: test account only (for now)
+  const kd = kingdomsAllowed();
+  for (const el of document.querySelectorAll('[data-mode="kd"], [data-pmode="kd"]')) el.classList.toggle('hidden', !kd);
+  if (!kd && settings.practice.kind === 'kd') settings.practice.kind = 'range';
   for (const el of document.querySelectorAll('[data-mode="br"], [data-pmode="br"]')) el.classList.toggle('hidden', !ok);
   // Minigames + Volleyball: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="mg"], [data-pmode="mg"], [data-mode="vb"], [data-pmode="vb"]')) el.classList.toggle('hidden', !party);
@@ -751,12 +751,11 @@ function practiceMaps(kind, count) {
 function renderPracticeMenu() {
   const P = settings.practice;
   const el = $('practice');
-  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz', 'm-em');
-  // Empires: the map and how many nations
-  if (P.kind === 'em' && !empiresAllowed()) P.kind = 'range';
-  fillEmSelects();
-  $('p-emmap').value = EM_MAPS[P.emMap] ? P.emMap : 'random';
-  $('p-emnations').value = String(EM.nations.includes(P.emNations) ? P.emNations : 10);
+  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz', 'm-kd');
+  // Kingdoms: which map to build on (the ready ones)
+  if (P.kind === 'em' || (P.kind === 'kd' && !kingdomsAllowed())) P.kind = 'range';     // ('em': Empires, removed in v7.7)
+  if (!$('p-kdmap').options.length) for (const id of KD_MAP_IDS.filter(kdReady)) { const o = document.createElement('option'); o.value = id; o.textContent = `${KD_MAPS[id].name}: ${KD_MAPS[id].desc}`; $('p-kdmap').appendChild(o); }
+  $('p-kdmap').value = kdReady(P.kdMap) ? P.kdMap : KD_MAP_IDS.find(kdReady);
   if ((P.kind === 'fpv' || P.kind === 'lz') && !dronesAllowed()) P.kind = 'range';
   // Laser drones: how many bot drones, how many rounds
   $('p-lzbots').value = String(Math.max(1, Math.min(5, P.lzBots || 3)));
@@ -852,8 +851,7 @@ function bindPracticeMenu() {
   $('p-drmap').addEventListener('change', e => { P().drMap = e.target.value; save(); });
   $('p-drbots').addEventListener('change', e => { P().drBots = Number(e.target.value) || 0; save(); });
   $('p-drrounds').addEventListener('change', e => { P().drRounds = Number(e.target.value) || 10; save(); });
-  $('p-emmap').addEventListener('change', e => { P().emMap = e.target.value; save(); });
-  $('p-emnations').addEventListener('change', e => { P().emNations = Number(e.target.value) || 10; save(); });
+  $('p-kdmap').addEventListener('change', e => { P().kdMap = e.target.value; save(); });
   $('p-fpvlaps').addEventListener('change', e => { P().fpvLaps = Number(e.target.value) || 3; save(); });
   $('p-lzbots').addEventListener('change', e => { P().lzBots = Number(e.target.value) || 3; save(); });
   $('p-lzrounds').addEventListener('change', e => { P().lzRounds = Number(e.target.value) || 5; save(); });
@@ -874,9 +872,9 @@ function bindPracticeMenu() {
       practice({ kind: 'lz', bots: Math.max(1, Math.min(5, p.lzBots || 3)), rounds: [3, 5, 8].includes(p.lzRounds) ? p.lzRounds : 5, level: p.level });
       return;
     }
-    if (p.kind === 'em') {
-      if (!empiresAllowed()) return;
-      practice({ kind: 'em', map: EM_MAPS[p.emMap] ? p.emMap : 'random', nations: EM.nations.includes(p.emNations) ? p.emNations : 10, level: p.level });
+    if (p.kind === 'kd') {
+      if (!kingdomsAllowed()) return;
+      practice({ kind: 'kd', map: kdReady(p.kdMap) ? p.kdMap : KD_MAP_IDS.find(kdReady), sandbox: true });
       return;
     }
     if (p.kind === 'fpv') {
@@ -977,7 +975,7 @@ function activityText() {
   if (app.game && app.game.lz) return 'Playing Laser drones';
   if (app.game && app.game.fpvMode) return 'Flying FPV drones';
   if (app.game && app.game.drMode) return 'Playing Deathrun';
-  if (app.game && app.game.emMode) return 'Playing Empires';
+  if (app.game && app.game.kdMode) return 'Playing Kingdoms';
   if (app.mode === 'practice') return app.botGame === 'range' ? 'At the practice range' : app.botGame === 'br' ? 'In the Backrooms' : app.botGame === 'mg' ? 'Playing minigames' : app.botGame === 'vb' ? 'Playing volleyball' : 'Playing against bots';
   if (app.game) return app.lobby.mode === 'dm' ? 'In a deathmatch' : app.lobby.mode === 'br' ? 'In the Backrooms' : app.lobby.mode === 'mg' ? 'Playing minigames' : app.lobby.mode === 'vb' ? 'Playing volleyball' : 'In a 2v2 match';
   if (app.mode === 'host' || app.mode === 'client') return 'In a lobby';
@@ -1068,15 +1066,11 @@ function renderLobby() {
   if ($('lobby').classList.contains('hidden')) return;
   document.body.classList.toggle('is-host', isLeader());
   $('room-code').textContent = app.code || '-----';
-  const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', mg = app.lobby.mode === 'mg', vb = app.lobby.mode === 'vb', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz', em = app.lobby.mode === 'em';
-  // Empires (experimental): the host's game tells the room whether this host may play it; the map, the nations
-  if (isLeader() && !!app.lobby.emOk !== empiresAllowed()) sendToServer({ t: 'settings', emOk: empiresAllowed() });
-  $('lobby').classList.toggle('em', em);
-  fillEmSelects();
-  $('lobby-emmap').value = EM_MAPS[app.lobby.emMap] ? app.lobby.emMap : 'random';
-  $('lobby-emmap').disabled = !isLeader();
-  $('lobby-emnations').value = String(app.lobby.emNations || 10);
-  $('lobby-emnations').disabled = !isLeader();
+  const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', mg = app.lobby.mode === 'mg', vb = app.lobby.mode === 'vb', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz', kd = app.lobby.mode === 'kd';
+  // Kingdoms (test account only): the host's game tells the room whether this host may play it; everyone votes for the map
+  if (isLeader() && !!app.lobby.kdOk !== kingdomsAllowed()) sendToServer({ t: 'settings', kdOk: kingdomsAllowed() });
+  $('lobby').classList.toggle('kd', kd);
+  if (kd) renderKdVote();
   // Laser drones: rounds of 3, 5 or 8 (the leader picks)
   $('lobby').classList.toggle('lz', lz);
   $('lobby-lzrounds').value = String(app.lobby.lzRounds || 5);
@@ -1183,8 +1177,8 @@ function renderLobby() {
   const M = RULES.mg, single = app.lobby.mgRun === 'single', gname = (MG_GAMES[app.lobby.mgGame] || MG_GAMES.dodge).name;
   const sets = app.lobby.vbSets || 3;
   const fk = droneKind(app.lobby.fpvMap || 'meadow');
-  $('match-rules').innerHTML = em
-    ? `<b>Empires</b> (experimental) · ${RULES.em.minPlayers}–${RULES.em.maxPlayers} players, bot nations up to ${app.lobby.emNations || 10} nations · ${emMapName(app.lobby.emMap)} · research, nukes, navies, alliances · most land after 20 minutes wins with its allies (${Math.round(EM.winShare * 100)}% wins at once)`
+  $('match-rules').innerHTML = kd
+    ? `<b>Kingdoms</b> (test) · ${RULES.kd.minPlayers}–${RULES.kd.maxPlayers} players, everyone for themselves · build your kingdom, then take the others' castles · last castle standing wins · after 20 minutes: the healthiest castle and most buildings`
     : lz
     ? `<b>Laser drones</b> · ${RULES.lz.minPlayers}–${RULES.fpv.maxPlayers} pilots on the Laser Arena · ${app.lobby.lzRounds || 5} rounds of 2:30 · a laser every 3 s, one hit blows a drone up · out until the round ends (watch, or fly in the waiting room) · the last drone flying wins the round`
     : dr
@@ -1204,12 +1198,12 @@ function renderLobby() {
     : dm ? `<b>Deathmatch</b> · everyone for themselves · first to <b>${D.killLimit}</b> kills or <b>${D.timeLimit / 60}</b> minutes · ${n === 3 ? 'played on a 2v2 map with 3 players' : 'small map for 2, large for 4 to ${D.maxPlayers}'}`
     : '<b>2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw';
   let note, ready;
-  if (em) {
-    const C = RULES.em;
-    ready = n >= C.minPlayers && n <= C.maxPlayers && !!app.lobby.emOk;
-    note = !isLeader() ? (n < C.minPlayers ? 'Empires needs at least 2 players. Waiting for one more…' : 'Waiting for the host to start…')
-      : n < C.minPlayers ? 'Empires needs at least 2 players online. Share the room code or invite link (alone, play it from Practice against bot nations).'
-        : n > C.maxPlayers ? `Empires takes ${C.maxPlayers} players at most.` : `${n} players ready. Bot nations fill the rest. Friends who join while nations pick their start get one too.`;
+  if (kd) {
+    const C = RULES.kd;
+    ready = n >= C.minPlayers && n <= C.maxPlayers && !!app.lobby.kdOk;
+    note = !isLeader() ? (n < C.minPlayers ? 'Kingdoms needs at least 2 players. Waiting for one more…' : 'Vote for a map. Waiting for the host to start…')
+      : n < C.minPlayers ? 'Kingdoms needs at least 2 players online. Share the room code or invite link (alone, build from Practice).'
+        : n > C.maxPlayers ? `Kingdoms takes ${C.maxPlayers} players at most.` : `${n} players ready. The map with the most votes is played (a tie: one of them at random). Friends who join during the setup get a castle too.`;
   } else if (lz) {
     const Z = RULES.lz;
     ready = n >= Z.minPlayers && n <= RULES.fpv.maxPlayers && !!app.lobby.fpvOk;
@@ -1288,7 +1282,7 @@ async function shareInvite() {
 // ---------- game ----------
 // The loading screen: building a map (and baking the Backrooms' lighting) can take a moment, so the
 // screen says what is loading and the bar moves on as each step is done.
-const MODE_NAMES = { em: 'Empires', wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
+const MODE_NAMES = { kd: 'Kingdoms', wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
 const nextPaint = () => new Promise(r => {
   let done = false;
   const go = () => { if (!done) { done = true; setTimeout(r, 0); } };
@@ -1304,7 +1298,7 @@ function gameLoading(step, frac, msg = null) {
     return;
   }
   if (msg) {
-    const def = msg.mode === 'em' ? { name: emMapName(msg.map) } : msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
+    const def = msg.mode === 'kd' ? { name: kdMapName(msg.map) } : msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
     const lv = msg.mode === 'br' && typeof msg.variant === 'string' ? msg.variant.split(':').pop() : '';
     $('gl-title').textContent = def ? def.name : 'Loading';
     $('gl-sub').textContent = [msg.practice ? 'Practice' : '', MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : 'fpv') : isVbMap(msg.map) ? 'vb' : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
@@ -1346,9 +1340,9 @@ function startGame(msg) {
   $('over').classList.add('hidden');
   settings.touch = resolvedTouch();
   document.body.classList.add('in-game');
-  if (msg.mode === 'em') {
-    // Empires: its own game (emgame.js), a flat map: no mouse lock, no "Ready?" menu
-    app.game = new EmpiresGame({ transport: { send: sendToServer }, myId: app.myId, roster: msg.roster, practice: !!msg.practice, settings, onPause: showPause, em: msg.em });
+  if (msg.mode === 'kd') {
+    // Kingdoms: its own game (kdgame.js), seen from above: no mouse lock, no "Ready?" menu
+    app.game = new KingdomsGame({ transport: { send: sendToServer }, myId: app.myId, roster: msg.roster, practice: !!msg.practice, settings, quality: resolvedQuality(), onPause: showPause, kd: msg.kd });
     if (window.__debug) window.__game = app.game;
     activityChanged();
     return;
@@ -1410,7 +1404,7 @@ function endGame() {
 function showPause(first = false) {
   if (!app.game) return;
   app.game.paused = true;
-  const titles = { em: 'Empires', range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
+  const titles = { kd: 'Kingdoms', range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
   const drm = !!app.game.drMode, kn = (a) => keyLabel(keyMap(settings.keys)[a]);
   const fpv = !!app.game.fpvMode;
   // FPV drones: the leader can end free flight online; the flight mode can be changed right here
@@ -1429,7 +1423,7 @@ function showPause(first = false) {
   $('pause-fpvmap-row').classList.toggle('hidden', !canMap || lz);
   if (canMap) { fillDroneMaps($('pause-fpvmap')); $('pause-fpvmap').value = app.game.mapId || app.lobby.fpvMap || 'meadow'; }
   $('pause-title').textContent = first === true ? (titles[app.botGame] || 'Ready?') : 'Paused';
-  $('pause-sub').textContent = app.game.emMode ? 'The war keeps going while you\'re in this menu. Click / tap land to attack; B build, N navy, X strike, R research, G quick messages, L ally. Right-click (long-press) a nation for gifts, embargo and alliances. Drag to move the map, wheel / pinch to zoom; 1–0 set how much of your army you send.'
+  $('pause-sub').textContent = app.game.kdMode ? (settings.touch ? 'The match keeps going while you\'re in this menu. Drag to move round the map, pinch to zoom, twist two fingers to turn. Tap the castle button to go home.' : 'The match keeps going while you\'re in this menu. Move round with W A S D (or drag), wheel to zoom, Q / E to turn, Space to go back to your castle, G quick messages, Enter to chat.')
     : drm ? (first === true ? (settings.touch ? 'Left side of the screen: move. Right side: look. Jump and slide buttons on the right.' : `Click Play. Move with ${kn('moveF')} ${kn('moveL')} ${kn('moveB')} ${kn('moveR')}, jump with ${kn('jump')}, slide with ${kn('slide')} (change them in Settings). Press Esc any time for this menu.`) : 'The round keeps going while you\'re in this menu.')
     : lz ? (first === true ? (settings.touch ? 'Tap Play, then fly. The red button fires your laser (once every 3 s). One hit blows a drone up; the last drone flying wins the round.' : 'Click Play, then fly. Click fires your laser (once every 3 s); the mouse turns and aims. One hit blows a drone up; the last drone flying wins the round. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
     : fpv ? (first === true ? 'Click Play, then fly. Change the controls in Settings → Drones. Press Esc any time for this menu.' : 'Your drone keeps hovering while you\'re in this menu.')
@@ -1460,7 +1454,7 @@ function showOver(msg) {
   if (msg.mode === 'mg') return showMgOver(msg);
   if (msg.mode === 'fpv') return showFpvOver(msg);
   if (msg.mode === 'dr') return showDrOver(msg);
-  if (msg.mode === 'em') return showEmOver(msg);
+  if (msg.mode === 'kd') return showKdOver(msg);
   $('over-title').textContent = msg.reason === 'draw' ? 'Draw — 8 rounds each'
     : msg.reason === 'forfeit' ? `${names[msg.winner]} win — the other team left` : `${names[msg.winner]} win the match`;
   $('over-title').style.color = msg.winner === 'atk' ? 'var(--atk)' : msg.winner === 'def' ? 'var(--def)' : 'var(--text)';
@@ -1566,32 +1560,55 @@ function showVbOver(msg) {
   finishOver();
 }
 
-// Empires: every nation, best first; the winner and its allies share the win
-function showEmOver(msg) {
-  const list = msg.standings || [], top = list[0], win = new Set(msg.winners || []);
-  const meRow = list.find(r => r.id === app.myId);
-  const mine = meRow && win.has(meRow.n);
-  const why = { last: 'the last empire standing', land: `holding ${Math.round(EM.winShare * 100)}% of the land`, time: 'the most land when time ran out', out: 'every player was conquered', bloc: 'every empire left is allied: they win together' }[msg.reason] || '';
-  const names = list.filter(r => win.has(r.n)).map(r => r.name);
-  $('over-title').textContent = !top ? 'Game over' : mine ? (names.length > 1 ? 'Victory with your allies!' : 'Your empire wins!') : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} win` : `${top.name} wins`;
+// Kingdoms: every kingdom, best first (standing ones, then the last to fall)
+function showKdOver(msg) {
+  const list = msg.standings || [], win = list.find(r => r.id === msg.winner);
+  const mine = win && win.id === app.myId;
+  const why = { last: 'the last castle standing', time: 'the best castle and the most buildings when time ran out', none: 'nobody was left' }[msg.reason] || '';
+  $('over-title').textContent = !win ? 'Game over' : mine ? 'Your kingdom wins!' : `${win.name} wins`;
   $('over-title').style.color = mine ? 'var(--accent)' : 'var(--text)';
-  $('over-score').innerHTML = top ? `<span>${top.pct}% of the land${why ? ` · ${why}` : ''}</span>` : '';
+  $('over-score').innerHTML = why ? `<span>${why}</span>` : '';
   const table = document.createElement('table');
-  table.innerHTML = '<tr><th>#</th><th>Empire</th><th>Land</th><th>Most</th><th>Conquered</th><th>Strikes</th><th>Shot down</th><th>Sunk</th><th></th></tr>';
+  table.innerHTML = '<tr><th>#</th><th>Kingdom</th><th>Castle</th><th>Buildings</th><th>Score</th><th></th></tr>';
   const clockOf = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, '0')}`;
   list.forEach((r, i) => {
     const tr = document.createElement('tr');
-    for (const v of [i + 1, r.name + (r.bot ? ' (bot)' : '') + (win.has(r.n) ? ' ★' : ''), `${r.pct}%`, `${r.peak}%`, r.conquered || 0, r.strikes || 0, r.shot || 0, r.sunk || 0, r.alive ? 'standing' : `out at ${clockOf(r.out)}`]) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
+    for (const v of [i + 1, r.name + (r.bot ? ' (bot)' : '') + (win && r.id === win.id ? ' ★' : ''), `${r.hp}%`, r.bld || 0, r.score, r.out ? `fell at ${clockOf(r.outAt)}` : r.gone ? 'left' : 'standing']) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
     if (r.id === app.myId) tr.style.color = 'var(--accent)';
     table.appendChild(tr);
   });
   $('over-stats').replaceChildren(table);
   finishOver();
 }
-// Empires: fill the map and nation-count choices (once)
-function fillEmSelects() {
-  for (const sel of document.querySelectorAll('.em-maps')) if (!sel.options.length) for (const id of EM_MAP_IDS) { const o = document.createElement('option'); o.value = id; o.textContent = `${EM_MAPS[id].name}: ${EM_MAPS[id].sub}`; sel.appendChild(o); }
-  for (const sel of document.querySelectorAll('.em-nations')) if (!sel.options.length) for (const n of EM.nations) { const o = document.createElement('option'); o.value = String(n); o.textContent = `${n} nations`; sel.appendChild(o); }
+// Kingdoms: the lobby's map vote (everyone votes; the cards show the votes so far; maps still being built: "coming soon")
+function renderKdVote() {
+  const box = $('kd-vote');
+  if (!box.children.length) {
+    for (const id of KD_MAP_IDS) {
+      const M = KD_MAPS[id], b = document.createElement('button');
+      b.className = 'kd-card'; b.dataset.map = id; b.disabled = !M.ready;
+      const cv = document.createElement('canvas'); cv.width = 96; cv.height = 96;
+      const g = cv.getContext('2d');
+      if (M.ready) paintKdPreview(g, id, 96, 96);
+      else { g.fillStyle = '#3a6d8c'; g.fillRect(0, 0, 96, 96); g.fillStyle = 'rgba(255,255,255,.6)'; g.font = '700 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 48, 50); }
+      const t = document.createElement('div');
+      t.innerHTML = '<b></b><small></small><span class="kd-votes"></span>';
+      t.querySelector('b').textContent = M.name;
+      t.querySelector('small').textContent = M.ready ? M.desc : 'Coming soon';
+      b.append(cv, t);
+      b.addEventListener('click', () => { const mine = (app.roster.find(p => p.id === app.myId) || {}).kv; sendToServer({ t: 'kdVote', map: mine === id ? null : id }); });
+      box.appendChild(b);
+    }
+  }
+  const mine = (app.roster.find(p => p.id === app.myId) || {}).kv;
+  const votes = app.roster.filter(p => !p.dummy && !p.bot).map(p => p.kv).filter(Boolean);
+  const best = Math.max(0, ...KD_MAP_IDS.map(id => votes.filter(v => v === id).length));
+  for (const b of box.children) {
+    const id = b.dataset.map, n = votes.filter(v => v === id).length;
+    b.classList.toggle('mine', mine === id);
+    b.classList.toggle('lead', !!best && n === best);
+    b.querySelector('.kd-votes').textContent = !KD_MAPS[id].ready ? '' : `${n} vote${n === 1 ? '' : 's'}${mine === id ? ' · your vote' : ''}`;
+  }
 }
 
 // Deathrun: everyone's points (finishing 1st / 2nd / 3rd, and the Killer's kills), best first; a tie is a shared win
@@ -1994,7 +2011,7 @@ function onLogin() {
 
 // After a real online match, add it to the account (practice and bot games never count).
 async function reportToAccount(msg) {
-  if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !app.game || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || msg.mode === 'fpv' || msg.mode === 'dr' || msg.mode === 'em') return;
+  if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !app.game || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || msg.mode === 'fpv' || msg.mode === 'dr' || msg.mode === 'kd') return;
   const me = msg.stats.find(s => s.id === app.myId);
   if (!me) return;
   const dm = msg.mode === 'dm';
@@ -2117,10 +2134,8 @@ function init() {
   $('btn-leave-lobby').addEventListener('click', leaveToMenu);
   for (const b of document.querySelectorAll('.team-join')) b.addEventListener('click', () => sendToServer({ t: 'team', team: b.dataset.team }));
   $('btn-shuffle').addEventListener('click', () => sendToServer({ t: 'shuffle' }));
-  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : b.dataset.mode === 'em' ? { t: 'settings', emOk: empiresAllowed(), mode: 'em' } : { t: 'settings', mode: b.dataset.mode }));
+  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : b.dataset.mode === 'kd' ? { t: 'settings', kdOk: kingdomsAllowed(), mode: 'kd' } : { t: 'settings', mode: b.dataset.mode }));
   $('lobby-drrounds').addEventListener('change', e => sendToServer({ t: 'settings', drRounds: Number(e.target.value) || 10 }));
-  $('lobby-emmap').addEventListener('change', e => sendToServer({ t: 'settings', emMap: e.target.value }));
-  $('lobby-emnations').addEventListener('change', e => sendToServer({ t: 'settings', emNations: Number(e.target.value) || 10 }));
   $('lobby-fpvlaps').addEventListener('change', e => sendToServer({ t: 'settings', fpvLaps: Number(e.target.value) || 3 }));
   $('lobby-lzrounds').addEventListener('change', e => sendToServer({ t: 'settings', lzRounds: Number(e.target.value) || 5 }));
   // the pause menu: switch between Laser drones and the normal FPV drones (the leader, or you in Practice)
