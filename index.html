@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '7.0';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '7.1';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -155,6 +155,7 @@
   <div id="drun" class="hidden">
     <div id="dr-top"><div id="dr-time">--:--</div><div id="dr-round"></div><div id="dr-row"><span id="dr-alive"></span><span id="dr-killer"></span></div></div>
     <div id="dr-dot"></div>
+    <div id="dr-speed" class="hidden"><b>0.0 m/s</b><span></span></div>
     <div id="dr-bigwrap"><div id="dr-big"></div><div id="dr-sub"></div></div>
     <div id="dr-hint"></div>
     <div id="dr-feed"></div>

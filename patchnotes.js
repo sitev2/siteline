@@ -2,6 +2,7 @@
 // Add an entry at the TOP with every update (the same number as NUMBER in index.html). Shown by renderPatchNotes()
 // in the top-left corner of the home screen (open on wide screens, a button on phones). Plain text only (no emojis).
 export const PATCH_NOTES = [
+  { v: '7.1', date: '2026-12-08', items: ['Deathrun: an experimental test course and speed readout (test account only)'] },
   { v: '7.0', date: '2026-12-08', items: ['Behind the scenes: the game now keeps track of playtime for logged-in players'] },
   { v: '6.9', date: '2026-12-08', items: [
     'Green Hills houses: no more getting wedged between the stairs and the floor above',
