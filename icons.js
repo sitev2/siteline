@@ -6,13 +6,6 @@ const F = 'fill="currentColor" stroke="none"';
 const L = (w) => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`;
 
 const PATHS = {
-  // Conquest: attack (two crossed swords), a city, a fort (a tower with battlements), a port (an anchor), an alliance (two linked rings), a boat
-  swords: `<path ${S} d="M4 4l10.5 10.5M20 4L9.5 14.5M13 16l3 3M11 16l-3 3M15.5 14.5l4 4M8.5 14.5l-4 4M17 21l4-4M7 21l-4-4"/>`,
-  city: `<path ${S} d="M3 21V11l5-4 5 4v10zM13 21V6l4-3 4 3v15M2 21h20"/><path ${S} d="M7 15h2M7 18h2M16 9h2M16 13h2M16 17h2"/>`,
-  fort: `<path ${S} d="M5 21V8h2.5v2h2.5V8h4v2h2.5V8H19v13zM3 21h18"/><path ${S} d="M10 21v-4a2 2 0 0 1 4 0v4"/>`,
-  anchor: `<circle ${S} cx="12" cy="5" r="2"/><path ${S} d="M12 7v14M8 11h8M4.5 13.5A7.5 7.5 0 0 0 12 21a7.5 7.5 0 0 0 7.5-7.5"/>`,
-  ally: `<circle ${S} cx="9" cy="12" r="5"/><circle ${S} cx="15" cy="12" r="5"/>`,
-  boat: `<path ${S} d="M3 15h18l-3 5H6zM12 15V3l6 9h-6"/>`,
   chat: `<path ${S} d="M4 5h16v11H10l-5 4v-4H4z"/>`,
   // a bell (notifications)
   bell: `<path ${S} d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path ${S} d="M10 21h4"/>`,
