@@ -81,4 +81,7 @@ export const RULES = {
   // Conquest online (experimental, test account only): 2–8 players, bot nations fill up to the chosen number of nations
   // (alone, from Practice). Its rules are CQ in cqhost.js
   cq: { minPlayers: 2, maxPlayers: 8 },
+  // Empires online (experimental, test account only): 2–8 players, bot nations fill up to the chosen number of nations
+  // (alone, from Practice: 1 player). A 20-minute war; its rules are EM in emhost.js
+  em: { minPlayers: 2, maxPlayers: 8 },
 };

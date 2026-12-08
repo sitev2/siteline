@@ -25,6 +25,7 @@ import { isDroneMapId, droneKind, LASER_MAP } from './dronemaps.js';
 import { DeathrunHost, DR } from './drhost.js';
 import { ConquestHost, CQ } from './cqhost.js';
 import { CQ_MAPS } from './cqmap.js';
+import { EmpireHost, EM, EM_MAPS } from './emhost.js';
 
 const BR_LIVES = 3;            // Backrooms: lives each player has (a caught player comes back in the start room)
 import {
@@ -61,7 +62,7 @@ export class Server {
     this.ownerId = ownerId;
     this.localId = localId;
     this.players = new Map();
-    this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbSets: 3, fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, lzRounds: 5, drRounds: 10, drOk: false, cqMap: 'random', cqNations: 8, cqOk: false };   // cq: Conquest (cqhost.js; test account only: cqOk)   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
+    this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbSets: 3, fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, lzRounds: 5, drRounds: 10, drOk: false, cqMap: 'random', cqNations: 8, cqOk: false, emMap: 'random', emNations: 10, emOk: false };   // em: Empires (emhost.js; test account only: emOk)   // cq: Conquest (cqhost.js; test account only: cqOk)   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
       // fpv: FPV drones (dronehost.js): fpvMap, fpvLaps; fpvOk = the host's game says this host may play it (test account only for now)   // level: Backrooms difficulty   // mode: 'wingman' (2v2 bomb), 'dm' (deathmatch), 'br' (Backrooms) or 'mg' (Minigames: mgRun 'party' | 'single', mgGame, mgRounds 1–5, mgTeams: Dodgeball in two teams)
     this.dm = false;               // true while a deathmatch is being played
     this.br = false;               // true while a Backrooms escape is being played
@@ -69,6 +70,7 @@ export class Server {
     this.fpv = false;              // true while FPV drones are flying (dronehost.js: this.droneHost)
     this.dr = false;               // true while Deathrun is being played (drhost.js: this.drHost)
     this.cq = false;               // true while Conquest is being played (cqhost.js: this.cqHost)
+    this.em = false;               // true while Empires is being played (emhost.js: this.emHost)
     this.variant = null;           // deathmatch map size: 'small' or 'large'
     this.swapped = false;          // true after the halftime side swap
     this.squadScore = [0, 0];      // squad 0 starts as attackers, squad 1 as defenders
@@ -128,6 +130,7 @@ export class Server {
     if (this.fpv || this.settings.mode === 'fpv' || this.settings.mode === 'lz') return RULES.fpv.maxPlayers;
     if (this.dr || this.settings.mode === 'dr') return RULES.dr.maxPlayers;
     if (this.cq || this.settings.mode === 'cq') return RULES.cq.maxPlayers;
+    if (this.em || this.settings.mode === 'em') return RULES.em.maxPlayers;
     if (this.mg || this.settings.mode === 'mg' || this.settings.mode === 'vb') return RULES.mg.maxPlayers;
     if (this.br || this.settings.mode === 'br') return RULES.br.maxPlayers;
     if (this.dm || this.settings.mode === 'dm') return RULES.dm.maxPlayers;
@@ -156,14 +159,20 @@ export class Server {
     };
     p.spoon = hasSpoon(p.name);    // the secret spoon: only for the player with that name
     this.players.set(id, p);
-    const back = this.phase !== 'lobby' && this.phase !== 'over' && !this.fpv && !this.dr && !this.cq ? this.restoreLeaver(p) : false;
-    if (this.botCfg && this.phase !== 'lobby' && !this.br && !this.mg && !this.fpv && !this.dr && !this.cq) this.replaceBotWith(p);
+    const back = this.phase !== 'lobby' && this.phase !== 'over' && !this.fpv && !this.dr && !this.cq && !this.em ? this.restoreLeaver(p) : false;
+    if (this.botCfg && this.phase !== 'lobby' && !this.br && !this.mg && !this.fpv && !this.dr && !this.cq && !this.em) this.replaceBotWith(p);
     this.send(id, { t: 'welcome', id, settings: this.settings, phase: this.phase, roster: this.roster(), practice: this.practice });
     if (this.practice && this.phase === 'practice') {
       // practice range: start shooting straight away
       this.send(id, this.startMsg());
       this.send(id, this.dropsMsg());
       this.later(0.3, () => this.respawn(p));
+    } else if (this.em && this.phase === 'em') {
+      // Empires: in the spawn phase a friend gets a nation; later they watch (or get their own nation back)
+      Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, money: 0, alive: false });
+      const how = this.emHost.join(p);
+      this.send(id, this.startMsg());
+      this.later(0.5, () => this.send(id, { t: 'toast', text: how === 'back' ? 'Welcome back: your empire is yours again' : how === 'play' ? 'Pick where your empire starts' : 'The war is on: you watch this one' }));
     } else if (this.cq && this.phase === 'cq') {
       // Conquest: in the spawn phase a friend gets a nation; later they watch (or get their own nation back)
       Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, money: 0, alive: false });
@@ -238,7 +247,7 @@ export class Server {
   // Someone who leaves a running match is remembered by name, so if they rejoin they get their
   // team, score and money back.
   rememberLeaver(p) {
-    if (p.bot || p.dummy || this.practice || this.br || this.mg || this.fpv || this.dr || this.cq || this.phase === 'lobby' || this.phase === 'over') return;
+    if (p.bot || p.dummy || this.practice || this.br || this.mg || this.fpv || this.dr || this.cq || this.em || this.phase === 'lobby' || this.phase === 'over') return;
     if (!this.gone) this.gone = new Map();
     this.gone.set(p.name.toLowerCase(), {
       dm: this.dm, squad: p.squad, kills: p.kills, deaths: p.deaths, hs: p.hs, dmg: p.dmg, money: p.money, dmLoadout: p.dmLoadout,
@@ -269,7 +278,7 @@ export class Server {
     if (this.mg && this.mgHost) this.mgHost.leave(p);
     this.bots.delete(id);
     // a friend left a practice game: a bot takes their place again
-    if (this.botCfg && !this.fpv && !this.dr && !this.cq && !p.bot && id !== this.localId && this.phase !== 'lobby' && this.phase !== 'over') {
+    if (this.botCfg && !this.fpv && !this.dr && !this.cq && !this.em && !p.bot && id !== this.localId && this.phase !== 'lobby' && this.phase !== 'over') {
       this.later(0.1, () => this.refillBot(p.team));
     }
     if (this.bomb.carrier === id && this.bomb.state === 'carried') this.dropBomb(p);
@@ -283,6 +292,7 @@ export class Server {
     if (this.fpv && this.droneHost) this.droneHost.leave(p);
     if (this.dr && this.drHost && this.phase === 'dr') this.drHost.leave(p);
     if (this.cq && this.cqHost && this.phase === 'cq') this.cqHost.leave(p);
+    if (this.em && this.emHost && this.phase === 'em') this.emHost.leave(p);
     if (id === this.ownerId) {
       const next = [...this.players.values()].find(q => !q.dummy && !q.bot);
       if (next) {
@@ -321,6 +331,11 @@ export class Server {
     // FPV drones: where your drone is, gates, crashes go to dronehost.js; the room's leader can end free flight
     // Deathrun: positions, trap buttons, deaths and the finish go to drhost.js
     // Conquest: orders on the map go to cqhost.js; nothing of the shooter applies
+    // Empires: orders on the map go to emhost.js
+    if (this.em) {
+      if (typeof msg.t === 'string' && msg.t.startsWith('em')) { if (this.phase === 'em' && this.emHost) this.emHost.msg(p, msg); return; }
+      if (msg.t !== 'chat' && msg.t !== 'pong' && msg.t !== 'restart' && msg.t !== 'toLobby') return;
+    }
     if (this.cq) {
       if (typeof msg.t === 'string' && msg.t.startsWith('cq')) { if (this.phase === 'cq' && this.cqHost) this.cqHost.msg(p, msg); return; }
       if (msg.t !== 'chat' && msg.t !== 'pong' && msg.t !== 'restart' && msg.t !== 'toLobby' && msg.t !== 'cqEnd') return;
@@ -420,8 +435,12 @@ export class Server {
         if (typeof msg.cqOk === 'boolean') { this.settings.cqOk = msg.cqOk; if (!msg.cqOk && this.settings.mode === 'cq') this.settings.mode = 'wingman'; }
         if (typeof msg.cqMap === 'string' && CQ_MAPS[msg.cqMap]) this.settings.cqMap = msg.cqMap;
         if (CQ.nations.includes(msg.cqNations)) this.settings.cqNations = msg.cqNations;
+        // Empires: the same lock (settings.emOk), its map and how many nations
+        if (typeof msg.emOk === 'boolean') { this.settings.emOk = msg.emOk; if (!msg.emOk && this.settings.mode === 'em') this.settings.mode = 'wingman'; }
+        if (typeof msg.emMap === 'string' && EM_MAPS[msg.emMap]) this.settings.emMap = msg.emMap;
+        if (EM.nations.includes(msg.emNations)) this.settings.emNations = msg.emNations;
         if (typeof msg.fpvOk === 'boolean' && !msg.fpvOk && this.settings.mode === 'lz') this.settings.mode = 'wingman';
-        if (msg.mode === 'wingman' || msg.mode === 'dm' || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || ((msg.mode === 'fpv' || msg.mode === 'lz') && this.settings.fpvOk) || (msg.mode === 'dr' && this.settings.drOk) || (msg.mode === 'cq' && this.settings.cqOk)) this.settings.mode = msg.mode;
+        if (msg.mode === 'wingman' || msg.mode === 'dm' || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || ((msg.mode === 'fpv' || msg.mode === 'lz') && this.settings.fpvOk) || (msg.mode === 'dr' && this.settings.drOk) || (msg.mode === 'cq' && this.settings.cqOk) || (msg.mode === 'em' && this.settings.emOk)) this.settings.mode = msg.mode;
         if (LZ.rounds.includes(msg.lzRounds)) this.settings.lzRounds = msg.lzRounds;
         if (DR.rounds.includes(msg.drRounds)) this.settings.drRounds = msg.drRounds;
         if (isDroneMapId(msg.fpvMap) && droneKind(msg.fpvMap) !== 'laser') this.settings.fpvMap = msg.fpvMap;
@@ -989,9 +1008,10 @@ export class Server {
   // ---------- match flow ----------
   startMsg() {
     return {
-      t: 'start', map: this.fpv ? this.fpvMap : this.dr && this.drHost ? this.drHost.mapId : this.cq && this.cqHost ? this.cqHost.map.id : this.settings.map, settings: this.settings, roster: this.roster(), practice: this.practice, phase: this.phase,
-      mode: this.fpv ? 'fpv' : this.dr ? 'dr' : this.cq ? 'cq' : this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', variant: this.variant,
+      t: 'start', map: this.fpv ? this.fpvMap : this.dr && this.drHost ? this.drHost.mapId : this.cq && this.cqHost ? this.cqHost.map.id : this.em && this.emHost ? this.emHost.map.id : this.settings.map, settings: this.settings, roster: this.roster(), practice: this.practice, phase: this.phase,
+      mode: this.fpv ? 'fpv' : this.dr ? 'dr' : this.cq ? 'cq' : this.em ? 'em' : this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', variant: this.variant,
       cq: this.cq && this.cqHost ? this.cqHost.state(true) : undefined,           // Conquest: the map, every tile's owner, the nations
+      em: this.em && this.emHost ? this.emHost.state(true) : undefined,           // Empires: the map, every tile's owner, the nations
       dr: this.dr && this.drHost ? this.drHost.state() : undefined,               // Deathrun: the round, who is the Killer, the traps
       fpv: this.fpv && this.droneHost ? this.droneHost.state() : undefined,       // FPV drones: the race so far, everyone's pad
       doors: (this.br || this.dm) && this.world && this.world.doors.length ? this.world.doors.map(d => (d.broken ? 2 : d.open ? 1 : 0)) : undefined,     // 2 = kicked in
@@ -1012,6 +1032,7 @@ export class Server {
     if (this.settings.mode === 'fpv' || this.settings.mode === 'lz') return;          // (drones keep their own map choice: fpvMap; Laser drones: the Laser Arena)
     if (this.settings.mode === 'dr') return;           // (Deathrun: a random course every round)
     if (this.settings.mode === 'cq') return;           // (Conquest: its own maps, settings.cqMap)
+    if (this.settings.mode === 'em') return;           // (Empires: its own maps, settings.emMap)
     if (this.settings.mode === 'br') { this.settings.map = 'backrooms'; return; }
     if (this.settings.mode === 'mg') { this.settings.map = 'arena'; return; }
     if (this.settings.mode === 'vb') { if (!isVbMap(this.settings.map)) this.settings.map = mapsFor('vb')[0]; return; }
@@ -1081,7 +1102,14 @@ export class Server {
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
     if (this.cq) this.cqEnd();
+    if (this.em) this.emEnd();
     const humans = [...this.players.values()];
+    if (cfg.kind === 'em') {
+      // Empires in Practice: you against bot nations
+      this.settings.mode = 'em';
+      this.startEmpires(cfg);
+      return;
+    }
     if (cfg.kind === 'cq') {
       // Conquest in Practice: you against bot nations
       this.settings.mode = 'cq';
@@ -1772,6 +1800,7 @@ export class Server {
     if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.cq) this.cqEnd();
+    if (this.em) this.emEnd();
     for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
     this.dm = false; this.dr = true;
     this.world = null; this.variant = null;
@@ -1810,6 +1839,7 @@ export class Server {
     if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.cq) this.cqEnd();
+    if (this.em) this.emEnd();
     if (this.dr) this.drEnd();
     for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
     this.dm = false; this.cq = true;
@@ -1837,6 +1867,45 @@ export class Server {
     this.broadcast({ t: 'over', mode: 'cq', ...res });
   }
 
+  // ---------- Empires (emhost.js; experimental, test account only) ----------
+  // cfg (Practice only): { map, nations, level }. Online: 2–8 players + bot nations up to settings.emNations.
+  startEmpires(cfg = null) {
+    const n = this.humans().length, R = RULES.em;
+    if (!cfg && (n < R.minPlayers || n > R.maxPlayers || !this.settings.emOk)) {
+      this.send(this.ownerId, { t: 'toast', text: !this.settings.emOk ? 'Empires is still being tested.' : n < R.minPlayers ? 'Empires needs at least 2 players online. Alone, play it from Practice against bot nations.' : `Empires takes ${R.maxPlayers} players at most.` });
+      return;
+    }
+    if (this.br) this.brEnd();
+    if (this.mg) this.mgEnd();
+    if (this.fpv) this.fpvEnd();
+    if (this.cq) this.cqEnd();
+    if (this.em) this.emEnd();
+    if (this.dr) this.drEnd();
+    for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
+    this.dm = false; this.em = true;
+    this.world = null; this.variant = null;
+    this.bomb = this.freshBomb();
+    this.drops.clear();
+    for (const p of this.players.values()) {
+      if (p.dummy) continue;
+      if (this.phase === 'lobby') p.lobbyTeam = p.team;
+      Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, ammo: {}, armor: 0, helmet: false, kit: false, money: 0, alive: false, kills: 0, deaths: 0, hs: 0, dmg: 0 });
+    }
+    const c = cfg || { map: this.settings.emMap, nations: this.settings.emNations, level: this.settings.level };
+    this.emHost = new EmpireHost(this, { map: c.map, nations: c.nations, level: c.level, practice: !!cfg, spawnTime: c.spawnTime, matchTime: c.matchTime, seed: c.seed });
+    this.phase = 'em';
+    this.broadcast(this.startMsg());
+    this.broadcastRoster();
+  }
+  emEnd() {
+    for (const p of this.humans()) { p.team = p.lobbyTeam === 'def' ? 'def' : 'atk'; p.w = STARTER_PISTOL[p.team]; p.inv = { primary: null, secondary: STARTER_PISTOL[p.team] }; p.alive = false; }
+    this.em = false; this.emHost = null;
+  }
+  emOver(res) {
+    this.phase = 'over';
+    this.broadcast({ t: 'over', mode: 'em', ...res });
+  }
+
   // ---------- FPV drones (dronehost.js) ----------
   startDrones() {
     const n = this.humans().length, F = RULES.fpv, laser = this.settings.mode === 'lz';
@@ -1848,6 +1917,7 @@ export class Server {
     if (this.mg) this.mgEnd();
     if (this.dr) this.drEnd();
     if (this.cq) this.cqEnd();
+    if (this.em) this.emEnd();
     for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
     if (!isDroneMapId(this.settings.fpvMap) || droneKind(this.settings.fpvMap) === 'laser') this.settings.fpvMap = 'meadow';
     this.dm = false; this.fpv = true; this.lz = laser; this.fpvMap = laser ? LASER_MAP : this.settings.fpvMap;
@@ -2533,6 +2603,7 @@ export class Server {
     if ((this.settings.mode === 'fpv' || this.settings.mode === 'lz') && !this.practice) return this.startDrones();
     if (this.settings.mode === 'dr' && !this.practice) return this.startDeathrun();
     if (this.settings.mode === 'cq' && !this.practice) return this.startConquest();
+    if (this.settings.mode === 'em' && !this.practice) return this.startEmpires();
     if (this.settings.mode === 'mg' && !this.practice) return this.startMinigames();
     if (this.settings.mode === 'vb' && !this.practice) return this.startMinigames(true);
     this.dm = false;
@@ -2754,6 +2825,7 @@ export class Server {
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
     if (this.cq) this.cqEnd();
+    if (this.em) this.emEnd();
     if (this.br) this.brEnd();
     if (this.mg) this.mgEnd();
     if (this.dm) {
@@ -2790,6 +2862,8 @@ export class Server {
     if (this.dr) { if (this.phase === 'dr' && this.drHost) this.drHost.tick(dt); return; }
     // Conquest: the map, the nations, the bots (cqhost.js); nothing else runs
     if (this.cq) { if (this.phase === 'cq' && this.cqHost) this.cqHost.tick(dt); return; }
+    // Empires: the same (emhost.js)
+    if (this.em) { if (this.phase === 'em' && this.emHost) this.emHost.tick(dt); return; }
     if (!this.world || this.phase === 'lobby') return;
     if (this.bots.size) for (const brain of this.bots.values()) brain.update(dt, now / 1000);
     if (this.phase !== 'over') this.autoPickup();

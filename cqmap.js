@@ -56,6 +56,10 @@ function mask(shape, x, y, W, H, r) {
       return m * 1.4;
     }
     case 'ring': { const d = ell(0.5, 0.5, 0.47, 0.47), inner = ell(0.5, 0.5, 0.2, 0.25); return Math.min(d, 0.45 - inner * 1.3); }
+    // (Empires) three lands with narrow seas between them
+    case 'tri': return Math.max(ell(0.22, 0.29, 0.19, 0.25), ell(0.78, 0.29, 0.19, 0.25), ell(0.5, 0.78, 0.23, 0.19)) * 1.5 - 0.25;
+    // (Empires) one land with a bay cut deep into it from the south
+    case 'bay': return Math.min(ell(0.5, 0.48, 0.47, 0.45), 0.5 - ell(0.5, 0.95, 0.1, 0.42) * 1.4);
     default: return ell(0.5, 0.5, 0.48, 0.47);
   }
 }
@@ -81,13 +85,15 @@ function regions(t, W, H, same) {
 }
 
 // make the map: { id, name, W, H, t (Uint8Array of terrain), land (count of land tiles), seed }
-export function makeCqMap(id, seed = null) {
-  const def = CQ_MAPS[id] && id !== 'random' ? CQ_MAPS[id] : null;
+// opts (Empires): { W, H, maps (its own list of maps), shapes (for 'random'), scale (noise size) }; without them, Conquest's
+export function makeCqMap(id, seed = null, opts = {}) {
+  const maps = opts.maps || CQ_MAPS;
+  const def = maps[id] && id !== 'random' ? maps[id] : null;
   const s = def ? def.seed : (seed ?? Math.floor(Math.random() * 1e9));
   const r = rng(s);
-  const shapes = ['continent', 'twin', 'archipelago', 'ring'];
+  const shapes = opts.shapes || ['continent', 'twin', 'archipelago', 'ring'];
   const shape = def ? def.shape : shapes[Math.floor(r() * shapes.length)];
-  const W = CQ_W, H = CQ_H;
+  const W = opts.W || CQ_W, H = opts.H || CQ_H, sc = opts.scale || 34, rs = opts.scale ? opts.scale * 0.765 : 26;
   const extra = { blobs: [] };
   if (shape === 'archipelago') {
     // islands on a loose 4 × 3 grid (spread out, so they don't run together), one or two cells left as open sea
@@ -98,13 +104,13 @@ export function makeCqMap(id, seed = null) {
   const e = new Float32Array(W * H);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const n = fbm(x / 34, y / 34, s, 5);
+      const n = fbm(x / sc, y / sc, s, 5);
       const m = mask(shape, x, y, W, H, extra);
       e[y * W + x] = n * 0.95 + m * 0.75 - 0.5;
     }
   }
   // sea level so that roughly the right share is land
-  const target = shape === 'archipelago' ? 0.33 : shape === 'ring' ? 0.48 : 0.52;
+  const target = shape === 'archipelago' ? 0.33 : shape === 'tri' ? 0.42 : shape === 'ring' ? 0.48 : 0.52;
   const sorted = Float32Array.from(e).sort();
   const sea = sorted[Math.floor(sorted.length * (1 - target))];
   // hills and mountain ranges: a ridged noise (thin lines of high ground) of its own, so ranges wind across the land
@@ -112,7 +118,7 @@ export function makeCqMap(id, seed = null) {
   const rid = new Float32Array(W * H), landR = [];
   for (let i = 0; i < W * H; i++) {
     const x = i % W, y = (i / W) | 0;
-    rid[i] = 1 - Math.abs(2 * fbm(x / 26, y / 26, s + 555, 4) - 1) + (e[i] - sea) * 0.35;
+    rid[i] = 1 - Math.abs(2 * fbm(x / rs, y / rs, s + 555, 4) - 1) + (e[i] - sea) * 0.35;
     if (e[i] > sea) landR.push(rid[i]);
   }
   landR.sort((a, b) => a - b);

@@ -13,6 +13,11 @@ const PATHS = {
   anchor: `<circle ${S} cx="12" cy="5" r="2"/><path ${S} d="M12 7v14M8 11h8M4.5 13.5A7.5 7.5 0 0 0 12 21a7.5 7.5 0 0 0 7.5-7.5"/>`,
   ally: `<circle ${S} cx="9" cy="12" r="5"/><circle ${S} cx="15" cy="12" r="5"/>`,
   boat: `<path ${S} d="M3 15h18l-3 5H6zM12 15V3l6 9h-6"/>`,
+  // Empires: a rocket (silos, strikes), a radar dish (SAM sites), a warship, a flask (research)
+  rocket: `<path ${S} d="M12 2.5c3 2.5 4 6 3.5 11.5h-7C8 8.5 9 5 12 2.5zM8.5 14L6 18h4M15.5 14L18 18h-4M10.5 18l1.5 3.5 1.5-3.5"/><circle ${S} cx="12" cy="9" r="1.5"/>`,
+  radar: `<path ${S} d="M4 6a9 9 0 0 0 12 12zM10 12l6-6M17 4a4 4 0 0 1 3 3M12 18v3M8 21h8"/>`,
+  ship: `<path ${S} d="M2 15h20l-3 5H5zM6 15v-3h9v3M9 12V9h4v3M13 10.5h5"/>`,
+  flask: `<path ${S} d="M9 3h6M10 3v6l-5.5 9.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7.5 15h9"/>`,
   chat: `<path ${S} d="M4 5h16v11H10l-5 4v-4H4z"/>`,
   // a bell (notifications)
   bell: `<path ${S} d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path ${S} d="M10 21h4"/>`,
