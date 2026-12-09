@@ -572,6 +572,13 @@ export class EstatesGame {
     };
     this.root.addEventListener('input', this.hudInput);
     this.root.addEventListener('change', this.hudInput);
+    // a button being pressed is never swapped for a new one under the finger (a bot's bid re-draws the auction panel): the
+    // prompt waits until the press is over (its click comes first)
+    this.hudHold = (e) => { if (e.target.closest('.es-prompt, .es-actions')) { this.held = performance.now(); } };
+    this.hudFree = () => { if (!this.held) return; setTimeout(() => { this.held = 0; this.renderPrompt(); }, 0); };
+    this.root.addEventListener('pointerdown', this.hudHold);
+    window.addEventListener('pointerup', this.hudFree);
+    window.addEventListener('pointercancel', this.hudFree);
   }
   hudAct(act, d = {}) {
     const v = this.v, me = this.st.me, sq = d.sq != null ? Number(d.sq) : -1;
@@ -690,6 +697,7 @@ export class EstatesGame {
   }
   // the prompt (what you are asked now) and the big buttons
   renderPrompt() {
+    if (this.held && performance.now() - this.held < 1500) return;
     const v = this.v, s = this.st, me = s.me;
     const busy = this.busy(), playing = this.playing();
     let prompt = '', acts = '';
@@ -1133,6 +1141,7 @@ export class EstatesGame {
     window.removeEventListener('resize', this.onResize);
     this.root.removeEventListener('click', this.hudClick);
     this.root.removeEventListener('input', this.hudInput); this.root.removeEventListener('change', this.hudInput);
+    this.root.removeEventListener('pointerdown', this.hudHold); window.removeEventListener('pointerup', this.hudFree); window.removeEventListener('pointercancel', this.hudFree);
     clearTimeout(this.bigT); clearTimeout(this.hintT); clearTimeout(this.sureT); clearTimeout(this.cardT);
     this.root.innerHTML = '';
     this.root.classList.add('hidden');
