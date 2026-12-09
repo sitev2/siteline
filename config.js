@@ -81,4 +81,6 @@ export const RULES = {
   // Kingdoms online (test account only, for now): 2–8 players, free-for-all, no bots online (alone, from Practice).
   // A 20-minute match, last castle standing; its rules are KD in kdhost.js
   kd: { minPlayers: 2, maxPlayers: 8 },
+  // Board Games (bghost.js): 2–6 people in the room; the first in join order take the game's seats, the rest watch
+  bg: { minPlayers: 2, maxPlayers: 6 },
 };

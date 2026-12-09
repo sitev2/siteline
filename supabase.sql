@@ -839,3 +839,42 @@ begin
 end $$;
 revoke all on function public.kd_report(boolean, integer, integer, integer, integer) from public, anon;
 grant execute on function public.kd_report(boolean, integer, integer, integer, integer) to authenticated;
+
+-- Board Games (v8.5): games played / won per game, online games only (never Practice or games with a bot).
+-- Only through bg_report() (players can't write the columns), at most once every 20 seconds.
+-- p_game: 'chess', 'check' (checkers), 'c4' (Connect 4), 'ships' (Battleship), 'estates'.
+alter table public.profiles add column if not exists bg_chess_played   integer not null default 0;
+alter table public.profiles add column if not exists bg_chess_won      integer not null default 0;
+alter table public.profiles add column if not exists bg_check_played   integer not null default 0;
+alter table public.profiles add column if not exists bg_check_won      integer not null default 0;
+alter table public.profiles add column if not exists bg_c4_played      integer not null default 0;
+alter table public.profiles add column if not exists bg_c4_won         integer not null default 0;
+alter table public.profiles add column if not exists bg_ships_played   integer not null default 0;
+alter table public.profiles add column if not exists bg_ships_won      integer not null default 0;
+alter table public.profiles add column if not exists bg_estates_played integer not null default 0;
+alter table public.profiles add column if not exists bg_estates_won    integer not null default 0;
+alter table public.profiles add column if not exists bg_draws          integer not null default 0;
+alter table public.profiles add column if not exists bg_last           timestamptz;
+create or replace function public.bg_report(p_game text, p_won boolean, p_draw boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare w integer := case when p_won and not coalesce(p_draw, false) then 1 else 0 end;
+begin
+  if auth.uid() is null then raise exception 'not logged in'; end if;
+  if p_game not in ('chess', 'check', 'c4', 'ships', 'estates') then return; end if;
+  update public.profiles set
+    bg_chess_played   = bg_chess_played   + case when p_game = 'chess'   then 1 else 0 end,
+    bg_chess_won      = bg_chess_won      + case when p_game = 'chess'   then w else 0 end,
+    bg_check_played   = bg_check_played   + case when p_game = 'check'   then 1 else 0 end,
+    bg_check_won      = bg_check_won      + case when p_game = 'check'   then w else 0 end,
+    bg_c4_played      = bg_c4_played      + case when p_game = 'c4'      then 1 else 0 end,
+    bg_c4_won         = bg_c4_won         + case when p_game = 'c4'      then w else 0 end,
+    bg_ships_played   = bg_ships_played   + case when p_game = 'ships'   then 1 else 0 end,
+    bg_ships_won      = bg_ships_won      + case when p_game = 'ships'   then w else 0 end,
+    bg_estates_played = bg_estates_played + case when p_game = 'estates' then 1 else 0 end,
+    bg_estates_won    = bg_estates_won    + case when p_game = 'estates' then w else 0 end,
+    bg_draws          = bg_draws + case when coalesce(p_draw, false) then 1 else 0 end,
+    bg_last           = now()
+  where id = auth.uid() and (bg_last is null or bg_last < now() - interval '20 seconds');
+end $$;
+revoke all on function public.bg_report(text, boolean, boolean) from public, anon;
+grant execute on function public.bg_report(text, boolean, boolean) to authenticated;

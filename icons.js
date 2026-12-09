@@ -6,6 +6,20 @@ const F = 'fill="currentColor" stroke="none"';
 const L = (w) => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`;
 
 const PATHS = {
+  // Board Games (bggame.js): a chess knight (the mode), board / top view, centre the view, a handshake (draw offer),
+  // a white flag (resign), a list of moves, the promotion pieces (queen, rook, bishop, knight), dice, a target (fire)
+  boards: `<rect ${S} x="3.5" y="3.5" width="17" height="17" rx="1"/><path ${F} d="M3.5 3.5h4.25v4.25H3.5zM12 3.5h4.25v4.25H12zM7.75 7.75H12V12H7.75zM16.25 7.75h4.25V12h-4.25zM3.5 12h4.25v4.25H3.5zM12 12h4.25v4.25H12zM7.75 16.25H12v4.25H7.75zM16.25 16.25h4.25v4.25h-4.25z"/>`,
+  topview: `<path ${S} d="M12 3v4M12 17v4M3 12h4M17 12h4"/><rect ${S} x="7.5" y="7.5" width="9" height="9" rx="1"/><path ${S} d="M9.5 3.8L12 2l2.5 1.8"/>`,
+  recenter: `<circle ${S} cx="12" cy="12" r="3"/><path ${S} d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>`,
+  handshake: `<path ${S} d="M2 11l4-4 4 1.5 3-1.5 5 0 4 4M2 11l3 3M22 11l-3 3M8.5 12.5l2.5 2.5a1.4 1.4 0 0 0 2-2l-3-3M11 15l1.5 1.5a1.4 1.4 0 0 0 2-2M13.5 16.5l.7.7a1.4 1.4 0 0 0 2-2l-1.2-1.2M16 15l.6.6a1.4 1.4 0 0 0 2-2L14 9"/>`,
+  resign: `<path ${S} d="M6 21V3.5"/><path ${S} d="M6 4c3-1.6 5 1.4 8 0s4-.8 5 0v8.5c-1-.8-2-1.4-5 0s-5-1.6-8 0"/>`,
+  moves: `<path ${S} d="M9 6h11M9 12h11M9 18h11"/><path ${S} d="M4 5l1.5-1v4M3.5 12.5a1.3 1.3 0 0 1 2.4.4c0 .9-2.4 1.6-2.4 2.6h2.6M3.6 17.2a1.3 1.3 0 0 1 2.3.5c0 .6-.6.9-1.2.9.7 0 1.3.4 1.3 1a1.3 1.3 0 0 1-2.4.5"/>`,
+  queen: `<path ${S} d="M6 20h12M7 17h10l1.5-9-3.5 4L12 6l-3 6-3.5-4z"/><circle ${F} cx="5.5" cy="7" r="1.3"/><circle ${F} cx="12" cy="4.6" r="1.3"/><circle ${F} cx="18.5" cy="7" r="1.3"/>`,
+  rook: `<path ${S} d="M6 20h12M7.5 17h9l-1-8h-7zM7 9V4.5h2.2V6h1.8V4.5h2V6h1.8V4.5H17V9z"/>`,
+  bishop: `<path ${S} d="M6 20h12M8 17h8l-1-4c1.7-1.3 2-3.5.7-5.6L12 3.8 8.3 7.4C7 9.5 7.3 11.7 9 13zM12 8.5l2 2"/>`,
+  knight: `<path ${S} d="M6 20h12M8 17h9c.5-4-1.2-7.5-4-10.5L12 4l-1.5 2.2C8 7.2 6 10 6.5 12.5l2.8-.8L11 13l-3 4z"/><circle ${F} cx="11" cy="8.5" r=".9"/>`,
+  dice: `<rect ${S} x="3.5" y="3.5" width="17" height="17" rx="3"/><circle ${F} cx="8" cy="8" r="1.5"/><circle ${F} cx="16" cy="16" r="1.5"/><circle ${F} cx="12" cy="12" r="1.5"/><circle ${F} cx="16" cy="8" r="1.5"/><circle ${F} cx="8" cy="16" r="1.5"/>`,
+  target: `<circle ${S} cx="12" cy="12" r="8.5"/><circle ${S} cx="12" cy="12" r="4.5"/><circle ${F} cx="12" cy="12" r="1.6"/>`,
   // Kingdoms (kdgame.js): two crossed swords (attack), a city, a fort / castle (a tower with battlements), a port (an anchor),
   // a boat, a warship, a flask (research), a dashed box with a pointer (box-select troops)
   swords: `<path ${S} d="M4 4l10.5 10.5M20 4L9.5 14.5M13 16l3 3M11 16l-3 3M15.5 14.5l4 4M8.5 14.5l-4 4M17 21l4-4M7 21l-4-4"/>`,
