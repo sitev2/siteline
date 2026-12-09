@@ -1560,6 +1560,8 @@ function showOver(msg) {
 // shared end of the match-over screen: bot games offer "Play again" instead of the lobby
 function finishOver() {
   $('btn-to-lobby').textContent = app.botGame ? 'Play again' : 'Back to lobby';
+  // online rooms get both: Play again (same game, same settings) and Back to lobby; practice already has Play again
+  $('btn-play-again').classList.toggle('hidden', !!app.botGame);
   $('over-wait').classList.toggle('hidden', isLeader());
   if (document.pointerLockElement) document.exitPointerLock();
   if (app.game) app.game.paused = true;
@@ -2328,6 +2330,7 @@ function init() {
   $('btn-pause-settings').addEventListener('click', () => openSub('settings'));
   $('btn-leave').addEventListener('click', leaveToMenu);
   $('btn-to-lobby').addEventListener('click', () => sendToServer({ t: app.botGame ? 'restart' : 'toLobby' }));
+  $('btn-play-again').addEventListener('click', () => sendToServer({ t: 'playAgain' }));
   $('btn-pause-invite').addEventListener('click', shareInvite);
   $('btn-over-leave').addEventListener('click', leaveToMenu);
   $('btn-cancel-load').addEventListener('click', leaveToMenu);
