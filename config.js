@@ -83,4 +83,6 @@ export const RULES = {
   kd: { minPlayers: 2, maxPlayers: 8 },
   // Board Games (bghost.js): 2–6 people in the room; the first in join order take the game's seats, the rest watch
   bg: { minPlayers: 2, maxPlayers: 6 },
+  // Estates (eshost.js): 2–6 players online, no bots online (alone, from Practice against 1–5 bots)
+  es: { minPlayers: 2, maxPlayers: 6 },
 };

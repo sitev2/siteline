@@ -22,12 +22,12 @@
     // New .js files: add them to this list (libraries stay unversioned).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var files = ['accounts', 'admin', 'anim', 'audio', 'bgc4', 'bgcheck', 'bgchess', 'bggame', 'bghost', 'bgpics', 'bgships', 'bgview', 'bots', 'c4rules', 'checkrules', 'chessrules', 'shiprules', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'kdbot', 'kdbuild', 'kdgame', 'kdhost', 'kdmap', 'kdmodels', 'kdunits', 'kdview', 'kdwar', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchdetails', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
+      var files = ['accounts', 'admin', 'anim', 'audio', 'bgc4', 'bgcheck', 'bgchess', 'bggame', 'bghost', 'bgpics', 'bgships', 'bgview', 'bots', 'c4rules', 'checkrules', 'chessrules', 'shiprules', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'esgame', 'eshost', 'esmodels', 'estatesrules', 'esview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'kdbot', 'kdbuild', 'kdgame', 'kdhost', 'kdmap', 'kdmodels', 'kdunits', 'kdview', 'kdwar', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchdetails', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '8.7';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '8.8';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -154,6 +154,7 @@
   <!-- Deathrun: its own HUD (drgame.js) -->
   <div id="kdm" class="hidden"></div>
   <div id="bgm" class="hidden"></div>
+  <div id="esm" class="hidden"></div>
   <div id="drun" class="hidden">
     <div id="dr-top"><div id="dr-time">--:--</div><div id="dr-round"></div><div id="dr-row"><span id="dr-alive"></span><span id="dr-killer"></span></div></div>
     <div id="dr-dot"></div>
@@ -282,6 +283,7 @@
           <button class="mode-btn hidden" data-mode="lz"><b>Laser Drones</b><small>2–6 pilots: shoot lasers, the last drone flying wins the round</small></button>
           <button class="mode-btn hidden" data-mode="dr"><b>Deathrun</b></button>
           <button class="mode-btn hidden" data-mode="bg"><b>Board Games</b><small>2–6 people: chess, checkers, Connect 4 at a 3D table (2 play, the rest watch)</small></button>
+          <button class="mode-btn hidden" data-mode="es"><b>Estates</b><small>2–6 players: buy streets, build houses, trade, and be the last one with money</small></button>
           <button class="mode-btn hidden" data-mode="kd"><b>Kingdoms</b><small>Test: 2–8 players build medieval kingdoms, last castle standing wins</small></button>
         </div>
         <div class="ffa-list team"><h3>Players <small>free-for-all</small></h3><ul id="list-ffa"></ul></div>
@@ -295,6 +297,7 @@
           <div id="fpv-maps" class="map-cards fpv-only"></div>
           <div id="kd-vote" class="kd-vote kd-only"></div>
           <div id="bg-pick" class="bg-pick bg-only"></div>
+          <div class="es-only es-pickrow"><canvas id="es-pic" class="es-pic" width="480" height="270"></canvas></div>
           <label class="field fpv-only fpv-other"><select id="lobby-fpvother"></select></label>
           <div class="lobby-row">
             <div class="match-rules" id="match-rules"><b>2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw</div>
@@ -311,6 +314,10 @@
             <label class="field bg-opt bg-clock"><span>Clock</span><select id="lobby-bgclock"><option value="0">No clock</option><option value="300">5 minutes each</option><option value="600">10 minutes each</option></select></label>
             <label class="field bg-opt bg-move"><span>Time per move</span><select id="lobby-bgmove"><option value="0">No limit</option><option value="20">20 seconds</option></select></label>
             <label class="field bg-opt bg-color"><span>Who goes first</span><select id="lobby-bgcolor"><option value="random">Random</option><option value="host">The host</option></select></label>
+            <label class="field es-opt"><span>Game length</span><select id="lobby-estime"><option value="0">Play to the end</option><option value="30">30 minutes: the richest wins</option><option value="60">60 minutes: the richest wins</option></select></label>
+            <label class="field es-opt"><span>Time per turn</span><select id="lobby-esturn"><option value="0">No limit</option><option value="60">60 seconds</option><option value="120">2 minutes</option></select></label>
+            <label class="check es-opt"><input type="checkbox" id="lobby-esshort"> Short game: everyone starts with a few properties</label>
+            <label class="check es-opt"><input type="checkbox" id="lobby-espark"> House rule: taxes go to Picnic Park for whoever lands there</label>
             <label class="field vb-opt"><span>Match</span><select id="lobby-vbsets"><option value="1">One set</option><option value="3">Best of 3 sets</option><option value="5">Best of 5 sets</option></select></label>
             <button id="btn-shuffle" class="ghost host-only">Shuffle teams</button>
             <button id="btn-start" class="primary host-only">Start match</button>
@@ -334,6 +341,7 @@
           <button class="pmode-btn mode-btn hidden" data-pmode="lz"><b>Laser Drones</b><small>Shoot it out with bot drones</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="dr"><b>Deathrun</b></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="bg"><b>Board Games</b><small>Chess, checkers, Connect 4 against a bot</small></button>
+          <button class="pmode-btn mode-btn hidden" data-pmode="es"><b>Estates</b><small>Buy, build and trade against 1–5 bots</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="kd"><b>Kingdoms</b><small>Build your medieval kingdom</small></button>
         </div>
         <label class="field p-map"><span>Map</span><select id="p-map"></select></label>
@@ -357,6 +365,13 @@
         <label class="field p-bg"><span>Bot difficulty</span><select id="p-bglevel"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
         <label class="field p-bg p-bgclock"><span>Clock</span><select id="p-bgclock"><option value="0">No clock</option><option value="300">5 minutes each</option><option value="600">10 minutes each</option></select></label>
         <label class="field p-bg p-bgmove"><span>Time per move</span><select id="p-bgmove"><option value="0">No limit</option><option value="20">20 seconds</option></select></label>
+        <canvas id="p-espic" class="es-pic p-es" width="480" height="270"></canvas>
+        <p class="note p-es">Buy streets, build houses and hotels, trade, and be the last one with money. You play against bots; friends can join from the pause menu (they take a bot's seat).</p>
+        <label class="field p-es"><span>Bots</span><select id="p-esbots"><option value="1">1 bot</option><option value="2">2 bots</option><option value="3">3 bots</option><option value="4">4 bots</option><option value="5">5 bots</option></select></label>
+        <label class="field p-es"><span>Bot difficulty</span><select id="p-eslevel"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
+        <label class="field p-es"><span>Game length</span><select id="p-estime"><option value="0">Play to the end</option><option value="30">30 minutes: the richest wins</option><option value="60">60 minutes: the richest wins</option></select></label>
+        <label class="check p-es"><input type="checkbox" id="p-esshort"> Short game: everyone starts with a few properties</label>
+        <label class="check p-es"><input type="checkbox" id="p-espark"> House rule: taxes go to Picnic Park for whoever lands there</label>
         <p class="note p-kd">Build a kingdom on an island: alone with no clock, or against bot kingdoms in a 20-minute match (last castle standing wins). Your workers gather and build by themselves; you place buildings (the hammer), research (the flask), train troops and ships.</p>
         <label class="field p-kd"><span>Map</span><select id="p-kdmap"></select></label>
         <label class="field p-kd"><span>Opponents</span><select id="p-kdbots"><option value="0">None: build alone</option><option value="1">1 bot kingdom</option><option value="2">2 bot kingdoms</option><option value="3">3 bot kingdoms</option><option value="4">4 bot kingdoms</option><option value="5">5 bot kingdoms</option><option value="6">6 bot kingdoms</option><option value="7">7 bot kingdoms</option></select></label>

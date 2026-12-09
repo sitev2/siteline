@@ -878,3 +878,24 @@ begin
 end $$;
 revoke all on function public.bg_report(text, boolean, boolean) from public, anon;
 grant execute on function public.bg_report(text, boolean, boolean) to authenticated;
+
+-- Estates (v8.8): games played / won / finished in the top 3, online games only (never Practice or games with bots).
+-- Only through es_report() (players can't write the columns), at most once every 60 seconds. No leaderboard.
+alter table public.profiles add column if not exists es_played integer not null default 0;
+alter table public.profiles add column if not exists es_won    integer not null default 0;
+alter table public.profiles add column if not exists es_podium integer not null default 0;
+alter table public.profiles add column if not exists es_last   timestamptz;
+create or replace function public.es_report(p_won boolean, p_rank integer) returns void
+language plpgsql security definer set search_path = public as $$
+declare r integer := least(greatest(coalesce(p_rank, 6), 1), 6);
+begin
+  if auth.uid() is null then raise exception 'not logged in'; end if;
+  update public.profiles set
+    es_played = es_played + 1,
+    es_won    = es_won + case when coalesce(p_won, false) and r = 1 then 1 else 0 end,
+    es_podium = es_podium + case when r <= 3 then 1 else 0 end,
+    es_last   = now()
+  where id = auth.uid() and (es_last is null or es_last < now() - interval '60 seconds');
+end $$;
+revoke all on function public.es_report(boolean, integer) from public, anon;
+grant execute on function public.es_report(boolean, integer) to authenticated;
