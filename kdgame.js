@@ -25,6 +25,15 @@ const ZOOM_MIN = 22, ZOOM_MAX = 260;
 const DRAG = 7;          // px a press may move and still count as a tap
 const PLURAL = { worker: 'workers', swordsman: 'swordsmen', spearman: 'spearmen', archer: 'archers', knight: 'knights', crossbowman: 'crossbowmen', ram: 'rams', catapult: 'catapults', trebuchet: 'trebuchets', boat: 'transport boats', warship: 'warships' };
 const RES_ICON = { gold: 'coin', wood: 'wood', stone: 'stone', food: 'food' };
+const RES_NAME = { gold: 'Gold', wood: 'Wood', stone: 'Stone', food: 'Food' };
+// what a tap / click on a resource says
+const RES_HELP = {
+  gold: 'Gold: earned from almost everything (loads carried home, building, kills); your castle and markets add some every second',
+  wood: 'Wood: your workers chop trees by themselves',
+  stone: 'Stone: your workers break rocks; a mine next to rocks gives more',
+  food: 'Food: from farms and ports. Every troop costs food',
+  troops: 'Troops: how many you have / how many fit. Build houses to make room for more',
+};
 // a cost as little icons and numbers
 const resHTML = (cost, n = 1) => RES.filter(r => cost[r]).map(r => `<i class="kd-r">${icon(RES_ICON[r])}${Math.round(cost[r] * n)}</i>`).join('');
 
@@ -111,10 +120,14 @@ export class KingdomsGame {
       this.vw = w; this.vh = h;
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-      this.root.classList.toggle('kd-narrow', w < 760);
+      this.root.classList.toggle('kd-narrow', w < 760 || h < 500);
     };
     this.onResize();
     window.addEventListener('resize', this.onResize);
+    // the first Kingdoms game on this device opens "How to play" by itself
+    let seen = true;
+    try { seen = !!localStorage.getItem('siteline-kd-help'); } catch {}
+    if (!seen) this.helpT = setTimeout(() => { if (this.running !== false) this.toggleHelp(true); }, 1500);
 
     // ---- the camera: what it looks at (x, z), how it is turned (yaw) and how far away it is ----
     this.cam = { x: KD_SIZE / 2, z: KD_SIZE / 2, y: 1, yaw: 0, dist: 150 };
@@ -407,7 +420,8 @@ export class KingdomsGame {
     if (!me || this.st.ph === 'setup') { el.classList.add('hidden'); return; }
     const r = this.myRes();
     el.classList.remove('hidden');
-    const html = RES.map(k => `<span title="${k}">${icon(RES_ICON[k])}<b>${Math.floor(r[k])}</b></span>`).join('') + `<span title="troops">${icon('team')}<b>${me.n || 0}/${me.cap || 15}</b></span>`;
+    const n = me.n || 0, cap = me.cap || 15;
+    const html = RES.map(k => `<button data-res="${k}" class="r-${k}">${icon(RES_ICON[k])}<b>${Math.floor(r[k])}</b><small>${RES_NAME[k]}</small></button>`).join('') + `<button data-res="troops" class="r-troops${n >= cap ? ' full' : ''}">${icon('team')}<b>${n}/${cap}</b><small>Troops</small></button>`;
     if (html !== this.resHTML) { this.resHTML = html; el.innerHTML = html; }
     if (this.buildOpen) { const poor = (t) => !canAfford(r, costOf(t, 1)); for (const b of this.el.build.querySelectorAll('[data-place]')) b.classList.toggle('poor', poor(b.dataset.place)); }
   }
@@ -575,7 +589,8 @@ export class KingdomsGame {
         if (this.paused) return;
         if (e.code === 'Escape') {
           e.preventDefault();
-          if (this.place) this.cancelPlace();
+          if (this.helpOpen) this.toggleHelp(false);
+          else if (this.place) this.cancelPlace();
           else if (this.buildOpen) this.toggleBuild(false);
           else if (this.researchOpen) this.toggleResearch(false);
           else if (this.saysOpen) this.toggleSays(false);
@@ -708,18 +723,15 @@ export class KingdomsGame {
     const r = this.root;
     r.innerHTML = `
       <div class="kd-top"><div class="kd-phase"></div><div class="kd-sub"></div><button class="kd-ready hidden"></button></div>
-      <div class="kd-side"><div class="kd-res hidden"></div><div class="kd-list"></div></div>
-      <div class="kd-btns">
-        <button data-b="build" aria-label="Build (B)">${icon('hammer')}</button>
-        <button data-b="research" aria-label="Research (U)">${icon('flask')}</button>
-        <button data-b="army" aria-label="Select your army (F)">${icon('swords')}</button>
-        <button data-b="boxtool" class="kd-touchonly" aria-label="Select with a box">${icon('select')}</button>
-        <button data-b="home" aria-label="Back to your castle">${icon('fort')}</button>
-        <button data-b="says" aria-label="Quick messages">${icon('bell')}</button>
-        <button data-b="chat" aria-label="Chat">${icon('chat')}</button>
-        <button data-b="list" class="kd-listbtn" aria-label="Kingdoms">${icon('list')}</button>
-        <button data-b="menu" aria-label="Menu">${icon('pause')}</button>
-      </div>
+      <div class="kd-side"><div class="kd-res hidden"></div><div class="kd-board"><button class="kd-lhead" data-b="list"></button><div class="kd-list"></div></div></div>
+      <div class="kd-btns">${[
+        ['build', 'hammer', 'Build', 'B'], ['research', 'flask', 'Research', 'U'], ['army', 'swords', 'Army', 'F'],
+        ['boxtool', 'select', 'Box select', ''], ['home', 'fort', 'Castle', 'H'],
+      ].map(([b, ic, label, key]) => `<button data-b="${b}"${b === 'boxtool' ? ' class="kd-touchonly"' : ''} title="${label}${key && !this.settings.touch ? ` (${key})` : ''}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>
+      <div class="kd-corner">${[
+        ['help', 'help', 'How to play'], ['says', 'bell', 'Quick messages (G)'], ['chat', 'chat', 'Chat (Enter)'], ['menu', 'pause', 'Menu (Esc)'],
+      ].map(([b, ic, label]) => `<button data-b="${b}" title="${label}" aria-label="${label}">${icon(ic)}</button>`).join('')}</div>
+      <div class="kd-help hidden"></div>
       <div class="kd-says hidden">${KD_SAYS.map((s, i) => `<button data-say="${i}"><em>${(i + 1) % 10}</em>${esc(s)}</button>`).join('')}</div>
       <div class="kd-big"></div>
       <div class="kd-hint"></div>
@@ -734,7 +746,11 @@ export class KingdomsGame {
       <div class="kd-place hidden"></div>
       <div class="kd-boxsel hidden"></div>`;
     const q = (s) => r.querySelector(s);
-    this.el = { phase: q('.kd-phase'), sub: q('.kd-sub'), ready: q('.kd-ready'), list: q('.kd-list'), says: q('.kd-says'), big: q('.kd-big'), hint: q('.kd-hint'), feed: q('.kd-feed'), labels: q('.kd-labels'), sel: q('.kd-sel'), box: q('.kd-boxsel'), res: q('.kd-res'), build: q('.kd-build:not(.kd-research)'), research: q('.kd-research'), place: q('.kd-place'), alert: q('.kd-alert'), out: q('.kd-out'), asks: q('.kd-asks') };
+    this.el = { phase: q('.kd-phase'), sub: q('.kd-sub'), ready: q('.kd-ready'), list: q('.kd-list'), says: q('.kd-says'), big: q('.kd-big'), hint: q('.kd-hint'), feed: q('.kd-feed'), labels: q('.kd-labels'), sel: q('.kd-sel'), box: q('.kd-boxsel'), res: q('.kd-res'), build: q('.kd-build:not(.kd-research)'), research: q('.kd-research'), place: q('.kd-place'), alert: q('.kd-alert'), out: q('.kd-out'), asks: q('.kd-asks'), lhead: q('.kd-lhead'), help: q('.kd-help') };
+    // the kingdoms list can be folded away (remembered on this device; folded at first on small screens)
+    let saved = null;
+    try { saved = localStorage.getItem('siteline-kd-list'); } catch {}
+    this.setListHidden(saved == null ? (window.innerWidth < 760 || window.innerHeight < 500) : saved === '1', false);
     this.hudClick = (e) => {
       const b = e.target.closest('button');
       if (!b || this.paused) return;
@@ -750,6 +766,8 @@ export class KingdomsGame {
       if (b.dataset.p === 'rot') { this.rotatePlace(); return; }
       if (b.dataset.p === 'ok') { this.confirmPlace(); return; }
       if (b.dataset.p === 'no') { this.cancelPlace(); return; }
+      if (b.dataset.res) { this.hint(RES_HELP[b.dataset.res] || ''); return; }
+      if (b.dataset.p === 'hclose') { this.toggleHelp(false); return; }
       if (b.dataset.king != null) { const k = this.king(Number(b.dataset.king)); if (k) this.flyTo(k.x, k.z + 6); return; }
       if (b === this.el.ready) { const me = this.me; if (me) this.transport.send({ t: 'kdReady', on: !me.ready }); sfx.playClick(); return; }
       switch (b.dataset.b) {
@@ -760,7 +778,8 @@ export class KingdomsGame {
         case 'boxtool': this.setBoxTool(!this.boxTool); return;
         case 'says': this.toggleSays(); return;
         case 'chat': this.openChat(); return;
-        case 'list': r.classList.toggle('kd-list-open'); return;
+        case 'list': this.setListHidden(!this.listHidden); sfx.playClick(); return;
+        case 'help': this.toggleHelp(); return;
         case 'menu': if (this.onPause) this.onPause(); return;
       }
     };
@@ -1208,6 +1227,7 @@ export class KingdomsGame {
     }
     if (html !== this.selHTML) { this.selHTML = html; el.innerHTML = html; }
     el.classList.toggle('hidden', !html);
+    this.root.classList.toggle('kd-has-sel', !!html);
     this.updateCard();
   }
   actsHTML() { return `<div class="kd-acts"><button data-a="stop">Stop <small class="kbd">X</small></button><button data-a="home">Home <small class="kbd">V</small></button><button data-a="clear" aria-label="Clear the selection">✕</button></div>`; }
@@ -1307,7 +1327,54 @@ export class KingdomsGame {
   }
   renderList() {
     const kings = [...(this.st.kings || [])].sort((a, b) => (a.out - b.out) || (b.hp / b.max - a.hp / a.max) || (a.i - b.i));
-    this.el.list.innerHTML = `<div class="kd-lhead">${esc(kdMapName(this.st.map))}</div>` + kings.map(k => `<button class="kd-row${k.id === this.myId ? ' me' : ''}${k.out ? ' out' : ''}${k.gone ? ' gone' : ''}" data-king="${k.i}"><i style="background:${KD_COLORS[k.col % KD_COLORS.length]}"></i><span>${esc(k.name)}${k.bot ? ' (bot)' : ''}</span><small>${k.out ? 'fallen' : `${Math.round((k.hp / k.max) * 100)}%`}</small><em>${k.bld || 0}</em></button>`).join('');
+    const standing = kings.filter(k => !k.out).length;
+    this.el.lhead.innerHTML = `${icon('list')}<span>Kingdoms <small>${standing} of ${kings.length} standing</small></span><em>${this.listHidden ? 'Show' : 'Hide'}</em>`;
+    this.el.list.innerHTML = `<div class="kd-lcols"><span>${esc(kdMapName(this.st.map))}</span><span>castle</span><span title="buildings">bld</span></div>` + kings.map(k => `<button class="kd-row${k.id === this.myId ? ' me' : ''}${k.out ? ' out' : ''}${k.gone ? ' gone' : ''}" data-king="${k.i}"><i style="background:${KD_COLORS[k.col % KD_COLORS.length]}"></i><span>${esc(k.name)}${k.bot ? ' (bot)' : ''}</span><small>${k.out ? 'fallen' : `${Math.round((k.hp / k.max) * 100)}%`}</small><em>${k.bld || 0}</em></button>`).join('');
+  }
+  setListHidden(on, save = true) {
+    this.listHidden = on;
+    this.root.classList.toggle('kd-list-hide', on);
+    if (save) { try { localStorage.setItem('siteline-kd-list', on ? '1' : '0'); } catch {} }
+    if (this.st) this.renderList();
+  }
+  // "How to play": what everything means, in short (opens by itself the first time on this device)
+  toggleHelp(on = !this.helpOpen) {
+    this.helpOpen = on;
+    const el = this.el.help;
+    el.classList.toggle('hidden', !on);
+    if (!on) return;
+    try { localStorage.setItem('siteline-kd-help', '1'); } catch {}
+    this.toggleSays(false);
+    const t = !!this.settings.touch;
+    const row = (k, v) => `<li><b>${k}</b><span>${v}</span></li>`;
+    el.innerHTML = `<div class="kd-bh"><b>How to play</b><button data-p="hclose" aria-label="Close">✕</button></div>
+      <div class="kd-hcols">
+      <section><h4>The goal</h4><p>Keep your castle standing and knock down the others. The last castle standing wins; if time runs out, the strongest kingdom wins.</p>
+      <h4>Your resources (top left)</h4><ul>
+        ${row(`${icon('coin')} Gold`, 'Earned from almost everything: loads carried home, building, kills. Your castle and markets add a little every second.')}
+        ${row(`${icon('wood')} Wood`, 'Workers chop trees by themselves.')}
+        ${row(`${icon('stone')} Stone`, 'Workers break rocks; a mine next to rocks gives more.')}
+        ${row(`${icon('food')} Food`, 'From farms (and ports). Every troop costs food.')}
+        ${row(`${icon('team')} Troops`, 'How many you have / how many fit. Houses make room for more.')}
+      </ul></section>
+      <section><h4>Getting started</h4><ol>
+        <li>Workers gather and build on their own. Train more at your castle (${t ? 'tap' : 'click'} it).</li>
+        <li>${icon('hammer')} <b>Build</b> houses and farms, then a barracks to train soldiers.</li>
+        <li>${icon('flask')} <b>Research</b> unlocks upgrades, knights, siege engines and ships.</li>
+        <li>${icon('swords')} <b>Army</b> selects all your soldiers: ${t ? 'tap' : 'right-click'} an enemy castle to attack it.</li>
+      </ol>
+      <h4>Controls</h4><ul>${t ? `
+        ${row('Tap', 'select a troop, building or castle')}
+        ${row('Tap the ground', 'send the selected troops there')}
+        ${row(`${icon('select')} Box select`, 'then drag a box round troops')}
+        ${row('One finger', 'move the map')}
+        ${row('Two fingers', 'zoom and turn')}` : `
+        ${row('Left click', 'select (drag a box, double click = all of a kind)')}
+        ${row('Right click', 'send / attack / work there')}
+        ${row('Left or right drag', 'move or turn the map; wheel zooms')}
+        ${row('Keys', 'B build, U research, F army, H castle, X stop, V home, Tab kingdoms, G messages')}`}
+      </ul></section></div>`;
+    sfx.playClick();
   }
   toggleSays(on = !this.saysOpen) { this.saysOpen = on; this.el.says.classList.toggle('hidden', !on); if (on) sfx.playClick(); }
   say(i) { if (!KD_SAYS[i]) return; this.transport.send({ t: 'kdSay', i }); this.toggleSays(false); }
@@ -1319,7 +1386,7 @@ export class KingdomsGame {
     setTimeout(() => line.classList.add('fade'), secs * 1000);
     setTimeout(() => line.remove(), secs * 1000 + 700);
   }
-  hint(text) { this.el.hint.textContent = text; this.el.hint.classList.add('show'); clearTimeout(this.hintT); this.hintT = setTimeout(() => this.el.hint.classList.remove('show'), 3000); }
+  hint(text) { this.el.hint.textContent = text; this.el.hint.classList.add('show'); clearTimeout(this.hintT); this.hintT = setTimeout(() => this.el.hint.classList.remove('show'), Math.max(3000, String(text).length * 55)); }
   flash(big, sub = '') { this.el.big.innerHTML = `<b>${esc(big)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`; this.el.big.classList.add('show'); clearTimeout(this.bigT); this.bigT = setTimeout(() => this.el.big.classList.remove('show'), 4000); }
   bubble(i, text) {
     const c = this.castles.get(i);
@@ -1453,11 +1520,11 @@ export class KingdomsGame {
     window.removeEventListener('keydown', this.h.key); window.removeEventListener('keyup', this.h.key); window.removeEventListener('blur', this.h.blur);
     window.removeEventListener('resize', this.onResize);
     this.root.removeEventListener('click', this.hudClick);
-    clearTimeout(this.bigT); clearTimeout(this.hintT);
+    clearTimeout(this.bigT); clearTimeout(this.hintT); clearTimeout(this.helpT);
     sfx.stopAmbience();
     this.root.innerHTML = '';
     this.root.classList.add('hidden');
-    this.root.classList.remove('kd-list-open', 'kd-watch', 'kd-narrow', 'kd-boxing', 'kd-placing');
+    this.root.classList.remove('kd-list-open', 'kd-list-hide', 'kd-has-sel', 'kd-watch', 'kd-narrow', 'kd-boxing', 'kd-placing');
     document.body.classList.remove('kd-mode');
     for (const c of this.castles.values()) c.model.userData.dispose();
     if (this.mark) { this.mark.mesh.geometry.dispose(); this.mark.mesh.material.dispose(); }
