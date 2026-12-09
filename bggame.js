@@ -10,6 +10,7 @@ import { buildRoom, Anims, BOARD_TOP } from './bgview.js';
 import { ChessView } from './bgchess.js';
 import { CheckersView } from './bgcheck.js';
 import { C4View } from './bgc4.js';
+import { ShipsView } from './bgships.js';
 import { BG_SAYS, BG_REASONS } from './bghost.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
@@ -29,8 +30,9 @@ const SIDES = {
   chess: [['White', '#f2ead6'], ['Black', '#3a332e']],
   check: [['Red', '#d33a2c'], ['Ivory', '#ece2c6']],
   c4: [['Red', '#d8342c'], ['Yellow', '#f2c230']],
+  ships: [['Blue fleet', '#4a8fd8'], ['Orange fleet', '#d86a3a']],
 };
-const VIEWS = { chess: ChessView, check: CheckersView, c4: C4View };
+const VIEWS = { chess: ChessView, check: CheckersView, c4: C4View, ships: ShipsView };
 export const BG_SETTINGS_DEFAULTS = { autoQueen: false, showLegal: true, pieces: 'classic', board: 'wood', camSens: 1 };
 
 export class BoardGame {
@@ -139,8 +141,11 @@ export class BoardGame {
     this.setShadows(this.gfx);
     this.room = buildRoom(this.gfx);
     this.scene.add(this.room.group);
-    this.view.dispose();
+    const old = this.view;
+    old.dispose();
     this.view = new (VIEWS[this.game] || ChessView)(this);
+    if (old.local && this.view.local) this.view.local = old.local;   // Battleship: the fleet being set up stays
+    this.vbHtml = null;
     this.view.setState(this.st, []);
     this.scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
   }
@@ -156,7 +161,7 @@ export class BoardGame {
   sideName(seat) { const s = SIDES[this.game]; return s && s[seat] ? s[seat][0] : `Player ${seat + 1}`; }
   sideCol(seat) { const s = SIDES[this.game]; return s && s[seat] ? s[seat][1] : '#ffffff'; }
   seatName(seat) { const s = this.st.seats[seat]; return s ? s.name : '?'; }
-  turnSeat() { const v = this.st.v; if (!v || this.st.ph !== 'play' || this.st.result) return -1; return this.game === 'chess' ? (v.turn === 'w' ? 0 : 1) : v.turn; }
+  turnSeat() { const v = this.st.v; if (!v || this.st.ph !== 'play' || this.st.result) return -1; if (this.view && this.view.turnSeat) return this.view.turnSeat(v); return this.game === 'chess' ? (v.turn === 'w' ? 0 : 1) : v.turn; }
   myTurn() { return this.st.me >= 0 && this.turnSeat() === this.st.me; }
 
   // ---------- messages from the host ----------
@@ -216,6 +221,21 @@ export class BoardGame {
       case 'declined': this.feed(`${e.seat === this.st.me ? 'You' : esc(this.seatName(e.seat))} declined the draw`, 6); return;
       case 'resign': this.feed(`${esc(this.seatName(e.seat))} resigned`, 8); return;
       case 'flag': this.feed(`${esc(this.seatName(e.seat))} ran out of time`, 8); return;
+      // Battleship
+      case 'ready': if (e.seat !== this.st.me) this.feed(`${esc(this.seatName(e.seat))}'s fleet is ready`, 6); return;
+      case 'unready': if (e.seat !== this.st.me) this.feed(`${esc(this.seatName(e.seat))} is moving their ships`, 6); return;
+      case 'battle': this.flash('Battle!', `${this.seatName(0)} fires first`); return;
+      case 'shot': {
+        const me = this.st.me, mine = e.by === me, theirs = me >= 0 && e.by !== me;
+        // the result shows once the shell lands
+        setTimeout(() => {
+          if (!this.running) return;
+          if (mine) this.hint(e.sunk >= 0 ? `You sank their ${e.name}!` : e.hit ? 'Hit!' : 'Miss');
+          else if (theirs && e.hit) this.hint(e.sunk >= 0 ? `They sank your ${e.name}` : 'They hit one of your ships');
+          if (e.sunk >= 0) this.feed(mine ? `You sank their ${esc(e.name)}` : theirs ? `${esc(this.seatName(e.by))} sank your ${esc(e.name)}` : `${esc(this.seatName(e.by))} sank ${esc(this.seatName(1 - e.by))}'s ${esc(e.name)}`, 7);
+        }, 700);
+        return;
+      }
     }
   }
   event(e) {
@@ -264,6 +284,7 @@ export class BoardGame {
       </div>
       <div class="bg-says hidden">${BG_SAYS.map((t, i) => `<button data-say="${i}">${esc(t)}</button>`).join('')}</div>
       <div class="bg-btns">
+        <span class="bg-vbtns"></span>
         ${btn('top', 'topview', 'Top view')}${btn('reset', 'recenter', 'Reset')}
         ${drawOk ? btn('moves', 'moves', 'Moves') : ''}
         ${drawOk ? btn('draw', 'handshake', 'Offer draw', 'bg-seat-only') : ''}
@@ -279,7 +300,7 @@ export class BoardGame {
     this.el = {
       top: q('.bg-top'), turn: q('.bg-turn'), p: [q('.bg-player[data-seat="0"]'), q('.bg-player[data-seat="1"]')],
       says: q('.bg-says'), moves: q('.bg-moves'), list: q('.bg-moves ol'), offer: q('.bg-offer'), choose: q('.bg-choose'),
-      feed: q('.bg-feed'), hint: q('.bg-hint'), big: q('.bg-big'), resign: q('[data-act="resign"]'), draw: q('[data-act="draw"]'),
+      feed: q('.bg-feed'), hint: q('.bg-hint'), big: q('.bg-big'), vbtns: q('.bg-vbtns'), resign: q('[data-act="resign"]'), draw: q('[data-act="draw"]'),
     };
     this.hudClick = (e) => {
       const b = e.target.closest('button');
@@ -298,6 +319,7 @@ export class BoardGame {
         case 'draw': if (this.canResign()) { this.transport.send({ t: 'bgDraw', k: 'offer' }); sfx.playClick(); } return;
         case 'resign': this.askResign(); return;
         case 'choose-x': this.closeChoose(); return;
+        default: if (this.view.hudAct) this.view.hudAct(b.dataset.act);
       }
     };
     this.root.addEventListener('click', this.hudClick);
@@ -342,10 +364,12 @@ export class BoardGame {
       if (!seatInfo) { el.innerHTML = ''; continue; }
       el.classList.toggle('on', ts === seat);
       el.classList.toggle('gone', !!seatInfo.gone);
-      el.innerHTML = `<i class="bg-dot" style="background:${this.sideCol(seat)}"></i><b>${esc(seatInfo.name)}</b>${seatInfo.bot ? '<small>bot</small>' : ''}${seat === s.me ? '<small>you</small>' : ''}<span class="bg-clock"></span>`;
+      el.innerHTML = `<i class="bg-dot" style="background:${this.sideCol(seat)}"></i><b>${esc(seatInfo.name)}</b>${seatInfo.bot ? '<small>bot</small>' : ''}${seat === s.me ? '<small>you</small>' : ''}<span class="bg-clock"></span>${this.view.chipExtra ? this.view.chipExtra(seat) : ''}`;
     }
     let turn;
+    const vt = this.view.turnText ? this.view.turnText() : null;
     if (s.ph === 'wait') turn = 'Getting ready…';
+    else if (vt) turn = esc(vt);
     else if (s.result) turn = s.result.winner < 0 ? 'Draw' : `${esc(this.seatName(s.result.winner))} wins`;
     else if (ts === s.me) turn = this.game === 'check' && s.v.jumping >= 0 ? 'Keep jumping' : 'Your turn';
     else turn = `${esc(this.seatName(ts))}'s turn`;
@@ -353,6 +377,14 @@ export class BoardGame {
     if (this.el.draw) this.el.draw.disabled = s.offer >= 0;
     this.renderClocks();
     this.renderMoves();
+    this.renderViewBtns();
+  }
+  // the game's own buttons (Battleship: Rotate, Randomise, Ready, Their sea…): [act, icon, label, disabled]
+  renderViewBtns() {
+    if (!this.el || !this.el.vbtns) return;
+    const list = this.view.buttons ? this.view.buttons() : [];
+    const html = list.map(([act, ic, label, off]) => `<button class="bg-btn bg-vbtn" data-act="${act}" title="${esc(label)}"${off ? ' disabled' : ''}>${icon(ic)}<span>${esc(label)}</span></button>`).join('');
+    if (html !== this.vbHtml) { this.vbHtml = html; this.el.vbtns.innerHTML = html; }
   }
   renderClocks() {
     const s = this.st;
@@ -540,6 +572,8 @@ export class BoardGame {
       if (edge(1)) this.view.padBack();
       if (edge(3)) this.topView();
       if (edge(2)) this.resetView();
+      if (edge(5) && this.view.rotate) this.view.rotate();
+      if (edge(8) && this.view.padAlt) this.view.padAlt();
     }
     this.padPrev = pad.buttons.map(b => b.pressed);
   }
