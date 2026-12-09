@@ -1396,6 +1396,15 @@ The only folder is `server/` (the optional home game server).
   - Map vote (lobby): every player (not only the leader) taps a card (`#kd-vote`, `renderKdVote()` in main.js) → `{t:'kdVote', map}`
     (tap your vote again = `map: null`); the server keeps `p.kdVote` (only ready maps) and sends it in the roster as `kv`;
     `startKingdoms` plays `tallyVotes()` (kdhost.js: most votes; a tie or no votes = one of them at random).
+  - HUD layout (v8.4, owner: "hide the leaderboard", "less cluttered on phones / iPads", "resources more visible", "easier to understand"):
+    top left = the resource bar (`.kd-res`: one button per resource with its name under the number; a tap = `RES_HELP` hint; troops red
+    at the cap) and under it the kingdoms list (`.kd-board`: header button `.kd-lhead` Hide / Show → `setListHidden`, class
+    `kd-list-hide`, localStorage `siteline-kd-list`, folded at first when narrow; Tab still opens it); bottom right = main actions with
+    names (`.kd-btns`: Build, Research, Army, Box select (touch), Castle); top right = small buttons (`.kd-corner`: How to play, quick
+    messages, chat, menu; quick messages open under them). `kd-narrow` = width < 760 OR height < 500 (phones in landscape): the clock
+    moves under the top-right buttons, no line under it, the list folds while a card is open (`kd-has-sel`), card tips hidden. How to
+    play (`toggleHelp`, `.kd-help`, icon `help`): goal, resources, getting started, controls for touch or PC; opens by itself the first
+    game on a device (localStorage `siteline-kd-help`). Castle name labels sit under every panel (`.kd-labels` z-index −1).
   - `kdview.js` (screens): `buildKdWorld(map, G)` = the ground (one flat-shaded mesh, colour per grid point so coasts blend,
     each triangle a touch lighter / darker), a sea floor plane the colour of deep water, a see-through sea, trees (2 kinds) and rocks
     as InstancedMeshes (`clearTrees([{x, z, r}])` hides the ones under castles); `makeCastle(colour)` (one merged mesh: plinth, curtain

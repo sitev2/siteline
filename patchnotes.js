@@ -4,6 +4,7 @@
 // Everyone gets a "Detailed" switch (setPatchDetail, from main.js; it can be limited to some accounts again): it shows PATCH_DETAILS (patchdetails.js, loaded
 // only then) instead of the short lines. Add a detailed entry there too with every update.
 export const PATCH_NOTES = [
+  { v: '8.4', date: '2026-12-09', items: ['Kingdoms: a tidier screen. The kingdoms list can be hidden (and stays hidden), resources are bigger with their names under them (tap one to see where it comes from), the main buttons have names, and a new How to play card explains everything'] },
   { v: '8.3', date: '2026-12-08', items: ['Kingdoms Practice: play against 1 to 7 bot kingdoms (easy, normal or hard) in a 20-minute match on any of the three maps, or keep building alone', 'Kingdoms: workers no longer get stuck trying to reach a building site they cannot get to'] },
   { v: '8.2', date: '2026-12-08', items: ['Kingdoms: two new maps to vote for, Twin Shores (two islands joined by one sandbar) and Seven Isles (a ring of islands linked by narrow causeways)', 'Kingdoms: you no longer choose where your castle starts; the setup is now a short look round before the match'] },
   { v: '8.1', date: '2026-12-08', items: ['Kingdoms is open to everyone: a medieval strategy mode for 2 to 8 players (lobby and Practice)'] },
