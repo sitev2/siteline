@@ -1458,8 +1458,8 @@ The only folder is `server/` (the optional home game server).
     castles never moved, quick messages and their limit, joining in the setup / later, ready = early
     start, the clock, a castle falling, leaving and coming back, last castle standing, time up (score), Practice (no clock, Play
     again). Changes to kdhost.js, kdmap.js, `server.js` or `config.js` need the home server updated.
-- **Board Games** (owner's brief, v8.5 = stage 1: chess, checkers, Connect 4; stage 2 = Battleship, stage 3 = Estates, our own
-  property-trading game — both still to build): a 3D table in a dim room. **PUBLIC**: `BOARDGAMES_OPEN = true` / `BOARDGAMES_TESTERS`
+- **Board Games** (owner's brief, v8.5 = stage 1: chess, checkers, Connect 4; v8.6 = stage 2: Battleship; stage 3 = Estates, our own
+  property-trading game — still to build): a 3D table in a dim room. **PUBLIC**: `BOARDGAMES_OPEN = true` / `BOARDGAMES_TESTERS`
   (`test123`) / `boardgamesAllowed()` in `main.js` (lobby `data-mode="bg"`, Practice `data-pmode="bg"`, re-checked in `hideBackrooms()`);
   the host's game tells its room `{t:'settings', bgOk}` and `Server` only takes mode 'bg' with `settings.bgOk` (Practice: always).
   `settings.mode = 'bg'`, server phase `'bg'`, `this.bg`, `this.bgHost` (`startBoardGames(cfg)`, `bgEnd`, `bgOver`); settings `bgGame`,
@@ -1509,9 +1509,24 @@ The only folder is `server/` (the optional home game server).
   - Account stats: online games only (`over.online`: no Practice, no bot): `acct.bgReport(game, won, draw)` → RPC `bg_report` in
     `supabase.sql` (profiles `bg_<game>_played` / `_won` for chess, check, c4, ships, estates, `bg_draws`; at most once every 20 s);
     shown in the account's stats once played. The owner has to re-run `supabase.sql`. No leaderboard.
+  - Battleship (v8.6): `shiprules.js` (`SHIPS` Flagship 5, Frigate 4, Corvette 3, Gunboat 3, Patrol boat 2; `N` 10; cell = y·10 + x;
+    a ship = [x, y, d] (d 0 along x, 1 along y); `fleetProblem`, `randomFleet`, `shipsBot`). Phases 'place' (both seats at once:
+    `{ fleet: [[x, y, d] × 5] }` = Ready, `{ unready: 1 }` takes it back until the other is ready) → 'fire' (seat 0 first, one shot a
+    turn `{ c }`, no extra shot for a hit) → reason 'fleet'. Events ready / unready / battle / shot {by, c, hit, sunk, name, ship}.
+    `view(s, seat)`: your own fleet; of the other only sunk ships (all at the end); watchers only sunk ships. No clock / move
+    timer. Bots: easy random, normal hunt-and-target + parity, hard probability density. `bgships.js` `ShipsView`: two trays
+    (`Z0` ±3.95, seat 1's turned round, `S` 0.62 m a square, labels A–J / 1–10 in the sea texture), our own ship models (extruded
+    hull + merged top per ship), a dock beside your tray while setting up (tap a ship, tap a square: centred there, kept inside;
+    tap a placed ship to pick it up; ghost green / red on hover), pegs (InstancedMesh white / red), shells (arc 0.65 s, the new peg
+    waits for it), splash / burst + smoke, sunk ships settle (dark, listing). The camera follows the sea being fired at
+    (`autoFocus`); the swap button. View hooks bggame.js now uses for any game: `turnSeat(v)`, `turnText()`, `chipExtra(seat)`
+    (the five fleet bars), `buttons()` → `[act, icon, label, disabled]` in `.bg-vbtns` + `hudAct(act)`, `rotate()` (R / RB),
+    `padAlt()` (controller View = Ready); bggame `renderViewBtns()`.
   - `node check_boardgames.mjs [seed]` (~8 s, seeded): chess perft (start + 3 tricky positions), mate / stalemate / repetition / 50
     moves / material, checkers (forced and multi-jumps, kings, blocked = loss, the quiet draw), Connect 4 (every line, full board,
-    full column refused), and the host on the real `server.js` with pretend players (the mode lock, room size, seats and watchers,
+    full column refused), Battleship (bad fleets refused, 300 random fleets fit, setting up and taking it back, turns,
+    hits / sinking / winning, fleets never in another seat's or a watcher's view or in any message online, bots get better by level),
+    and the host on the real `server.js` with pretend players (the mode lock, room size, seats and watchers,
     wait / ready, illegal moves and watchers refused, clocks and the move timer, late joiners, quick messages and their limit, draw
     offers, resign, leaving and coming back, the grace running out, back to the lobby, bot-vs-bot games at every level within the
     time budget, Practice with a friend joining and leaving, Play again). Changes to the rules files, `bghost.js`, `server.js` or
@@ -1564,7 +1579,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

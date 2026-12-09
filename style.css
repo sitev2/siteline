@@ -1306,6 +1306,11 @@ body.bg-mode #hud, body.bg-mode #touch { display: none !important; }
 #bgm .bg-dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(0,0,0,.6); box-shadow: 0 0 0 1px rgba(255,255,255,.4); display: inline-block; }
 #bgm .bg-clock { font-variant-numeric: tabular-nums; font-size: 1.1rem; font-weight: 700; margin-left: 4px; }
 #bgm .bg-clock:empty { display: none; }
+#bgm .bg-vbtns { display: contents; }
+#bgm .bg-btn:disabled { opacity: .45; }
+#bgm .bg-fleet { display: inline-flex; gap: 3px; align-items: center; margin-left: 6px; }
+#bgm .bg-fleet i { display: block; height: 6px; border-radius: 3px; background: #cfd6de; }
+#bgm .bg-fleet i.sunk { background: #e0302a; opacity: .55; }
 #bgm .bg-clock.low { color: #ff7a6a; }
 #bgm .bg-turn { display: grid; justify-items: center; min-width: 120px; text-align: center; }
 #bgm .bg-turn b { font-size: 1.25rem; }
