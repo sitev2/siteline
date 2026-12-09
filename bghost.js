@@ -19,12 +19,14 @@
 import { CHESS } from './chessrules.js';
 import { CHECKERS } from './checkrules.js';
 import { C4 } from './c4rules.js';
+import { SHIPS_RULES } from './shiprules.js';
 
 // the games: rules, seats (min, max), which options apply
 export const BG_GAMES = {
   chess: { rules: CHESS, name: 'Chess', seats: [2, 2], clock: true, draw: true, colors: ['#ece4d0', '#2b2a2e'], sides: ['White', 'Black'] },
   check: { rules: CHECKERS, name: 'Checkers', seats: [2, 2], clock: true, draw: true, colors: ['#c8302c', '#ece4d0'], sides: ['Red', 'White'] },
   c4: { rules: C4, name: 'Connect 4', seats: [2, 2], move: true, colors: ['#d8342c', '#f2c230'], sides: ['Red', 'Yellow'] },
+  ships: { rules: SHIPS_RULES, name: 'Battleship', seats: [2, 2], colors: ['#4a8fd8', '#d86a3a'], sides: ['Blue fleet', 'Orange fleet'] },
 };
 export const BG_IDS = Object.keys(BG_GAMES);
 export const addBgGame = (id, def) => { BG_GAMES[id] = def; if (!BG_IDS.includes(id)) BG_IDS.push(id); };
@@ -336,5 +338,5 @@ export const BG_REASONS = {
   fifty: '50 moves with no capture or pawn move: a draw', material: 'Not enough pieces left to mate: a draw',
   time: 'Out of time', 'time-draw': 'Out of time, but the other side could not win: a draw', resign: 'Resigned',
   agreed: 'Draw agreed', left: 'The other player left', captured: 'Every piece taken', blocked: 'No moves left',
-  quiet: '40 moves each with no capture: a draw', four: 'Four in a row', full: 'The frame is full: a draw',
+  quiet: '40 moves each with no capture: a draw', four: 'Four in a row', full: 'The frame is full: a draw', fleet: 'The whole fleet sunk',
 };

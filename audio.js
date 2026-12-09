@@ -1143,6 +1143,7 @@ const BGS = {
   dice: () => buf(0.9, (x, sr) => { for (let k = 0; k < 14; k++) { const t = Math.pow(k / 14, 1.5) * 0.75; click(x, sr, t, 1600 + Math.random() * 1600, 3, 0.7 * (1 - k / 16), 0.015); } normalize(x, 0.6); }),
   splash: () => buf(1.0, (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 1400, 0.7, 0.12, 0.9, 0.004); bubbles(x, sr, 0.05, 0.7, 26, 0.35); sweepNoise(x, sr, 0, 0.5, 3000, 800, 0.6, 0.5, 0.3); normalize(x, 0.6); }),
   hit: () => buf(1.4, (x, sr) => { thump(x, sr, 0, 120, 40, 0.3, 1, 3); noiseHit(x, sr, 0, 'lowpass', 900, 0.7, 0.35, 0.9, 0.002); grains(x, sr, 0.05, 1.1, 70, 1400, 0.8, 0.6); normalize(x, 0.85); }),
+  fire: () => buf(0.7, (x, sr) => { thump(x, sr, 0, 150, 55, 0.12, 1, 2); noiseHit(x, sr, 0, 'lowpass', 1600, 0.7, 0.12, 0.7, 0.002); sweepNoise(x, sr, 0.02, 0.45, 2200, 600, 0.6, 0.3, 0.3); normalize(x, 0.55); }),
   sink: () => buf(2.2, (x, sr) => { thump(x, sr, 0, 90, 30, 0.5, 1, 2); bubbles(x, sr, 0.2, 1.9, 60, 0.4); sweepNoise(x, sr, 0, 2, 600, 150, 0.7, 0.6, 0.8); normalize(x, 0.75); }),
   cash: () => buf(0.8, (x, sr) => { for (let k = 0; k < 6; k++) partials(x, sr, k * 0.06, [[2600 + k * 140, 0.35, 0.08], [5100 + k * 90, 0.15, 0.05]], 1); click(x, sr, 0.42, 900, 3, 0.6, 0.03); normalize(x, 0.5); }),
   jail: () => buf(1.2, (x, sr) => { partials(x, sr, 0, [[310, 0.5, 0.4], [720, 0.35, 0.3], [1190, 0.25, 0.2]], 1); thump(x, sr, 0, 140, 60, 0.15, 0.8, 2); noiseHit(x, sr, 0, 'bandpass', 2400, 3, 0.05, 0.4); normalize(x, 0.7); }),

@@ -20,6 +20,7 @@ const { BG_GAMES, BG_IDS, BG, BG_SAYS } = await import('./bghost.js');
 const CH = await import('./chessrules.js');
 const CK = await import('./checkrules.js');
 const C4M = await import('./c4rules.js');
+const SH = await import('./shiprules.js');
 
 let bad = 0, checks = 0;
 const ok = (c, t) => { checks++; if (!c) { bad++; console.log('  FAIL', t); } };
@@ -146,6 +147,68 @@ const t0 = Date.now();
   void COLS; void ROWS;
 }
 
+// ================= Battleship =================
+{
+  const { SHIPS_RULES: R, fleetProblem, randomFleet, SHIPS, cellsOf } = SH;
+  const A = [[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 3, 0], [0, 4, 0]];   // every ship along a row, top-left
+  const B = [[9, 0, 1], [8, 0, 1], [7, 0, 1], [6, 0, 1], [5, 0, 1]];   // every ship down a column, top-right
+  ok(fleetProblem(A) === null && fleetProblem(B) === null, 'two good fleets');
+  ok(fleetProblem([[0, 0, 0], [0, 0, 1], [0, 2, 0], [0, 3, 0], [0, 4, 0]]) === 'Two ships overlap', 'overlapping ships refused');
+  ok(fleetProblem([[6, 0, 0], [0, 1, 0], [0, 2, 0], [0, 3, 0], [0, 4, 0]]) === 'A ship is off the sea', 'a ship off the sea refused');
+  ok(fleetProblem([[0, 9, 1], [0, 1, 0], [0, 2, 0], [0, 3, 0], [0, 4, 0]]) === 'A ship is off the sea', 'a ship off the bottom refused');
+  ok(fleetProblem(A.slice(0, 4)) && fleetProblem([[0.5, 0, 0], ...A.slice(1)]) && fleetProblem([[0, 0, 2], ...A.slice(1)]), 'too few ships, half squares and odd turns refused');
+  let allOk = true;
+  for (let k = 0; k < 300; k++) if (fleetProblem(randomFleet(rnd))) allOk = false;
+  ok(allOk, '300 random fleets all fit');
+  const s = R.init();
+  ok(R.current(s).join() === '0,1' && s.ph === 'place', 'both set up at once');
+  ok(!R.act(s, 0, { c: 5 }).ok, 'no shots while setting up');
+  ok(!R.act(s, 0, { fleet: A.slice(0, 3) }).ok, 'Ready needs all five ships');
+  ok(R.act(s, 0, { fleet: A }).ok && s.ready[0] && R.current(s).join() === '1', 'one fleet ready');
+  const hid = (f) => !f || f.every(x => x === null);
+  ok(hid(R.view(s, 1).fleets[0]) && hid(R.view(s, -1).fleets[0]) && R.view(s, 0).fleets[0][0], 'a ready fleet is only seen by its owner');
+  ok(R.act(s, 0, { unready: 1 }).ok && !s.ready[0] && !s.fleets[0], 'taking it back to move ships');
+  R.act(s, 0, { fleet: A });
+  const r = R.act(s, 1, { fleet: B });
+  ok(r.ok && s.ph === 'fire' && s.turn === 0 && r.events.some(e => e.k === 'battle'), 'both ready: battle, the first seat fires');
+  ok(!R.act(s, 1, { c: 0 }).ok, 'the other seat can\'t fire out of turn');
+  ok(!R.act(s, 1, { unready: 1 }).ok, 'no moving ships once the battle is on');
+  let e = R.act(s, 0, { c: 0 });
+  ok(e.ok && !e.events[0].hit && s.turn === 1, 'a miss, and the turn passes');
+  ok(!R.act(s, 1, { c: 100 }).ok && !R.act(s, 1, { c: -1 }).ok, 'shots off the sea refused');
+  e = R.act(s, 1, { c: 0 });
+  ok(e.ok && e.events[0].hit && e.events[0].sunk === -1 && s.turn === 0, 'a hit (no extra shot)');
+  ok(!R.act(s, 0, { c: 0 }).ok, 'the same square twice refused');
+  // no leaks: seat 0 never sees seat 1's ships until they are sunk
+  const v0 = R.view(s, 0), vw = R.view(s, -1);
+  ok(v0.fleets[1].every(f => f === null) && vw.fleets.every(f => !f || f.every(x => x === null)), 'the other fleet stays hidden (players and watchers)');
+  ok(JSON.stringify(R.view(s, 0)).indexOf('[9,0,1]') < 0, 'not even in the data sent');
+  // seat 0 sinks the Patrol boat at (5, 0)…(5, 1); seat 1 fires at the sea elsewhere
+  const fire = (seat, c) => R.act(s, seat, { c });
+  let y1 = 50;
+  const wait1 = () => fire(1, y1++);
+  wait1(); fire(0, 5); wait1(); e = fire(0, 15);
+  ok(e.events[0].sunk === 4 && e.events[0].name === 'Patrol boat', '"you sank their Patrol boat"');
+  ok(R.view(s, 0).fleets[1][4] && R.view(s, 0).fleets[1][4].join() === '5,0,1' && R.view(s, 0).fleets[1][0] === null, 'a sunk ship is shown, the rest still hidden');
+  ok(R.view(s, -1).sunk[1][4], 'watchers see what was sunk');
+  // sink the rest: seat 0 wins
+  const left = [];
+  for (let i = 0; i < 4; i++) for (const c of cellsOf(B[i][0], B[i][1], B[i][2], SHIPS[i][1])) left.push(c);
+  for (const c of left) { if (s.result) break; wait1(); fire(0, c); }
+  ok(s.result && s.result.winner === 0 && s.result.reason === 'fleet', 'every ship sunk: that seat wins');
+  ok(R.view(s, 1).fleets[0].every(Boolean) && R.view(s, -1).fleets[1].every(Boolean), 'at the end every fleet is shown');
+  ok(!R.act(s, 1, { c: 99 }).ok, 'no shots after the end');
+  // the bots: a hunt that follows a hit; hard is better than easy
+  const t = R.init(); R.act(t, 0, { fleet: A }); R.act(t, 1, { fleet: B });
+  R.act(t, 0, { c: 9 }); R.act(t, 1, { c: 0 });            // seat 1 hit the Flagship at (0, 0)
+  R.act(t, 0, { c: 19 });
+  const nb = SH.shipsBot(t, 1, 'normal', rnd);
+  ok(nb === 1 || nb === 10, 'normal: after a hit it tries a square next to it');
+  const shotsToWin = (lv) => { let sum = 0; for (let g = 0; g < 12; g++) { const u = R.init(); R.act(u, 0, { fleet: randomFleet(rnd) }); R.act(u, 1, { fleet: randomFleet(rnd) }); let n = 0; while (!u.result && n < 400) { if (u.turn === 0) R.act(u, 0, R.bot(u, 0, lv, rnd)); else { R.act(u, 1, { c: u.shots[1].length }); } n++; } sum += u.shots[0].length; } return sum / 12; };
+  const easy = shotsToWin('easy'), normal = shotsToWin('normal'), hard = shotsToWin('hard');
+  ok(easy > normal && normal > hard, `bots get better: easy ${easy.toFixed(0)}, normal ${normal.toFixed(0)}, hard ${hard.toFixed(0)} shots to sink a fleet`);
+}
+
 // ================= the host on the real server =================
 const sent = [];
 const makeRoom = (practice) => { sent.length = 0; return new Server({ practice, send: (id, m) => sent.push([id, m]) }); };
@@ -266,8 +329,8 @@ const view = (id) => (last('bg', id) || {}).s;
 }
 
 // every game, bots against bots at every level: always finishes, every bot move in budget
-const BUDGET = { chess: 250, check: 250, c4: 250 };
-for (const game of ['chess', 'check', 'c4']) {
+const BUDGET = { chess: 250, check: 250, c4: 250, ships: 250 };
+for (const game of ['chess', 'check', 'c4', 'ships']) {
   const G = BG_GAMES[game].rules;
   for (const a of ['easy', 'normal', 'hard']) for (const b of ['easy', 'normal', 'hard']) {
     const s = G.init(2, {}, rnd);
@@ -287,7 +350,7 @@ for (const game of ['chess', 'check', 'c4']) {
 }
 
 // Practice: you against a bot, a friend joining takes its seat, Play again
-for (const game of ['chess', 'check', 'c4']) {
+for (const game of ['chess', 'check', 'c4', 'ships']) {
   const srv = makeRoom(true);
   srv.addPlayer('host', 'Ace');
   srv.startBotGame({ kind: 'bg', game, level: 'normal', bots: 1, rng: rnd });
@@ -315,6 +378,39 @@ for (const game of ['chess', 'check', 'c4']) {
   ok(over && over.mode === 'bg' && over.game === game && !over.online, `${game} Practice: the results (never counted online)`);
   srv.receive('host', { t: 'restart' });
   ok(srv.bgHost && srv.bgHost !== H && srv.bgHost.game === game && srv.bgHost.ph === 'wait', `${game}: Play again starts the same game`);
+}
+
+// Battleship online: the host never sends a fleet to the other player or to watchers
+{
+  const srv = makeRoom(false);
+  srv.addPlayer('host', 'Ace'); srv.addPlayer('b', 'Bee'); srv.addPlayer('c', 'Cat');
+  srv.receive('host', { t: 'settings', bgOk: true, mode: 'bg', bgGame: 'ships', bgColor: 'host' });
+  srv.receive('host', { t: 'startMatch' });
+  for (const id of ['host', 'b', 'c']) srv.receive(id, { t: 'bgReady' });
+  tick(srv, 0.2);
+  const H = srv.bgHost;
+  ok(H && H.game === 'ships' && H.ph === 'play' && H.seats.length === 2, 'Battleship online: two seats, one watcher');
+  sent.length = 0;
+  const FA = [[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 3, 0], [0, 4, 0]], FB = [[9, 0, 1], [8, 0, 1], [7, 0, 1], [6, 0, 1], [5, 0, 1]];
+  srv.receive('c', { t: 'bgAct', a: { fleet: FA } });
+  ok(last('bgNo', 'c') && !H.state.ready[0] && !H.state.ready[1], 'a watcher can\'t place a fleet');
+  srv.receive('host', { t: 'bgAct', a: { fleet: [[0, 0, 0], [0, 0, 0], [0, 2, 0], [0, 3, 0], [0, 4, 0]] } });
+  ok(last('bgNo', 'host') && !H.state.ready[0], 'the host refuses a bad fleet');
+  srv.receive('host', { t: 'bgAct', a: { fleet: FA } });
+  srv.receive('b', { t: 'bgAct', a: { fleet: FB } });
+  ok(H.state.ph === 'fire', 'both ready: the battle starts');
+  const leak = sent.some(([id, m]) => id !== 'host' && JSON.stringify(m).includes('[0,4,0]')) || sent.some(([id, m]) => id !== 'b' && JSON.stringify(m).includes('[5,0,1]'));
+  ok(!leak, 'no message to anyone else ever carries a fleet');
+  srv.receive('b', { t: 'bgAct', a: { c: 0 } });
+  ok(last('bgNo', 'b') && H.state.moves === 0, 'only the player to fire can');
+  srv.receive('host', { t: 'bgAct', a: { c: 9 } });
+  ok(H.state.moves === 1 && view('c').v.shots[0][0].hit, 'a hit reaches everyone');
+  srv.addPlayer('d', 'Dot');
+  const st = last('start', 'd');
+  ok(st && st.bg.me === -1 && st.bg.v.shots[0].length === 1 && !JSON.stringify(st).includes('[9,0,1]'), 'a late joiner watches, sees the shots, not the fleets');
+  srv.receive('b', { t: 'bgResign' });
+  ok(H.state.result && H.state.result.winner === 0, 'resign');
+  ok(view('d').v.fleets[1] && view('d').v.fleets[1].length === 5, 'at the end the fleets are shown');
 }
 void BG_IDS; void BG_SAYS;
 

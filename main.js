@@ -1019,7 +1019,7 @@ function activityText() {
   if (app.game && app.game.fpvMode) return 'Flying FPV drones';
   if (app.game && app.game.drMode) return 'Playing Deathrun';
   if (app.game && app.game.kdMode) return 'Playing Kingdoms';
-  if (app.game && app.game.bgMode) return `Playing ${(BG_NAMES[app.game.game] || 'a board game').replace(/^(Chess|Checkers)$/, m => m.toLowerCase())}`;
+  if (app.game && app.game.bgMode) return `Playing ${(BG_NAMES[app.game.game] || 'a board game').replace(/^(Chess|Checkers|Battleship)$/, m => m.toLowerCase())}`;
   if (app.mode === 'practice') return app.botGame === 'range' ? 'At the practice range' : app.botGame === 'br' ? 'In the Backrooms' : app.botGame === 'mg' ? 'Playing minigames' : app.botGame === 'vb' ? 'Playing volleyball' : 'Playing against bots';
   if (app.game) return app.lobby.mode === 'dm' ? 'In a deathmatch' : app.lobby.mode === 'br' ? 'In the Backrooms' : app.lobby.mode === 'mg' ? 'Playing minigames' : app.lobby.mode === 'vb' ? 'Playing volleyball' : 'In a 2v2 match';
   if (app.mode === 'host' || app.mode === 'client') return 'In a lobby';
@@ -1506,7 +1506,7 @@ function showPause(first = false) {
   const bgm = !!app.game.bgMode;
   $('btn-bg-resign').classList.toggle('hidden', !(bgm && app.game.canResign()));
   $('btn-bg-resign').textContent = 'Resign';
-  $('pause-sub').textContent = bgm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap a piece, then where it goes (Connect 4: tap a column).' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Click a piece, then where it goes (Connect 4: click a column). G quick messages, Enter chat, M the move list.')
+  $('pause-sub').textContent = bgm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap a piece, then where it goes (Connect 4: tap a column; Battleship: tap a ship, then your sea, then fire at theirs).' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Click a piece, then where it goes (Connect 4: click a column; Battleship: click a ship, then your sea, R turns it, then fire at theirs). G quick messages, Enter chat, M the move list.')
     : app.game.kdMode ? (settings.touch ? 'The match keeps going while you\'re in this menu. One finger moves the map, two fingers zoom and turn. Tap a troop to select it (the box button selects several, the swords button your army), then tap the ground to send them, an enemy to attack it, a tree, rock or building to put workers to work, or your boat to board it. The hammer builds, the flask researches.' : 'The match keeps going while you\'re in this menu. Left click selects (drag a box, double click for every one of a kind, F for your army); right click sends them, attacks an enemy, puts workers to work, boards your boat (or, with a boat selected, lands its troops). B builds (R turns, Shift keeps building), U researches, right drag or W A S D moves the map, wheel zooms, Q / E turn, Space goes home, C your castle, X stop, V home, G quick messages, Enter chat.')
     : drm ? (first === true ? (settings.touch ? 'Left side of the screen: move. Right side: look. Jump and slide buttons on the right.' : `Click Play. Move with ${kn('moveF')} ${kn('moveL')} ${kn('moveB')} ${kn('moveR')}, jump with ${kn('jump')}, slide with ${kn('slide')} (change them in Settings). Press Esc any time for this menu.`) : 'The round keeps going while you\'re in this menu.')
     : lz ? (first === true ? (settings.touch ? 'Tap Play, then fly. The red button fires your laser (once every 3 s). One hit blows a drone up; the last drone flying wins the round.' : 'Click Play, then fly. Click fires your laser (once every 3 s); the mouse turns and aims. One hit blows a drone up; the last drone flying wins the round. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
@@ -1560,6 +1560,8 @@ function showOver(msg) {
 // shared end of the match-over screen: bot games offer "Play again" instead of the lobby
 function finishOver() {
   $('btn-to-lobby').textContent = app.botGame ? 'Play again' : 'Back to lobby';
+  // online rooms get both: Play again (same game, same settings) and Back to lobby; practice already has Play again
+  $('btn-play-again').classList.toggle('hidden', !!app.botGame);
   $('over-wait').classList.toggle('hidden', isLeader());
   if (document.pointerLockElement) document.exitPointerLock();
   if (app.game) app.game.paused = true;
@@ -1664,7 +1666,7 @@ function showBgOver(msg) {
   }
   const moves = document.createElement('p');
   moves.className = 'note';
-  moves.textContent = `${Math.ceil((msg.moves || 0) / (msg.game === 'c4' ? 1 : 2))} ${msg.game === 'c4' ? 'discs dropped' : 'moves'}`;
+  moves.textContent = msg.game === 'ships' ? `${msg.moves || 0} shots fired` : `${Math.ceil((msg.moves || 0) / (msg.game === 'c4' ? 1 : 2))} ${msg.game === 'c4' ? 'discs dropped' : 'moves'}`;
   $('over-stats').replaceChildren(table, moves);
   finishOver();
 }
@@ -2328,6 +2330,7 @@ function init() {
   $('btn-pause-settings').addEventListener('click', () => openSub('settings'));
   $('btn-leave').addEventListener('click', leaveToMenu);
   $('btn-to-lobby').addEventListener('click', () => sendToServer({ t: app.botGame ? 'restart' : 'toLobby' }));
+  $('btn-play-again').addEventListener('click', () => sendToServer({ t: 'playAgain' }));
   $('btn-pause-invite').addEventListener('click', shareInvite);
   $('btn-over-leave').addEventListener('click', leaveToMenu);
   $('btn-cancel-load').addEventListener('click', leaveToMenu);

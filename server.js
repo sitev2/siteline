@@ -500,6 +500,10 @@ export class Server {
       case 'toLobby':
         if (id === this.ownerId && !this.practice && !this.botCfg) this.toLobby();
         return;
+      case 'playAgain':
+        // online rooms: the leader starts the same game again with the same settings (same checks as Start)
+        if (id === this.ownerId && !this.practice && !this.botCfg && this.phase === 'over') { this.toLobby(); this.startMatch(); }
+        return;
     }
   }
 
