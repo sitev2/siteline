@@ -1458,6 +1458,64 @@ The only folder is `server/` (the optional home game server).
     castles never moved, quick messages and their limit, joining in the setup / later, ready = early
     start, the clock, a castle falling, leaving and coming back, last castle standing, time up (score), Practice (no clock, Play
     again). Changes to kdhost.js, kdmap.js, `server.js` or `config.js` need the home server updated.
+- **Board Games** (owner's brief, v8.5 = stage 1: chess, checkers, Connect 4; stage 2 = Battleship, stage 3 = Estates, our own
+  property-trading game — both still to build): a 3D table in a dim room. **PUBLIC**: `BOARDGAMES_OPEN = true` / `BOARDGAMES_TESTERS`
+  (`test123`) / `boardgamesAllowed()` in `main.js` (lobby `data-mode="bg"`, Practice `data-pmode="bg"`, re-checked in `hideBackrooms()`);
+  the host's game tells its room `{t:'settings', bgOk}` and `Server` only takes mode 'bg' with `settings.bgOk` (Practice: always).
+  `settings.mode = 'bg'`, server phase `'bg'`, `this.bg`, `this.bgHost` (`startBoardGames(cfg)`, `bgEnd`, `bgOver`); settings `bgGame`,
+  `bgClock` (0 / 300 / 600 s each), `bgMove` (0 / 20 s a move), `bgTurn` (Estates, later), `bgColor` ('random' | 'host' = who sits
+  first). `this.bg` is excluded wherever code means 2v2 (rememberLeaver / restoreLeaver / replaceBotWith / refill). Room: online 2–6
+  (`RULES.bg`, `roomMax()` 6), the first N humans in join order sit (lobby list: "plays" / "watches"), the rest watch; Practice alone
+  against a bot (`practice({kind:'bg', game, level, bots: 1, clock, move})`); a friend joining Practice takes the bot's seat (leaving
+  gives it back). No bots online. Its own client: `main.js startGame` makes a `BoardGame` (bggame.js, `bgMode`) for `msg.mode === 'bg'`;
+  HUD in `#bgm` (bg-* classes), `body.bg-mode` hides the shooter HUD and touch buttons.
+  - Rules files (no three.js; host, home server, checks), one interface: `init(seats, opts, rng)`, `view(state, seat)` (what a seat may
+    see), `act(state, seat, intent)` → `{ ok, error, events }` (mutates the state), `current(state)` (seats to act), `result(state)`
+    (`{ winner: seat | -1, reason }`), `plies`, `timeout(state, seat)`, optional `timeoutMove`, `botDraw`, `standings`, `resign`, `leave`,
+    and `bot(state, seat, level, rng)` → one intent. `chessrules.js` (mailbox board, perft-checked move generator, SAN, intents `{ m:
+    'e7e8q' }`; reasons checkmate / stalemate / repetition / fifty / material / time / time-draw; bots: easy 1 ply + random slips,
+    normal 2 ply, hard 3 ply + quiescence + a small opening book), `checkrules.js` (seat 0 red at the bottom moves first; forced
+    jumps, one jump per intent `{ f, t }` with `jumping` = the square that must go on; reasons captured / blocked / quiet (40 moves each
+    with no capture or promotion) / time; bots easy random, normal 2-ply, hard 5-ply), `c4rules.js` (7 × 6, `{ c }`, `win` = the four
+    cells; reasons four / full; bots easy random + block, normal 4-ply, hard 8-ply with a node budget). Thinking stays < 250 ms.
+  - `bghost.js` `BoardHost` (`BG_GAMES` = rules, seats, which options; `addBgGame` for the next games; `BG_SAYS` 8 quick messages;
+    `BG` numbers: wait 12 s, grace 30 s, 10 intents a second; `BG_REASONS` = the words for each result). Phases wait (every seat's
+    `bgReady`, ≤ 12 s) → play → over (1.8 s later `Server.bgOver(overMsg())` → `{t:'over', mode:'bg', game, winner, winnerName,
+    winSeat, reason, draw, standings, moves, seats, online}`). Clocks / move timers on real time (`performance.now`). Messages: client →
+    `bgReady`, `bgSync`, `bgSay {i}`, `bgAct {a}` (watchers get `bgNo`), `bgResign`, `bgDraw {k: offer|yes|no}` (chess / checkers, one
+    offer per 20 plies, bots answer by `botDraw`); host → `{t:'bg', n, s}` (s = `stateFor(id)`: that player's own view, `me` = their
+    seat or −1), `{t:'bgfx', n, k…}` (the events of that state, sent first: moves, captures, drops), `bgt` (clocks once a second),
+    `bgEv` (go, say, left, back, took, timeout), `bgNo {text}`. The start message carries `bg: stateFor(id)` per player (never one
+    broadcast: Battleship's fleets will be secret). Leaving: the seat waits `BG.grace` 30 s for the same name to come back (`join` →
+    'back'), then the other player wins ('left'); nobody left to play = it ends at once. Play again = `restart` → `startBotGame`.
+  - Screens: `bgview.js` (the room `buildRoom(G)`: table, felt, legs, rug, walls, the lamp = a SpotLight with shadows unless Low, a
+    hemisphere + two soft fills; `makeBoard8(style)` with a–h / 1–8 both ways round, `BOARD_COLORS` wood / green / blue; `Marks` (sel,
+    move ring, cap frame, last, check, hover, win); `Anims` (arc, tumble, drop; `finish()` jumps to the end, state never waits);
+    `mergeGeo`, `lathe`), one view per game with the same interface (`camDefault(seat)`, `setState(st, fx)`, `pickables`, `hoverAt`,
+    `tap(hit)`, `padMove` / `padPress` / `padBack`, `moveList`, `update`, `dispose`): `bgchess.js` (Classic lathe set + Modern set,
+    promotion chooser through `game.choose`, captured pieces on trays beside the board), `bgcheck.js` (kings = two men + a gold band;
+    a multi-jump keeps the piece selected), `bgc4.js` (the standing frame, ghost disc, drop + bounce, the winning four glow).
+    `bggame.js` `BoardGame`: orbit camera (`cam` x y z yaw pitch dist; pitch 0.12–1.5, never under the table), drag / one finger
+    turns, right drag / two fingers move, wheel / pinch zoom, Top view (V) / Reset (H), keys A D W S Q E turn, G quick messages
+    (1–8), Enter chat, M moves, Esc deselect then pause; a tap = moved < 7 px; controller: right stick turns, triggers zoom, D-pad /
+    left stick cursor, A pick, B let go, X reset, Y top view. HUD: two player chips (colour dot, name, bot / you, clock), whose turn,
+    corner buttons (quick messages, chat, menu), bottom buttons (Top view, Reset, Moves, Offer draw, Resign "Sure?" 4 s), the draw
+    offer Accept / Decline, the chooser, feed, hint, big text. Settings → Board games (`settings.bgs`, synced: `showLegal`,
+    `autoQueen`, `pieces` classic / modern, `board`, `camSens`; `applyBgSettings` rebuilds at once). The pause menu has Resign
+    (`#btn-bg-resign`, asks first). Sounds `playBg(kind)` (`BGS` in audio.js; room reverb `house`). `bgpics.js` = the game cards'
+    pictures (`BG_CARDS`, `paintBgCard`), lobby `#bg-pick` (leader picks) + `#lobby-bgclock` / `-bgmove` / `-bgcolor`, Practice
+    `#p-bgpick`, `#p-bglevel`, `#p-bgclock`, `#p-bgmove` (`settings.practice.bgGame` / `bgLevel` / `bgClock` / `bgMove`). Results:
+    `showBgOver`; friends see "Playing chess" etc. (`activityText`).
+  - Account stats: online games only (`over.online`: no Practice, no bot): `acct.bgReport(game, won, draw)` → RPC `bg_report` in
+    `supabase.sql` (profiles `bg_<game>_played` / `_won` for chess, check, c4, ships, estates, `bg_draws`; at most once every 20 s);
+    shown in the account's stats once played. The owner has to re-run `supabase.sql`. No leaderboard.
+  - `node check_boardgames.mjs [seed]` (~8 s, seeded): chess perft (start + 3 tricky positions), mate / stalemate / repetition / 50
+    moves / material, checkers (forced and multi-jumps, kings, blocked = loss, the quiet draw), Connect 4 (every line, full board,
+    full column refused), and the host on the real `server.js` with pretend players (the mode lock, room size, seats and watchers,
+    wait / ready, illegal moves and watchers refused, clocks and the move timer, late joiners, quick messages and their limit, draw
+    offers, resign, leaving and coming back, the grace running out, back to the lobby, bot-vs-bot games at every level within the
+    time budget, Practice with a friend joining and leaving, Play again). Changes to the rules files, `bghost.js`, `server.js` or
+    `config.js` need the home server updated.
 - `check_map.mjs` — `node check_map.mjs outpost` / `node check_map.mjs quarry large` checks every area and spawn is reachable
 - `check_br.mjs` — `node check_br.mjs 300` (or `node check_br.mjs 300 0 hard` for one level; `node check_br.mjs 1 <seed>` prints a map) checks
   Level 0 layouts on the real floor: start, key, levers and exit reachable with every ordinary door shut; every room reachable; each gate the
@@ -1506,7 +1564,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

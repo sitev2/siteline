@@ -66,6 +66,7 @@ const ROOMS = {
   courtyard: { decay: 2.1, wet: 0.3, damp: 3600 },   // the Courtyard: a tall roofed yard between stone walls, a long soft echo
   greenhills: { decay: 0.5, wet: 0.08, damp: 3400 },  // Green Hills: open land, nothing to throw a sound back
   temple: { decay: 1.8, wet: 0.28, damp: 3000 },     // Deathrun's temple: old stone halls
+  house: { decay: 0.7, wet: 0.13, damp: 2800 },      // Board Games: a small room with a rug and panelled walls
 };
 let room = ROOMS.desert;
 export function setRoom(theme) {
@@ -1129,6 +1130,32 @@ export function playKd(kind, pos = null, gain = 1) {
   const key = `kd:${kind}`;
   if (!cache.has(key)) cache.set(key, KDS[kind]());
   play(cache.get(key), { pos, gain, ref: pos ? 14 : 1, roll: 0.8, air: 160, wet: pos ? 0.25 : 0.1, important: kind === 'horn' || kind === 'crumble', rate: 0.94 + Math.random() * 0.12 });
+}
+// Board Games (bggame.js): a wooden piece set down, a capture, check, castling, a disc dropping, dice, a splash, a ship
+// hit, coins, a jail door, a card flip, a win fanfare, a losing sting, your-turn chime, picking a piece up
+const BGS = {
+  click: () => buf(0.25, (x, sr) => { click(x, sr, 0, 1900, 4, 0.8, 0.02); thump(x, sr, 0, 420, 240, 0.03, 0.6); noiseHit(x, sr, 0, 'bandpass', 1200, 2, 0.02, 0.4); normalize(x, 0.55); }),
+  pick: () => buf(0.15, (x, sr) => { click(x, sr, 0, 2600, 5, 0.4, 0.01); normalize(x, 0.25); }),
+  capture: () => buf(0.45, (x, sr) => { click(x, sr, 0, 1700, 4, 0.8, 0.02); thump(x, sr, 0, 380, 200, 0.04, 0.6); click(x, sr, 0.07, 1500, 4, 0.7, 0.02); thump(x, sr, 0.07, 300, 180, 0.05, 0.5); sweepNoise(x, sr, 0.1, 0.28, 1800, 700, 1.2, 0.35, 0.3); normalize(x, 0.65); }),
+  check: () => buf(1.0, (x, sr) => { partials(x, sr, 0, [[988, 0.5, 0.35], [1976, 0.15, 0.2], [1482, 0.12, 0.25]], 1); click(x, sr, 0, 1800, 4, 0.5, 0.02); normalize(x, 0.5); }),
+  castle: () => buf(0.5, (x, sr) => { for (const t of [0, 0.16]) { click(x, sr, t, 1800, 4, 0.8, 0.02); thump(x, sr, t, 400, 230, 0.03, 0.6); } normalize(x, 0.55); }),
+  drop: () => buf(0.6, (x, sr) => { for (const [t, a] of [[0, 1], [0.09, 0.45], [0.16, 0.2]]) { click(x, sr, t, 2300, 3, 0.8 * a, 0.03); thump(x, sr, t, 520, 300, 0.04, 0.5 * a); } noiseHit(x, sr, 0, 'highpass', 3000, 0.7, 0.05, 0.2); normalize(x, 0.6); }),
+  dice: () => buf(0.9, (x, sr) => { for (let k = 0; k < 14; k++) { const t = Math.pow(k / 14, 1.5) * 0.75; click(x, sr, t, 1600 + Math.random() * 1600, 3, 0.7 * (1 - k / 16), 0.015); } normalize(x, 0.6); }),
+  splash: () => buf(1.0, (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 1400, 0.7, 0.12, 0.9, 0.004); bubbles(x, sr, 0.05, 0.7, 26, 0.35); sweepNoise(x, sr, 0, 0.5, 3000, 800, 0.6, 0.5, 0.3); normalize(x, 0.6); }),
+  hit: () => buf(1.4, (x, sr) => { thump(x, sr, 0, 120, 40, 0.3, 1, 3); noiseHit(x, sr, 0, 'lowpass', 900, 0.7, 0.35, 0.9, 0.002); grains(x, sr, 0.05, 1.1, 70, 1400, 0.8, 0.6); normalize(x, 0.85); }),
+  sink: () => buf(2.2, (x, sr) => { thump(x, sr, 0, 90, 30, 0.5, 1, 2); bubbles(x, sr, 0.2, 1.9, 60, 0.4); sweepNoise(x, sr, 0, 2, 600, 150, 0.7, 0.6, 0.8); normalize(x, 0.75); }),
+  cash: () => buf(0.8, (x, sr) => { for (let k = 0; k < 6; k++) partials(x, sr, k * 0.06, [[2600 + k * 140, 0.35, 0.08], [5100 + k * 90, 0.15, 0.05]], 1); click(x, sr, 0.42, 900, 3, 0.6, 0.03); normalize(x, 0.5); }),
+  jail: () => buf(1.2, (x, sr) => { partials(x, sr, 0, [[310, 0.5, 0.4], [720, 0.35, 0.3], [1190, 0.25, 0.2]], 1); thump(x, sr, 0, 140, 60, 0.15, 0.8, 2); noiseHit(x, sr, 0, 'bandpass', 2400, 3, 0.05, 0.4); normalize(x, 0.7); }),
+  card: () => buf(0.35, (x, sr) => { sweepNoise(x, sr, 0, 0.18, 2500, 5000, 0.8, 0.7, 0.2); click(x, sr, 0.17, 3000, 3, 0.4, 0.01); normalize(x, 0.4); }),
+  win: () => buf(2.0, (x, sr) => { [523, 659, 784, 1047].forEach((f, k) => partials(x, sr, k * 0.13, [[f, 0.5, 0.5], [f * 2, 0.12, 0.3], [f * 3, 0.05, 0.2]], 1)); partials(x, sr, 0.55, [[1047, 0.4, 0.9], [1319, 0.3, 0.9], [1568, 0.25, 0.9]], 1); normalize(x, 0.6); }),
+  lose: () => buf(1.6, (x, sr) => { [392, 370, 349, 262].forEach((f, k) => partials(x, sr, k * 0.22, [[f, 0.5, k === 3 ? 0.8 : 0.3], [f * 2, 0.1, 0.2]], 1)); normalize(x, 0.5); }),
+  turn: () => buf(0.9, (x, sr) => { partials(x, sr, 0, [[880, 0.4, 0.3], [1760, 0.08, 0.2]], 1); partials(x, sr, 0.12, [[1319, 0.35, 0.45]], 1); normalize(x, 0.4); }),
+};
+export function playBg(kind, gain = 1) {
+  if (!ctx || !BGS[kind]) return;
+  const key = `bg:${kind}`;
+  if (!cache.has(key)) cache.set(key, BGS[kind]());
+  play(cache.get(key), { gain, wet: 0.12, important: kind === 'win' || kind === 'lose' || kind === 'turn', rate: kind === 'click' || kind === 'drop' || kind === 'capture' ? 0.94 + Math.random() * 0.12 : 1 });
 }
 // quiet, tense music: a low pulse, a slow two-note bass, a cold pad and the odd tick, made once per course (16 s loop)
 let music = null;
