@@ -1266,3 +1266,9 @@ body.touch #kdm .kd-sel small.kbd { display: none; }
   #menu .menu-inner { margin-top: 48px; }
 }
 #dboard-msg:empty { display: none; }
+
+/* Long drop-down text (e.g. the Kingdoms map names) must never make a menu wider than the screen:
+   grid columns may shrink below their content, and selects cut long text short. */
+.panel { grid-template-columns: minmax(0, 1fr); }
+.panel > *, .field { min-width: 0; }
+.field select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
