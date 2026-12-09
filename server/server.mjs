@@ -8,6 +8,7 @@
 // Open http://localhost:8787 in a browser to check it's running.
 
 import http from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Server } from '../server.js';
 import { CONFIG, RULES } from '../config.js';
@@ -38,11 +39,11 @@ function send(ws, msg) {
 
 function createRoom() {
   const code = newCode();
-  const room = { code, sockets: new Map(), game: null };
+  const room = { code, sockets: new Map(), keys: new Map(), held: new Map(), game: null };
   room.game = new Server({
     ownerId: null,
     localId: null,
-    send: (id, msg) => send(room.sockets.get(id), msg),
+    send: (id, msg) => { const ws = room.sockets.get(id); if (ws) send(ws, msg); else holdMessage(room, id, msg); },
   });
   rooms.set(code, room);
   log(`room ${code} created (${rooms.size} open)`);
@@ -50,6 +51,8 @@ function createRoom() {
 }
 
 function closeRoom(room) {
+  for (const h of room.held.values()) clearTimeout(h.timer);
+  room.held.clear();
   room.game.destroy();
   rooms.delete(room.code);
   log(`room ${room.code} closed (${rooms.size} open)`);
@@ -62,28 +65,80 @@ function joinRoom(ws, room, name) {
     return;
   }
   const id = `p${nextId++}`;
+  const key = randomBytes(12).toString('hex');
   ws.player = { id, room };
   room.sockets.set(id, ws);
+  room.keys.set(id, key);
   if (!room.game.ownerId) room.game.ownerId = id;
-  send(ws, { t: 'room', code: room.code });
+  send(ws, { t: 'room', code: room.code, id, key });
   room.game.addPlayer(id, name);
   log(`${id} (${String(name).slice(0, 16)}) joined ${room.code} — ${room.game.humans().length} in room`);
 }
+
+// ---------- a dropped connection keeps its seat for a while ----------
+// An iPad / phone that locks its screen freezes the page and its connection closes. The player stays in the
+// game for RESUME_GRACE seconds (standing still); everything the game sends them meanwhile is kept, and if
+// their page reconnects in time ({t:'resume'}) it gets it all in order and carries on as if nothing happened.
+const RESUME_GRACE = Number(process.env.RESUME_GRACE || 35);                 // s (the page waits ~30 s before giving up; a little slack)
+const RESUME_MAX_BYTES = 8 * 1024 * 1024; // more than this kept for one player = too much to catch up: they leave
 
 function leave(ws) {
   const p = ws.player;
   if (!p) return;
   ws.player = null;
   const { room, id } = p;
+  if (room.sockets.get(id) !== ws) return;          // already replaced by a resumed connection
   room.sockets.delete(id);
+  if (!room.game.players.has(id) || !rooms.has(room.code)) { dropPlayer(room, id); return; }
+  const hold = { buf: [], bytes: 0, timer: null };
+  hold.timer = setTimeout(() => { if (room.held.get(id) === hold) dropPlayer(room, id, 'did not come back'); }, RESUME_GRACE * 1000);
+  room.held.set(id, hold);
+  log(`${id} lost connection to ${room.code}, keeping the seat ${RESUME_GRACE} s`);
+}
+
+function dropPlayer(room, id, why = 'left') {
+  const hold = room.held.get(id);
+  if (hold) { clearTimeout(hold.timer); room.held.delete(id); }
+  room.keys.delete(id);
+  room.sockets.delete(id);
+  if (!rooms.has(room.code)) return;
   room.game.removePlayer(id);
-  log(`${id} left ${room.code}`);
-  if (room.sockets.size === 0) closeRoom(room);
+  log(`${id} ${why} (${room.code})`);
+  if (room.sockets.size === 0 && room.held.size === 0) closeRoom(room);
+}
+
+// what the game sends a player whose connection is down waits here
+function holdMessage(room, id, msg) {
+  const hold = room.held.get(id);
+  if (!hold) return;
+  const text = JSON.stringify(msg);
+  hold.buf.push(text);
+  hold.bytes += text.length;
+  if (hold.bytes > RESUME_MAX_BYTES) dropPlayer(room, id, 'missed too much to catch up');
+}
+
+function resume(ws, msg) {
+  const code = String(msg.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  const room = rooms.get(code);
+  const id = String(msg.id || '');
+  if (!room || !room.keys.has(id) || room.keys.get(id) !== String(msg.key || '') || !room.game.players.has(id)) {
+    send(ws, { t: 'error', text: 'That game is no longer waiting for you.' });
+    return;
+  }
+  const old = room.sockets.get(id);
+  if (old && old !== ws) { old.player = null; try { old.terminate(); } catch { /* gone */ } }
+  const hold = room.held.get(id);
+  if (hold) { clearTimeout(hold.timer); room.held.delete(id); }
+  ws.player = { id, room };
+  room.sockets.set(id, ws);
+  send(ws, { t: 'room', code: room.code, id, key: room.keys.get(id), resumed: 1 });
+  if (hold) for (const text of hold.buf) { try { ws.send(text); } catch { /* closing */ } }
+  log(`${id} came back to ${room.code}${hold ? ` (${hold.buf.length} messages caught up)` : ''}`);
 }
 
 // ---------- HTTP: status page + WebSocket upgrade ----------
 const httpServer = http.createServer((req, res) => {
-  const players = [...rooms.values()].reduce((n, r) => n + r.sockets.size, 0);
+  const players = [...rooms.values()].reduce((n, r) => n + r.sockets.size + r.held.size, 0);   // (a player whose connection dropped a moment ago still counts)
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
   res.end(`SITELINE server is running.\nRooms: ${rooms.size}\nPlayers online: ${players}\nUp since: ${started.toLocaleString()}\n`);
 });
@@ -111,6 +166,8 @@ wss.on('connection', (ws, req) => {
         const room = rooms.get(code);
         if (!room) send(ws, { t: 'error', text: 'Room not found. Check the code and that the room is still open.' });
         else joinRoom(ws, room, msg.name);
+      } else if (msg.t === 'resume') {
+        resume(ws, msg);
       }
       return;
     }

@@ -256,11 +256,88 @@ export class ClientNet {
 // ---------- dedicated server (WebSocket) ----------
 // Used when CONFIG.serverUrl is set: every player connects to the same server,
 // which runs the match. Same message format as peer-to-peer.
+// A dropped connection (an iPad that locked its screen, a Wi-Fi blip) reconnects by itself: the server keeps
+// the player's seat ~35 s (server/server.mjs RESUME_GRACE) and sends everything they missed. onReconnect(state)
+// gets 'trying' / 'back' for the screen.
+const RESUME_TRY = 30000;   // ms of trying before giving up
+const RESUME_HIDDEN = 4000; // a page hidden this long (screen locked) reconnects when it shows again, in case its socket died silently
+
 export class ServerNet {
-  constructor({ onMessage, onClose }) {
-    Object.assign(this, { onMessage, onClose });
+  constructor({ onMessage, onClose, onReconnect }) {
+    Object.assign(this, { onMessage, onClose, onReconnect });
     this.ws = null;
     this.closed = false;
+    this.session = null;     // { url, code, id, key } from the server's 'room' message
+    this.resuming = null;    // { until, timer } while reconnecting
+    this.hiddenAt = 0;
+    this.onVis = () => {
+      if (this.closed || !this.session) return;
+      if (document.hidden) { this.hiddenAt = performance.now(); return; }
+      const away = this.hiddenAt ? performance.now() - this.hiddenAt : 0;
+      this.hiddenAt = 0;
+      if (this.resuming) { this.tryResume(); return; }        // try again at once
+      if (away >= RESUME_HIDDEN) this.dropped('page was hidden', true);
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVis);
+  }
+
+  // the connection is gone (or may be): start reconnecting
+  dropped(why, force = false) {
+    if (this.closed) return;
+    if (!this.session) { this.lost(why); return; }
+    if (this.log) this.log.event(`game server: ${why}; reconnecting`);
+    const old = this.ws;
+    if (old && force) { old.onclose = old.onerror = old.onmessage = null; try { old.close(); } catch { /* gone */ } }
+    this.ws = null;
+    if (!this.resuming) {
+      this.resuming = { until: performance.now() + RESUME_TRY, timer: null };
+      if (this.onReconnect) this.onReconnect('trying');
+    }
+    this.tryResume();
+  }
+
+  tryResume() {
+    const r = this.resuming;
+    if (!r || this.closed) return;
+    clearTimeout(r.timer);
+    if (performance.now() > r.until) { this.resuming = null; this.lost('could not reconnect'); return; }
+    if (this.ws) { this.ws.onclose = this.ws.onerror = this.ws.onmessage = null; try { this.ws.close(); } catch { /* gone */ } }
+    const { url, code, id, key } = this.session;
+    let ws;
+    try { ws = new WebSocket(url); } catch { r.timer = setTimeout(() => this.tryResume(), 2000); return; }
+    this.ws = ws;
+    let answered = false;
+    const retry = () => { if (this.ws !== ws || answered) return; this.ws = null; r.timer = setTimeout(() => this.tryResume(), 2000); };
+    r.timer = setTimeout(() => { if (!answered && this.ws === ws) { ws.onclose = ws.onerror = ws.onmessage = null; try { ws.close(); } catch { /* gone */ } retry(); } }, 6000);
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'resume', code, id, key }));
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (!answered) {
+        if (msg.t === 'error') { answered = true; this.resuming = null; clearTimeout(r.timer); this.lost(`reconnect refused: ${msg.text}`); return; }
+        if (msg.t === 'room') {
+          answered = true; this.resuming = null; clearTimeout(r.timer);
+          if (this.log) this.log.event('game server: reconnected');
+          this.watch(ws);
+          if (this.onReconnect) this.onReconnect('back');
+          return;                      // (the same room: nothing to tell the game)
+        }
+      }
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => retry();
+  }
+
+  // a live connection: messages to the game, a close = reconnect
+  watch(ws) {
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.t === 'room' && msg.key) this.session = { ...this.session, code: msg.code, id: msg.id, key: msg.key };
+      this.onMessage(msg);
+    };
+    ws.onerror = () => {};
+    ws.onclose = (ev) => { if (this.ws === ws) this.dropped(`connection closed (code ${ev.code})`); };
   }
 
   // action: { t: 'create', name } or { t: 'join', code, name }
@@ -285,7 +362,12 @@ export class ServerNet {
         let msg;
         try { msg = JSON.parse(ev.data); } catch { return; }
         if (msg.t === 'error') { log.event(`game server said: ${msg.text}`); done(new Error(msg.text)); return; }
-        if (msg.t === 'room') { log.event(`game server: in room ${msg.code || ''}`); done(); }
+        if (msg.t === 'room') {
+          log.event(`game server: in room ${msg.code || ''}`);
+          if (msg.key) this.session = { url, code: msg.code, id: msg.id, key: msg.key };
+          done();
+          if (!this.closed) this.watch(ws);
+        }
         this.onMessage(msg);
       };
       ws.onerror = () => { log.event('game server: connection error'); done(new Error('Could not reach the game server. It may be offline, or this network blocks it.')); };
@@ -299,20 +381,26 @@ export class ServerNet {
 
   lost(why = 'connection lost') {
     if (this.closed) return;
-    this.closed = true;
+    this.stop();
     if (this.log) this.log.end('lost', why);
     if (this.onClose) this.onClose();
   }
 
   send(msg) {
-    if (this.ws && this.ws.readyState === 1) {
+    if (this.ws && this.ws.readyState === 1 && !this.resuming) {
       try { this.ws.send(JSON.stringify(msg)); } catch { /* closing */ }
     }
   }
 
+  stop() {
+    this.closed = true;
+    if (this.resuming) { clearTimeout(this.resuming.timer); this.resuming = null; }
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVis);
+  }
+
   destroy() {
     if (!this.closed && this.log) this.log.end('left');
-    this.closed = true;
-    if (this.ws) { try { this.ws.close(); } catch { /* ignore */ } }
+    this.stop();
+    if (this.ws) { this.ws.onclose = null; try { this.ws.close(); } catch { /* ignore */ } }
   }
 }

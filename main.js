@@ -482,9 +482,18 @@ async function serverGame(index, action, code) {
   app.clientNet = new ServerNet({
     onMessage: deliver,
     onClose: () => {
+      if (app.reconnToast) { app.reconnToast.remove(); app.reconnToast = null; }
       if (app.mode !== 'client') return;
       toast('Lost connection to the game server.', 5000);
       leaveToMenu();
+    },
+    // the screen locked / the Wi-Fi blinked: it reconnects by itself and keeps your place (net.js ServerNet)
+    onReconnect: (state) => {
+      if (app.reconnToast) { app.reconnToast.remove(); app.reconnToast = null; }
+      if (app.mode !== 'client') return;
+      if (state === 'back') { toast('Reconnected', 2500); return; }
+      toast('Connection lost: reconnecting…', 32000);
+      app.reconnToast = $('toasts').lastElementChild;
     },
   });
   try {
