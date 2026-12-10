@@ -157,7 +157,7 @@ function kingdomsAllowed() {
   const p = acct.loggedIn() && acct.currentProfile();
   return !!(p && KINGDOMS_TESTERS.includes(String(p.username || '').toLowerCase()));
 }
-// Estates (owner's request, v8.8): the property-trading board game, our own names and look (estatesrules.js, eshost.js,
+// Estates (owner's request, v8.9): the property-trading board game, our own names and look (estatesrules.js, eshost.js,
 // esgame.js). Its own mode. Open to everyone; set ESTATES_OPEN to false to limit it to ESTATES_TESTERS (friends who join
 // their room play along: the host's game tells its room, settings.esOk).
 const ESTATES_OPEN = true;
@@ -495,9 +495,18 @@ async function serverGame(index, action, code) {
   app.clientNet = new ServerNet({
     onMessage: deliver,
     onClose: () => {
+      if (app.reconnToast) { app.reconnToast.remove(); app.reconnToast = null; }
       if (app.mode !== 'client') return;
       toast('Lost connection to the game server.', 5000);
       leaveToMenu();
+    },
+    // the screen locked / the Wi-Fi blinked: it reconnects by itself and keeps your place (net.js ServerNet)
+    onReconnect: (state) => {
+      if (app.reconnToast) { app.reconnToast.remove(); app.reconnToast = null; }
+      if (app.mode !== 'client') return;
+      if (state === 'back') { toast('Reconnected', 2500); return; }
+      toast('Connection lost: reconnecting…', 32000);
+      app.reconnToast = $('toasts').lastElementChild;
     },
   });
   try {
@@ -2229,7 +2238,7 @@ function renderAccount() {
   // Kingdoms (once played: the test account, for now)
   // Board Games (once played)
   for (const [g, name] of [['chess', 'Chess'], ['check', 'Checkers'], ['c4', 'Connect 4'], ['ships', 'Battleship']]) if (p[`bg_${g}_played`]) stats.push([`${name}: played`, p[`bg_${g}_played`]], [`${name}: won`, p[`bg_${g}_won`] || 0]);
-  // Estates (its own mode since v8.8; once played)
+  // Estates (its own mode since v8.9; once played)
   if (p.es_played) stats.push(['Estates: played', p.es_played], ['Estates: won', p.es_won || 0], ['Estates: top 3', p.es_podium || 0]);
   if (p.kd_matches) stats.push(['Kingdoms matches', p.kd_matches], ['Kingdoms wins', p.kd_wins], ['Kingdoms: enemy troops killed', p.kd_kills], ['Kingdoms: buildings built', p.kd_built], ['Kingdoms: buildings destroyed', p.kd_wrecked]);
   $('acct-stats').innerHTML = stats.map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');

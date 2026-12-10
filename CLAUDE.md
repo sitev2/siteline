@@ -34,6 +34,10 @@ The only folder is `server/` (the optional home game server).
   WebSocket server mode. NO relay: the owner removed Metered (Nov 2026, "I use the cloud server"): no TURN, no `turnApp` /
   `turnApiKey` / `?relay`, no `/turn` on the server; direct rooms use STUN only (`CONFIG.iceServers`), and a join is one try of 20 s.
   On strict networks direct rooms may fail; games on the game server still work. Errors stay on the menu (`#net-error`).
+  Short drops (v8.8, owner: an iPad locked for a few seconds was kicked): `server/server.mjs` keeps a dropped player's seat
+  `RESUME_GRACE` 35 s (`room.held`: everything the game sends them is kept, max 8 MB) and their page's `ServerNet` reconnects by
+  itself (`{t:'resume', code, id, key}`, key from the `room` message; tries for 30 s; also when the page shows again after ≥ 4 s
+  hidden) and gets the kept messages in order, so `server.js` never sees them leave. Direct P2P rooms don't have it.
 - Game servers: `CONFIG.servers` = [{ name, url }] best first (owner's plan: home PC first, Render as backup); `?server=wss://…` uses only
   that one. Host picks the first that answers (4 s check), else waits up to 90 s for one to wake (free Render sleeps), else makes a
   direct P2P room. Server room codes are 6 chars with the server's list position in front ("1ABCDE" = first server, `roomRoute()` in
@@ -1531,9 +1535,9 @@ The only folder is `server/` (the optional home game server).
     offers, resign, leaving and coming back, the grace running out, back to the lobby, bot-vs-bot games at every level within the
     time budget, Practice with a friend joining and leaving, Play again). Changes to the rules files, `bghost.js`, `server.js` or
     `config.js` need the home server updated.
-- **Estates** (owner's brief, Dec 2026; built in stages, merge each and stop: v8.8 = stage 1 (DONE): the whole rules, the host, bots,
-  lobby + Practice, a bright playable board, every screen, basic sounds, stats, checks · stage 2 (v8.9): the toy look, every animation
-  in the brief, the music loop · stage 3 (v9.0): game controller, quick reactions, graphics options + "skip animations" switch, the
+- **Estates** (owner's brief, Dec 2026; built in stages, merge each and stop: v8.9 = stage 1 (DONE): the whole rules, the host, bots,
+  lobby + Practice, a bright playable board, every screen, basic sounds, stats, checks · stage 2 (v9.0): the toy look, every animation
+  in the brief, the music loop · stage 3 (v9.1): game controller, quick reactions, graphics options + "skip animations" switch, the
   final real-browser test). A property-trading board game: a faithful copy of the classic game's RULES only, with our OWN names, cards,
   art and look (never the classic game's name, street names, logo, mascot, card text or art; `check_estates.mjs` greps the board
   for the classic names). Its OWN mode (not in the Board Games picker): **PUBLIC** `ESTATES_OPEN = true` / `ESTATES_TESTERS` (`test123`)
