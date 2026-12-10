@@ -20,6 +20,23 @@ const PATHS = {
   knight: `<path ${S} d="M6 20h12M8 17h9c.5-4-1.2-7.5-4-10.5L12 4l-1.5 2.2C8 7.2 6 10 6.5 12.5l2.8-.8L11 13l-3 4z"/><circle ${F} cx="11" cy="8.5" r=".9"/>`,
   dice: `<rect ${S} x="3.5" y="3.5" width="17" height="17" rx="3"/><circle ${F} cx="8" cy="8" r="1.5"/><circle ${F} cx="16" cy="16" r="1.5"/><circle ${F} cx="12" cy="12" r="1.5"/><circle ${F} cx="16" cy="8" r="1.5"/><circle ${F} cx="8" cy="16" r="1.5"/>`,
   target: `<circle ${S} cx="12" cy="12" r="8.5"/><circle ${S} cx="12" cy="12" r="4.5"/><circle ${F} cx="12" cy="12" r="1.6"/>`,
+  // Estates (esgame.js): a house (build), a gavel (auction), a bank, a deed card (my properties), a thumbs up, a clock,
+  // a heart, a laughing face drawn in lines (quick reactions: no emojis), two arrows swapping (trade: 'swap' exists)
+  house: `<path ${S} d="M3.5 11L12 4l8.5 7"/><path ${S} d="M6 9.5V20h12V9.5M10 20v-5h4v5"/>`,
+  gavel: `<path ${S} d="M13.5 3.5l6 6M11 6l6 6M12.25 4.75l-4.5 4.5 6 6 4.5-4.5M9.5 13L3 19.5M4 21h9"/>`,
+  bank: `<path ${S} d="M3 9.5L12 4l9 5.5zM5 10v7M9.5 10v7M14.5 10v7M19 10v7M3 20h18M4 17.5h16"/>`,
+  deed: `<rect ${S} x="4" y="3" width="16" height="18" rx="2.5"/><path ${S} d="M4 8h16M8 12h8M8 15.5h8M8 19h5"/>`,
+  thumb: `<path ${S} d="M7 11v9H4v-9zM7 11l4-7.5c1.4 0 2.3 1 2 2.6L12.5 10H19a1.8 1.8 0 0 1 1.8 2.1l-1.2 6.2A2 2 0 0 1 17.6 20H7"/>`,
+  clock: `<circle ${S} cx="12" cy="12" r="8.5"/><path ${S} d="M12 7v5l3.5 2"/>`,
+  heart: `<path ${S} d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.4 4.2 4.2 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>`,
+  laugh: `<circle ${S} cx="12" cy="12" r="8.5"/><path ${S} d="M7.5 13h9a4.5 4.5 0 0 1-9 0zM8.5 9.5l1.5-1 1 1M13 9.5l1-1 1.5 1"/>`,
+  oops: `<circle ${S} cx="12" cy="12" r="8.5"/><circle ${F} cx="9" cy="10" r="1.1"/><circle ${F} cx="15" cy="10" r="1.1"/><circle ${S} cx="12" cy="15.5" r="1.8"/>`,
+  // the Estates tokens (the player chips): a lantern, a kite, a teapot, a sailboat, a rocket (the key is 'key')
+  lantern: `<path ${S} d="M9 6.5h6M8 20h8M8.5 6.5l-.5 2.5v8.5l.5 2.5M15.5 6.5l.5 2.5v8.5l-.5 2.5M10 6.5a2 2 0 0 1 4 0"/><path ${S} d="M12 11v4"/>`,
+  kite: `<path ${S} d="M12 2.5l5.5 7L12 18l-5.5-8.5zM12 2.5V18M6.5 9.5h11"/><path ${S} d="M12 18c-1 1.5 1 2-0.5 3.5"/>`,
+  teapot: `<path ${S} d="M5.5 11h11a5.5 5 0 0 1-11 0zM16.5 12l3.5-3M5.5 12.5a2.2 2.2 0 1 1 0-3.5M9 8.5h4M11 6.5v2M4 20h14"/>`,
+  sailboat: `<path ${S} d="M3.5 16.5h17l-2.5 4h-12zM12 16.5V3l6.5 10.5H12M10 6l-5 8.5h5"/>`,
+  rocket: `<path ${S} d="M12 2.5c3 2.5 4 6 3.5 11h-7c-.5-5 .5-8.5 3.5-11zM8.5 13.5l-3 3V19l3-2M15.5 13.5l3 3V19l-3-2M10.5 17v3M13.5 17v3"/><circle ${S} cx="12" cy="9" r="1.6"/>`,
   // Kingdoms (kdgame.js): two crossed swords (attack), a city, a fort / castle (a tower with battlements), a port (an anchor),
   // a boat, a warship, a flask (research), a dashed box with a pointer (box-select troops)
   swords: `<path ${S} d="M4 4l10.5 10.5M20 4L9.5 14.5M13 16l3 3M11 16l-3 3M15.5 14.5l4 4M8.5 14.5l-4 4M17 21l4-4M7 21l-4-4"/>`,
