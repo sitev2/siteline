@@ -223,7 +223,8 @@ export class EstatesGame {
     this.reconcile();
   }
   stepQueue(dt) {
-    if (this.ess.skip) { if (this.q.length) this.flushQueue(); return; }
+    // skipping animations, or far behind (a slow device, a tab that was hidden): jump to the end
+    if (this.ess.skip || this.q.length > 40) { if (this.q.length) { this.flushQueue(); this.wasBusy = true; } return; }
     if (!this.q.length && this.qT <= 0) {
       this.qT = 0;
       // the last one has finished: line everything up with the real state, show the buttons again
@@ -1080,7 +1081,8 @@ export class EstatesGame {
   loop(ts) {
     if (!this.running) return;
     requestAnimationFrame(this.loop);
-    const dt = Math.min(0.1, Math.max(0, (ts - this.last) / 1000));
+    // (dt: smoothing, at most 0.1 s a frame; real: the events and their animations follow real time even on a slow device)
+    const real = Math.min(2, Math.max(0, (ts - this.last) / 1000)), dt = Math.min(0.1, real);
     this.last = ts; this.t += dt;
     const c = this.cam;
     if (this.keys.size && !this.paused && !this.chatOpen) {
@@ -1101,8 +1103,8 @@ export class EstatesGame {
       c.x += (this.drift.x - c.x) * a; c.z += (this.drift.z - c.z) * a;
     }
     this.placeCamera();
-    this.stepQueue(dt);
-    this.tw.step(dt);
+    this.stepQueue(real);
+    this.tw.step(real);
     // tokens glide to their spots, blink, breathe
     for (const t of this.toks) {
       if (!t.obj.visible) continue;
