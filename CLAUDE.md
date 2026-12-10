@@ -1462,8 +1462,8 @@ The only folder is `server/` (the optional home game server).
     castles never moved, quick messages and their limit, joining in the setup / later, ready = early
     start, the clock, a castle falling, leaving and coming back, last castle standing, time up (score), Practice (no clock, Play
     again). Changes to kdhost.js, kdmap.js, `server.js` or `config.js` need the home server updated.
-- **Board Games** (owner's brief, v8.5 = stage 1: chess, checkers, Connect 4; v8.6 = stage 2: Battleship; stage 3 = Estates, our own
-  property-trading game — still to build): a 3D table in a dim room. **PUBLIC**: `BOARDGAMES_OPEN = true` / `BOARDGAMES_TESTERS`
+- **Board Games** (owner's brief, v8.5 = stage 1: chess, checkers, Connect 4; v8.6 = stage 2: Battleship; Estates became its own
+  mode instead, see **Estates** below): a 3D table in a dim room. **PUBLIC**: `BOARDGAMES_OPEN = true` / `BOARDGAMES_TESTERS`
   (`test123`) / `boardgamesAllowed()` in `main.js` (lobby `data-mode="bg"`, Practice `data-pmode="bg"`, re-checked in `hideBackrooms()`);
   the host's game tells its room `{t:'settings', bgOk}` and `Server` only takes mode 'bg' with `settings.bgOk` (Practice: always).
   `settings.mode = 'bg'`, server phase `'bg'`, `this.bg`, `this.bgHost` (`startBoardGames(cfg)`, `bgEnd`, `bgOver`); settings `bgGame`,
@@ -1535,6 +1535,62 @@ The only folder is `server/` (the optional home game server).
     offers, resign, leaving and coming back, the grace running out, back to the lobby, bot-vs-bot games at every level within the
     time budget, Practice with a friend joining and leaving, Play again). Changes to the rules files, `bghost.js`, `server.js` or
     `config.js` need the home server updated.
+- **Estates** (owner's brief, Dec 2026; built in stages, merge each and stop: v8.9 = stage 1 (DONE): the whole rules, the host, bots,
+  lobby + Practice, a bright playable board, every screen, basic sounds, stats, checks · stage 2 (v9.0): the toy look, every animation
+  in the brief, the music loop · stage 3 (v9.1): game controller, quick reactions, graphics options + "skip animations" switch, the
+  final real-browser test). A property-trading board game: a faithful copy of the classic game's RULES only, with our OWN names, cards,
+  art and look (never the classic game's name, street names, logo, mascot, card text or art; `check_estates.mjs` greps the board
+  for the classic names). Its OWN mode (not in the Board Games picker): **PUBLIC** `ESTATES_OPEN = true` / `ESTATES_TESTERS` (`test123`)
+  / `estatesAllowed()` in `main.js` (lobby `data-mode="es"`, Practice `data-pmode="es"`, re-checked in `hideBackrooms()`); the host's
+  game tells its room `{t:'settings', esOk}` and `Server` only takes mode 'es' with `settings.esOk` (Practice: always).
+  `settings.mode = 'es'`, server phase `'es'`, `this.es`, `this.esHost` (`startEstates(cfg)`, `esEnd`, `esOver`); `this.es` is excluded
+  wherever code means 2v2 (rememberLeaver / restoreLeaver / replaceBotWith / refill). Settings `esTime` (0 / 30 / 60 min), `esTurn`
+  (0 / 60 / 120 s a step), `esShort`, `esPark`. Online 2–6 (`RULES.es`, `roomMax()` 6), no bots online; Practice alone against 1–5 bots
+  (`practice({kind:'es', bots, level, time, short, park})`; a friend joining takes a bot's seat). Its own client: `main.js startGame`
+  makes an `EstatesGame` (esgame.js, `esMode`) for `msg.mode === 'es'`; HUD in `#esm` (es-* classes; `#esm .ico` inherits its colour:
+  the global `.ico` is white), `body.es-mode` hides the shooter HUD and touch buttons. Lobby card picture `#es-pic`, Practice `#p-espic`
+  (`paintEsCard` in esview.js); results `showEsOver`; friends see "Playing Estates"; the pause menu's `#btn-bg-resign` = "Give up".
+  - `estatesrules.js` (no three.js; host, home server, checks): `ES` numbers ($1500 start, $200 Start, $50 jail, 32 houses / 12
+    hotels, `short` [3, 2] streets dealt per player for 2 / more players, paid for from the start money), `SQUARES` (40; own names: Pebble Lane … Starlight Point),
+    `GROUPS` (cocoa, sky, bubblegum, tangerine, cherry, lemon, mint, blueberry: 2-3-3-3-3-3-3-2), `STATIONS` 5/15/25/35
+    (`STATION_RENT` 25/50/100/200), `UTILITIES` 12/28 (dice × 4 / × 10), taxes at 4 ($200) and 38 ($100), Fortune 7/22/36 and Council
+    2/17/33 (`FORTUNE` / `COUNCIL`, 16 cards each, our own text; effects go / back / near / cash / each / repair / jail / free; a card
+    goes back under its pile, a kept Get out of Jail card only once used), jail 10, Go to Jail 30, Picnic Park 20 (with `opts.park` it
+    pays out the taxes and fines collected). Seeded dice (`init(n, opts, rng)`, `s.seed`): the same seed replays the same game.
+    `act(s, seat, intent)` → `{ ok, error, events }`; intents roll, jailpay, jailcard, buy, decline (→ auction to everyone), bid
+    {amount}, pass, build / sell / mortgage / unmortgage {sq}, sellAll {g}, pay, bankrupt, end, offer {to, give, get} (props, cash,
+    cards), accept / reject / cancel {id}. Even building (`buildProblem` / `sellProblem`), no building with a mortgaged street in the
+    group, mortgage = half the price, unmortgage +10 % (`unmortgageCost`), a mortgaged street taken in a trade / bankruptcy costs its
+    10 % fee (`feeOf`). Debts (`s.debts`): sell / mortgage until you can `pay`, or `bankrupt` (to a player: everything, cards too; to the
+    bank: the streets are auctioned one by one). Doubles throw again, three = jail; jail = pay, card, or 3 tries (the third miss pays and
+    moves). `view(s, seat)` hides the seed and the decks. Bots `bot(s, seat, level, rng)`: easy buys at random, normal buys most and
+    builds when it can, hard values groups, keeps a cash buffer, builds where it pays and trades sensibly (`< 250 ms`, worst ~8 ms).
+  - `eshost.js` `EstatesHost` (host's browser and home server; `EH` numbers: wait 12 s, grace 30 s, 12 intents a second, auction 12 s
+    (+ at least 6 s after a bid), offers 45 s, `times`, `turns`, results 2.5 s after the end). `esPace(events)` = how long screens take
+    to show them (bots wait for it; esgame plays the events at the same pace). Messages: client → `esReady`, `esSync`, `esSay {i}`
+    (`ES_SAYS` 8, 1.2 s apart), `esAct {a}`, `esQuit`; host → `{t:'es', n, s}` (`stateFor(id)`: that player's view, `me` = seat or −1),
+    `{t:'esfx', n, ev}` (sent before the state it leads to), `est` (clocks), `esEv` (go, say, left, back, gone…), `esNo {text}`.
+    Seats: `ES_TOKENS` lantern / kite / key / teapot / sailboat / rocket, `ES_COLORS`. Leaving: the seat waits 30 s for the same name
+    (`join` → back), then `drop`: their things go back to the bank and the game goes on; joining mid-game = watching. Ends: last one with
+    money ('last'), the clock ('time': the richest by `worth`), or `ES.longTurns` ('long'). `over {mode: 'es', winner, standings, reason,
+    turns, time, seats, online}`.
+  - Screens: `esview.js` (the island world: sky, sea, trees, clouds; the cream board painted on a canvas; `squareAt`, `tokenSpot`,
+    `buildSpot`, `flagSpot`, `paintEsCard`), `esmodels.js` (tokens, dice, houses, hotels, flags), `esgame.js` (orbit camera like the
+    board games; an event queue played at `esPace` speed (faster when it piles up), `reconcile()` snaps to the host's state; the state
+    never waits for an animation; `settings.ess` = `{ skip, follow, music }` (`ES_SETTINGS_DEFAULTS`; the switches come in stage 3);
+    chips with cash counting smoothly, whose turn, big Roll / Buy / Auction / End turn buttons, auction / debt / offer panels, the deed
+    card (tap any square), My properties (build / sell / mortgage per street), Trade (pick a player, streets, money, cards), Fortune /
+    Council cards, feed, hint, "Sold!" stamp; keys Space roll / end, B buy, N auction, P properties, T trade, V top view, H reset, G
+    quick messages + 1–8, Enter chat). Sounds `playEs(kind)` in audio.js (room `sunny`, ambience 'beach').
+  - Account stats: online games only (`over.online`): `acct.esReport(won, rank)` → RPC `es_report` (`supabase.sql`: profiles
+    `es_played`, `es_won`, `es_podium`, at most once a minute). The owner has to re-run `supabase.sql`. No leaderboard.
+  - `node check_estates.mjs [seed] [-v]` (~1 s): the board (counts, groups, decks, no classic names), every rent table, moving / Start /
+    doubles, jail (all ways out), buying and auctions, building evenly, the bank's houses, selling, hotels, mortgages, taxes, Picnic Park,
+    every card kind, debts and bankruptcy (to a player and to the bank), trades, the short game, seed replays, hidden views; bot games at
+    every level within 250 ms a move; and the host on the real `server.js` with pretend players (mode lock, options, room 2–6, wrong
+    player refused, watchers, quick messages, the intent limit, auctions and offers on the clock, leaving and coming back, the grace
+    running out, timed games, the turn timer, a whole online game, Practice with a friend joining and leaving, Play again). Changes to
+    `estatesrules.js`, `eshost.js`, `server.js` or `config.js` need the home server updated.
 - `check_map.mjs` — `node check_map.mjs outpost` / `node check_map.mjs quarry large` checks every area and spawn is reachable
 - `check_br.mjs` — `node check_br.mjs 300` (or `node check_br.mjs 300 0 hard` for one level; `node check_br.mjs 1 <seed>` prints a map) checks
   Level 0 layouts on the real floor: start, key, levers and exit reachable with every ordinary door shut; every room reachable; each gate the
@@ -1583,7 +1639,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, Estates' `eshost.js`, `estatesrules.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
