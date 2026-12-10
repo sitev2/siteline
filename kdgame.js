@@ -124,6 +124,8 @@ export class KingdomsGame {
     };
     this.onResize();
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onResize);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', this.onResize);
     // the first Kingdoms game on this device opens "How to play" by itself
     let seen = true;
     try { seen = !!localStorage.getItem('siteline-kd-help'); } catch {}
@@ -1442,6 +1444,9 @@ export class KingdomsGame {
     requestAnimationFrame(this.loop);
     const dt = Math.min(0.1, Math.max(0, (ts - this.last) / 1000));
     this.last = ts; this.t += dt;
+    // the screen changed size without telling us (phones, iPads): catch up
+    this.sizeCheck = (this.sizeCheck || 0) - dt;
+    if (this.sizeCheck <= 0) { this.sizeCheck = 0.3; if (window.innerWidth !== this.vw || window.innerHeight !== this.vh) this.onResize(); }
     const c = this.cam;
     if (this.keys.size && !this.paused && !this.chatOpen) {
       const k = this.keys, sp = c.dist * 1.1 * dt;
@@ -1519,6 +1524,8 @@ export class KingdomsGame {
     cv.removeEventListener('pointerleave', this.h.leave); cv.removeEventListener('wheel', this.h.wheel); cv.removeEventListener('contextmenu', this.h.ctx);
     window.removeEventListener('keydown', this.h.key); window.removeEventListener('keyup', this.h.key); window.removeEventListener('blur', this.h.blur);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onResize);
+    if (window.visualViewport) window.visualViewport.removeEventListener('resize', this.onResize);
     this.root.removeEventListener('click', this.hudClick);
     clearTimeout(this.bigT); clearTimeout(this.hintT); clearTimeout(this.helpT);
     sfx.stopAmbience();
