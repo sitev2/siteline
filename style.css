@@ -1465,6 +1465,7 @@ body.es-mode #hud, body.es-mode #touch { display: none !important; }
 #esm .es-deed { background: #fff; border-radius: 16px; overflow: hidden; min-width: 210px; max-width: 260px; box-shadow: 0 3px 0 rgba(58,44,77,.14); border: 2px solid var(--edge); text-align: left; }
 #esm .es-dhead { background: var(--g); color: #fff; padding: 9px 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; text-shadow: 0 1px 2px rgba(0,0,0,.25); }
 #esm .es-dhead b { font-size: 1.05rem; }
+#esm .es-dhead small { color: rgba(255,255,255,.92); font-weight: 700; font-size: .85rem; }
 #esm .es-deed ul { list-style: none; margin: 0; padding: 6px 12px 4px; display: grid; gap: 2px; font-size: .86rem; }
 #esm .es-deed li { display: flex; justify-content: space-between; gap: 10px; padding: 1px 4px; border-radius: 6px; }
 #esm .es-deed li.now { background: #fff3c4; font-weight: 700; }

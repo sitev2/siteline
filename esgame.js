@@ -700,18 +700,20 @@ export class EstatesGame {
     if (this.held && performance.now() - this.held < 1500) return;
     const v = this.v, s = this.st, me = s.me;
     const busy = this.busy(), playing = this.playing();
-    let prompt = '', acts = '';
+    let prompt = '', acts = '', kept = '';
     const big = (act, ic, label, cls = '', dis = false, extra = '') => `<button class="es-btn ${cls}" data-act="${act}"${extra}${dis ? ' disabled' : ''}>${icon(ic)}<span>${label}</span></button>`;
     if (s.ph === 'play' && !v.result) {
       const p = playing ? v.p[me] : null;
       const offerIn = playing && !v.auction ? v.offers.find(o => o.to === me) : null;
       const offerOut = playing ? v.offers.find(o => o.from === me) : null;
-      if (v.auction && !busy) prompt = this.auctionHtml();
-      else if (playing && v.debts.length && v.debts[0].seat === me && !busy) {
+      // (an auction, a debt or an offer waits for the events before it, but once on screen it stays while bids etc. play)
+      const keep = (k) => { if (busy && this.kept !== k) return false; kept = k; return true; };
+      if (v.auction && keep('a' + v.auction.sq)) prompt = this.auctionHtml();
+      else if (playing && v.debts.length && v.debts[0].seat === me && keep('d' + v.debts[0].amount + ':' + v.debts[0].to)) {
         const d = v.debts[0], short = d.amount - p.cash;
         prompt = `<div class="es-ask debt"><b>You owe ${money(d.amount)}</b><small>${d.to >= 0 ? `to ${esc(this.seatName(d.to))}` : 'to the bank'} for ${esc(WHY[d.why] || d.why)}. ${short > 0 ? `You need ${money(short)} more: sell houses or mortgage properties.` : 'You have the cash.'}</small>
           <div class="es-row">${big('pay', 'coin', `Pay ${money(d.amount)}`, 'go', short > 0)}${big('props', 'deed', 'Raise money')}${big('bankrupt', 'warn', 'Go bankrupt', 'bad')}</div></div>`;
-      } else if (offerIn && !busy) prompt = this.offerHtml(offerIn);
+      } else if (offerIn && keep('o' + offerIn.id)) prompt = this.offerHtml(offerIn);
       else if (this.myTurn() && !busy) {
         if (v.step === 'buy') {
           const q = v.buy, price = SQUARES[q].price;
@@ -725,6 +727,7 @@ export class EstatesGame {
       if (playing) acts += big('props', 'deed', 'My properties', 'side') + big('trade', 'swap', 'Trade', 'side', !!v.auction || !!offerOut || v.debts.some(d => d.seat === me));
       else if (me < 0) acts += '<span class="es-watch">You are watching</span>';
     }
+    this.kept = kept;
     if (prompt !== this.promptHtml) {
       // (keep a bid being typed)
       const inp = this.root.querySelector('.es-bidin'), typed = inp && document.activeElement === inp ? inp.value : null;
