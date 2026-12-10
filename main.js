@@ -1304,7 +1304,7 @@ function renderLobby() {
     : app.lobby.mode === 'bg'
     ? `<b>Board Games: ${BG_NAMES[app.lobby.bgGame] || 'Chess'}</b> · ${bgSeats} play, up to ${RULES.bg.maxPlayers - bgSeats} more watch · ${bgG.clock && app.lobby.bgClock ? `${app.lobby.bgClock / 60} minutes each on the clock` : bgG.move && app.lobby.bgMove ? `${app.lobby.bgMove} s a move` : 'no clock'} · chat and quick messages for everyone`
     : kd
-    ? `<b>Kingdoms</b> (test) · ${RULES.kd.minPlayers}–${RULES.kd.maxPlayers} players, everyone for themselves · build your kingdom, then take the others' castles · last castle standing wins · after 20 minutes: the healthiest castle and most buildings`
+    ? `<b>Kingdoms</b> (test) · ${RULES.kd.minPlayers}–${RULES.kd.maxPlayers} players, everyone for themselves · build your kingdom, then take the others' castles · last castle standing wins · no time limit`
     : lz
     ? `<b>Laser drones</b> · ${RULES.lz.minPlayers}–${RULES.fpv.maxPlayers} pilots on the Laser Arena · ${app.lobby.lzRounds || 5} rounds of 2:30 · a laser every 3 s, one hit blows a drone up · out until the round ends (watch, or fly in the waiting room) · the last drone flying wins the round`
     : dr

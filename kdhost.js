@@ -845,7 +845,7 @@ export class KingdomHost {
     if (this.t != null) this.t -= dt;
     if (this.ph === 'setup' && this.t <= 0) {
       this.ph = 'play';
-      this.t = this.sandbox ? null : this.matchTime;
+      this.t = null;                       // no time limit (owner, v9.0): a match lasts until one castle is left
       this.clearUnderCastles();
       for (const k of this.kings) { k.ready = false; this.startBand(k); }
       this.event({ k: 'go' });
@@ -857,7 +857,6 @@ export class KingdomHost {
         if (this.bots.length && !left.some(k => !k.bot)) return this.finish('fallen');
         // one kingdom left (online: everyone else beaten or gone), or nobody at all
         if (left.length <= 1 && this.kings.length > 1) return this.finish(left.length ? 'last' : 'none');
-        if (this.t <= 0) return this.finish('time');
       }
       // the troops and the economy, in fixed steps
       this.acc = Math.min(this.acc + dt, KD.step * 5);

@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '8.9';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '9.0';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -372,7 +372,7 @@
         <label class="field p-es"><span>Game length</span><select id="p-estime"><option value="0">Play to the end</option><option value="30">30 minutes: the richest wins</option><option value="60">60 minutes: the richest wins</option></select></label>
         <label class="check p-es"><input type="checkbox" id="p-esshort"> Short game: everyone starts with a few properties</label>
         <label class="check p-es"><input type="checkbox" id="p-espark"> House rule: taxes go to Picnic Park for whoever lands there</label>
-        <p class="note p-kd">Build a kingdom on an island: alone with no clock, or against bot kingdoms in a 20-minute match (last castle standing wins). Your workers gather and build by themselves; you place buildings (the hammer), research (the flask), train troops and ships.</p>
+        <p class="note p-kd">Build a kingdom on an island: alone with no clock, or against bot kingdoms with no time limit (last castle standing wins). Your workers gather and build by themselves; you place buildings (the hammer), research (the flask), train troops and ships.</p>
         <label class="field p-kd"><span>Map</span><select id="p-kdmap"></select></label>
         <label class="field p-kd"><span>Opponents</span><select id="p-kdbots"><option value="0">None: build alone</option><option value="1">1 bot kingdom</option><option value="2">2 bot kingdoms</option><option value="3">3 bot kingdoms</option><option value="4">4 bot kingdoms</option><option value="5">5 bot kingdoms</option><option value="6">6 bot kingdoms</option><option value="7">7 bot kingdoms</option></select></label>
         <label class="field p-kd p-kdlv"><span>Bot difficulty</span><select id="p-kdlevel"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
