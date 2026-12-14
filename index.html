@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '9.3';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '9.4';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -284,7 +284,7 @@
           <button class="mode-btn hidden" data-mode="dr"><b>Deathrun</b></button>
           <button class="mode-btn hidden" data-mode="bg"><b>Board Games</b><small>2–6 people: chess, checkers, Connect 4 at a 3D table (2 play, the rest watch)</small></button>
           <button class="mode-btn hidden" data-mode="es"><b>Estates</b><small>2–6 players: buy streets, build houses, trade, and be the last one with money</small></button>
-          <button class="mode-btn hidden" data-mode="kd"><b>Kingdoms</b><small>Test: 2–8 players build medieval kingdoms, last castle standing wins</small></button>
+          <button class="mode-btn hidden" data-mode="kd"><b>Kingdoms</b><small>2–8 players build medieval kingdoms, last castle standing wins</small></button>
         </div>
         <div class="ffa-list team"><h3>Players <small>free-for-all</small></h3><ul id="list-ffa"></ul></div>
         <div class="teams">
