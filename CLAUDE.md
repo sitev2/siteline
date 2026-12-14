@@ -1456,10 +1456,10 @@ The only folder is `server/` (the optional home game server).
     `upgrade` were split out of the `kdTrain` / `kdUpgrade` messages for it), stepped with the troops (`step(KD.step)`, thinking every
     `KD_BOT[level].think` s): `defend` (enemy SOLDIERS, or anyone attacking its things, within 48 m of its castle / 22 m of its
     buildings → its soldiers not out on a wave attack them; a neighbour's workers are ignored), `research` (its `tech` list in order;
-    overdue 3 min+ it stops building until it can pay), `build` (needs in order: a house when room ≤ 3, farms (1 + workers / 6, up to
+    overdue 3 min+ (the first one: as soon as it is due, from 3 min) it stops building until it can pay), `build` (needs in order: a house when room ≤ 3, farms (1 + workers / 6, up to
     `farms`; more when short of food with wood to spare), barracks, a mine, blacksmith, towers (towards the nearest enemy), market,
     2nd barracks (hard), workshop (after Siegecraft); saves up for the first it can't pay; `findPlace`: rings round the castle, facing
-    it, ≥ 3 m from other buildings, never on the gate's road, only where its workers can walk (`nav.reach` from the gate); a site
+    it, rings 2.5 m apart (a small island's usable ground can be a thin band), ≥ 3 m from other buildings, never on the gate's road, only where its workers can walk (`nav.reach` from the gate) and never where it would cut its own ground in two (`cutsOff`: a walk from the gate with and without it, e.g. a mine across Seven Isles' causeway shut the farm off and the bot starved); a site
     untouched for 2 min is pulled down; upgrades after 6 min), `train` (workers up to `workers` + 1 / 2 min, soldiers by the `mix`
     weights at each barracks, rams / catapults at the workshop; never more soldiers than 1.4 × the wave + 4), `attack` (from `wave` s
     with `army` soldiers: every soldier (rams too) at the nearest kingdom's castle (a player's slightly preferred); idle wave members are
