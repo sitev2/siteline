@@ -944,6 +944,7 @@ body.cy-arrive #touch, body.cy-arrive #br-tasks, body.cy-arrive #crosshair, body
 body.dr-mode #hud { display: none !important; }
 body.dr-mode #touch button { display: none; }
 body.dr-mode #touch #btn-jump, body.dr-mode #touch #btn-chat, body.dr-mode #touch #btn-score, body.dr-mode #touch #btn-menu { display: grid; }
+body:not(.dr-mode):not(.layout-edit) #touch #btn-slide, body:not(.dr-mode):not(.layout-edit) #touch #btn-trigger { display: none; }
 body.dr-mode #touch #btn-slide:not(.hidden), body.dr-mode #touch #btn-trigger:not(.hidden) { display: grid; }
 body.dr-mode.dr-learn #touch #btn-reload { display: grid; }
 #btn-slide { width: 62px; height: 62px; right: calc(150px + var(--sar)); bottom: calc(112px + var(--sab)); }
