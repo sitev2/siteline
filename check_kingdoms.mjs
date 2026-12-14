@@ -164,7 +164,7 @@ ok(H.ph === 'setup' && H.t > 5, 'the setup ended before everyone was ready');
 srv.receive('d', { t: 'kdReady' });
 ok(H.t <= 3, 'everyone ready: the setup ends in 3 s');
 tick(srv, 3.2);
-ok(H.ph === 'play' && Math.abs(H.t - KD.match) < 1, 'the match begins with 20 minutes on the clock');
+ok(H.ph === 'play' && H.t == null, 'the match has no time limit');
 ok(evs('go').length === 1, 'everyone is told it began');
 const mx = A.x;
 srv.receive('host', { t: 'kdMove', x: free.x + 20, z: free.z });
@@ -211,11 +211,12 @@ ok(H.ph === 'play', 'the setup ends by itself');
 H.damage(H.kingOf('host').i, KD.castleHp * 0.3);
 H.kingOf('host').bld = 20;
 H.damage(H.kingOf('b').i, KD.castleHp * 0.1);
-tick(srv, KD.match - 1);
-ok(H.ph === 'play', 'the match ended early');
+tick(srv, KD.match + 60);
+ok(H.ph === 'play', 'no time limit: the match is still going after the old 20 minutes');
+H.damage(H.kingOf('b').i, KD.castleHp);
 tick(srv, 1.2);
 over = last('over');
-ok(over && over.reason === 'time' && over.winner === 'host', 'time up: castle 70 % + 20 buildings beats castle 90 % + none');
+ok(over && over.reason === 'last' && over.winner === 'host', 'the last castle standing wins');
 ok(over && over.standings.every(r => typeof r.score === 'number' && typeof r.hp === 'number'), 'the results carry each castle and score');
 
 // someone leaves for good: the other wins
@@ -865,7 +866,7 @@ ok(srv.kd && srv.kdHost && srv.kdHost !== H && srv.kdHost.ph === 'setup', 'Pract
   ok(![...srv.players.values()].some(p => p.bot), 'bot kingdoms are not players in the room');
   srv.receive('host', { t: 'kdReady' });
   sim(srv, 3.2);
-  ok(H.ph === 'play' && Math.abs(H.t - KD.match) < 1, 'against bots the match has its 20-minute clock');
+  ok(H.ph === 'play' && H.t == null, 'against bots the match has no clock');
   // six minutes in: each bot has built and trained by itself, on its own money
   const perf = sim(srv, 360);
   for (const k of H.kings.filter(q => q.bot)) {
