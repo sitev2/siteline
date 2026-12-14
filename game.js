@@ -840,7 +840,7 @@ export class Game {
       case 'drops': return this.onDrops(m);
       case 'hit':
         this.hud.hitmarker(m.head, m.kill);
-        if (m.kill && !m.mate) sfx.playKill(m.head); else sfx.playHit(m.head || m.kill);
+        if (m.kill && !m.mate) sfx.playKill(m.head, m.helm); else sfx.playHit(m.head, m.helm);      // body / bare head / helmet each sound different
         if (this.practice) this.hud.damagePop(m.dmg, m.head);
         if (m.mate) this.hud.center('', 'Careful — that\'s your teammate!', '#ff6b4a', 1.2);
         return;
@@ -1001,7 +1001,7 @@ export class Game {
     const lost = Number.isFinite(m.hp) ? me.hp - m.hp : 0;
     me.hp = m.hp;
     if (Number.isFinite(m.armor)) me.armor = m.armor;
-    sfx.playHurt();
+    sfx.playHurt(m.part, m.helm || (m.part === 'head' && m.armored));
     if (m.blast) {
       this.shake = Math.min(2.5, this.shake + 2);
     } else {
@@ -1180,7 +1180,7 @@ export class Game {
           this.addTracer(ox + dx / len * 0.8, oy - 0.15 + dy / len * 0.8, oz + dz / len * 0.8, e[0], e[1], e[2]);
         }
       }
-      this.impactFx(e[0], e[1], e[2]);
+      { const bx = ox - e[0], by = oy - e[1], bz = oz - e[2], bl = Math.hypot(bx, by, bz) || 1; this.impactFx(e[0], e[1], e[2], [bx / bl, by / bl, bz / bl]); }
     }
     if (r && !silenced) {
       if (mz) this.muzzleLight.position.copy(mz); else this.muzzleLight.position.set(ox, oy, oz);
@@ -1518,6 +1518,29 @@ export class Game {
       }
     }
     this.casingIdx = 0;
+    // bullet impacts (v9.4): chips / splinters / droplets as little points, sparks off metal as short glowing streaks
+    const nChips = fxQ === 'low' ? 48 : fxQ === 'high' ? 160 : 96, nSparks = fxQ === 'low' ? 24 : fxQ === 'high' ? 64 : 40;
+    const chipGeo = new THREE.BufferGeometry();
+    chipGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nChips * 3).fill(-1e4), 3));
+    chipGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nChips * 3), 3));
+    this.chips = new THREE.Points(chipGeo, new THREE.PointsMaterial({ size: 0.018, vertexColors: true, sizeAttenuation: true, depthWrite: false }));
+    this.chips.frustumCulled = false;
+    this.chipState = Array.from({ length: nChips }, () => ({ life: 0, v: [0, 0, 0], floor: 0 }));
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nSparks * 6).fill(-1e4), 3));
+    sparkGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nSparks * 6), 3));
+    this.sparks = new THREE.LineSegments(sparkGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.sparks.frustumCulled = false;
+    // each spark's glowing head (a soft dot, so it reads at any screen size; the line behind it is its streak)
+    const headGeo = new THREE.BufferGeometry();
+    headGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nSparks * 3).fill(-1e4), 3));
+    headGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nSparks * 3), 3));
+    this.sparkHeads = new THREE.Points(headGeo, new THREE.PointsMaterial({ size: 0.07, map: puffTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.sparkHeads.frustumCulled = false;
+    this.sparkState = Array.from({ length: nSparks }, () => ({ life: 0, max: 1, p: [0, 0, 0], v: [0, 0, 0] }));
+    this.scene.add(this.chips, this.sparks, this.sparkHeads);
+    this.chipIdx = 0; this.sparkIdx = 0; this.debrisLive = false;
+    this.impactSfx = { at: 0, n: 0 };
     // rings spreading on canal water (wading feet, bullets)
     this.ripples = [];
     if (this.world.water.length) {
@@ -1570,15 +1593,136 @@ export class Game {
     r.life = r.max = life; r.size = size;
     return true;
   }
-  // where a bullet stops: a splash on the canal, dust anywhere else
-  impactFx(x, y, z) {
-    if (y < 0.4 && this.world.waterAt(x, z) > 0) {
+  // what a bullet hit at this spot: stone, metal, wood, water, dirt, snow, or null (nothing solid here: a player, the sky)
+  impactSurface(x, y, z) {
+    const world = this.world, theme = world.def.theme;
+    const wy = world.waterAt(x, z);
+    if (wy > 0 && y < wy + 0.15) return 'water';
+    const ground = { desert: 'dirt', snow: 'snow', quarry: 'dirt', railyard: 'dirt', beach: 'dirt' }[theme] || 'stone';
+    const kindOf = sp => {
+      if (sp.prop >= 0) return sp.m === 'barrel' ? 'metal' : 'wood';
+      const m = String(sp.m || '');
+      if (m[0] === '_' || this.gh) {
+        if (/floor|stair|door|furn|desk|fence|crate|wood|ply|bench|frame|ladder/.test(m)) return 'wood';
+        if (/shelf|post|rail|metal|car|pipe|truck|steel|lift/.test(m)) return 'metal';
+        return 'stone';
+      }
+      const kind = (THEMES[theme] && THEMES[theme].mats[m] || ['blocks'])[0];
+      return kind === 'metal' ? 'metal' : kind === 'crate' ? 'wood' : kind === 'sand' ? (theme === 'snow' ? 'snow' : 'dirt') : 'stone';
+    };
+    // the span at (or right next to) this point: impact points sit just outside the face they hit
+    for (const [ox, oz] of [[0, 0], [0.12, 0], [-0.12, 0], [0, 0.12], [0, -0.12]]) {
+      for (const sp of world.cellSpans(Math.floor((x + ox) / CELL), Math.floor((z + oz) / CELL))) {
+        if (y >= sp.y0 - 0.08 && y <= sp.y1 + 0.08) return kindOf(sp);
+      }
+    }
+    if (this.gh) return y - world.def.ground(x, z) < 0.2 ? (world.def.gh.roadNear(x, z).d < 2.7 ? 'stone' : 'dirt') : null;
+    if (y < 0.12) return ground;
+    return null;
+  }
+  // where a bullet stops: each surface has its own little burst and sound (v9.4). n = the way out of the surface
+  // (the face's normal, or back towards the shooter); opts: { own (your shot), sound (false = no sound) }
+  impactFx(x, y, z, n = null, opts = {}) {
+    const surf = this.impactSurface(x, y, z);
+    const nx = n ? n[0] : 0, ny = n ? n[1] : 1, nz = n ? n[2] : 0;
+    const fewer = this.gfx.effects === 'low' ? 0.5 : 1;
+    if (surf === 'water') {
       const wy = this.world.waterAt(x, z);
       this.spawnPuff(x, wy + 0.1, z, 0.55, '#dcecef', 0.4, false, 1.4);
+      this.spawnPuff(x, wy + 0.25, z, 0.3, '#f4fbfc', 0.3, false, 2.4);
       this.addRipple(x, z, 0.5, 0.7);
-      return;
+      this.addChips(x, wy + 0.05, z, 0, 1, 0, Math.round(8 * fewer), [0.86, 0.93, 0.95], 2.4, 0.6);
+    } else if (surf === 'metal') {
+      this.spawnPuff(x, y, z, 0.35, '#70716f', 0.3, false);
+      this.addSparks(x, y, z, nx, ny, nz, Math.round(7 * fewer));
+    } else if (surf === 'wood') {
+      this.spawnPuff(x, y, z, 0.45, '#b4905c', 0.45, false);
+      this.addChips(x, y, z, nx, ny, nz, Math.round(6 * fewer), [0.55, 0.38, 0.2], 2.6, 0.9);
+    } else if (surf === 'dirt') {
+      this.spawnPuff(x, y, z, 0.8, '#c4ac84', 0.6, false, 0.3);
+      this.addChips(x, y, z, nx, ny, nz, Math.round(5 * fewer), [0.5, 0.42, 0.3], 2.2, 0.8);
+    } else if (surf === 'snow') {
+      this.spawnPuff(x, y, z, 0.85, '#f2f6fa', 0.6, false, 0.3);
+      this.addChips(x, y, z, nx, ny, nz, Math.round(6 * fewer), [0.95, 0.97, 1], 2, 0.8);
+    } else {
+      this.spawnPuff(x, y, z, 0.6, '#d8c8a8', 0.45, false);
+      if (surf) this.addChips(x, y, z, nx, ny, nz, Math.round(5 * fewer), [0.52, 0.5, 0.46], 3, 0.7);
     }
-    this.spawnPuff(x, y, z, 0.6, '#d8c8a8', 0.45, false);
+    if (!surf || opts.sound === false) return;
+    // the sound: a few at most at once (a shotgun's pellets would pile up), only within earshot
+    const now = this.clock, S = this.impactSfx;
+    if (now - S.at > 0.06) { S.at = now; S.n = 0; }
+    if (S.n >= 3) return;
+    const c = this.camera.position;
+    if (Math.hypot(x - c.x, y - c.y, z - c.z) > 32) return;
+    S.n++;
+    sfx.playImpact(surf, { x, y, z }, { near: !!opts.own, occ: this.occlusion(x, y, z) });
+  }
+  // little bits flying off along n (chips, splinters, droplets), falling, gone after a moment
+  addChips(x, y, z, nx, ny, nz, count, col, speed, life) {
+    if (!this.chips) return;
+    const pos = this.chips.geometry.attributes.position, cols = this.chips.geometry.attributes.color;
+    const floor = this.world.groundAt(x, z, 0.05, y + 0.05) + 0.02;
+    for (let k = 0; k < count; k++) {
+      const i = this.chipIdx++ % this.chipState.length, c = this.chipState[i];
+      const sp = speed * (0.5 + Math.random() * 0.7);
+      c.v = [(nx + (Math.random() - 0.5) * 1.3) * sp, (ny * 0.8 + 0.5 + Math.random() * 0.6) * sp, (nz + (Math.random() - 0.5) * 1.3) * sp];
+      c.life = life * (0.6 + Math.random() * 0.6); c.floor = floor;
+      pos.setXYZ(i, x, y, z);
+      const sh = 0.8 + Math.random() * 0.4;      // (colours are given as on screen; the points take linear light)
+      cols.setXYZ(i, (col[0] * sh) ** 2.2, (col[1] * sh) ** 2.2, (col[2] * sh) ** 2.2);
+    }
+    pos.needsUpdate = true; cols.needsUpdate = true;
+    this.debrisLive = true;
+  }
+  // sparks off metal: short bright streaks that fly out, drop and fade from yellow-white to dark orange
+  addSparks(x, y, z, nx, ny, nz, count) {
+    if (!this.sparks) return;
+    for (let k = 0; k < count; k++) {
+      const i = this.sparkIdx++ % this.sparkState.length, s = this.sparkState[i];
+      const sp = 3 + Math.random() * 3.5;
+      s.p = [x, y, z];
+      s.v = [(nx + (Math.random() - 0.5) * 1.6) * sp, (ny + 0.15 + (Math.random() - 0.5) * 1.2) * sp, (nz + (Math.random() - 0.5) * 1.6) * sp];
+      s.life = s.max = 0.15 + Math.random() * 0.2;
+    }
+    this.debrisLive = true;
+  }
+  updateDebris(dt) {
+    if (!this.debrisLive) return;
+    let live = false;
+    const pos = this.chips.geometry.attributes.position;
+    for (let i = 0; i < this.chipState.length; i++) {
+      const c = this.chipState[i];
+      if (c.life <= 0) continue;
+      c.life -= dt;
+      if (c.life <= 0) { pos.setXYZ(i, 0, -1e4, 0); continue; }
+      live = true;
+      c.v[1] -= 9.8 * dt;
+      let px = pos.getX(i) + c.v[0] * dt, py = pos.getY(i) + c.v[1] * dt, pz = pos.getZ(i) + c.v[2] * dt;
+      if (py < c.floor) { py = c.floor; c.v[0] *= 0.3; c.v[2] *= 0.3; c.v[1] = Math.abs(c.v[1]) * 0.2; }
+      pos.setXYZ(i, px, py, pz);
+    }
+    pos.needsUpdate = true;
+    const sp = this.sparks.geometry.attributes.position, sc = this.sparks.geometry.attributes.color;
+    const hp = this.sparkHeads.geometry.attributes.position, hc = this.sparkHeads.geometry.attributes.color;
+    for (let i = 0; i < this.sparkState.length; i++) {
+      const s = this.sparkState[i];
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      if (s.life <= 0) { sp.setXYZ(i * 2, 0, -1e4, 0); sp.setXYZ(i * 2 + 1, 0, -1e4, 0); hp.setXYZ(i, 0, -1e4, 0); continue; }
+      live = true;
+      s.v[1] -= 9.8 * dt;
+      for (let a = 0; a < 3; a++) s.p[a] += s.v[a] * dt;
+      const k = s.life / s.max, tl = 0.012;
+      sp.setXYZ(i * 2, s.p[0], s.p[1], s.p[2]);
+      sp.setXYZ(i * 2 + 1, s.p[0] - s.v[0] * tl, s.p[1] - s.v[1] * tl, s.p[2] - s.v[2] * tl);
+      sc.setXYZ(i * 2, k * 1.6, k * (0.6 + k * 0.8), k * k * 0.6);
+      sc.setXYZ(i * 2 + 1, k * 0.8, k * 0.25, 0);
+      hp.setXYZ(i, s.p[0], s.p[1], s.p[2]);
+      hc.setXYZ(i, k * 1.4, k * (0.5 + k * 0.7), k * k * 0.4);
+    }
+    sp.needsUpdate = true; sc.needsUpdate = true; hp.needsUpdate = true; hc.needsUpdate = true;
+    this.debrisLive = live;
   }
 
   ejectCasing(muzzle, yaw) {
@@ -1593,6 +1737,7 @@ export class Game {
   }
 
   updateEffects(dt) {
+    this.updateDebris(dt);
     for (const c of this.casings) {
       if (c.life <= 0) continue;
       c.life -= dt;
@@ -2358,7 +2503,7 @@ export class Game {
       this.shake = Math.min(1, this.shake + 0.25);
     } else if (wall) {
       const t = Math.max(0, wall.t - 0.05);
-      this.impactFx(ex + wall.dir.x * t, ey + wall.dir.y * t, ez + wall.dir.z * t);
+      this.impactFx(ex + wall.dir.x * t, ey + wall.dir.y * t, ez + wall.dir.z * t, [-wall.dir.x, -wall.dir.y, -wall.dir.z], { sound: false });
       sfx.playSpoonWall();
     }
     this.transport.send({ t: 'melee', stab: stab ? 1 : 0, o: [ex, ey, ez].map(r2), hit, wall: wall ? 1 : 0 });
@@ -2496,7 +2641,7 @@ export class Game {
         const f = penFactor(tr.pen, best.t, penM);
         this.spawnPuff(end[0], end[1], end[2], 0.7 * Math.max(0.4, f), '#c0201a', 0.35, false);
       } else if (tr.solid && wallT >= tr.t) {
-        this.impactFx(end[0] + tr.nx * 0.05, end[1] + tr.ny * 0.05, end[2] + tr.nz * 0.05);
+        this.impactFx(end[0] + tr.nx * 0.05, end[1] + tr.ny * 0.05, end[2] + tr.nz * 0.05, [tr.nx, tr.ny, tr.nz], { own: true });
       }
       if (ends.length < 3) ends.push(end);
       if (i < 3 && !me.zoom) this.addTracer(muzzle.x, muzzle.y, muzzle.z, end[0], end[1], end[2]);

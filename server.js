@@ -747,6 +747,7 @@ export class Server {
       t.hp += split.hp; t.armor += split.armor; t.left = Math.max(0, t.left - split.armor);
       t.head = t.head || part === 'head';
       t.armored = t.armored || isArmored(part, tgt.armor, tgt.helmet);
+      if (part === 'head' && isArmored(part, tgt.armor, tgt.helmet)) t.helm = true;      // a headshot the helmet took (its own hit sound)
       if (dmg > (t.best || 0)) { t.best = dmg; t.part = part; }
       totals.set(tgt.id, t);
     }
@@ -910,7 +911,7 @@ export class Server {
     }
   }
 
-  // t: { hp, armor, head, part, armored }. from: where the attack came from (for the ragdoll push)
+  // t: { hp, armor, head, part, armored, helm (a headshot the helmet took) }. from: where the attack came from (for the ragdoll push)
   damage(tgt, attacker, t, weapon, from) {
     if (!tgt || !tgt.alive) return;
     const before = tgt.hp;
@@ -932,12 +933,12 @@ export class Server {
     }
     if (!tgt.dummy) {
       this.send(tgt.id, {
-        t: 'hurt', hp: tgt.hp, armor: tgt.armor, part: t.part || 'chest', armored: !!t.armored,
+        t: 'hurt', hp: tgt.hp, armor: tgt.armor, part: t.part || 'chest', armored: !!t.armored, helm: t.helm ? 1 : 0,
         from: attacker ? [r2(attacker.x), r2(attacker.z)] : null,
       });
     }
     if (attacker && !attacker.dummy && attacker !== tgt) {
-      this.send(attacker.id, { t: 'hit', id: tgt.id, head: !!t.head, kill: tgt.hp <= 0, dmg: hpLoss, mate: this.mates(tgt, attacker) });
+      this.send(attacker.id, { t: 'hit', id: tgt.id, head: !!t.head, helm: t.helm ? 1 : 0, kill: tgt.hp <= 0, dmg: hpLoss, mate: this.mates(tgt, attacker) });
     }
     const brain = this.bots.get(tgt.id);
     if (brain) brain.onHurt(attacker);

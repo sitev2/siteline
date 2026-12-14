@@ -336,10 +336,18 @@ const MAKERS = {
   shellIn: () => buf(0.2, (x, sr) => { click(x, sr, 0, 2800, 4, 0.6); sweepNoise(x, sr, 0.01, 0.06, 1600, 2300, 2.5, 0.6); click(x, sr, 0.07, 1700, 3, 0.9); thump(x, sr, 0.07, 200, 130, 0.03, 0.4); normalize(x, 0.8); }),
   rustle: () => buf(0.3, (x, sr) => { sweepNoise(x, sr, 0, 0.25, 2500, 4500, 0.7, 0.8, 0.6); normalize(x, 0.4); }),
   // bullets hitting you, your hits on others
-  hitBody: () => buf(0.12, (x, sr) => { noiseHit(x, sr, 0, 'bandpass', 1700, 1.4, 0.02, 1); thump(x, sr, 0, 260, 160, 0.03, 0.6); normalize(x, 0.8); }),
-  hitHead: () => buf(0.3, (x, sr) => { click(x, sr, 0, 4000, 3, 0.5); partials(x, sr, 0, [[2650, 0.6, 0.09], [4120, 0.45, 0.065], [5930, 0.25, 0.045], [8100, 0.12, 0.03]], 1); normalize(x, 0.85); }),
+  // three hits you can tell apart without looking (owner's request, v9.4):
+  //   body   — a dull, wet thwack (no ring at all)
+  //   head   — no helmet: a dry, sharp crack-and-crunch, high and short, no ring
+  //   helmet — a headshot through a helmet: a bright steel "tink" that rings on
+  hitBody: () => buf(0.14, (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 900, 0.8, 0.022, 1, 0.0015); noiseHit(x, sr, 0, 'bandpass', 1500, 1.2, 0.012, 0.5); thump(x, sr, 0, 230, 140, 0.035, 0.75, 1.5); normalize(x, 0.8); }),
+  hitHead: () => buf(0.16, (x, sr) => { nwave(x, sr, 0, 0.15, 0.9); click(x, sr, 0, 5200, 2, 0.6, 0.008); noiseHit(x, sr, 0, 'highpass', 3000, 0.8, 0.006, 0.9); partials(x, sr, 0.002, [[820 + Math.random() * 60, 0.5, 0.022], [1610, 0.25, 0.014]], 1); grains(x, sr, 0.004, 0.05, 26, 3400, 1, 1.2); thump(x, sr, 0, 300, 180, 0.02, 0.4); normalize(x, 0.85); }),
+  hitHelmet: () => buf(0.42, (x, sr) => { click(x, sr, 0, 4400, 3, 0.7, 0.008); const f = 2350 + Math.random() * 120; partials(x, sr, 0, [[f, 0.6, 0.13], [f * 1.57, 0.42, 0.09], [f * 2.33, 0.28, 0.06], [f * 3.4, 0.14, 0.035]], 1); thump(x, sr, 0, 420, 260, 0.02, 0.25); normalize(x, 0.8); }),
   kill: () => buf(0.35, (x, sr) => { thump(x, sr, 0, 190, 90, 0.09, 1, 2); noiseHit(x, sr, 0, 'lowpass', 700, 0.7, 0.04, 0.5); partials(x, sr, 0.02, [[1320, 0.12, 0.14], [1980, 0.08, 0.1]], 1); normalize(x, 0.9); }),
-  killHead: () => buf(0.45, (x, sr) => { thump(x, sr, 0, 210, 100, 0.09, 1, 2); partials(x, sr, 0, [[2650, 0.35, 0.18], [4120, 0.25, 0.12]], 1); partials(x, sr, 0.05, [[1760, 0.14, 0.18], [2640, 0.08, 0.12]], 1); normalize(x, 0.9); }),
+  // a headshot kill: the kill thump with the head's own hit on top (bare: the crack and crunch; helmet: the steel ring)
+  killHead: () => buf(0.45, (x, sr) => { thump(x, sr, 0, 210, 100, 0.09, 1, 2); nwave(x, sr, 0, 0.15, 0.7); click(x, sr, 0, 5200, 2, 0.5, 0.008); noiseHit(x, sr, 0, 'highpass', 3000, 0.8, 0.006, 0.7); partials(x, sr, 0.002, [[820, 0.4, 0.03], [1610, 0.2, 0.02]], 1); grains(x, sr, 0.004, 0.07, 34, 3400, 1, 1.4); partials(x, sr, 0.05, [[1760, 0.12, 0.16], [2640, 0.07, 0.1]], 1); normalize(x, 0.9); }),
+  killHelmet: () => buf(0.55, (x, sr) => { thump(x, sr, 0, 210, 100, 0.09, 1, 2); click(x, sr, 0, 4400, 3, 0.5, 0.008); partials(x, sr, 0, [[2400, 0.42, 0.18], [3770, 0.3, 0.12], [5590, 0.18, 0.08]], 1); partials(x, sr, 0.05, [[1760, 0.12, 0.18], [2640, 0.07, 0.12]], 1); normalize(x, 0.9); }),
+  // you got hit
   hurt: () => buf(0.3, (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 520, 0.8, 0.07, 1); thump(x, sr, 0, 120, 70, 0.1, 0.9, 2); partials(x, sr, 0.01, [[230, 0.15, 0.15]], 1); normalize(x, 0.9); }),
   // the bomb
   beep: () => buf(0.12, (x, sr) => { for (let i = 0; i < x.length; i++) { const t = i / sr, e = t < 0.004 ? t / 0.004 : Math.exp(-(t - 0.004) / 0.035); const ph = 2 * Math.PI * 1950 * t; x[i] = (Math.sin(ph) * 0.8 + Math.sign(Math.sin(ph)) * 0.15) * e; } normalize(x, 0.8); }),
@@ -405,46 +413,127 @@ function stepBuffer(surface, land) {
 }
 
 // ---------- gunshots ----------
-// layered: a sharp crack, the body of the bang, a low thump with some grit, the gun's action,
-// and a short outdoor tail. Built per gun (3 variations each) from its sound settings in weapons.js.
+// Every gun has its own voice (VOICE), built in layers so you can tell them apart with your eyes shut:
+//   crack — the bullet's sharp supersonic snap (an N-wave + a hiss of high noise)
+//   body  — the bang itself: a few resonant bands of noise (the gun's "tone") and a broad blast
+//   boom  — the low punch you feel in your chest
+//   mech  — the gun's own metal: the AK's heavy bolt clank, the M4's tight spring ping, the Deagle's slide ring…
+//   tail  — the bang rolling back off the world (plus a couple of slaps for the big guns)
+// Each shot is then matched to the old loudness for its kind of gun (LOUD), so footsteps stay as easy to hear as before.
+// 3 variations each; distance, walls and the map's reverb are added when it plays (playShot), as before.
 const MECH = { glock: 'slide', usp: 'slide', deagle: 'slide', tec9: 'handle', mac10: 'handle', mp9: 'handle', mag7: 'pump', xm1014: 'shell', galil: 'handle', ak47: 'handle', m4a4: 'ar', m4a1s: 'ar', ssg08: 'bolt', awp: 'bolt' };
+// crack: [N-wave length ms, gain, hiss highpass Hz, hiss length s, hiss gain]
+// body: [[centre Hz, Q, decay s, gain]…]   blast: [lowpass Hz, decay s, gain]   boom: [from Hz, to Hz, length s, gain, drive]
+// mech: [[at s, Hz, decay s, gain]…] (ringing metal partials) + clicks [[at, Hz, Q, gain]]
+// tail: [lowpass Hz, length s, gain, slaps [[delay s, gain]…]]   grit: extra drive (rough, loose guns)
+const VOICE = {
+  // pistols
+  glock: { crack: [0.25, 0.5, 3800, 0.0015, 0.7], body: [[1650, 1.4, 0.035, 1.3], [3100, 2, 0.018, 0.5]], blast: [3600, 0.03, 0.7], boom: [330, 150, 0.03, 0.8, 1.6],
+    mech: [[0.028, 2900, 0.015, 0.12], [0.062, 2200, 0.012, 0.1]], clicks: [[0.028, 3400, 5, 0.16], [0.062, 2600, 5, 0.14]], tail: [900, 0.16, 0.38, []], grit: 1.4 },
+  usp: { crack: [0.2, 0.3, 4200, 0.001, 0.4], body: [[1300, 1.2, 0.05, 1.3], [2400, 1.8, 0.02, 0.4]], blast: [3000, 0.04, 0.8], boom: [290, 130, 0.04, 0.9, 1.6],
+    mech: [[0.03, 2500, 0.018, 0.12], [0.068, 1900, 0.015, 0.1]], clicks: [[0.03, 2800, 5, 0.16], [0.068, 2200, 5, 0.14]], tail: [800, 0.2, 0.4, []], grit: 1.5 },
+  tec9: { crack: [0.25, 0.45, 4400, 0.0015, 0.9], body: [[1900, 2.2, 0.03, 1.2], [3600, 3, 0.03, 0.6]], blast: [4200, 0.025, 0.6], boom: [300, 160, 0.025, 0.6, 1.5],
+    mech: [[0.02, 3700, 0.05, 0.16], [0.02, 5300, 0.035, 0.1]], clicks: [[0.02, 4200, 6, 0.15]], tail: [1000, 0.15, 0.35, []], grit: 1.3 },
+  deagle: { crack: [0.5, 0.9, 2600, 0.003, 1.0], body: [[700, 1, 0.09, 1.5], [1350, 1.4, 0.05, 0.8]], blast: [2200, 0.07, 1.2], boom: [220, 70, 0.09, 1.6, 2.4],
+    mech: [[0.035, 1250, 0.09, 0.18], [0.035, 2950, 0.06, 0.12], [0.08, 1900, 0.04, 0.1]], clicks: [[0.035, 2300, 4, 0.22], [0.08, 1700, 4, 0.18]], tail: [700, 0.45, 0.6, [[0.11, 0.3]]], grit: 1.8 },
+  // SMGs
+  mac10: { crack: [0.2, 0.35, 3000, 0.002, 0.8], body: [[1350, 0.8, 0.04, 1.3], [2700, 1.2, 0.03, 0.9]], blast: [3800, 0.03, 0.9], boom: [260, 140, 0.03, 0.7, 1.6],
+    mech: [[0.012, 1500, 0.03, 0.12]], clicks: [[0.012, 1500, 2, 0.22], [0.026, 2600, 3, 0.12]], tail: [1100, 0.18, 0.4, []], grit: 2.4 },     // buzzy and papery
+  mp9: { crack: [0.25, 0.5, 4200, 0.0015, 0.7], body: [[1750, 1.6, 0.035, 1.3], [3300, 2.5, 0.02, 0.5]], blast: [4000, 0.03, 0.7], boom: [300, 150, 0.03, 0.7, 1.5],
+    mech: [[0.015, 3500, 0.025, 0.12], [0.015, 6100, 0.012, 0.06]], clicks: [[0.015, 3900, 6, 0.14]], tail: [1000, 0.16, 0.36, []], grit: 1.3 },      // tight and snappy
+  // shotguns
+  mag7: { crack: [0.3, 0.5, 2500, 0.003, 0.8], body: [[520, 0.8, 0.12, 1.6], [1050, 1, 0.07, 0.9]], blast: [1900, 0.11, 1.5], boom: [170, 55, 0.13, 1.6, 2.6],
+    mech: [[0.04, 900, 0.05, 0.08]], clicks: [], tail: [650, 0.6, 0.75, [[0.13, 0.35], [0.29, 0.18]]], grit: 2.0 },
+  xm1014: { crack: [0.3, 0.55, 2700, 0.003, 0.8], body: [[600, 0.9, 0.1, 1.5], [1250, 1.1, 0.06, 0.9]], blast: [2100, 0.1, 1.4], boom: [180, 60, 0.12, 1.5, 2.4],
+    mech: [[0.05, 2100, 0.03, 0.12], [0.05, 3300, 0.02, 0.08]], clicks: [[0.05, 2400, 4, 0.2]], tail: [700, 0.55, 0.7, [[0.12, 0.3], [0.27, 0.15]]], grit: 1.8 },
+  // rifles
+  galil: { crack: [0.35, 0.8, 3000, 0.002, 0.9], body: [[1000, 1.1, 0.06, 1.4], [2050, 1.6, 0.035, 0.7]], blast: [3000, 0.05, 1.0], boom: [240, 105, 0.05, 1.1, 2.0],
+    mech: [[0.02, 1400, 0.04, 0.14], [0.02, 2600, 0.025, 0.08]], clicks: [[0.02, 1700, 3, 0.18]], tail: [800, 0.32, 0.5, [[0.1, 0.18]]], grit: 1.9 },
+  ak47: { crack: [0.4, 0.85, 2600, 0.002, 0.8], body: [[800, 0.9, 0.08, 1.6], [1650, 1.2, 0.04, 0.8]], blast: [2600, 0.06, 1.2], boom: [220, 85, 0.07, 1.4, 2.6],
+    mech: [[0.024, 950, 0.05, 0.2], [0.024, 2350, 0.03, 0.12], [0.03, 3900, 0.015, 0.06]], clicks: [[0.024, 1200, 2, 0.26], [0.032, 2100, 3, 0.12]], tail: [700, 0.38, 0.6, [[0.1, 0.22]]], grit: 2.7 },   // heavy, chunky, rough
+  m4a4: { crack: [0.3, 1.0, 3600, 0.0018, 1.0], body: [[1150, 1.5, 0.05, 1.4], [2600, 2.2, 0.03, 0.8]], blast: [3800, 0.04, 0.9], boom: [270, 115, 0.045, 1.0, 1.7],
+    mech: [[0.018, 3100, 0.03, 0.14], [0.018, 5200, 0.018, 0.08], [0.024, 650, 0.06, 0.06]], clicks: [[0.018, 3300, 6, 0.14]], tail: [950, 0.3, 0.48, [[0.09, 0.15]]], grit: 1.4 },  // tight, bright, clean, a spring ping
+  m4a1s: { crack: [0.3, 1.0, 3600, 0.0018, 1.0], body: [[1200, 1.5, 0.045, 1.4], [2700, 2.2, 0.03, 0.8]], blast: [3800, 0.04, 0.9], boom: [270, 120, 0.045, 1.0, 1.7],
+    mech: [[0.018, 3200, 0.03, 0.14], [0.018, 5300, 0.018, 0.08]], clicks: [[0.018, 3400, 6, 0.14]], tail: [950, 0.3, 0.48, [[0.09, 0.15]]], grit: 1.4 },
+  // snipers
+  ssg08: { crack: [0.5, 1.2, 4200, 0.0025, 1.2], body: [[650, 1.1, 0.11, 1.4], [1500, 1.6, 0.05, 0.7]], blast: [2600, 0.08, 1.1], boom: [200, 70, 0.09, 1.3, 2.0],
+    mech: [[0.01, 2600, 0.12, 0.08], [0.01, 4300, 0.08, 0.05]], clicks: [], tail: [750, 0.7, 0.75, [[0.14, 0.32], [0.33, 0.16]]], grit: 1.6 },   // a sharp whip and a ringing barrel
+  awp: { crack: [0.7, 1.3, 2800, 0.004, 1.3], body: [[420, 0.9, 0.16, 1.7], [950, 1.1, 0.08, 1.0]], blast: [1800, 0.13, 1.6], boom: [150, 42, 0.17, 2.0, 3.0],
+    mech: [[0.01, 1700, 0.1, 0.06]], clicks: [], tail: [550, 1.0, 0.95, [[0.16, 0.42], [0.38, 0.26], [0.65, 0.12]]], grit: 2.2 },     // a huge boom that rolls on
+};
+// how loud each kind of gun is (the loudness of the first 0.35 s; the same as the old shots, so the mix doesn't change)
+const LOUD = { pistol: 0.295, smg: 0.32, rifle: 0.38, shotgun: 0.448, sniper: 0.487, silenced: 0.117 };
+// the bullet's crack: a short N-shaped pressure jump (what a supersonic bullet sounds like close up)
+function nwave(x, sr, at, ms, gain) {
+  const n0 = Math.floor(at * sr), n = Math.max(2, Math.floor(ms / 1000 * sr));
+  for (let i = 0; i <= n && n0 + i < x.length; i++) x[n0 + i] += (1 - 2 * i / n) * gain;
+}
+// scale so the first `win` seconds have this loudness, keeping the peaks under `cap`
+function matchLoud(x, sr, target, win = 0.35, cap = 0.95) {
+  for (let pass = 0; pass < 3; pass++) {
+    const n = Math.min(x.length, Math.floor(win * sr));
+    let r = 0; for (let i = 0; i < n; i++) r += x[i] * x[i];
+    r = Math.sqrt(r / n) || 1;
+    const k = target / r;
+    let m = 0; for (let i = 0; i < x.length; i++) { x[i] *= k; m = Math.max(m, Math.abs(x[i])); }
+    if (m <= cap) break;
+    for (let i = 0; i < x.length; i++) x[i] = Math.tanh(x[i] / m * 1.6) / Math.tanh(1.6) * cap;   // round the peaks off, then measure again
+  }
+  // rounding the peaks off can leave it a little louder than asked: never louder
+  const n = Math.min(x.length, Math.floor(win * sr));
+  let r = 0; for (let i = 0; i < n; i++) r += x[i] * x[i];
+  r = Math.sqrt(r / n) || 1;
+  if (r > target) for (let i = 0; i < x.length; i++) x[i] *= target / r;
+  const f = Math.min(x.length, 256);
+  for (let i = 0; i < f; i++) x[x.length - 1 - i] *= i / f;
+  return x;
+}
 function gunBuffer(w, silenced) {
-  const s = w.sound, type = w.type;
+  const v = VOICE[w.id] || VOICE.galil, type = w.type;
   const big = { sniper: 1, shotgun: 0.85, rifle: 0.6, smg: 0.4, pistol: 0.3 }[type] || 0.5;
-  const j = (v, k = 0.06) => v * (1 + (Math.random() - 0.5) * 2 * k);
+  const j = (val, k = 0.06) => val * (1 + (Math.random() - 0.5) * 2 * k);
   if (silenced) {
-    return buf(0.4, (x, sr) => {
+    // a "pfft" through the can, the gun's own action much clearer than the shot
+    const rifle = type !== 'pistol';
+    return buf(0.42, (x, sr) => {
       noiseHit(x, sr, 0, 'highpass', 4500, 0.7, 0.002, 0.25);
-      noiseHit(x, sr, 0, 'bandpass', j(1700), 0.9, 0.03, 1);
-      thump(x, sr, 0, j(240), 110, 0.05, 0.7);
+      noiseHit(x, sr, 0, 'bandpass', j(rifle ? 1500 : 1900), 0.9, j(rifle ? 0.035 : 0.025), 1);
+      noiseHit(x, sr, 0.002, 'bandpass', j(rifle ? 3300 : 4100), 1.5, 0.012, 0.35);
+      thump(x, sr, 0, j(rifle ? 220 : 260), rifle ? 100 : 120, rifle ? 0.055 : 0.04, 0.7);
       noiseHit(x, sr, 0.004, 'lowpass', 900, 0.7, 0.06, 0.25);
-      if (type === 'pistol') { click(x, sr, 0.03, 2800, 5, 0.22); click(x, sr, 0.07, 2200, 5, 0.18); }
-      else click(x, sr, 0.025, 1700, 4, 0.2);
-      normalize(x, 0.9);
+      for (const [at, f, d, g] of v.mech) partials(x, sr, at, [[j(f, 0.03), g * 1.4, d]], 1);
+      for (const [at, f, q, g] of v.clicks) click(x, sr, at, j(f, 0.04), q, g * 1.4);
+      if (rifle) click(x, sr, 0.045, 1300, 3, 0.16);      // the bolt carrier coming home
+      matchLoud(x, sr, LOUD.silenced);
     });
   }
-  const dur = Math.min(1.5, s.decay * 2.2 + 0.25 + big * 0.4);
+  const dur = Math.min(1.7, 0.25 + v.tail[1] * 1.3 + big * 0.2);
   return buf(dur, (x, sr) => {
     const n = x.length;
     // crack
-    noiseHit(x, sr, 0, 'highpass', 2200, 0.7, 0.0012, 1.1);
-    // body: a resonant bang and a broad blast
-    noiseHit(x, sr, 0, 'bandpass', j(s.freq), 1.1, j(s.decay * 0.45, 0.1), 1.6, 0.0015);
-    noiseHit(x, sr, 0, 'lowpass', j(s.freq * 2.6), 0.7, j(s.decay * 0.35, 0.1), 0.9, 0.0008);
-    // a short punch of low end (not a ringing tone) and a chesty mid thud
-    thump(x, sr, 0, j(s.thump * 2.4), s.thump, 0.026 + big * 0.06, 0.9 + big * 0.6, 1.8);
-    noiseHit(x, sr, 0, 'lowpass', 520, 0.7, 0.025 + big * 0.04, 0.9 + big * 0.5, 0.001);
-    // short tail (the bang bouncing back off the world)
+    nwave(x, sr, 0, j(v.crack[0], 0.1), v.crack[1]);
+    noiseHit(x, sr, 0, 'highpass', j(v.crack[2]), 0.7, v.crack[3], v.crack[4]);
+    // body: the gun's own tone bands, then the broad blast
+    for (const [f, q, d, g] of v.body) noiseHit(x, sr, 0, 'bandpass', j(f), q, j(d, 0.1), g, 0.0012);
+    noiseHit(x, sr, 0, 'lowpass', j(v.blast[0]), 0.7, j(v.blast[1], 0.1), v.blast[2], 0.0008);
+    // boom: the low punch and a chesty mid thud
+    const [b0, b1, bd, bg, bdr] = v.boom;
+    thump(x, sr, 0, j(b0), b1, bd, bg, bdr);
+    noiseHit(x, sr, 0, 'lowpass', 480, 0.7, 0.02 + big * 0.04, 0.6 + big * 0.5, 0.001);
+    // the action: ringing metal and clicks
+    for (const [at, f, d, g] of v.mech) partials(x, sr, j(at, 0.05), [[j(f, 0.03), g, d]], 1);
+    for (const [at, f, q, g] of v.clicks) click(x, sr, j(at, 0.05), j(f, 0.04), q, g);
+    // grit: drive the front of the bang (rougher guns are driven harder)
+    const front = Math.min(n, Math.floor(0.08 * sr)), gk = Math.tanh(v.grit);
+    for (let i = 0; i < front; i++) x[i] = Math.tanh(x[i] * v.grit) / gk;
+    // tail: the bang rolling back off the world, plus slaps off far walls
+    const [tl, tlen, tg, slaps] = v.tail;
     const tail = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const t = i / sr; tail[i] = t < 0.012 ? 0 : rnd() * Math.exp(-(t - 0.012) / (0.1 + big * 0.35)) * Math.min(1, (t - 0.012) / 0.02); }
-    biquad(tail, 'lowpass', 500 + big * 300, 0.7, sr);
-    for (let i = 0; i < n; i++) x[i] += tail[i] * (0.4 + big * 0.5);
-    // the action cycling
-    const m = MECH[w.id];
-    if (m === 'slide') { click(x, sr, 0.03, 2900, 5, 0.12); click(x, sr, 0.065, 2300, 5, 0.1); }
-    else if (m === 'handle' || m === 'ar') click(x, sr, 0.022, 1600, 4, 0.1);
-    softclip(x, 1.5);
-    normalize(x, 0.95);
+    for (let i = 0; i < n; i++) { const t = i / sr; tail[i] = t < 0.012 ? 0 : rnd() * Math.exp(-(t - 0.012) / (tlen * 0.6)) * Math.min(1, (t - 0.012) / 0.025); }
+    biquad(tail, 'lowpass', j(tl), 0.7, sr);
+    for (let i = 0; i < n; i++) x[i] += tail[i] * tg;
+    for (const [at, g] of slaps) noiseHit(x, sr, j(at, 0.12), 'lowpass', tl * 1.3, 0.7, 0.03 + big * 0.03, g, 0.004);
+    matchLoud(x, sr, LOUD[type] || LOUD.rifle);
   });
 }
 function gunSound(id, silenced) {
@@ -479,6 +568,44 @@ export function playShot(weaponId, opts = {}) {
   if (!silenced && d > 22) {
     play(b, { pos: opts.pos, gain: loud * 0.8, ref: 6, roll: 0.5, lowpass: 450, occ: opts.occ, wet: 1.4, rate: 0.9, when: ctx.currentTime + 0.1 + d / 140 });
   }
+}
+
+// ---------- bullets hitting the world (v9.4): each surface has its own sound ----------
+// stone (and concrete, brick, plaster), metal, wood, water, dirt (sand, gravel, grass) and snow; 4 variations each.
+// Now and then a bullet glances off stone or metal and whines away (a ricochet).
+function whine(x, sr, at, f0, f1, dur, gain) {
+  const n0 = Math.floor(at * sr);
+  let ph = 0;
+  for (let i = 0; i < dur * sr && n0 + i < x.length; i++) {
+    const t = i / sr, k = t / dur, f = f0 * Math.pow(f1 / f0, k) * (1 + 0.012 * Math.sin(t * 2 * Math.PI * 38));
+    ph += 2 * Math.PI * f / sr;
+    x[n0 + i] += Math.sin(ph) * gain * Math.min(1, t / 0.01) * Math.pow(1 - k, 1.6);
+  }
+}
+const IMPACT = {
+  stone: (x, sr) => { click(x, sr, 0, 3000, 1.5, 0.9, 0.006); noiseHit(x, sr, 0, 'bandpass', 1900, 1, 0.018, 1); thump(x, sr, 0, 260, 160, 0.02, 0.45); grains(x, sr, 0.01, 0.16, 26, 3000, 1.1, 0.9); },
+  metal: (x, sr) => { click(x, sr, 0, 4200, 2, 0.8, 0.006); const f = 1500 + Math.random() * 900; partials(x, sr, 0, [[f, 0.55, 0.12], [f * 1.48, 0.38, 0.08], [f * 2.17, 0.24, 0.05], [f * 3.06, 0.12, 0.03]], 1); thump(x, sr, 0, 340, 200, 0.015, 0.25); },
+  wood: (x, sr) => { thump(x, sr, 0, 330, 210, 0.03, 0.8, 1.5); partials(x, sr, 0, [[560 + Math.random() * 80, 0.35, 0.03], [1240, 0.18, 0.018]], 1); noiseHit(x, sr, 0, 'bandpass', 1300, 1.3, 0.015, 0.6); grains(x, sr, 0.008, 0.08, 14, 2200, 1.2, 0.6); },
+  water: (x, sr) => { noiseHit(x, sr, 0, 'highpass', 2500, 0.7, 0.004, 0.6); thump(x, sr, 0, 520, 260, 0.025, 0.55); noiseHit(x, sr, 0.004, 'bandpass', 1500, 0.9, 0.05, 0.8, 0.004); grains(x, sr, 0.03, 0.25, 30, 4000, 1.2, 0.8); bubbles(x, sr, 0.02, 0.18, 8, 0.25); },
+  dirt: (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 1100, 0.7, 0.03, 1, 0.002); thump(x, sr, 0, 180, 100, 0.03, 0.6); grains(x, sr, 0.01, 0.18, 40, 2600, 0.9, 1); },
+  snow: (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 700, 0.7, 0.03, 0.9, 0.003); grains(x, sr, 0, 0.12, 60, 3600, 1.3, 1.1); thump(x, sr, 0, 150, 90, 0.025, 0.35); },
+};
+function impactBuffer(surface, rico) {
+  const key = `imp:${surface}:${rico ? 1 : 0}#${Math.floor(Math.random() * 4)}`;
+  if (!cache.has(key)) {
+    cache.set(key, buf(rico ? 0.6 : surface === 'water' ? 0.34 : 0.26, (x, sr) => {
+      (IMPACT[surface] || IMPACT.stone)(x, sr);
+      if (rico) { const f = 2600 + Math.random() * 1400; whine(x, sr, 0.01, f, f * (0.55 + Math.random() * 0.15), 0.32 + Math.random() * 0.2, 0.5); }
+      normalizeRms(x, 0.13);
+    }));
+  }
+  return cache.get(key);
+}
+// a bullet stopping at pos. opts: { occ, near (your own shot: a bit louder) }
+export function playImpact(surface, pos, opts = {}) {
+  if (!ctx || !pos) return;
+  const rico = (surface === 'stone' || surface === 'metal') && Math.random() < 0.12;
+  play(impactBuffer(surface, rico), { pos, gain: opts.near ? 0.55 : 0.45, ref: 1.5, roll: 1.2, air: 30, occ: opts.occ, wet: 0.35, rate: 0.92 + Math.random() * 0.16 });
 }
 
 // how loud footsteps are on this map (1 = normal; the owner asked for quieter ones on some maps)
@@ -560,8 +687,9 @@ export function playReload() { play(sound('magOut'), { gain: 0.4 }); }   // (kep
 export function playBolt() { play(sound('boltBack'), { gain: 0.4 }); }
 
 // ---------- feedback ----------
-export function playHit(head) { play(sound(head ? 'hitHead' : 'hitBody'), { gain: head ? 0.5 : 0.45, wet: 0.05, important: true }); }
-export function playKill(head) { play(sound(head ? 'killHead' : 'kill'), { gain: 0.55, wet: 0.1, important: true }); }
+// your hit on someone: head (helmet = the helmet took it: a steel ring; no helmet: a dry crack) or body
+export function playHit(head, helmet) { play(sound(head ? (helmet ? 'hitHelmet' : 'hitHead') : 'hitBody'), { gain: head ? 0.5 : 0.45, wet: 0.05, important: true }); }
+export function playKill(head, helmet) { play(sound(head ? (helmet ? 'killHelmet' : 'killHead') : 'kill'), { gain: 0.55, wet: 0.1, important: true }); }
 // ---------- the Backrooms monster ----------
 const MON = {
   // a step: a hard metal tip on carpet, a rattle of its joints
@@ -1310,7 +1438,11 @@ export function playGrab() { play(monSound('grab'), { gain: 1.1, wet: 0.3, impor
 // an exit door's hum: played once as you escape
 export function playEscape() { play(sound('chimeUp'), { gain: 0.7, wet: 0.6, important: true, rate: 0.8 }); }
 
-export function playHurt() { play(sound('hurt'), { gain: 0.6, wet: 0.05, important: true }); }
+// you got hit; a headshot your helmet stopped also rings (muffled: it is on your own head)
+export function playHurt(part, armored) {
+  play(sound('hurt'), { gain: 0.6, wet: 0.05, important: true });
+  if (part === 'head' && armored) play(sound('hitHelmet'), { gain: 0.35, wet: 0.05, lowpass: 3200, rate: 0.8, important: true });
+}
 
 // ---------- the bomb ----------
 export function playBeep(pos) { play(sound('beep'), { pos, gain: 1.2, ref: 3, roll: 0.9, air: 45, wet: 0.6, important: true }); }
@@ -1492,4 +1624,4 @@ export function stopAmbience() {
 }
 
 // for the automated sound checks only
-export const __test = { sound: n => sound(n), gun: (id, sil) => gunBuffer(WEAPONS[id], sil), step: (s, land) => stepBuffer(s, land), bed: (theme, night) => ambienceBed(AMB[theme] || AMB.desert, night), event: k => AMB_EVENT[k](), impulse: (d, damp) => impulse(d, damp), rate: () => ctx && ctx.sampleRate, tap: () => { const d = ctx.createMediaStreamDestination(); comp.connect(d); return d.stream; } };
+export const __test = { sound: n => sound(n), gun: (id, sil) => gunBuffer(WEAPONS[id], sil), impact: (s, rico) => impactBuffer(s, rico), surfaces: () => Object.keys(IMPACT), step: (s, land) => stepBuffer(s, land), bed: (theme, night) => ambienceBed(AMB[theme] || AMB.desert, night), event: k => AMB_EVENT[k](), impulse: (d, damp) => impulse(d, damp), rate: () => ctx && ctx.sampleRate, tap: () => { const d = ctx.createMediaStreamDestination(); comp.connect(d); return d.stream; } };
