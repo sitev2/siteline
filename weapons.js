@@ -12,6 +12,11 @@
 export const U = 0.0254;              // metres per game unit
 export const TOP_SPEED = 250;         // u/s — running with the bomb in your hands, the fastest you can go
 export const ACCURATE_SPEED = 0.34;   // accurate again below 34 % of the weapon's max speed
+// "Tagging": getting shot slows you down for a moment (game.js `me.tag`). The slow-down is scaled by the damage of
+// the hit (v9.3: a Glock bullet through armour used to slow you as much as an AWP shot): `min` of the full slow-down
+// for a scratch, all of it from `full` damage up. It wears off over `time` seconds.
+export const TAGGING = { slow: 0.45, time: 0.5, min: 0.3, full: 30 };
+export function tagAmount(dmg) { return Math.max(TAGGING.min, Math.min(1, TAGGING.min + (1 - TAGGING.min) * Math.max(0, dmg) / TAGGING.full)); }
 
 export const WEAPONS = {
   // ---------------- pistols ----------------
@@ -58,10 +63,10 @@ export const WEAPONS = {
     sound: { freq: 480, decay: 0.3, gain: 0.85, thump: 65 },
   },
   xm1014: {
-    name: 'XM1014', type: 'shotgun', slot: 'primary', team: 'both', price: 2000, reward: 600,
+    name: 'XM1014', type: 'shotgun', slot: 'primary', team: 'both', price: 2000, reward: 900,
     damage: 20, pellets: 6, head: 4, armorPen: 0.8, rpm: 171, mag: 7, reserve: 32, reload: 0.6, reloadType: 'shell', deploy: 1.0,
     speed: 215, rangeMod: 0.7, pen: 1, auto: true,
-    stand: 0.05, move: 0.03, air: 0.15, fire: 0.0, recover: 0.3,
+    stand: 0.04, move: 0.03, air: 0.15, fire: 0.0, recover: 0.3,
     spray: [[0,0],[2,30],[-3,54],[4,74],[-2,90],[5,103],[1,113]],
     reset: [0.4, 4],
     blurb: 'Automatic shotgun. Shreds anyone up close.',

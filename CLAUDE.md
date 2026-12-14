@@ -64,6 +64,10 @@ The only folder is `server/` (the optional home game server).
   seconds after the last bullet before the spray comes down, and bullets a second it comes down at (`recoilRecover`, used by game.js for
   you and for spectated players' `sprayIdx`). An auto gun's first bullet with the spray reset goes exactly on the crosshair when standing
   still (`Game.standingStill`). Spectating: the camera shows half the watched player's pattern, and their "follow recoil" crosshair follows it.
+- `check_weapons.mjs` (v9.3, weapons polish 2/3) — `node check_weapons.mjs`: shots / time to kill per gun at 10 m and 30 m (body / head, bare / Kevlar + helmet) with the real
+  `rawDamage` + `applyArmor`, damage per hit and money, movement spread, tagging, and the musts (AK-47 + Deagle one-tap helmets out to 40 m,
+  AWP one body shot through Kevlar, SSG 08 headshots, nothing else one-taps a helmet; exit code 1 if one fails). `--plain` = the kill table only.
+  Tagging (getting shot slows you, `me.tag` in game.js) is `TAGGING` / `tagAmount(dmg)` in `weapons.js`: up to 45 % slower, scaled by the hit's damage (full from 30), gone in 0.5 s.
 - `spraywall.js` — the practice range's spray wall (v9.2): a visual-only board ~8 m in front of your first spawn (`Game.sprayWall`, range
   only); bullets that hit it stop there (your screen only) and leave holes; a faint blue outline of the ideal pattern from the spray's first
   bullet sits beside them (`settings.practice.sprayGuide`, Practice menu `#p-sprayguide`); reloading or switching guns clears it.

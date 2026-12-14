@@ -6,7 +6,7 @@ import {
 } from './world.js';
 import { resolveMap } from './maps.js';
 import { buildMapScene, THEMES } from './mapview.js';
-import { WEAPONS, SPOON, U, TOP_SPEED, ACCURATE_SPEED, STARTER_PISTOL, runSpeed, penMetres, patternAt, recoilRecover, itemDef, itemName } from './weapons.js';
+import { WEAPONS, SPOON, U, TOP_SPEED, ACCURATE_SPEED, TAGGING, tagAmount, STARTER_PISTOL, runSpeed, penMetres, patternAt, recoilRecover, itemDef, itemName } from './weapons.js';
 import { SprayWall } from './spraywall.js';
 import { DEFAULT_CROSSHAIR, crosshairCode, parseCrosshairCode } from './crosshair.js';
 import { RULES } from './config.js';
@@ -998,14 +998,15 @@ export class Game {
 
   onHurt(m) {
     const me = this.me;
+    const lost = Number.isFinite(m.hp) ? me.hp - m.hp : 0;
     me.hp = m.hp;
     if (Number.isFinite(m.armor)) me.armor = m.armor;
     sfx.playHurt();
     if (m.blast) {
       this.shake = Math.min(2.5, this.shake + 2);
     } else {
-      // getting shot slows you down ("tagging") and, without armour, knocks your aim
-      me.tag = 1;
+      // getting shot slows you down ("tagging", harder hits slow you more: TAGGING in weapons.js) and, without armour, knocks your aim
+      me.tag = Math.max(me.tag, tagAmount(lost));
       const strong = !m.armored;
       const amt = strong ? 0.07 : 0.01;
       me.hurtP += amt * (0.7 + Math.random() * 0.6);
@@ -2005,7 +2006,7 @@ export class Game {
     const maxSpeed = this.mg ? (swim ? MG.speed.swim : MG.speed.run * gait) * (this.mgc ? this.mgc.speedK() : 1)      // (the Minigames: running is the normal pace)
       : pw ? (swim ? BR.walk * 0.8 : (this.sprinting() ? BR.sprint : BR.walk) * (pw.depth > 0.62 ? 0.8 : pw.depth > 0.05 ? 0.95 : 1))
       : this.br ? (this.sprinting() ? BR.sprint : BR.walk) * (wading ? 0.8 : 1)      // (Level 1's puddles slow you a little)
-      : runSpeed(w, me.zoom > 0) * gait * (1 - 0.45 * me.tag) * (1 - me.landSlow) * (wading ? WADE : 1);
+      : runSpeed(w, me.zoom > 0) * gait * (1 - TAGGING.slow * me.tag) * (1 - me.landSlow) * (wading ? WADE : 1);
     const wish = maxSpeed * amount;
     const v = me.vel;
 
@@ -2071,7 +2072,7 @@ export class Game {
       me.airTime += dt;
     } else if (!wasGround) this.onLand(now);
 
-    me.tag = Math.max(0, me.tag - dt / 0.5);
+    me.tag = Math.max(0, me.tag - dt / TAGGING.time);
     me.landSlow = Math.max(0, me.landSlow - dt * 2.2);
     me.landPen = Math.max(0, me.landPen - dt * 3);
 
