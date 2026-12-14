@@ -126,7 +126,7 @@ function greenhillsOpen() { return greenhillsAllowed() && level1Allowed() && (gh
 // escaped Green Hills: a small tick after its name in the Level choosers (this device only)
 const GH_ESCAPED = 'siteline-gh-escaped';
 function greenhillsEscaped() { try { return localStorage.getItem(GH_ESCAPED) === '1'; } catch (e) { return false; } }
-// FPV drones are still being tested: only these accounts see them (friends who join their room fly along; the lock is
+// FPV drones are public (DRONES_OPEN). If it is set to false, only these accounts see them (friends who join their room fly along; the lock is
 // only in the page, and the host's game tells its room it may: settings.fpvOk). Set DRONES_OPEN to true to open them to all.
 const DRONES_OPEN = true;
 const DRONE_TESTERS = ['test123'];
