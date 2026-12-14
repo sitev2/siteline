@@ -6,7 +6,8 @@ import {
 } from './world.js';
 import { resolveMap } from './maps.js';
 import { buildMapScene, THEMES } from './mapview.js';
-import { WEAPONS, SPOON, U, TOP_SPEED, ACCURATE_SPEED, STARTER_PISTOL, runSpeed, penMetres, patternAt, itemDef, itemName } from './weapons.js';
+import { WEAPONS, SPOON, U, TOP_SPEED, ACCURATE_SPEED, STARTER_PISTOL, runSpeed, penMetres, patternAt, recoilRecover, itemDef, itemName } from './weapons.js';
+import { SprayWall } from './spraywall.js';
 import { DEFAULT_CROSSHAIR, crosshairCode, parseCrosshairCode } from './crosshair.js';
 import { RULES } from './config.js';
 import { makePlayerModel, setModelWeapon, animateModel, modelRecoil, modelSwing, makeViewModel, makeBombModel, makeDropModel, setModelDetail, TEAM_COLORS, makeMonsterModel, animateMonster, hazmatMat } from './models.js';
@@ -428,6 +429,7 @@ export class Game {
   }
 
   destroy() {
+    if (this.sprayWall) { this.sprayWall.dispose(); this.sprayWall = null; }
     this.running = false;
     document.body.classList.remove('br-mode', 'pool-mode');
     // (Level 1's own HUD bits)
@@ -978,6 +980,10 @@ export class Game {
 
   placeMe(x, y, z, yaw) {
     this.spawnedAt = this.clock;
+    // the practice range: a spray wall in front of where you first start (see spraywall.js)
+    if (this.practice && !this.dm && !this.br && !this.water && !this.sprayWall && this.world.def.mode !== 'dm') {
+      try { this.sprayWall = new SprayWall(this.scene, this.world, x, y, z, yaw); } catch (e) { this.sprayWall = null; }
+    }
     Object.assign(this.me, {
       alive: true, hp: 100, yaw, pitch: 0, spectate: null, zoom: 0, rezoom: 0, recoilIdx: 0, recP: 0, recY: 0,
       fireInacc: 0, hurtP: 0, hurtY: 0, tag: 0, landPen: 0, landSlow: 0, using: false, burstLeft: 0, reloading: 0,
@@ -1144,6 +1150,8 @@ export class Game {
     if (r && r.model && WEAPONS[m.w]) modelRecoil(r.model, Math.min(1.2, 0.35 + WEAPONS[m.w].damage / 90));
     if (r && WEAPONS[m.w]) {
       r.lastShotAt = this.clock;
+      // their spray (automatic guns): counted from the shots we see, reset like theirs, so watching them shows their pattern
+      { const w = WEAPONS[m.w]; r.sprayIdx = w.auto ? Math.min(w.mag, (r.sprayW === m.w ? r.sprayIdx || 0 : 0) + 1) : 0; r.sprayW = m.w; r.sprayAt = this.clock; }
       if (r === this.specTarget) {
         const w = WEAPONS[m.w], R = this.vmRec || (this.vmRec = { z: 0, zv: 0, p: 0, pv: 0, r: 0, rv: 0 });
         const k = Math.min(1.7, 0.45 + (w.damage * w.pellets) / 70);
@@ -1794,6 +1802,7 @@ export class Game {
     if (!w) return;
     const me = this.me;
     if (id === me.weapon && !quiet) return;
+    if (this.sprayWall && id !== me.weapon) this.sprayWall.clear();     // (a new gun: a clean spray wall)
     me.weapon = id;
     Object.assign(me, { reloading: 0, zoom: 0, rezoom: 0, recoilIdx: 0, recP: 0, recY: 0, burstLeft: 0, fireInacc: 0, autoReloadAt: 0, inspectAt: -1, swingAt: -10 });
     me.deployUntil = this.clock + w.deploy;
@@ -2273,7 +2282,7 @@ export class Game {
     // recoil + inaccuracy recovery
     const since = now - me.lastFire;
     if (w.auto) {
-      if (since > w.interval * 1.4) me.recoilIdx = Math.max(0, me.recoilIdx - dt * (5 + me.recoilIdx * 2.5));
+      me.recoilIdx = recoilRecover(w, me.recoilIdx, since, dt);     // (each gun resets at its own speed: `reset` in weapons.js)
       const [ry, rp] = patternAt(w, me.recoilIdx);
       me.recY = ry; me.recP = rp;
     } else {
@@ -2378,6 +2387,7 @@ export class Game {
     me.inspectAt = -1;
     me.reloading = w.reload;
     me.reloadEmpty = a.mag === 0;
+    if (this.sprayWall) this.sprayWall.clear(a.mag === 0);     // (an empty magazine: kept until your next shot)
     me.zoom = 0; me.rezoom = 0;
     me.burstLeft = 0;
     this.cancelReloadSfx();
@@ -2399,6 +2409,12 @@ export class Game {
     s += me.fireInacc;
     if (w.alt === 'burst' && me.burst) s += w.burstSpread;
     return s;
+  }
+
+  // on the ground, not landing, and slower than the speed where this gun is accurate
+  standingStill(w) {
+    const me = this.me;
+    return me.onGround && me.landPen < 0.05 && Math.hypot(me.vel.x, me.vel.z) <= runSpeed(w, false) * ACCURATE_SPEED;
   }
 
   // returns true if a bullet was fired
@@ -2428,12 +2444,16 @@ export class Game {
     const fwd = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
     const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
-    const spread = this.currentSpread();
+    let spread = this.currentSpread();
+    // an automatic gun's first bullet (its spray fully reset) goes exactly on the crosshair when you stand still
+    if (w.auto && w.pellets === 1 && me.recoilIdx < 0.05 && this.standingStill(w)) spread = 0;
     const penM = penMetres(w);
     const silenced = !!w.silenced;
 
     const hits = [], ends = [];
     const muzzle = this.muzzleWorld();
+    const board = this.sprayWall;
+    if (board) board.shot(w, ex, ey, ez, me.yaw + me.hurtY, me.pitch + me.hurtP, me.recoilIdx < 0.05);
     for (let i = 0; i < w.pellets; i++) {
       const ang = Math.random() * Math.PI * 2, rad = Math.sqrt(Math.random()) * spread;
       const dir = fwd.clone().addScaledVector(right, Math.cos(ang) * rad).addScaledVector(up, Math.sin(ang) * rad).normalize();
@@ -2453,6 +2473,15 @@ export class Game {
         if (!r.alive || !r.buf.length) continue;
         const h = rayVsPlayer(ex, ey, ez, dir.x, dir.y, dir.z, r.rp.x, r.rp.y, r.rp.z, r.rp.yaw);
         if (h && h.t < wallT && (!best || h.t < best.t)) best = { ...h, id: r.id };
+      }
+      // the practice range's spray wall: the bullet stops on it and leaves a hole there (on your screen only)
+      const boardT = board ? board.hit(ex, ey, ez, dir.x, dir.y, dir.z) : Infinity;
+      if (boardT < (best ? best.t : wallT)) {
+        board.addHole(ex + dir.x * boardT, ey + dir.y * boardT, ez + dir.z * boardT);
+        const bend = [ex + dir.x * boardT, ey + dir.y * boardT, ez + dir.z * boardT].map(v => Math.round(v * 100) / 100);
+        if (ends.length < 3) ends.push(bend);
+        if (i < 3 && !me.zoom) this.addTracer(muzzle.x, muzzle.y, muzzle.z, bend[0], bend[1], bend[2]);
+        continue;
       }
       const t = best ? best.t : wallT;
       const end = [ex + dir.x * t, ey + dir.y * t, ez + dir.z * t].map(v => Math.round(v * 100) / 100);
@@ -2539,6 +2568,7 @@ export class Game {
   updateRemotes(dt) {
     const rt = performance.now() - INTERP_DELAY;
     for (const r of this.remotes.values()) {
+      if (r.sprayIdx > 0) { const sw = WEAPONS[r.sprayW]; r.sprayIdx = sw ? recoilRecover(sw, r.sprayIdx, this.clock - r.sprayAt, dt) : 0; }
       const b = r.buf;
       if (!b.length) { r.model.root.visible = false; continue; }
       let s0 = b[0], s1 = b[b.length - 1];
@@ -3121,6 +3151,12 @@ export class Game {
       const body = this.ragdolls.chestOf(this.myId);
       if (target && target.alive && since > 2) {
         x = target.rp.x; y = target.rp.y + EYE; z = target.rp.z; yaw = target.rp.yaw; pitch = target.rp.pitch;
+        // their spray: you see half of it, like they do (their own aim already moved against the rest)
+        const sw = WEAPONS[target.sprayW];
+        if (sw && sw.auto && target.sprayIdx > 0 && target.w === target.sprayW) {
+          const [ry, rp] = patternAt(sw, target.sprayIdx);
+          yaw -= ry * 0.5; pitch += rp * 0.5;
+        }
         spec = target;
       } else if (body) {
         if (target && !target.alive) me.spectate = null;
@@ -3475,6 +3511,7 @@ export class Game {
     const spec = this.specTarget;      // watching someone: their scope and their crosshair
     hud.scope(spec ? spec.zm > 0 : me.alive && me.zoom > 0);
 
+    if (this.sprayWall) this.sprayWall.setGuide(!this.settings.practice || this.settings.practice.sprayGuide !== false);
     // crosshair gap from spread
     const fovR = this.camera.fov * Math.PI / 180;
     const gap = Math.tan(this.currentSpread()) / Math.tan(fovR / 2) * (window.innerHeight / 2);
@@ -3503,7 +3540,15 @@ export class Game {
           + (Math.abs((spec.vel && spec.vel.y) || 0) > 1.2 ? sw.air : 0);
       }
       const sgap = Math.tan(sprd) / Math.tan(fovR / 2) * (window.innerHeight / 2);
-      hud.crosshair(Math.max(0, Math.min(60, (sgap - 4) * 0.7)), !spec.zm, { ...sxc, recoil: false }, 0, 0);
+      // their "follow recoil": the crosshair goes where their next bullet goes in their spray (the camera shows half of it)
+      let sox = 0, soy = 0;
+      if (sxc.recoil && sw && sw.auto && !spec.zm && spec.sprayIdx > 0 && spec.sprayW === spec.w) {
+        this.camera.updateMatrixWorld();
+        const [ry, rp] = patternAt(sw, spec.sprayIdx), pitch = spec.rp.pitch + rp, yaw = spec.rp.yaw - ry;
+        const p = TMP.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(50).add(this.camera.position).project(this.camera);
+        if (p.z < 1) { sox = Math.max(-0.45, Math.min(0.45, p.x)) * window.innerWidth / 2; soy = -Math.max(-0.45, Math.min(0.45, p.y)) * window.innerHeight / 2; }
+      }
+      hud.crosshair(Math.max(0, Math.min(60, (sgap - 4) * 0.7)), !spec.zm, sxc, sox, soy);
     } else hud.crosshair(Math.max(0, Math.min(60, (gap - 4) * 0.7)), me.alive && !me.zoom, xc, rox, roy);
 
     // plant / defuse

@@ -62,7 +62,8 @@ export const WEAPONS = {
     damage: 20, pellets: 6, head: 4, armorPen: 0.8, rpm: 171, mag: 7, reserve: 32, reload: 0.6, reloadType: 'shell', deploy: 1.0,
     speed: 215, rangeMod: 0.7, pen: 1, auto: true,
     stand: 0.05, move: 0.03, air: 0.15, fire: 0.0, recover: 0.3,
-    pattern: [[5, 0.03, 0.004], [3, 0.012, -0.012]],
+    spray: [[0,0],[2,30],[-3,54],[4,74],[-2,90],[5,103],[1,113]],
+    reset: [0.4, 4],
     blurb: 'Automatic shotgun. Shreds anyone up close.',
     sound: { freq: 520, decay: 0.26, gain: 0.8, thump: 70 },
   },
@@ -72,7 +73,9 @@ export const WEAPONS = {
     damage: 29, head: 4, armorPen: 0.575, rpm: 800, mag: 30, reserve: 90, reload: 2.6, deploy: 1.0,
     speed: 240, rangeMod: 0.8, pen: 1, auto: true,
     stand: 0.008, move: 0.02, air: 0.1, fire: 0.006, recover: 0.35,
-    pattern: [[5, 0.012, 0], [10, 0.006, 0.009]], sway: [0.035, 7, -1],
+    spray: [[0,0],[1,8],[-1,17],[2,26],[0,35],[3,43],[1,51],[4,57],[2,63],[-2,67],[-6,71],[-4,74],[-9,76],[-12,79],[-10,81],
+      [-14,83],[-11,85],[-7,86],[-9,88],[-4,89],[0,91],[-2,92],[3,93],[6,94],[4,96],[8,97],[5,98],[9,99],[7,100],[10,101]],
+    reset: [0.09, 7],
     blurb: 'Cheap and very accurate on the move. Weak against armour.',
     sound: { freq: 1400, decay: 0.08, gain: 0.42, thump: 160 },
   },
@@ -81,7 +84,9 @@ export const WEAPONS = {
     damage: 26, head: 4, armorPen: 0.6, rpm: 857, mag: 30, reserve: 60, reload: 2.1, deploy: 1.2,
     speed: 240, rangeMod: 0.87, pen: 1, auto: true,
     stand: 0.007, move: 0.025, air: 0.05, fire: 0.006, recover: 0.33,
-    pattern: [[4, 0.011, 0], [8, 0.007, -0.005]], sway: [0.022, 6, 1],
+    spray: [[0,0],[-1,9],[1,19],[0,29],[2,39],[1,48],[3,56],[5,62],[3,68],[6,72],[9,76],[7,80],[11,83],[13,85],[10,87],
+      [13,89],[9,91],[5,92],[7,94],[2,95],[-1,96],[1,97],[-3,98],[-6,99],[-4,100],[-7,101],[-4,102],[-1,103],[-3,104],[0,105]],
+    reset: [0.08, 7.5],
     blurb: 'Fastest fire rate. Unusually accurate while jumping.',
     sound: { freq: 1600, decay: 0.07, gain: 0.4, thump: 170 },
   },
@@ -91,7 +96,10 @@ export const WEAPONS = {
     damage: 30, head: 4, armorPen: 0.775, rpm: 666, mag: 35, reserve: 140, reload: 3.0, deploy: 1.1,
     speed: 215, rangeMod: 0.98, pen: 2, auto: true,
     stand: 0.0035, move: 0.13, air: 0.33, fire: 0.008, recover: 0.4,
-    pattern: [[5, 0.016, 0], [8, 0.01, -0.006]], sway: [0.03, 10, 1],
+    spray: [[0,0],[0,11],[-1,24],[0,39],[2,54],[3,69],[3,83],[2,96],[0,107],[-4,116],[-11,122],[-19,126],[-26,129],[-30,132],
+      [-29,135],[-23,137],[-14,138],[-4,139],[7,141],[16,143],[22,144],[24,146],[21,147],[14,148],[5,149],[-4,150],[-11,151],
+      [-15,152],[-14,153],[-9,154],[-3,155],[3,156],[7,157],[9,158],[8,159]],
+    reset: [0.13, 4],
     blurb: 'Cheap rifle with a 35-round magazine.',
     sound: { freq: 950, decay: 0.12, gain: 0.55, thump: 115 },
   },
@@ -100,7 +108,10 @@ export const WEAPONS = {
     damage: 36, head: 4, armorPen: 0.775, rpm: 600, mag: 30, reserve: 90, reload: 2.5, deploy: 1.0,
     speed: 215, rangeMod: 0.98, pen: 2, auto: true,
     stand: 0.003, move: 0.14, air: 0.35, fire: 0.008, recover: 0.4,
-    pattern: [[4, 0.02, 0], [8, 0.012, 0.006]], sway: [0.032, 9, -1],
+    spray: [[0,0],[-1,12],[1,28],[3,48],[2,70],[4,92],[7,112],[9,128],[8,142],[4,152],[-6,158],[-18,162],[-30,164],[-40,167],
+      [-46,172],[-44,176],[-34,177],[-20,176],[-6,178],[8,181],[20,183],[30,184],[36,186],[32,189],[22,190],[12,189],[6,191],
+      [10,194],[18,195],[24,196]],
+    reset: [0.14, 3.6],
     blurb: 'One headshot kills, even through a helmet.',
     sound: { freq: 850, decay: 0.14, gain: 0.6, thump: 105 },
   },
@@ -109,7 +120,10 @@ export const WEAPONS = {
     damage: 33, head: 4, armorPen: 0.7, rpm: 666, mag: 30, reserve: 120, reload: 3.1, deploy: 1.1,
     speed: 225, rangeMod: 0.97, pen: 2, auto: true,
     stand: 0.0028, move: 0.12, air: 0.33, fire: 0.007, recover: 0.38,
-    pattern: [[4, 0.016, 0], [9, 0.009, -0.005]], sway: [0.024, 8, 1],
+    spray: [[0,0],[0,10],[1,22],[2,36],[1,50],[3,64],[5,77],[6,88],[5,97],[3,104],[-2,110],[-8,114],[-13,117],[-16,120],
+      [-14,122],[-8,124],[-1,125],[6,127],[12,128],[15,130],[14,131],[9,132],[4,133],[0,134],[-3,135],[-5,136],[-3,137],
+      [1,138],[4,139],[6,140]],
+    reset: [0.12, 4.5],
     blurb: 'Fast-firing defender rifle with a 30-round magazine.',
     sound: { freq: 1000, decay: 0.11, gain: 0.55, thump: 120 },
   },
@@ -118,7 +132,9 @@ export const WEAPONS = {
     damage: 38, head: 3.475, armorPen: 0.7, rpm: 600, mag: 20, reserve: 60, reload: 3.1, deploy: 1.1,
     speed: 225, rangeMod: 0.94, pen: 2, auto: true, silenced: true,
     stand: 0.0025, move: 0.12, air: 0.33, fire: 0.007, recover: 0.36,
-    pattern: [[4, 0.014, 0], [8, 0.008, 0.004]], sway: [0.018, 8, -1],
+    spray: [[0,0],[0,9],[1,20],[1,32],[2,45],[3,57],[5,68],[6,77],[6,84],[4,90],[1,94],[-3,97],[-7,99],[-9,101],[-9,103],
+      [-6,104],[-2,105],[2,106],[5,107],[6,108]],
+    reset: [0.11, 5.5],
     blurb: 'Silenced and very accurate. Only 20 rounds.',
     sound: { freq: 1100, decay: 0.1, gain: 0.55, thump: 125 },
   },
@@ -147,7 +163,9 @@ for (const [id, w] of Object.entries(WEAPONS)) {
   w.interval = 60 / w.rpm;
   w.reloadType = w.reloadType || 'mag';
   w.scopedSpeed = w.scopedSpeed || w.speed;
-  w.recoilPattern = w.auto ? makePattern(w) : null;
+  w.recoilPattern = w.auto ? (w.spray ? sprayTable(w) : makePattern(w)) : null;
+  // recoil reset: [seconds after the last bullet before the spray comes back down, bullets a second it comes down at]
+  w.reset = w.reset || [w.interval * 1.4, 5];
 }
 
 // ---------------- the bomb as a held item (never bought) ----------------
@@ -252,7 +270,25 @@ export function applyArmor(dmg, part, armor, helmet, armorPen) {
 }
 
 // ---------- recoil ----------
-// Fixed spray pattern: cumulative [yaw, pitch] offsets (radians) for each bullet.
+// Hand-shaped spray patterns (`spray` in a gun's entry): where each bullet goes, counted from the first,
+// as [right, up] in milliradians (1/1000 of a radian, about 1 cm at 10 m). Our own tables, shaped like the
+// usual rifle sprays: the AK-47 climbs hard for ~10 bullets, pulls left, then right; the M4s climb less and
+// drift gently; SMGs stay small and jittery. A table shorter than the magazine holds its last spot.
+function sprayTable(w) {
+  const out = w.spray.map(([x, y]) => [x / 1000, y / 1000]);
+  while (out.length < w.mag) out.push(out[out.length - 1].slice());
+  return out.slice(0, Math.max(1, w.mag));
+}
+
+// Recoil reset (per gun: `reset` = [wait, rate]): once `wait` seconds have passed since the last bullet, the spray
+// comes back down at `rate` bullets a second (faster the further up it is). `idle` = seconds since the last bullet.
+export function recoilRecover(w, idx, idle, dt) {
+  const [wait, rate] = w.reset;
+  if (idx <= 0 || idle <= wait) return idx;
+  return Math.max(0, idx - dt * rate * (1 + idx / 2));
+}
+
+// Fallback for guns without a `spray` table. Fixed spray pattern: cumulative [yaw, pitch] offsets (radians) for each bullet.
 // `pattern` segments: [shots, up per shot, sideways per shot]; `sway`: [amplitude, period, first direction].
 function makePattern(w) {
   const out = [[0, 0]];
