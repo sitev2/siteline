@@ -58,6 +58,15 @@ The only folder is `server/` (the optional home game server).
   when every defender is dead (no waiting for the explosion). The bomb preview has no text: the part of the health bar the
   blast would take is striped (`#hp-ghost`), and the bar glows red if it would kill you.
 - `buy.js` — buy menu UI. Weapon stats, prices, money rules, spray patterns and armour maths live in `weapons.js`
+- Spray patterns (v9.2, owner's request): every automatic gun has its own hand-shaped table `spray` in `weapons.js` (cumulative [right, up]
+  in milliradians per bullet; our own CS2-style shapes: AK-47 climbs ~10 bullets then left then right, M4s climb less, SMGs small and
+  jittery); `makePattern()` (climb + sine wobble) is only the fallback for an auto gun without a table. `reset: [wait, rate]` per gun =
+  seconds after the last bullet before the spray comes down, and bullets a second it comes down at (`recoilRecover`, used by game.js for
+  you and for spectated players' `sprayIdx`). An auto gun's first bullet with the spray reset goes exactly on the crosshair when standing
+  still (`Game.standingStill`). Spectating: the camera shows half the watched player's pattern, and their "follow recoil" crosshair follows it.
+- `spraywall.js` — the practice range's spray wall (v9.2): a visual-only board ~8 m in front of your first spawn (`Game.sprayWall`, range
+  only); bullets that hit it stop there (your screen only) and leave holes; a faint blue outline of the ideal pattern from the spray's first
+  bullet sits beside them (`settings.practice.sprayGuide`, Practice menu `#p-sprayguide`); reloading or switching guns clears it.
 - Money from nearly everything (owner's request, v6.9): `MONEY.extra` in `weapons.js` — headshot kill, the round's first kill, assist
   (40+ damage on someone a teammate killed), killing the bomb carrier / a defuser, an ace, $1 per damage point, surviving, a clutch, the
   round MVP. `Server.rDmg` / `rHits` / `rKills` (reset in `newRound`), paid in `kill` and `endRound`; only in 2v2 rounds (`inRound()`).

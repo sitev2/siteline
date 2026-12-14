@@ -211,7 +211,7 @@ const defaults = {
   name: '', sens: 1, fov: 75, volume: 0.7, ambience: 0.6, camShake: 0.5, headBob: 0.5, mapColor: 0, quality: 'auto', touchMode: 'auto', invert: false, showChat: true,
   keys: {}, crosshair: { ...DEFAULT_CROSSHAIR }, touchLayout: {}, graphics: { preset: 'auto', custom: {} },
   // last practice choices
-  practice: { kind: 'range', map: 'outpost', bots: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown', kdBots: 3, kdLevel: 'normal', bgGame: 'chess', bgLevel: 'normal', bgClock: 0, bgMove: 0 },
+  practice: { kind: 'range', map: 'outpost', bots: true, sprayGuide: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown', kdBots: 3, kdLevel: 'normal', bgGame: 'chess', bgLevel: 'normal', bgClock: 0, bgMove: 0 },
   drone: { ...DRONE_DEFAULTS },
   bgs: { ...BG_SETTINGS_DEFAULTS },
 };
@@ -858,6 +858,7 @@ function renderPracticeMenu() {
   }
   sel.value = maps.includes(cur) ? cur : maps[0];
   $('p-bots').checked = !!P.bots;
+  $('p-sprayguide').checked = P.sprayGuide !== false;
   $('p-behavior').value = P.behavior;
   $('p-side').value = P.side;
   $('p-level').value = P.level;
@@ -907,6 +908,7 @@ function bindPracticeMenu() {
   for (const b of document.querySelectorAll('.pmode-btn')) b.addEventListener('click', () => { P().kind = b.dataset.pmode; save(); });
   $('p-map').addEventListener('change', e => { if (P().kind === 'dm') P().dmMap = e.target.value; else if (P().kind === 'vb') P().vbMap = e.target.value; else P().map = e.target.value; save(); });
   $('p-bots').addEventListener('change', e => { P().bots = e.target.checked; save(); });
+  $('p-sprayguide').addEventListener('change', e => { P().sprayGuide = e.target.checked; save(); });
   $('p-count').addEventListener('input', e => { if (P().kind === 'dm') P().dmCount = Number(e.target.value); else if (P().kind === 'mg') P().mgCount = Number(e.target.value); else if (P().kind === 'vb') P().vbCount = Number(e.target.value); else P().count = Number(e.target.value); save(); });
   $('p-vbsets').addEventListener('change', e => { P().vbSets = Number(e.target.value) || 3; save(); });
   $('p-fpvmap').addEventListener('change', e => { P().fpvMap = e.target.value; save(); });
