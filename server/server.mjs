@@ -45,9 +45,31 @@ function createRoom() {
     localId: null,
     send: (id, msg) => { const ws = room.sockets.get(id); if (ws) send(ws, msg); else holdMessage(room, id, msg); },
   });
+  // a game that throws stays inside its own room: the error is logged and that one message / tick is dropped
+  const tick = room.game.tick;
+  room.game.tick = function () {
+    try { return tick.call(this); } catch (e) { gameError(room, 'tick', e); }
+  };
   rooms.set(code, room);
   log(`room ${code} created (${rooms.size} open)`);
   return room;
+}
+
+// errors from one room's game: logged (not every one, if it keeps failing); a room that keeps throwing
+// (ROOM_MAX_ERRORS within a minute) is closed with a message to its players, so it can't spin for ever — other rooms carry on
+const ROOM_MAX_ERRORS = 200;
+function gameError(room, where, e) {
+  const now = Date.now();
+  if (!room.errFrom || now - room.errFrom > 60000) { room.errFrom = now; room.errors = 0; }   // a fresh minute: count again
+  room.errors++;
+  room.errTotal = (room.errTotal || 0) + 1;
+  if (room.errors <= 5 || room.errors % 50 === 0) log(`room ${room.code}: error in ${where} (#${room.errTotal}):`, e && e.stack || e);
+  if (room.errors >= ROOM_MAX_ERRORS && rooms.has(room.code)) {
+    log(`room ${room.code}: too many errors, closing it`);
+    for (const ws of room.sockets.values()) { send(ws, { t: 'error', text: 'This game hit a problem on the server and was closed. Please start a new one.' }); ws.player = null; }
+    room.sockets.clear();
+    try { closeRoom(room); } catch (err) { rooms.delete(room.code); log(`room ${room.code}: error while closing:`, err); }
+  }
 }
 
 function closeRoom(room) {
@@ -102,7 +124,8 @@ function dropPlayer(room, id, why = 'left') {
   room.keys.delete(id);
   room.sockets.delete(id);
   if (!rooms.has(room.code)) return;
-  room.game.removePlayer(id);
+  try { room.game.removePlayer(id); } catch (e) { gameError(room, 'leave', e); }
+  if (!rooms.has(room.code)) return;
   log(`${id} ${why} (${room.code})`);
   if (room.sockets.size === 0 && room.held.size === 0) closeRoom(room);
 }
@@ -160,18 +183,21 @@ wss.on('connection', (ws, req) => {
     if (!ws.player) {
       if (msg.t === 'create') {
         if (rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', text: 'The server is full right now. Try again later.' }); return; }
-        joinRoom(ws, createRoom(), msg.name);
+        const room = createRoom();
+        try { joinRoom(ws, room, msg.name); } catch (e) { gameError(room, 'create', e); }
       } else if (msg.t === 'join') {
         const code = String(msg.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
         const room = rooms.get(code);
         if (!room) send(ws, { t: 'error', text: 'Room not found. Check the code and that the room is still open.' });
-        else joinRoom(ws, room, msg.name);
+        else { try { joinRoom(ws, room, msg.name); } catch (e) { gameError(room, 'join', e); } }
       } else if (msg.t === 'resume') {
         resume(ws, msg);
       }
       return;
     }
-    ws.player.room.game.receive(ws.player.id, msg);
+    const room = ws.player.room;
+    try { room.game.receive(ws.player.id, msg); }
+    catch (e) { gameError(room, `message '${String(msg.t).slice(0, 20)}' from ${ws.player && ws.player.id}`, e); }
   });
 
   ws.on('close', () => leave(ws));
@@ -201,5 +227,9 @@ httpServer.listen(PORT, () => {
   log(`SITELINE server listening on port ${PORT}`);
   log(`Check it at http://localhost:${PORT}  —  ${RULES.teamSize}v${RULES.teamSize}, first to ${RULES.winRounds}`);
 });
+
+// last safety net: anything not caught above is logged and the server keeps running for everyone else
+process.on('uncaughtException', (e) => { log('uncaught error (server keeps running):', e && e.stack || e); });
+process.on('unhandledRejection', (e) => { log('unhandled promise rejection (server keeps running):', e && e.stack || e); });
 
 process.on('SIGINT', () => { log('shutting down'); process.exit(0); });

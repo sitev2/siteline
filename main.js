@@ -1303,7 +1303,7 @@ function renderLobby() {
     : app.lobby.mode === 'bg'
     ? `<b>Board Games: ${BG_NAMES[app.lobby.bgGame] || 'Chess'}</b> · ${bgSeats} play, up to ${RULES.bg.maxPlayers - bgSeats} more watch · ${bgG.clock && app.lobby.bgClock ? `${app.lobby.bgClock / 60} minutes each on the clock` : bgG.move && app.lobby.bgMove ? `${app.lobby.bgMove} s a move` : 'no clock'} · chat and quick messages for everyone`
     : kd
-    ? `<b>Kingdoms</b> (test) · ${RULES.kd.minPlayers}–${RULES.kd.maxPlayers} players, everyone for themselves · build your kingdom, then take the others' castles · last castle standing wins · no time limit`
+    ? `<b>Kingdoms</b> · ${RULES.kd.minPlayers}–${RULES.kd.maxPlayers} players, everyone for themselves · build your kingdom, then take the others' castles · last castle standing wins · no time limit`
     : lz
     ? `<b>Laser drones</b> · ${RULES.lz.minPlayers}–${RULES.fpv.maxPlayers} pilots on the Laser Arena · ${app.lobby.lzRounds || 5} rounds of 2:30 · a laser every 3 s, one hit blows a drone up · out until the round ends (watch, or fly in the waiting room) · the last drone flying wins the round`
     : dr
@@ -1320,7 +1320,7 @@ function renderLobby() {
       : app.lobby.stage === 2 && app.lobby.l2 ? `<b>The Backrooms, Level 2: The Poolrooms</b> · 2–6 players together · bright tiled halls and still water · nothing lives here${app.lobby.ghOk ? ' · then on into Green Hills' : ''}`
       : app.lobby.stage === 1 && app.lobby.l1 ? '<b>The Backrooms, Level 1</b> · 2–6 players together · the garage · find the fuses, wind the shutter up, take the lift'
       : '<b>The Backrooms</b> · 2–6 players together · a new random maze every game · no guns · find the exit before it finds you')
-    : dm ? `<b>Deathmatch</b> · everyone for themselves · first to <b>${D.killLimit}</b> kills or <b>${D.timeLimit / 60}</b> minutes · ${n === 3 ? 'played on a 2v2 map with 3 players' : 'small map for 2, large for 4 to ${D.maxPlayers}'}`
+    : dm ? `<b>Deathmatch</b> · everyone for themselves · first to <b>${D.killLimit}</b> kills or <b>${D.timeLimit / 60}</b> minutes · ${n === 3 ? 'played on a 2v2 map with 3 players' : `small map for 2, large for 4 to ${D.maxPlayers}`}`
     : '<b>2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw';
   let note, ready;
   if (app.lobby.mode === 'es') {
