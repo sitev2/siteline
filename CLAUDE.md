@@ -97,7 +97,7 @@ The only folder is `server/` (the optional home game server).
 - `ghmap.js`, `ghview.js`, `ghgrass.js`, `ghhost.js`, `ghplay.js` — Green Hills (see **Green Hills** below; `check_greenhills.mjs`)
 - `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
   `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`, `check_cy_run.mjs`)
-- `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (test account only; see **FPV drones** below)
+- `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (public since v5.0; see **FPV drones** below)
 - `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.2; see **Laser drones** below; `check_laser.mjs`)
 - `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
 - `kdbot.js`, `kdbuild.js`, `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdmodels.js`, `kdunits.js`, `kdview.js`, `kdwar.js` — Kingdoms, the medieval strategy mode (public; see **Kingdoms** below; `check_kingdoms.mjs`)
@@ -229,7 +229,7 @@ The only folder is `server/` (the optional home game server).
   for them (the host ignores `{t:'door'}` outside the Backrooms). `startDeathmatch` builds the bots' NavGrid with every door open, then
   shuts the ones that start shut; the start message carries `doors`. Its doors have `pen: true`: bullets go through a shut door (half damage) but it still blocks bots' sight. Night mode is ignored on it,
   and graphics changes don't rebuild it (baked, like the Backrooms levels). `world.cellKind` treats '_ceiling' as overhead (minimap).
-- Deathmatch rules: `RULES.dm` in `config.js` (2–6 players, owner's request; 3 = a 2v2 map, 2 = small, 4–6 = large, which has 16 spawns;
+- Deathmatch rules: `RULES.dm` in `config.js` (2–8 players; 3 = a 2v2 map, 2 = small, 4–8 = large, which has 16 spawns;
   Practice allows up to 5 bots); server phase `'dm'`, everyone on team `'ffa'` during the match
 - The Backrooms (`settings.mode = 'br'`; server phase `'br'`, `this.br`): **public** (the owner made it public after testing):
   `BACKROOMS_OPEN = true` in `main.js`. Setting it to false hides the lobby and Practice buttons from everyone but the test accounts
@@ -1251,7 +1251,7 @@ The only folder is `server/` (the optional home game server).
 - Conquest (a conquer-and-invade test mode, v6.7) was REMOVED at the owner's request (v6.8); its files are gone.
 - **Kingdoms** (owner's request, v7.7; it REPLACED Empires, whose code, maps, nukes and diplomacy are all gone): a real-time 3D
   medieval strategy mode, "Medieval Strategie" style (our own look and numbers, nothing copied). Free-for-all, 2–8 humans online
-  (`RULES.kd`, `roomMax()` 8), NO bots online; bots only in Practice. 20-minute matches; phone, iPad and PC. **PUBLIC since v8.1** (owner: "make it public"):
+  (`RULES.kd`, `roomMax()` 8), NO bots online; bots only in Practice. No time limit since v9.0 (a match lasts until one castle is left); phone, iPad and PC. **PUBLIC since v8.1** (owner: "make it public"):
   `KINGDOMS_OPEN = true` (set false to limit it again) / `KINGDOMS_TESTERS` (`test123`) / `kingdomsAllowed()` in `main.js` hide the lobby + Practice "Kingdoms"
   buttons (`data-mode` / `data-pmode` 'kd'), re-checked in `hideBackrooms()`; the host's game tells its room `{t:'settings', kdOk}` and
   `Server` only takes mode 'kd' with `settings.kdOk` (Practice: always). `settings.mode = 'kd'`, server phase `'kd'`, `this.kd`,
@@ -1266,21 +1266,20 @@ The only folder is `server/` (the optional home game server).
   no magic, heroes or grenades. Chat + quick messages, no diplomacy.
   - `kdmap.js` (no three.js; host, screens, checks): `KD_SIZE` 320 m square, height grid every `KD_CELL` 2 m (`KD_N` 161), sea level
     y 0; kinds WATER / SAND / GRASS / FOREST / ROCK; seeded integer-hash value noise (only + − × ÷ sqrt: the same map everywhere);
-    the map's edge is always sea. `KD_MAPS` (`ready` flags): **Crown Isle** ('crown': a big island, a lake in its heart,
+    the map's edge is always sea. `KD_MAPS` (name + desc; `kdReady(id)` = a known map): **Crown Isle** ('crown': a big island, a lake in its heart,
     4 islets in the corners), **Twin Shores** ('twin', v8.2: two long islands, x 90 / 230, a strait down x 160 that only a sandbar
     crosses (|z − 160| < 11); spots listed round the map so spot i and i + 4 are on different islands) and **Seven Isles** ('reach',
     v8.2: 8 `SLOTS` on a ring of 102 m round the bay, slots 0 + 1 one long island, the rest round islands, neighbours joined by
-    ~8 m sand causeways (`segDist`), a rocky islet in the bay only boats reach) — all ready (an unready map would show as "coming
-    soon" in the vote). Each map's `seed` was picked so every castle spot can walk to every other and has rocks within 55 m
+    ~8 m sand causeways (`segDist`), a rocky islet in the bay only boats reach). Each map's `seed` was picked so every castle spot can walk to every other and has rocks within 55 m
     (checked). `loadKdMap(id)` (cached; heights `H`, kinds `K`, 8 castle `spots`, `trees` [x, z, size, type], `rocks`),
     `heightAt`, `kindAt`, `groundOk` / `castleOk` (dry, not rock, height spread < 2.6 m in `CASTLE_R` 10 m, `CASTLE_GAP` 46 m from
     every other castle), `findSpot`, `spotsFor(map, n, turn)` (n castles spread evenly round the 8), `paintKdPreview` (the vote cards).
   - `kdhost.js` `KingdomHost` (host's browser and home server; `Server.tick` → `kdHost.tick()`, which follows real time; numbers in
     `KD`): 'setup' (`KD.setup` 15 s: a look round; castles CAN'T be moved (owner, v8.2: you don't choose where you start; no `kdMove`);
-    `{t:'kdReady', on}`: everyone ready = 3 s left) → 'play' (`KD.match` 1200 s; the Practice sandbox has no clock, `t` −1) → 'over'.
+    `{t:'kdReady', on}`: everyone ready = 3 s left) → 'play' (no clock since v9.0, `t` −1) → 'over'.
     Kingdoms `{ i, id, name, col, x, z, hp, max (KD.castleHp 6000), bld, out, outAt, gone, ready, bot }`, colours `KD_COLORS` (8).
     `damage(i, amount, by)` (stage 4's troops / siege will use it; the checks do now): 0 health = out (`kdEv` 'out'). Ends (online,
-    not the sandbox): one kingdom left standing (out or gone counts as beaten) = 'last'; time up = 'time': standings sort standing
+    not the sandbox): one kingdom left standing (out or gone counts as beaten) = 'last'; standings sort standing
     first, then the last to fall, then score = castle health in % + 1 a building (`score()`); → `Server.kdOver` → `over {mode: 'kd',
     standings, reason, winner, map, time}` (`showKdOver`). Joining in the setup = a castle (`freeSpot`); later = watching; leaving keeps
     your castle (`gone`) and coming back by the same name gives it back. Quick messages `KD_SAYS` (10; `{t:'kdSay', i}`, `KD.sayGap`
@@ -1300,8 +1299,7 @@ The only folder is `server/` (the optional home game server).
     free spot within `KD.guardR` 4.5 m (soldiers) / `KD.workR` 13 m (workers) of its anchor; slides along walls), then `separate()`
     (2 m buckets, nobody closer than ~0.95 m, standing troops give way less). Orders `{t:'kdCmd', k: 'move'|'stop'|'home', ids, x,
     z}` (own troops only, `KD.orders` 8 a second; only troops that can walk there go — another island needs ships (stage 4); none
-    can → `kdEv` 'noway'). Training `{t:'kdTrain', u}` / `{t:'kdUntrain', i}`: `KD.train` types at the castle, free for now (costs:
-    stage 3), queue `KD.queue` 5, `KD.unitCap` 80 a kingdom (the queue waits at the cap), out of the gate (`kdEv` 'trained').
+    can → `kdEv` 'noway'). Training `{t:'kdTrain', u}` / `{t:'kdUntrain', i}`: `KD.train` types at the castle, paid for since stage 3 (`KD_UNITS[].cost`), queue `KD.queue` 5, `KD.unitCap` 80 a kingdom (the queue waits at the cap), out of the gate (`kdEv` 'trained').
     To screens: `start.kd.units` (every troop) and `{t:'kdu', a, m, r}` every `KD.unitSync` 0.2 s — only new (8 numbers: id,
     kingdom, type index, x·10, z·10, heading byte `h8`, ST, hp), changed (6: id, x·10, z·10, h8, ST, hp) and gone (2: id, how)
     troops; ~55 KB/s per screen with 640 marching. State per kingdom adds `n` (troops), `q` (queue: type indexes), `qt` (s left
@@ -1451,7 +1449,7 @@ The only folder is `server/` (the optional home game server).
     the sandbox, 1–7 bot kingdoms) and `#p-kdlevel` (`settings.practice.kdBots` / `kdLevel`) → `practice({kind:'kd', map, sandbox:
     !bots, bots, level})`. Bot kingdoms are kingdoms with `bot: true`, ids `kdbot<i>`, names `KD_BOT_NAMES` (Ironvale, Ashford…; the
     list shows "(bot)"), spread round the map with the player by `spotsFor`; not players in the room; nobody can ask to join one.
-    With bots there is the 20-minute clock, and the match ends ('fallen', "your castle fell") as soon as no player's kingdom stands.
+    With bots there is no clock, and the match ends ('fallen', "your castle fell") as soon as no player's kingdom stands.
     A bot plays by the players' rules through the same host functions (`place`, `enqueue`, `upgrade`, `research`, `order`; `enqueue` /
     `upgrade` were split out of the `kdTrain` / `kdUpgrade` messages for it), stepped with the troops (`step(KD.step)`, thinking every
     `KD_BOT[level].think` s): `defend` (enemy SOLDIERS, or anyone attacking its things, within 48 m of its castle / 22 m of its
@@ -1485,7 +1483,7 @@ The only folder is `server/` (the optional home game server).
     round the island, still troops not re-sent); the maps (land share, sea edge, 8 spots that fit, spread for 2–8 kingdoms, every spot walkable from every other, Twin Shores crossed only by its sandbar, Seven Isles' bay, trees off the sea
     and the castle spots), the vote, and on the real `server.js` with pretend players: the mode lock, room size, castles for everyone,
     castles never moved, quick messages and their limit, joining in the setup / later, ready = early
-    start, the clock, a castle falling, leaving and coming back, last castle standing, time up (score), Practice (no clock, Play
+    start, the clock, a castle falling, leaving and coming back, last castle standing, Practice (no clock, Play
     again). Changes to kdhost.js, kdmap.js, `server.js` or `config.js` need the home server updated.
 - **Board Games** (owner's brief, v8.5 = stage 1: chess, checkers, Connect 4; v8.6 = stage 2: Battleship; Estates became its own
   mode instead, see **Estates** below): a 3D table in a dim room. **PUBLIC**: `BOARDGAMES_OPEN = true` / `BOARDGAMES_TESTERS`
@@ -1560,9 +1558,9 @@ The only folder is `server/` (the optional home game server).
     offers, resign, leaving and coming back, the grace running out, back to the lobby, bot-vs-bot games at every level within the
     time budget, Practice with a friend joining and leaving, Play again). Changes to the rules files, `bghost.js`, `server.js` or
     `config.js` need the home server updated.
-- **Estates** (owner's brief, Dec 2026; built in stages, merge each and stop: v8.9 = stage 1 (DONE): the whole rules, the host, bots,
-  lobby + Practice, a bright playable board, every screen, basic sounds, stats, checks · stage 2 (v9.0): the toy look, every animation
-  in the brief, the music loop · stage 3 (v9.1): game controller, quick reactions, graphics options + "skip animations" switch, the
+- **Estates** (owner's brief, Dec 2026; built in stages, merge each and stop: stage 1 = the whole rules, the host, bots,
+  lobby + Practice, a bright playable board, every screen, basic sounds, stats, checks (released in v8.9) · stage 2: the toy look, every animation
+  in the brief, the music loop · stage 3: game controller, quick reactions, graphics options + "skip animations" switch, the
   final real-browser test). A property-trading board game: a faithful copy of the classic game's RULES only, with our OWN names, cards,
   art and look (never the classic game's name, street names, logo, mascot, card text or art; `check_estates.mjs` greps the board
   for the classic names). Its OWN mode (not in the Board Games picker): **PUBLIC** `ESTATES_OPEN = true` / `ESTATES_TESTERS` (`test123`)
@@ -1602,7 +1600,7 @@ The only folder is `server/` (the optional home game server).
   - Screens: `esview.js` (the island world: sky, sea, trees, clouds; the cream board painted on a canvas; `squareAt`, `tokenSpot`,
     `buildSpot`, `flagSpot`, `paintEsCard`), `esmodels.js` (tokens, dice, houses, hotels, flags), `esgame.js` (orbit camera like the
     board games; an event queue played at `esPace` speed (faster when it piles up), `reconcile()` snaps to the host's state; the state
-    never waits for an animation; `settings.ess` = `{ skip, follow, music }` (`ES_SETTINGS_DEFAULTS`; the switches come in stage 3);
+    never waits for an animation; `settings.ess` = `{ skip, follow, music }` (`ES_SETTINGS_DEFAULTS`; the switches belong to stage 3);
     chips with cash counting smoothly, whose turn, big Roll / Buy / Auction / End turn buttons, auction / debt / offer panels, the deed
     card (tap any square), My properties (build / sell / mortgage per street), Trade (pick a player, streets, money, cards), Fortune /
     Council cards, feed, hint, "Sold!" stamp; keys Space roll / end, B buy, N auction, P properties, T trade, V top view, H reset, G

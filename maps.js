@@ -591,7 +591,7 @@ export const MAPS = {
   // corridor to a balcony over a small truck, a site boxed in by an L-shaped block, roofed passages.
   flame: {
     name: 'Flame (beta)',
-    description: 'Wingman. Beta layout from your plan: the site sits in the corner of an L-shaped block. Go round by the north street, down the middle corridor to the truck yard, or up through the two-storey building and out onto the balcony over the truck (barrel → truck → cab roof → balcony also works).',
+    description: 'Wingman. The site sits in the corner of an L-shaped block. Go round by the north street, down the middle corridor to the truck yard, or up through the two-storey building and out onto the balcony over the truck (barrel → truck → cab roof → balcony also works).',
     theme: 'tuscan',
     size: [62, 62],
     massHeight: 8,

@@ -78,8 +78,8 @@ export const RULES = {
   // Deathrun online: 2–6 players, one of them the Killer each round (alone, from Practice against the bot Killer).
   // The round rules (2:30 rounds, the countdown, points) are DR in drhost.js; the traps' timings are in drtraps.js
   dr: { minPlayers: 2, maxPlayers: 7 },
-  // Kingdoms online (test account only, for now): 2–8 players, free-for-all, no bots online (alone, from Practice).
-  // A 20-minute match, last castle standing; its rules are KD in kdhost.js
+  // Kingdoms online (public): 2–8 players, free-for-all, no bots online (alone, from Practice).
+  // No time limit, last castle standing; its rules are KD in kdhost.js
   kd: { minPlayers: 2, maxPlayers: 8 },
   // Board Games (bghost.js): 2–6 people in the room; the first in join order take the game's seats, the rest watch
   bg: { minPlayers: 2, maxPlayers: 6 },
