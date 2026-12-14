@@ -83,4 +83,4 @@ IF SOMETHING GOES WRONG
 - Updates stopped arriving: don't edit files inside ~/siteline by hand —
   local changes block the nightly download. To throw your changes away:
      cd ~/siteline && git fetch && git reset --hard origin/main && sudo systemctl restart siteline
-- Moved from Windows? You don't need the old ZIP or start.bat any more.
+- Moved from Windows? You don't need the old ZIP, start.bat or windows-run.ps1 any more.
