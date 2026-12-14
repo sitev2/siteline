@@ -68,6 +68,18 @@ The only folder is `server/` (the optional home game server).
   `rawDamage` + `applyArmor`, damage per hit and money, movement spread, tagging, and the musts (AK-47 + Deagle one-tap helmets out to 40 m,
   AWP one body shot through Kevlar, SSG 08 headshots, nothing else one-taps a helmet; exit code 1 if one fails). `--plain` = the kill table only.
   Tagging (getting shot slows you, `me.tag` in game.js) is `TAGGING` / `tagAmount(dmg)` in `weapons.js`: up to 45 % slower, scaled by the hit's damage (full from 30), gone in 0.5 s.
+- Gun sounds, hits and impacts (v9.4, weapons polish 3/3; all in `audio.js`): each gun has its own voice in `VOICE` (keyed by gun id:
+  `crack` N-wave + hiss, `body` resonant noise bands, `blast`, `boom`, `mech` ringing metal partials + `clicks`, `tail` with far `slaps`,
+  `grit` = drive), built by `gunBuffer`; `matchLoud` scales each shot so its first 0.35 s is exactly as loud as the old shots per kind
+  (`LOUD`: pistol 0.295, smg 0.32, rifle 0.38, shotgun 0.448, sniper 0.487, silenced 0.117) — keep it, so footsteps stay audible.
+  `weapons.js` `sound.gain` is still the playing volume; its freq / decay / thump are no longer used by the sound. Hits: the host's
+  `hit` / `hurt` messages carry `helm` (a headshot the helmet took, `t.helm` in `Server` shooting) → `playHit(head, helm)` /
+  `playKill(head, helm)`: 'hitBody' (dull thwack), 'hitHead' (bare: dry crack + crunch), 'hitHelmet' (steel ring), 'killHead' /
+  'killHelmet'; `playHurt(part, helm)` adds a muffled ring when your helmet stops one. Impacts: `Game.impactSurface(x, y, z)` (stone /
+  metal / wood / water / dirt / snow / null, from the span at the point: theme mats like `surfaceAt`, props, '_' names by keyword, the
+  map's ground) → `Game.impactFx(x, y, z, normal, { own, sound })`: puffs + `addChips` (Points, chips / splinters / droplets) +
+  `addSparks` (additive streaks + glowing heads) updated in `updateDebris`, and `sfx.playImpact(surface, pos)` (`IMPACT` in audio.js,
+  12 % ricochet whine off stone / metal; at most 3 per 60 ms, within 32 m). `__test.gun`, `__test.impact(s, rico)`, `__test.surfaces()`.
 - `spraywall.js` — the practice range's spray wall (v9.2): a visual-only board ~8 m in front of your first spawn (`Game.sprayWall`, range
   only); bullets that hit it stop there (your screen only) and leave holes; a faint blue outline of the ideal pattern from the spray's first
   bullet sits beside them (`settings.practice.sprayGuide`, Practice menu `#p-sprayguide`); reloading or switching guns clears it.
