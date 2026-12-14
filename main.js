@@ -31,7 +31,6 @@ import { DR } from './drhost.js';
 import { KingdomsGame } from './kdgame.js';
 import { BoardGame, BG_NAMES, BG_SETTINGS_DEFAULTS } from './bggame.js';
 import { EstatesGame } from './esgame.js';
-import { paintEsCard } from './esview.js';
 import { ES_REASONS } from './eshost.js';
 import { BG_CARDS, paintBgCard } from './bgpics.js';
 import { BG_GAMES, BG_REASONS } from './bghost.js';
@@ -804,7 +803,6 @@ function renderPracticeMenu() {
   $('p-estime').value = String([0, 30, 60].includes(P.esTime) ? P.esTime : 0);
   $('p-esshort').checked = !!P.esShort;
   $('p-espark').checked = !!P.esPark;
-  if (P.kind === 'es' && !$('p-espic').dataset.done) { $('p-espic').dataset.done = 1; paintEsCard($('p-espic')); }
   // Board Games: which game, the bot's level, the clock / move timer for the games that have one
   if (P.kind === 'bg' && !boardgamesAllowed()) P.kind = 'range';
   if (!BG_GAMES[P.bgGame]) P.bgGame = 'chess';
@@ -1165,7 +1163,6 @@ function renderLobby() {
   if (isLeader() && !!app.lobby.esOk !== estatesAllowed()) sendToServer({ t: 'settings', esOk: estatesAllowed() });
   $('lobby').classList.toggle('es', es);
   if (es) {
-    if (!$('es-pic').dataset.done) { $('es-pic').dataset.done = 1; paintEsCard($('es-pic')); }
     $('lobby-estime').value = String(app.lobby.esTime || 0);
     $('lobby-esturn').value = String(app.lobby.esTurn || 0);
     $('lobby-esshort').checked = !!app.lobby.esShort;

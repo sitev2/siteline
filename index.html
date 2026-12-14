@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '9.0';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '9.1';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -297,7 +297,6 @@
           <div id="fpv-maps" class="map-cards fpv-only"></div>
           <div id="kd-vote" class="kd-vote kd-only"></div>
           <div id="bg-pick" class="bg-pick bg-only"></div>
-          <div class="es-only es-pickrow"><canvas id="es-pic" class="es-pic" width="480" height="270"></canvas></div>
           <label class="field fpv-only fpv-other"><select id="lobby-fpvother"></select></label>
           <div class="lobby-row">
             <div class="match-rules" id="match-rules"><b>2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw</div>
@@ -365,7 +364,6 @@
         <label class="field p-bg"><span>Bot difficulty</span><select id="p-bglevel"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
         <label class="field p-bg p-bgclock"><span>Clock</span><select id="p-bgclock"><option value="0">No clock</option><option value="300">5 minutes each</option><option value="600">10 minutes each</option></select></label>
         <label class="field p-bg p-bgmove"><span>Time per move</span><select id="p-bgmove"><option value="0">No limit</option><option value="20">20 seconds</option></select></label>
-        <canvas id="p-espic" class="es-pic p-es" width="480" height="270"></canvas>
         <p class="note p-es">Buy streets, build houses and hotels, trade, and be the last one with money. You play against bots; friends can join from the pause menu (they take a bot's seat).</p>
         <label class="field p-es"><span>Bots</span><select id="p-esbots"><option value="1">1 bot</option><option value="2">2 bots</option><option value="3">3 bots</option><option value="4">4 bots</option><option value="5">5 bots</option></select></label>
         <label class="field p-es"><span>Bot difficulty</span><select id="p-eslevel"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>

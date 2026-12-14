@@ -1569,3 +1569,8 @@ body.es-mode #hud, body.es-mode #touch { display: none !important; }
 #esm.es-narrow .es-hint { bottom: auto; top: calc(60px + var(--sat)); }
 #esm.es-narrow .es-big b { font-size: 2.2rem; }
 #esm.es-narrow .es-card { transform: scale(.8); }
+/* Long drop-down text (e.g. the Kingdoms map names) must never make a menu wider than the screen:
+   grid columns may shrink below their content, and selects cut long text short. */
+.panel { grid-template-columns: minmax(0, 1fr); }
+.panel > *, .field { min-width: 0; }
+.field select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
