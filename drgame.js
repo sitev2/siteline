@@ -786,6 +786,7 @@ export class DeathrunGame {
     this.root.classList.add('hidden');
     document.body.classList.remove('dr-mode', 'dr-learn');
     this.el.trigger.classList.add('hidden');
+    this.el.slide.classList.add('hidden');            // else it stayed on screen in the next game (e.g. the Backrooms)
     if (this.rags) this.rags.clear();
     if (this.post) this.post.dispose();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
