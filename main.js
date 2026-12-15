@@ -476,6 +476,24 @@ function initServerWake() {
   checkServers();   // start waking them as soon as the menu opens
 }
 
+// The menu's "Connection check" button only shows when something is wrong (owner: "we don't need the connection check,
+// keep it only if the internet fails"): the device is offline, the game server row says it failed, or a connection error
+// box is up. Menu → Connection check (nettest.js) itself is unchanged.
+function watchNetTestButton() {
+  const btn = $('btn-nettest'), err = $('net-error'), wake = $('server-wake');
+  const update = () => {
+    const bad = navigator.onLine === false || !err.classList.contains('hidden')
+      || (!wake.classList.contains('hidden') && wake.dataset.state === 'failed');
+    btn.classList.toggle('hidden', !bad);
+  };
+  const mo = new MutationObserver(update);
+  mo.observe(err, { attributes: true, attributeFilter: ['class'] });
+  mo.observe(wake, { attributes: true, attributeFilter: ['class', 'data-state'] });
+  addEventListener('online', update);
+  addEventListener('offline', update);
+  update();
+}
+
 // Which server a typed room code belongs to: { server, code } or null for a direct room.
 function roomRoute(code) {
   const list = serverList();
@@ -2395,6 +2413,7 @@ function init() {
   $('btn-practice').addEventListener('click', () => { renderPracticeMenu(); openSub('practice'); });
   $('btn-settings').addEventListener('click', () => openSub('settings'));
   $('btn-nettest').addEventListener('click', openNetTest);
+  watchNetTestButton();
   $('btn-net-check').addEventListener('click', openNetTest);
   $('btn-net-dismiss').addEventListener('click', hideNetError);
   $('nettest-run').addEventListener('click', startNetTest);

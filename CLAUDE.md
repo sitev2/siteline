@@ -36,7 +36,8 @@ The only folder is `server/` (the optional home game server).
   Account / Friends / Settings are a top bar in the top-right corner (CSS `position: fixed` out of `.menu-links`, so the original
   style's DOM order is untouched): Account shows `.ui-ms` (your username or "Log in", set next to `.ui-ml` in main.js; icon only
   under 480 px), Friends shows a badge from `data-n` (requests + new messages, set in friends.js `updateBadge`, full words in
-  `title`), Settings a gear. Connection check, Drone leaderboard and Admin stay under the server status as equal buttons.
+  `title`), Settings a gear. Drone leaderboard, Admin and (only when the connection fails) Connection check stay under the
+  server status as equal buttons.
   Use `var(--accent)` / `rgba(var(--accent-rgb), a)` for highlights, never a fixed orange. Menu buttons with icons:
   `<i data-icon="…" class="ui-mi"></i><span class="ui-ml">words</span>` (code that changes the words writes to `.ui-ml`).
 - `patchnotes.js` — the "Patch notes" panel at the top left of the home screen (owner's request, v6.7: "put inside every update you've done
@@ -77,7 +78,9 @@ The only folder is `server/` (the optional home game server).
 - `netlog.js` — connection log: every host/join/server attempt saves its steps (matchmaking, ICE states, routes
   offered/tried from getStats, errors, drops, page hidden/offline) in localStorage (last 20). Copy via the error box
   (“Copy details”) or Connection check (“Copy everything”). Practice invite rooms only log when a friend connects.
-- `nettest.js` — Menu → Connection check: tests the game server(s) (status page, up to a minute: Render may be asleep), matchmaking
+- `nettest.js` — Menu → Connection check (the menu button `#btn-nettest` only shows when something is wrong — offline, the server row
+  'failed', or `#net-error` up; `watchNetTestButton()` in main.js; owner: "keep it only if the internet fails"; the error box's
+  "Check this Wi-Fi" opens it too): tests the game server(s) (status page, up to a minute: Render may be asleep), matchmaking
   (PeerJS) and direct UDP; plain-language verdict + Copy results (for school/work Wi-Fi problems)
 - `world.js` (multi-level map model, collision, wall-bang penetration; `blocked` also refuses a step up that leaves no head room — v6.9, players got wedged between Green Hills' stairs and the floor above), `maps.js` (map
   build scripts), `mapview.js` (3D scene; a wall's top/underside is hidden only by a VISIBLE wall touching it — invisible '_' spans and
