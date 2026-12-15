@@ -14,6 +14,26 @@ The only folder is `server/` (the optional home game server).
 - `index.html`, `style.css` — page, menus, HUD, touch controls. A small script at the top of `index.html` loads `style.css`, `main.js`
   and every game module with `?v=<page publish time>` (`document.lastModified`, import map), so an update never mixes new and saved
   old files (that crashed to a black screen). **Add every new game .js file to its `files` list.** The same script fills the small "Version 1.0 · 2026.11.22" line at the bottom of the home page (`#version`, owner's request). The number is `NUMBER` in that script: **raise it with every update you merge** (1.0 → 1.1 → …; owner asked for numbered versions); the date is the publish time, automatic.
+- UI style system (UI revamp; owner: one consistent look, "slick like before but updated", NOT soft / glassy / glowing):
+  `ui.css` (loaded after `style.css`, link in `index.html`) = 1. tokens `--ui-*` (colours, rarity `--ui-r-common…mythic`, fonts,
+  sizes, spacing, radii, `--ui-cut` clipped corner, `--ui-tap` 44 px), 2. shared pieces `.ui-*` for NEW screens (shop, cases,
+  skins, trading, new modes): `.ui-panel`, `.ui-card(.selected)`, `.ui-item[data-rarity]` (+ `.ui-item-pic`), `.ui-badge(.accent/
+  .good/.warn/.bad)`, `.ui-chip`, `.ui-price` (coin + number), `.ui-money`, `.ui-stat`, `.ui-seg` + `.ui-seg-btn`, `.ui-list`,
+  `.ui-progress > i`, `.ui-skeleton`, `.ui-icon-btn`, `.ui-row/.ui-stack/.ui-grid(--min)/.ui-head/.ui-divider`, `.ui-empty` —
+  together with the usual `.primary/.secondary/.ghost/.danger/.link`, `.field`, `.check`, `.panel`, `.overlay`, `.tabs`; they work in
+  both styles and follow the theme colour; `?uikit` shows them all (`showUiKit()` in uitheme.js). 3. the new style:
+  every rule under `:where(html[data-ui="modern"])` (zero specificity, so style.css's state rules still win): sharp 3–8 px corners,
+  flat colours, hairlines, the grid backdrop, caps Chakra Petch labels, clipped-corner main buttons, underlined tabs, square tick
+  boxes. Colours / borders / type only, never what is shown or how anything plays. The ORIGINAL style (`data-ui="classic"`) is
+  style.css alone, pixel-for-pixel as before (keep it that way; new `.ui-mi` icons are hidden there).
+  `uitheme.js`: `UI_STYLES` (modern "New style" / classic "Original style"), `UI_THEMES` (ember = the old orange, azure, jade, violet,
+  crimson, rose, cyan, gold, silver) + a custom colour, `UI_DEFAULTS`, `uiCfg`, `themeVars` (→ `--accent`, `--accent-rgb`, `--accent-2`,
+  `--accent-ink` (black or white text on it), `--glow-2-rgb`; only in the new style), `applyUi` (sets `<html data-ui>` + the colours,
+  saves them in localStorage `siteline-ui` so the inline script at the top of `index.html` paints them before anything loads),
+  `bindAppearance` (Settings → Appearance tab `#ui-appearance`: style, swatches, own colour, preview, "Back to the default look").
+  Saved per player: `settings.ui` = `{ style, theme, custom }`, in `SYNCED` (synced to the account like the other settings).
+  Use `var(--accent)` / `rgba(var(--accent-rgb), a)` for highlights, never a fixed orange. Menu buttons with icons:
+  `<i data-icon="…" class="ui-mi"></i><span class="ui-ml">words</span>` (code that changes the words writes to `.ui-ml`).
 - `patchnotes.js` — the "Patch notes" panel at the top left of the home screen (owner's request, v6.7: "put inside every update you've done
   so far"): `PATCH_NOTES` (newest first: `{ v, date, items }`; entries from before version numbers have no `v`), `renderPatchNotes(el)` into
   `#patch-notes` (from `init()` in main.js). Open on screens ≥ 1200 px wide (closing it is remembered: localStorage `siteline-patch-open`),

@@ -117,6 +117,13 @@ const PATHS = {
   slide: `<circle ${S} cx="17.5" cy="6" r="2"/><path ${S} d="M16 9.5l-4 4.5-6.5 1.5M12 14l3 3.5H21M3 20.5h18"/>`,
   trigger: `<path ${S} d="M4 17h16v3.5H4z"/><path ${S} d="M7 17v-2.5h10V17"/><ellipse ${F} cx="12" cy="11.5" rx="4.5" ry="2.6"/><path ${S} d="M7.5 11.5v3M16.5 11.5v3"/>`,
   flag: `<path ${S} d="M5 21V3.5"/><path ${S} d="M5 4h13.5v9H5"/><path ${F} d="M5 4h4.5v4.5H5zM14 4h4.5v4.5H14zM9.5 8.5H14V13H9.5z"/>`,
+  // menus (UI revamp)
+  user: `<circle ${S} cx="12" cy="8" r="4"/><path ${S} d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>`,
+  gear: `<circle ${S} cx="12" cy="12" r="3.2"/><path ${S} d="M12 2.5v2.6M12 18.9v2.6M21.5 12h-2.6M5.1 12H2.5M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8M18.7 18.7l-1.8-1.8M7.1 7.1L5.3 5.3"/><circle ${S} cx="12" cy="12" r="6.6"/>`,
+  signal: `<path ${S} d="M4 20v-3M9 20v-7M14 20V9M19 20V4"/>`,
+  play: `<path ${F} d="M7 4.5v15l12.5-7.5z"/>`,
+  palette: `<path ${S} d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.6-2.1-.5-1.3.3-2.4 1.7-2.4H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3z"/><circle ${F} cx="7.5" cy="11" r="1.3"/><circle ${F} cx="10" cy="7" r="1.3"/><circle ${F} cx="15" cy="7.3" r="1.3"/>`,
+  enter: `<path ${S} d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path ${S} d="M3.5 12H14M10 8l4 4-4 4"/>`,
 };
 
 export function icon(name) {

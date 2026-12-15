@@ -37,6 +37,7 @@ import { BG_GAMES, BG_REASONS } from './bghost.js';
 import { KD_MAPS, KD_MAP_IDS, kdReady, kdMapName, paintKdPreview } from './kdmap.js';
 import { initPadNav } from './padnav.js';
 import { renderPatchNotes, setPatchDetail } from './patchnotes.js';
+import { UI_DEFAULTS, uiCfg, applyUi, bindAppearance, showUiKit } from './uitheme.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard'];
@@ -213,17 +214,19 @@ const defaults = {
   practice: { kind: 'range', map: 'outpost', bots: true, sprayGuide: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown', kdBots: 3, kdLevel: 'normal', bgGame: 'chess', bgLevel: 'normal', bgClock: 0, bgMove: 0 },
   drone: { ...DRONE_DEFAULTS },
   bgs: { ...BG_SETTINGS_DEFAULTS },
+  ui: { ...UI_DEFAULTS },     // the menus' look: new / original style and the theme colour (uitheme.js)
 };
 function loadSettings() {
   try {
     const s = { ...defaults, ...JSON.parse(localStorage.getItem(STORE) || '{}') };
     s.practice = { ...defaults.practice, ...(s.practice || {}) };
     s.bgs = { ...BG_SETTINGS_DEFAULTS, ...(s.bgs || {}) };
+    s.ui = uiCfg(s.ui);
     return s;
   } catch (e) { return { ...defaults, practice: { ...defaults.practice } }; }
 }
 // the settings that follow you to other devices when you're logged in
-const SYNCED = ['keys', 'crosshair', 'touchLayout', 'graphics', 'sens', 'fov', 'invert', 'volume', 'ambience', 'showChat', 'camShake', 'headBob', 'drone', 'bgs'];
+const SYNCED = ['keys', 'crosshair', 'touchLayout', 'graphics', 'sens', 'fov', 'invert', 'volume', 'ambience', 'showChat', 'camShake', 'headBob', 'drone', 'bgs', 'ui'];
 function saveSettings() {
   try {
     const { touch, ...rest } = settings;
@@ -239,6 +242,7 @@ function resolvedTouch() { return settings.touchMode === 'on' || (settings.touch
 function resolvedQuality() { return resolveGraphics(settings.graphics, isTouchDevice()); }
 setVolume(settings.volume);
 setAmbienceVolume(settings.ambience == null ? 0.6 : settings.ambience);
+applyUi(settings.ui);
 
 // ---------- app state ----------
 const app = {
@@ -1045,7 +1049,7 @@ function lastRoom() {
 function updateRejoin() {
   const code = lastRoom(), btn = $('btn-rejoin');
   btn.classList.toggle('hidden', !code);
-  if (code) btn.textContent = `Rejoin your last game (${code})`;
+  if (code) (btn.querySelector('.ui-ml') || btn).textContent = `Rejoin your last game (${code})`;
 }
 
 function leaveToMenu() {
@@ -2050,6 +2054,8 @@ function bindSettings() {
   $('bgs-pieces').addEventListener('change', e => bgSet('pieces', e.target.value));
   $('bgs-board').addEventListener('change', e => bgSet('board', e.target.value));
   $('bgs-cam').addEventListener('input', e => bgSet('camSens', Number(e.target.value)));
+  // ---- Appearance: the menus' style and colour (uitheme.js) ----
+  app.syncUi = bindAppearance($('ui-appearance'), () => settings.ui, (ui) => { settings.ui = ui; saveSettings(); });
 
   // ---- key bindings ----
   let listening = null;
@@ -2229,7 +2235,7 @@ function renderAccount() {
   $('acct-off').classList.toggle('hidden', on);
   $('acct-out').classList.toggle('hidden', !on || !!p);
   $('acct-in').classList.toggle('hidden', !p);
-  $('btn-account').textContent = p ? `Account (${p.username})` : 'Account';
+  ($('btn-account').querySelector('.ui-ml') || $('btn-account')).textContent = p ? `Account (${p.username})` : 'Account';
   if (!p) return;
   $('acct-name').textContent = p.username;
   $('acct-balance').textContent = `Balance $${(p.balance_cents / 100).toFixed(2)}`;
@@ -2263,6 +2269,8 @@ function onLogin() {
   if (Object.keys(remote).length) {
     for (const k of SYNCED) if (remote[k] !== undefined) settings[k] = remote[k];
     settings.crosshair = crosshairCfg(settings.crosshair);
+    settings.ui = applyUi(settings.ui);
+    app.syncUi && app.syncUi();
     setVolume(settings.volume);
     setAmbienceVolume(settings.ambience == null ? 0.6 : settings.ambience);
     try { const { touch, ...rest } = settings; localStorage.setItem(STORE, JSON.stringify(rest)); } catch (e) { /* ignore */ }
@@ -2361,6 +2369,7 @@ function stopPageZoom() {
 // ---------- wire up ----------
 function init() {
   fillIcons();   // white icons (icons.js) into every <i data-icon> in the page
+  if (new URLSearchParams(location.search).has('uikit')) showUiKit();   // developer page: every shared piece of the style system
   renderPatchNotes($('patch-notes'));   // every update, top left of the home screen (patchnotes.js)
   hideBackrooms();
   $('name').value = settings.name || '';
