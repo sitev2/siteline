@@ -198,7 +198,8 @@ html[data-ui="classic"] .ui-preview { background: radial-gradient(420px 220px at
 html[data-ui="classic"] .ui-preview .ui-pv-btn { color: #1b1307; border-radius: 8px; clip-path: none; }
 
 /* menu icons and labels added for the new style; the original style shows only the words */
-html[data-ui="classic"] .ui-mi { display: none !important; }
+html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display: none !important; }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-account .ui-ms { display: inline-block !important; max-width: 150px; }
 
 /* ?uikit (developer page) */
 .ui-kit .panel h3 { margin-top: 14px; }
@@ -324,12 +325,15 @@ html[data-ui="classic"] .ui-mi { display: none !important; }
 :where(html[data-ui="modern"]) .menu-actions > button, :where(html[data-ui="modern"]) .join-row button { display: inline-flex; align-items: center; justify-content: center; }
 :where(html[data-ui="modern"]) #code { letter-spacing: .3em; }
 :where(html[data-ui="modern"]) #btn-practice { color: var(--ui-text); }
-/* the links under the buttons: each its own button (owner: "spread it out… its own button, not straight text"),
-   icon + caps label, laid out in rows that share the width (a short last row stretches) */
+/* Laid out like an app (owner: "organize the buttons like it would be on a real app"):
+   - a top bar in the top-right corner: Account (your name, or "Log in"), Friends (icon + a badge with requests and new
+     messages), Settings (gear). position: fixed out of .menu-links, so the original style's order and look are untouched.
+   - the main column: name, Host, Join, Practice, server status;
+   - under it the rest (Connection check, Drone leaderboard, Admin) as a row of equal buttons. */
 :where(html[data-ui="modern"]) #menu .menu-links { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 16px; border-top: 1px solid var(--ui-line); }
-:where(html[data-ui="modern"]) #menu .menu-links .link { flex: 1 1 128px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 10px 12px;
+:where(html[data-ui="modern"]) #menu .menu-links .link { flex: 1 1 128px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 46px; padding: 10px 12px;
   text-decoration: none; border-radius: var(--ui-radius-m); background: rgba(255,255,255,.05); border: 1px solid var(--ui-line-2);
-  font: 700 .78rem var(--ui-font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--ui-text);
+  font: 700 .76rem var(--ui-font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--ui-text); white-space: nowrap;
   transition: background var(--ui-fast), border-color var(--ui-fast), color var(--ui-fast); }
 :where(html[data-ui="modern"]) #menu .menu-links .link.hidden { display: none; }
 :where(html[data-ui="modern"]) #menu .menu-links .link:hover { background: rgba(255,255,255,.1); border-color: var(--accent); }
@@ -337,15 +341,32 @@ html[data-ui="classic"] .ui-mi { display: none !important; }
 :where(html[data-ui="modern"]) #menu .menu-links .link .ui-mi { margin: 0; }
 :where(html[data-ui="modern"]) #menu .menu-links .link .ui-mi .ico { width: 18px; height: 18px; color: var(--ui-muted); transition: color var(--ui-fast); }
 :where(html[data-ui="modern"]) #menu .menu-links .link:hover .ui-mi .ico { color: var(--accent); }
-:where(html[data-ui="modern"]) #menu .menu-links #btn-friends.has-news { border-color: var(--accent); background: rgba(var(--accent-rgb), .12); }
-:where(html[data-ui="modern"]) #menu .menu-links #btn-friends.has-news .ui-mi .ico { color: var(--accent); }
+/* the top bar */
+:where(html[data-ui="modern"]) #menu .menu-links :is(#btn-account, #btn-friends, #btn-settings) {
+  position: fixed; top: calc(14px + var(--sat)); z-index: 4; flex: none; height: 44px; min-height: 44px; padding: 0; width: 44px;
+  background: rgba(16,17,21,.9); }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-settings { right: calc(14px + var(--sar)); }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-friends { right: calc(66px + var(--sar)); }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-account { right: calc(118px + var(--sar)); width: auto; max-width: 220px; padding: 0 14px 0 12px; }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-account .ui-ms { overflow: hidden; text-overflow: ellipsis; letter-spacing: .06em; }
+/* the long words stay for screen readers and the original style, out of sight here */
+:where(html[data-ui="modern"]) #menu .menu-links :is(#btn-account, #btn-friends, #btn-settings) .ui-ml {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:where(html[data-ui="modern"]) #menu .menu-links :is(#btn-account, #btn-friends, #btn-settings) .ui-mi .ico { width: 20px; height: 20px; color: var(--ui-text); }
+:where(html[data-ui="modern"]) #menu .menu-links :is(#btn-account, #btn-friends, #btn-settings):hover .ui-mi .ico { color: var(--accent); }
+/* the Friends badge: requests + new messages */
+:where(html[data-ui="modern"]) #menu .menu-links #btn-friends[data-n]:not([data-n="0"])::after { content: attr(data-n); position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px;
+  padding: 0 4px; display: grid; place-items: center; border-radius: 2px; background: var(--accent); color: var(--accent-ink); font: 700 .66rem/1 var(--ui-font-display); letter-spacing: 0; }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-friends.has-news { border-color: var(--accent); }
 @media (max-height: 500px) {
   :where(html[data-ui="modern"]) #menu .menu-links .link { min-height: 42px; padding: 8px 10px; }
 }
-@media (max-width: 420px) {
-  :where(html[data-ui="modern"]) #menu .menu-links .link { padding: 8px 6px; gap: 7px; font-size: .72rem; letter-spacing: .05em; white-space: nowrap; }
+/* narrow phones: Account is an icon too, so the bar never meets the patch notes button */
+@media (max-width: 480px) {
+  :where(html[data-ui="modern"]) #menu .menu-links #btn-account { width: 44px; padding: 0; }
+  :where(html[data-ui="modern"]) #menu .menu-links #btn-account .ui-ms { display: none !important; }
+  :where(html[data-ui="modern"]) #menu .menu-links .link { font-size: .72rem; letter-spacing: .06em; }
 }
-:where(html[data-ui="modern"]) #btn-friends.has-news { color: var(--accent); }
 :where(html[data-ui="modern"]) .version { color: rgba(255,255,255,.32); font-family: var(--ui-font-display); letter-spacing: .06em; }
 :where(html[data-ui="modern"]) .invite { border-radius: var(--ui-radius-m); border-left: 3px solid var(--accent); }
 /* game server status: a coloured edge for its state */

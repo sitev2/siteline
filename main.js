@@ -2236,6 +2236,7 @@ function renderAccount() {
   $('acct-out').classList.toggle('hidden', !on || !!p);
   $('acct-in').classList.toggle('hidden', !p);
   ($('btn-account').querySelector('.ui-ml') || $('btn-account')).textContent = p ? `Account (${p.username})` : 'Account';
+  { const ms = $('btn-account').querySelector('.ui-ms'); if (ms) ms.textContent = p ? p.username : 'Log in'; }   // the new style's top bar shows just the name
   if (!p) return;
   $('acct-name').textContent = p.username;
   $('acct-balance').textContent = `Balance $${(p.balance_cents / 100).toFixed(2)}`;

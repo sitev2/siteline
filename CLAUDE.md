@@ -32,8 +32,11 @@ The only folder is `server/` (the optional home game server).
   saves them in localStorage `siteline-ui` so the inline script at the top of `index.html` paints them before anything loads),
   `bindAppearance` (Settings → Appearance tab `#ui-appearance`: style, swatches, own colour, preview, "Back to the default look").
   Saved per player: `settings.ui` = `{ style, theme, custom }`, in `SYNCED` (synced to the account like the other settings).
-  Home screen (new style): the links under Practice (Friends, Account, Settings, Connection check, Drone leaderboard, Admin)
-  are each a real button with an icon, in rows that share the width (owner: "its own button, not straight text").
+  Home screen (new style), laid out like an app (owner: "its own button, not straight text", "like it would be on a real app"):
+  Account / Friends / Settings are a top bar in the top-right corner (CSS `position: fixed` out of `.menu-links`, so the original
+  style's DOM order is untouched): Account shows `.ui-ms` (your username or "Log in", set next to `.ui-ml` in main.js; icon only
+  under 480 px), Friends shows a badge from `data-n` (requests + new messages, set in friends.js `updateBadge`, full words in
+  `title`), Settings a gear. Connection check, Drone leaderboard and Admin stay under the server status as equal buttons.
   Use `var(--accent)` / `rgba(var(--accent-rgb), a)` for highlights, never a fixed orange. Menu buttons with icons:
   `<i data-icon="…" class="ui-mi"></i><span class="ui-ml">words</span>` (code that changes the words writes to `.ui-ml`).
 - `patchnotes.js` — the "Patch notes" panel at the top left of the home screen (owner's request, v6.7: "put inside every update you've done
