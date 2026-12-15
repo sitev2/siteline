@@ -324,15 +324,27 @@ html[data-ui="classic"] .ui-mi { display: none !important; }
 :where(html[data-ui="modern"]) .menu-actions > button, :where(html[data-ui="modern"]) .join-row button { display: inline-flex; align-items: center; justify-content: center; }
 :where(html[data-ui="modern"]) #code { letter-spacing: .3em; }
 :where(html[data-ui="modern"]) #btn-practice { color: var(--ui-text); }
-/* the links under the buttons: one row of small caps words, each with its icon */
-:where(html[data-ui="modern"]) #menu .menu-links { gap: 2px 4px; padding-top: 12px; border-top: 1px solid var(--ui-line); }
-:where(html[data-ui="modern"]) #menu .menu-links .link { display: inline-flex; align-items: center; gap: 7px; padding: 8px 9px; text-decoration: none; border-radius: var(--ui-radius-m);
-  font: 700 .74rem var(--ui-font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--ui-muted); }
+/* the links under the buttons: each its own button (owner: "spread it out… its own button, not straight text"),
+   icon + caps label, laid out in rows that share the width (a short last row stretches) */
+:where(html[data-ui="modern"]) #menu .menu-links { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 16px; border-top: 1px solid var(--ui-line); }
+:where(html[data-ui="modern"]) #menu .menu-links .link { flex: 1 1 128px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 10px 12px;
+  text-decoration: none; border-radius: var(--ui-radius-m); background: rgba(255,255,255,.05); border: 1px solid var(--ui-line-2);
+  font: 700 .78rem var(--ui-font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--ui-text);
+  transition: background var(--ui-fast), border-color var(--ui-fast), color var(--ui-fast); }
 :where(html[data-ui="modern"]) #menu .menu-links .link.hidden { display: none; }
-:where(html[data-ui="modern"]) #menu .menu-links .link:hover { color: var(--ui-text); background: var(--ui-surface-2); }
+:where(html[data-ui="modern"]) #menu .menu-links .link:hover { background: rgba(255,255,255,.1); border-color: var(--accent); }
+:where(html[data-ui="modern"]) #menu .menu-links .link:active { transform: translateY(1px); }
 :where(html[data-ui="modern"]) #menu .menu-links .link .ui-mi { margin: 0; }
-:where(html[data-ui="modern"]) #menu .menu-links .link .ui-mi .ico { width: 16px; height: 16px; color: currentColor; }
+:where(html[data-ui="modern"]) #menu .menu-links .link .ui-mi .ico { width: 18px; height: 18px; color: var(--ui-muted); transition: color var(--ui-fast); }
 :where(html[data-ui="modern"]) #menu .menu-links .link:hover .ui-mi .ico { color: var(--accent); }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-friends.has-news { border-color: var(--accent); background: rgba(var(--accent-rgb), .12); }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-friends.has-news .ui-mi .ico { color: var(--accent); }
+@media (max-height: 500px) {
+  :where(html[data-ui="modern"]) #menu .menu-links .link { min-height: 42px; padding: 8px 10px; }
+}
+@media (max-width: 420px) {
+  :where(html[data-ui="modern"]) #menu .menu-links .link { padding: 8px 6px; gap: 7px; font-size: .72rem; letter-spacing: .05em; white-space: nowrap; }
+}
 :where(html[data-ui="modern"]) #btn-friends.has-news { color: var(--accent); }
 :where(html[data-ui="modern"]) .version { color: rgba(255,255,255,.32); font-family: var(--ui-font-display); letter-spacing: .06em; }
 :where(html[data-ui="modern"]) .invite { border-radius: var(--ui-radius-m); border-left: 3px solid var(--accent); }
