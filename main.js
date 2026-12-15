@@ -673,9 +673,18 @@ async function joinGame(rawCode) {
     onMessage: deliver,
     onStatus: (text) => { if (app.clientNet === net && !$('loading').classList.contains('hidden')) loading(text); },
     onClose: () => {
+      if (app.reconnToast) { app.reconnToast.remove(); app.reconnToast = null; }
       if (app.mode !== 'client') return;
       toast('Disconnected from the host.', 5000);
       leaveToMenu();
+    },
+    // the screen locked / the Wi-Fi blinked: it reconnects by itself and the host keeps your seat 35 s (net.js ClientNet)
+    onReconnect: (state) => {
+      if (app.reconnToast) { app.reconnToast.remove(); app.reconnToast = null; }
+      if (app.mode !== 'client' || app.clientNet !== net) return;
+      if (state === 'back') { toast('Reconnected', 2500); return; }
+      toast('Connection lost: reconnecting…', 32000);
+      app.reconnToast = $('toasts').lastElementChild;
     },
   });
   try {
