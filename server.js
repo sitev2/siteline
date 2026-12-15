@@ -1992,7 +1992,7 @@ export class Server {
   startKingdoms(cfg = null) {
     const n = this.humans().length, R = RULES.kd;
     if (!cfg && (n < R.minPlayers || n > R.maxPlayers || !this.settings.kdOk)) {
-      this.send(this.ownerId, { t: 'toast', text: !this.settings.kdOk ? 'Kingdoms is still being tested.' : n < R.minPlayers ? 'Kingdoms needs at least 2 players online. Alone, build from Practice.' : `Kingdoms takes ${R.maxPlayers} players at most.` });
+      this.send(this.ownerId, { t: 'toast', text: !this.settings.kdOk ? 'Kingdoms is not available in this room. Ask the host to update the game page and try again.' : n < R.minPlayers ? 'Kingdoms needs at least 2 players online. Alone, build from Practice.' : `Kingdoms takes ${R.maxPlayers} players at most.` });
       return;
     }
     if (this.br) this.brEnd();
@@ -2033,7 +2033,7 @@ export class Server {
   startDrones() {
     const n = this.humans().length, F = RULES.fpv, laser = this.settings.mode === 'lz';
     if (!this.botCfg && (n < (laser ? RULES.lz.minPlayers : F.minPlayers) || n > F.maxPlayers || !this.settings.fpvOk)) {
-      this.send(this.ownerId, { t: 'toast', text: !this.settings.fpvOk ? 'FPV drones are still being tested.' : laser && n < RULES.lz.minPlayers ? 'Laser drones need at least 2 pilots online. Alone, play it from Practice against bots.' : `FPV drones take ${F.maxPlayers} players at most.` });
+      this.send(this.ownerId, { t: 'toast', text: !this.settings.fpvOk ? 'FPV drones are not available in this room. Ask the host to update the game page and try again.' : laser && n < RULES.lz.minPlayers ? 'Laser drones need at least 2 pilots online. Alone, play it from Practice against bots.' : `FPV drones take ${F.maxPlayers} players at most.` });
       return;
     }
     if (this.br) this.brEnd();

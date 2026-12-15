@@ -31,6 +31,12 @@ export const CONFIG = {
   //   { name: 'Home', url: 'wss://gamebox.tail1234.ts.net' },
   //   { name: 'Render', url: 'wss://siteline-server.onrender.com' },
   servers: [
+    // HOME PC first. TODO (owner): put your home server's address between the quotes, with wss://
+    // in front, e.g. 'wss://yourpc.tail1234.ts.net' (the "Game link" the server install prints, or
+    // run `tailscale funnel status` on the home PC). While it is empty it is skipped on purpose,
+    // so the game just uses Render.
+    { name: 'Home', url: '' },
+    // Backup: free Render sleeps, so the first player may wait up to 90 s for it to wake.
     { name: 'Render', url: 'wss://siteline-server.onrender.com' },
   ],
   // Test one server on its own with ?server=wss://... in the page address
