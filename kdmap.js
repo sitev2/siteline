@@ -12,14 +12,14 @@ export const KIND_NAME = ['Water', 'Sand', 'Grass', 'Forest', 'Rock'];
 export const CASTLE_R = 10;                    // a castle's footprint (m round its middle)
 export const CASTLE_GAP = 46;                  // castles at least this far apart (middle to middle)
 
-// the three maps. ready: false = shown in the lobby's vote as "coming soon" (built in a later stage)
+// the three maps (all ready)
 export const KD_MAPS = {
-  crown: { name: 'Crown Isle', desc: 'One big island with a lake in its heart and small islands round it.', ready: true },
-  twin: { name: 'Twin Shores', desc: 'Two islands face each other across a narrow sea, joined by one sandbar.', ready: true },
-  reach: { name: 'Seven Isles', desc: 'A ring of islands round a sheltered bay, linked by narrow causeways.', ready: true },
+  crown: { name: 'Crown Isle', desc: 'One big island with a lake in its heart and small islands round it.' },
+  twin: { name: 'Twin Shores', desc: 'Two islands face each other across a narrow sea, joined by one sandbar.' },
+  reach: { name: 'Seven Isles', desc: 'A ring of islands round a sheltered bay, linked by narrow causeways.' },
 };
 export const KD_MAP_IDS = Object.keys(KD_MAPS);
-export const kdReady = (id) => !!(KD_MAPS[id] && KD_MAPS[id].ready);
+export const kdReady = (id) => !!KD_MAPS[id];   // a known map (all three are playable)
 export const kdMapName = (id) => (KD_MAPS[id] ? KD_MAPS[id].name : 'Kingdoms');
 
 // ---- noise (integer hashing + smooth interpolation: plain arithmetic, the same everywhere) ----
