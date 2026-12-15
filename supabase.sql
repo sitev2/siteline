@@ -935,6 +935,17 @@ create table if not exists public.skin_cases (
   price_cents integer not null check (price_cents > 0),
   active      boolean not null default true          -- false = no longer sold (owned ones can still be opened)
 );
+-- a rare case: only this many for sale each week (Monday 00:00 UTC), for the whole game, first come first served;
+-- null = an ordinary case in the daily rotation
+alter table public.skin_cases add column if not exists weekly integer check (weekly is null or weekly > 0);
+create table if not exists public.skin_weekly_sales (
+  case_id text not null references public.skin_cases(id) on delete cascade,
+  week    date not null,                               -- the Monday (UTC) the week starts
+  n       integer not null default 0,                  -- sold that week
+  primary key (case_id, week)
+);
+alter table public.skin_weekly_sales enable row level security;
+revoke all on public.skin_weekly_sales from anon, authenticated;
 create table if not exists public.skin_catalog (
   id     text primary key,
   gun    text not null,
@@ -1024,9 +1035,13 @@ on conflict (id) do update set rank = excluded.rank, weight = excluded.weight;
 insert into public.skin_cases (id, name, price_cents, active) values
   ('field', 'Field Case', 50, true),
   ('neon', 'Neon Case', 50, true),
-  ('arctic', 'Arctic Case', 50, true)
+  ('arctic', 'Arctic Case', 50, true),
+  ('ember', 'Ember Case', 50, true),
+  ('dusk', 'Dusk Case', 50, true),
+  ('vault', 'Vault Case', 50, true)
 on conflict (id) do update set name = excluded.name, price_cents = excluded.price_cents, active = true;
-update public.skin_cases set active = false where id not in ('field', 'neon', 'arctic');
+update public.skin_cases set weekly = case id when 'vault' then 1 end;   -- the rare weekly case(s) and how many a week
+update public.skin_cases set active = false where id not in ('field', 'neon', 'arctic', 'ember', 'dusk', 'vault');
 
 insert into public.skin_catalog (id, gun, name, rarity, active) values
   ('glock_sand', 'glock', 'Sand', 'common', true),
@@ -1052,12 +1067,39 @@ insert into public.skin_catalog (id, gun, name, rarity, active) values
   ('galil_white', 'galil', 'Whiteout', 'rare', true),
   ('awp_polar', 'awp', 'Polar', 'epic', true),
   ('deagle_chrome', 'deagle', 'Mirror', 'legendary', true),
-  ('m4a4_aurora', 'm4a4', 'Aurora', 'mythic', true)
+  ('m4a4_aurora', 'm4a4', 'Aurora', 'mythic', true),
+  ('mac10_brick', 'mac10', 'Brick', 'common', true),
+  ('glock_clay', 'glock', 'Clay', 'common', true),
+  ('ssg08_ember', 'ssg08', 'Ember', 'uncommon', true),
+  ('mp9_rustred', 'mp9', 'Rust Red', 'uncommon', true),
+  ('m4a1s_sunset', 'm4a1s', 'Sunset', 'rare', true),
+  ('xm1014_lava', 'xm1014', 'Lava', 'epic', true),
+  ('awp_cinder', 'awp', 'Cinder', 'legendary', true),
+  ('deagle_inferno', 'deagle', 'Inferno', 'mythic', true),
+  ('xm1014_navy', 'xm1014', 'Navy', 'common', true),
+  ('deagle_plum', 'deagle', 'Plum', 'common', true),
+  ('galil_twilight', 'galil', 'Twilight', 'uncommon', true),
+  ('usp_ink', 'usp', 'Ink', 'uncommon', true),
+  ('ak47_indigo', 'ak47', 'Indigo', 'rare', true),
+  ('mac10_starlit', 'mac10', 'Starlit', 'epic', true),
+  ('ssg08_midnight', 'ssg08', 'Midnight', 'legendary', true),
+  ('glock_nebula', 'glock', 'Nebula', 'mythic', true),
+  ('glock_gilded', 'glock', 'Gilded', 'rare', true),
+  ('mp9_pearl', 'mp9', 'Pearl', 'rare', true),
+  ('mag7_onyx', 'mag7', 'Onyx', 'rare', true),
+  ('m4a1s_regal', 'm4a1s', 'Regal', 'epic', true),
+  ('galil_jade', 'galil', 'Jade', 'epic', true),
+  ('usp_royal', 'usp', 'Royal', 'legendary', true),
+  ('ak47_obsidian', 'ak47', 'Obsidian', 'legendary', true),
+  ('awp_crown', 'awp', 'Crown', 'mythic', true)
 on conflict (id) do update set gun = excluded.gun, name = excluded.name, rarity = excluded.rarity, active = true;
 update public.skin_catalog set active = false where id not in (
   'glock_sand', 'mp9_olive', 'galil_moss', 'mag7_rust', 'usp_slate', 'm4a4_forest', 'ak47_copper', 'awp_gold',
   'tec9_lime', 'mac10_cyan', 'xm1014_violet', 'glock_pink', 'ssg08_teal', 'deagle_magenta', 'm4a1s_ultra', 'ak47_neon',
-  'usp_frost', 'mag7_ice', 'mp9_glacier', 'tec9_storm', 'galil_white', 'awp_polar', 'deagle_chrome', 'm4a4_aurora');
+  'usp_frost', 'mag7_ice', 'mp9_glacier', 'tec9_storm', 'galil_white', 'awp_polar', 'deagle_chrome', 'm4a4_aurora',
+  'mac10_brick', 'glock_clay', 'ssg08_ember', 'mp9_rustred', 'm4a1s_sunset', 'xm1014_lava', 'awp_cinder', 'deagle_inferno',
+  'xm1014_navy', 'deagle_plum', 'galil_twilight', 'usp_ink', 'ak47_indigo', 'mac10_starlit', 'ssg08_midnight', 'glock_nebula',
+  'glock_gilded', 'mp9_pearl', 'mag7_onyx', 'm4a1s_regal', 'galil_jade', 'usp_royal', 'ak47_obsidian', 'awp_crown');
 
 with want (case_id, skin_id) as (values
   ('field', 'glock_sand'), ('field', 'mp9_olive'), ('field', 'galil_moss'), ('field', 'mag7_rust'),
@@ -1065,7 +1107,13 @@ with want (case_id, skin_id) as (values
   ('neon', 'tec9_lime'), ('neon', 'mac10_cyan'), ('neon', 'xm1014_violet'), ('neon', 'glock_pink'),
   ('neon', 'ssg08_teal'), ('neon', 'deagle_magenta'), ('neon', 'm4a1s_ultra'), ('neon', 'ak47_neon'),
   ('arctic', 'usp_frost'), ('arctic', 'mag7_ice'), ('arctic', 'mp9_glacier'), ('arctic', 'tec9_storm'),
-  ('arctic', 'galil_white'), ('arctic', 'awp_polar'), ('arctic', 'deagle_chrome'), ('arctic', 'm4a4_aurora')),
+  ('arctic', 'galil_white'), ('arctic', 'awp_polar'), ('arctic', 'deagle_chrome'), ('arctic', 'm4a4_aurora'),
+  ('ember', 'mac10_brick'), ('ember', 'glock_clay'), ('ember', 'ssg08_ember'), ('ember', 'mp9_rustred'),
+  ('ember', 'm4a1s_sunset'), ('ember', 'xm1014_lava'), ('ember', 'awp_cinder'), ('ember', 'deagle_inferno'),
+  ('dusk', 'xm1014_navy'), ('dusk', 'deagle_plum'), ('dusk', 'galil_twilight'), ('dusk', 'usp_ink'),
+  ('dusk', 'ak47_indigo'), ('dusk', 'mac10_starlit'), ('dusk', 'ssg08_midnight'), ('dusk', 'glock_nebula'),
+  ('vault', 'glock_gilded'), ('vault', 'mp9_pearl'), ('vault', 'mag7_onyx'), ('vault', 'm4a1s_regal'),
+  ('vault', 'galil_jade'), ('vault', 'usp_royal'), ('vault', 'ak47_obsidian'), ('vault', 'awp_crown')),
 gone as (delete from public.skin_case_items i where not exists (select 1 from want w where w.case_id = i.case_id and w.skin_id = i.skin_id))
 insert into public.skin_case_items (case_id, skin_id) select case_id, skin_id from want on conflict do nothing;
 
@@ -1117,14 +1165,19 @@ grant execute on function public.skins_mine() to authenticated;
 create or replace function public.case_stock_ids(d date) returns text[]
 language sql security definer set search_path = public stable as $$
   select coalesce(array_agg(id order by k), '{}') from (
-    select id, md5(id || ':' || d::text) as k from public.skin_cases where active order by k limit 3) x;
+    select id, md5(id || ':' || d::text) as k from public.skin_cases where active and weekly is null order by k limit 3) x;
 $$;
 revoke all on function public.case_stock_ids(date) from public, anon, authenticated;
--- { day, cases: [ids], next: when the stock changes } (anyone may ask, guests too)
+-- { day, cases: [ids], next: when the stock changes, weekly: [{ id, left, next }] (the rare cases this week) }
+-- (anyone may ask, guests too)
 create or replace function public.case_stock() returns json
 language sql security definer set search_path = public stable as $$
-  select json_build_object('day', d, 'cases', to_json(public.case_stock_ids(d)), 'next', (d + 1)::timestamp at time zone 'utc')
-  from (select (now() at time zone 'utc')::date as d) x;
+  select json_build_object('day', d, 'cases', to_json(public.case_stock_ids(d)), 'next', (d + 1)::timestamp at time zone 'utc',
+    'weekly', (select coalesce(json_agg(json_build_object('id', c.id,
+                 'left', greatest(c.weekly - coalesce((select n from public.skin_weekly_sales s where s.case_id = c.id and s.week = w), 0), 0),
+                 'next', (w + 7)::timestamp at time zone 'utc') order by c.id), '[]'::json)
+               from public.skin_cases c where c.active and c.weekly is not null))
+  from (select (now() at time zone 'utc')::date as d, date_trunc('week', now() at time zone 'utc')::date as w) x;
 $$;
 revoke all on function public.case_stock() from public;
 grant execute on function public.case_stock() to anon, authenticated;
@@ -1136,19 +1189,29 @@ declare
   me uuid := auth.uid();
   c public.skin_cases%rowtype;
   cnt integer := coalesce(p_count, 1);
-  cost integer; bal integer; have integer;
+  cost integer; bal integer; have integer; sold integer;
 begin
   if me is null then raise exception 'not logged in'; end if;
   if cnt < 1 or cnt > 10 then raise exception 'Buy 1 to 10 cases at a time.'; end if;
   select * into c from public.skin_cases where id = p_case and active;
   if not found then raise exception 'That case isn''t in the shop.'; end if;
-  if not (c.id = any (public.case_stock_ids((now() at time zone 'utc')::date))) then
+  if c.weekly is not null then
+    if cnt > c.weekly then raise exception 'Only % of the % can be bought each week.', c.weekly, c.name; end if;
+  elsif not (c.id = any (public.case_stock_ids((now() at time zone 'utc')::date))) then
     raise exception 'That case isn''t in the shop today: the shop has 3 different cases every day.';
   end if;
   cost := c.price_cents * cnt;
   select balance_cents into bal from public.profiles where id = me for update;   -- (one buy or open at a time per player)
   if bal is null then raise exception 'no profile'; end if;
   if bal < cost then raise exception 'Not enough balance: you have $%, this costs $%.', to_char(bal / 100.0, 'FM999990.00'), to_char(cost / 100.0, 'FM999990.00'); end if;
+  if c.weekly is not null then
+    -- this week's stock, shared by the whole game: taken in one step, so two players can never both get the last one
+    insert into public.skin_weekly_sales (case_id, week, n) values (c.id, date_trunc('week', now() at time zone 'utc')::date, cnt)
+      on conflict (case_id, week) do update set n = skin_weekly_sales.n + excluded.n
+      where skin_weekly_sales.n + excluded.n <= c.weekly
+      returning n into sold;
+    if sold is null then raise exception 'Sold out: the % is gone for this week. A new one comes on Monday.', c.name; end if;
+  end if;
   update public.profiles set balance_cents = balance_cents - cost where id = me returning balance_cents into bal;
   insert into public.skin_owned_cases (user_id, case_id, n) values (me, c.id, cnt)
     on conflict (user_id, case_id) do update set n = skin_owned_cases.n + cnt
@@ -1184,6 +1247,7 @@ begin
   if not found then
     if not coalesce(p_buy, false) then raise exception 'You have no % to open.', c.name; end if;
     if not c.active then raise exception 'That case isn''t in the shop any more.'; end if;
+    if c.weekly is not null then raise exception 'Buy the % first.', c.name; end if;
     if not (c.id = any (public.case_stock_ids((now() at time zone 'utc')::date))) then
       raise exception 'That case isn''t in the shop today.';
     end if;

@@ -60,6 +60,33 @@ export const SKINS = {
   awp_polar: { gun: 'awp', name: 'Polar', rarity: 'epic', look: { body: '#eef2f6', furniture: '#2a3440', optic: '#eef2f6', rubber: '#2a3440' } },
   deagle_chrome: { gun: 'deagle', name: 'Mirror', rarity: 'legendary', look: { body: { color: '#e6eaee', metal: 1, rough: 0.08 }, furniture: '#1a1c20', metal: { color: '#d8dce0', metal: 1, rough: 0.1 } } },
   m4a4_aurora: { gun: 'm4a4', name: 'Aurora', rarity: 'mythic', look: { body: { color: '#103a3a', emissive: '#18c890' }, furniture: '#0c1c24', mag: { color: '#14203a', emissive: '#7a40e0' }, optic: { color: '#103a3a', emissive: '#18c890' } } },
+  // ---- Ember Case: warm reds and oranges ----
+  mac10_brick: { gun: 'mac10', name: 'Brick', rarity: 'common', look: { body: '#9a4a3a', mag: '#6a3026' } },
+  glock_clay: { gun: 'glock', name: 'Clay', rarity: 'common', look: { body: '#b0705a', furniture: '#7a4a3a' } },
+  ssg08_ember: { gun: 'ssg08', name: 'Ember', rarity: 'uncommon', look: { body: '#a8502e', furniture: '#5a2a1a', optic: '#a8502e' } },
+  mp9_rustred: { gun: 'mp9', name: 'Rust Red', rarity: 'uncommon', look: { body: '#8a3a2e', furniture: '#5a2620', mag: '#4a1e18' } },
+  m4a1s_sunset: { gun: 'm4a1s', name: 'Sunset', rarity: 'rare', look: { body: '#c8743a', furniture: '#7a3a2a', suppressor: '#c8743a' } },
+  xm1014_lava: { gun: 'xm1014', name: 'Lava', rarity: 'epic', look: { body: { color: '#2a1a16', emissive: '#c84a1a' }, furniture: '#1a1210' } },
+  awp_cinder: { gun: 'awp', name: 'Cinder', rarity: 'legendary', look: { body: { color: '#3a2a26', metal: 0.6, rough: 0.4 }, furniture: '#1a1412', optic: { color: '#c8602a', metal: 0.8, rough: 0.3 } } },
+  deagle_inferno: { gun: 'deagle', name: 'Inferno', rarity: 'mythic', look: { body: { color: '#2a1410', emissive: '#ff6a1a' }, furniture: '#140a08', metal: { color: '#3a1e16', emissive: '#ffa040' } } },
+  // ---- Dusk Case: evening blues and purples ----
+  xm1014_navy: { gun: 'xm1014', name: 'Navy', rarity: 'common', look: { body: '#2e3a5a', furniture: '#1e2740' } },
+  deagle_plum: { gun: 'deagle', name: 'Plum', rarity: 'common', look: { body: '#5e3a5e', furniture: '#3e2640' } },
+  galil_twilight: { gun: 'galil', name: 'Twilight', rarity: 'uncommon', look: { body: '#4a4a7a', furniture: '#2e2e50', mag: '#26264a' } },
+  usp_ink: { gun: 'usp', name: 'Ink', rarity: 'uncommon', look: { body: '#22283a', furniture: '#161a26', suppressor: '#2e3650' } },
+  ak47_indigo: { gun: 'ak47', name: 'Indigo', rarity: 'rare', look: { body: '#3a3a8a', furniture: '#24244e', mag: '#2a2a66' } },
+  mac10_starlit: { gun: 'mac10', name: 'Starlit', rarity: 'epic', look: { body: { color: '#1a1c34', emissive: '#4a5ac8' }, mag: '#12142a' } },
+  ssg08_midnight: { gun: 'ssg08', name: 'Midnight', rarity: 'legendary', look: { body: { color: '#141a2e', metal: 0.8, rough: 0.25 }, furniture: '#0c0e18', optic: { color: '#6a7ad8', metal: 0.9, rough: 0.2 } } },
+  glock_nebula: { gun: 'glock', name: 'Nebula', rarity: 'mythic', look: { body: { color: '#1a1030', emissive: '#a040e0' }, furniture: '#100a1e', metal: { color: '#20163a', emissive: '#40a0ff' } } },
+  // ---- Vault Case (the rare weekly case): rare skins and up only ----
+  glock_gilded: { gun: 'glock', name: 'Gilded', rarity: 'rare', look: { body: { color: '#b89a52', metal: 0.85, rough: 0.3 }, furniture: '#2a241a' } },
+  mp9_pearl: { gun: 'mp9', name: 'Pearl', rarity: 'rare', look: { body: { color: '#e8e2d6', metal: 0.3, rough: 0.2 }, furniture: '#b8b0a2', mag: '#cfc8ba' } },
+  mag7_onyx: { gun: 'mag7', name: 'Onyx', rarity: 'rare', look: { body: { color: '#18181c', metal: 0.6, rough: 0.2 }, furniture: '#0e0e10', metal: { color: '#b89a52', metal: 0.9, rough: 0.25 } } },
+  m4a1s_regal: { gun: 'm4a1s', name: 'Regal', rarity: 'epic', look: { body: '#3a2a5a', furniture: '#241a3a', mag: '#2e2048', suppressor: { color: '#b89a52', metal: 0.9, rough: 0.25 } } },
+  galil_jade: { gun: 'galil', name: 'Jade', rarity: 'epic', look: { body: { color: '#3a8a6a', metal: 0.4, rough: 0.25 }, furniture: '#1e4a3a', mag: '#2a6a50' } },
+  usp_royal: { gun: 'usp', name: 'Royal', rarity: 'legendary', look: { body: { color: '#1e2a5a', metal: 0.5, rough: 0.3 }, furniture: '#121a3a', suppressor: { color: '#c8a850', metal: 0.95, rough: 0.2 }, detail: { color: '#c8a850', metal: 0.95, rough: 0.2 } } },
+  ak47_obsidian: { gun: 'ak47', name: 'Obsidian', rarity: 'legendary', look: { body: { color: '#141418', metal: 0.9, rough: 0.12 }, furniture: '#0a0a0c', mag: { color: '#141418', emissive: '#6a1020' } } },
+  awp_crown: { gun: 'awp', name: 'Crown', rarity: 'mythic', look: { body: { color: '#e8c860', metal: 1, rough: 0.15 }, furniture: '#1a1510', optic: { color: '#f4f0e6', metal: 0.6, rough: 0.2 }, metal: { color: '#e8c860', metal: 1, rough: 0.15 }, detail: { color: '#e8c860', emissive: '#6a4a10' } } },
 };
 
 // case id → { name, price (cents), color (its picture), skins }
@@ -67,6 +94,10 @@ export const CASES = {
   field: { name: 'Field Case', price: CASE_PRICE, color: '#7d725e', skins: ['glock_sand', 'mp9_olive', 'galil_moss', 'mag7_rust', 'usp_slate', 'm4a4_forest', 'ak47_copper', 'awp_gold'] },
   neon: { name: 'Neon Case', price: CASE_PRICE, color: '#7d6478', skins: ['tec9_lime', 'mac10_cyan', 'xm1014_violet', 'glock_pink', 'ssg08_teal', 'deagle_magenta', 'm4a1s_ultra', 'ak47_neon'] },
   arctic: { name: 'Arctic Case', price: CASE_PRICE, color: '#66798a', skins: ['usp_frost', 'mag7_ice', 'mp9_glacier', 'tec9_storm', 'galil_white', 'awp_polar', 'deagle_chrome', 'm4a4_aurora'] },
+  ember: { name: 'Ember Case', price: CASE_PRICE, color: '#85695c', skins: ['mac10_brick', 'glock_clay', 'ssg08_ember', 'mp9_rustred', 'm4a1s_sunset', 'xm1014_lava', 'awp_cinder', 'deagle_inferno'] },
+  dusk: { name: 'Dusk Case', price: CASE_PRICE, color: '#6c6b82', skins: ['xm1014_navy', 'deagle_plum', 'galil_twilight', 'usp_ink', 'ak47_indigo', 'mac10_starlit', 'ssg08_midnight', 'glock_nebula'] },
+  // the rare one: only `weekly` for sale each week for the whole game (Monday 00:00 UTC), never in the daily 3
+  vault: { name: 'Vault Case', price: CASE_PRICE, color: '#857d68', weekly: 1, skins: ['glock_gilded', 'mp9_pearl', 'mag7_onyx', 'm4a1s_regal', 'galil_jade', 'usp_royal', 'ak47_obsidian', 'awp_crown'] },
 };
 
 export const skinLook = (id) => (SKINS[id] && SKINS[id].look) || null;

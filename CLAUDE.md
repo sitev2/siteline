@@ -249,7 +249,7 @@ The only folder is `server/` (the optional home game server).
   damage (≤ 15) + 2 a headshot (≤ 3) + 1 a round won in 2v2 (or a kill past 10 in deathmatch, ≤ 9)), from the numbers it already
   caps; the 2-minute limit is unchanged.
   - `skins.js` (no three.js): `RARITIES` (common 550, uncommon 270, rare 120, epic 45, legendary 12, mythic 3 out of 1000; colours
-    `--ui-r-*`), `SKINS` (id → gun, name, rarity, `look` = slots for `skinGun`), `CASES` (field / neon / arctic, $0.50 each, 8 skins; case colours stay MILD, muted greyish tones: owner's request),
+    `--ui-r-*`), `SKINS` (id → gun, name, rarity, `look` = slots for `skinGun`), `CASES` (field / neon / arctic / ember / dusk + the rare weekly `vault` (rare skins and up only), $0.50 each, 8 skins; case colours stay MILD, muted greyish tones: owner's request),
     `caseOdds`, `fakeRoll` (ONLY for the reel's filler), my loadout (`setMyLoadout` / `mySkin(gun)`), my ticket (`skinTicket`), and
     others' skins (`wantLoadouts(tickets)` → `otherSkin(ticket, gun)`, asked through `setLoadoutFetcher`, cached a minute).
     **supabase.sql holds a copy of the catalogue: change both together; `node check_skins.mjs` checks they match** (and the payout).
@@ -259,7 +259,11 @@ The only folder is `server/` (the optional home game server).
     `case_stock()` (anyone: `{ day, cases, next }`) = DAILY STOCK (owner's request): every UTC day 3 of the active cases, picked at random
     but the same for every player (`case_stock_ids(date)`: md5 of id + date, first 3); `buy_case` / `open_case(…, buy)` refuse the
     others; owned cases from other days still open and trade; `skins_mine` returns `stock`; the Cases tab shows only those 3 with
-    "New cases in …" (shop.js `stock`, re-asked after midnight UTC). With only 3 cases in the catalogue all 3 are always in stock.
+    "New cases in …" (shop.js `stock`, re-asked after midnight UTC). RARE WEEKLY CASE (owner's request): `skin_cases.weekly` = how many the WHOLE GAME may buy each week (Monday 00:00 UTC,
+    `skin_weekly_sales` per case + week, taken in one step in `buy_case`: two players can never both get the last); `vault` has
+    weekly 1 (`update ... set weekly = case id when 'vault' then 1 end`, `weekly: 1` in skins.js; check_skins compares them);
+    weekly cases are never in the daily 3; `case_stock().weekly` = [{ id, left, next }]; the Cases tab shows "This week's rare
+    case" (left this week / Sold out, time to Monday) above today's 3.
     `open_case(case, buy)` (the roll: `skin_rand` from gen_random_uuid; a tier by weight over the tiers the case has, then a skin
     evenly), `equip_skin(item)`, `unequip_skin(gun)`, `skin_loadouts(tickets ≤ 16)` (anyone). 2000 skins an account at most. Old
     cases / skins are marked inactive, never deleted. Room left for gambling / other spending (not built).

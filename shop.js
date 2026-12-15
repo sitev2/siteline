@@ -125,9 +125,15 @@ export async function syncSkins() {
   render();
 }
 function setStock(st) {
-  if (st && Array.isArray(st.cases)) stock = { day: st.day, cases: st.cases.filter(id => CASES[id]), next: Date.parse(st.next) || 0 };
+  if (st && Array.isArray(st.cases)) stock = { day: st.day, cases: st.cases.filter(id => CASES[id]), next: Date.parse(st.next) || 0,
+    weekly: (st.weekly || []).filter(w => CASES[w.id]).map(w => ({ id: w.id, left: w.left | 0, next: Date.parse(w.next) || 0 })) };
 }
-const stockOld = () => !stock || (stock.next && Date.now() > stock.next);
+// "3 d 4 h" / "5 h 12 min" / "12 min" until a time
+function untilTime(t) {
+  const s = Math.max(0, (t || 0) - Date.now()) / 1000;
+  return s >= 86400 ? Math.floor(s / 86400) + ' d ' + Math.floor(s % 86400 / 3600) + ' h' : s < 60 ? 'under a minute' : s < 3600 ? Math.ceil(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
+}
+const stockOld = () => !stock || (stock.next && Date.now() > stock.next) || stock.weekly.some(w => w.next && Date.now() > w.next);
 function untilNext() {
   const s = Math.max(0, ((stock && stock.next) || 0) - Date.now()) / 1000;
   return s < 60 ? 'under a minute' : s < 3600 ? Math.ceil(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
@@ -180,29 +186,33 @@ function render() {
   fillIcons($('shop'));
 }
 
+function caseCard(id, logged, bal, w) {
+  const c = CASES[id];
+  const have = (inv && inv.cases[id]) | 0;
+  const can = logged && inv && !busy;
+  const afford = bal >= c.price;
+  const tags = w ? (w.left > 0 ? `<span class="ui-badge warn">${w.left} left this week</span>` : '<span class="ui-badge bad">Sold out</span>') : '';
+  return `<div class="ui-card shop-case ${w ? 'shop-rare' : ''}" data-case="${id}" style="--case:${c.color}">
+    <div class="shop-case-pic"><img src="${casePicURL(id)}" alt="" draggable="false"></div>
+    <div class="ui-row shop-case-head"><b>${esc(c.name)}</b><span class="ui-price">${money(c.price)}</span>${tags}${have ? `<span class="ui-badge accent">${have} owned</span>` : ''}</div>
+    ${w ? `<p class="note shop-rare-note">Rare skins only. ${c.weekly === 1 ? 'Just one' : c.weekly} for the whole game each week: the first player to buy it gets it. ${w.left > 0 ? 'The week ends' : 'A new one comes'} in <b>${untilTime(w.next)}</b>.</p>` : ''}
+    <div class="ui-row shop-case-btns">
+      ${!w || w.left > 0 ? `<button class="primary small" data-act="buy" data-n="1" ${can && afford ? '' : 'disabled'}>Buy</button>` : ''}
+      ${w ? '' : `<button class="secondary small" data-act="buy" data-n="5" ${can && bal >= c.price * 5 ? '' : 'disabled'}>Buy 5 (${money(c.price * 5)})</button>`}
+      ${have ? `<button class="secondary small" data-act="open" ${can ? '' : 'disabled'}>Open (${have})</button>` : ''}
+      <button class="ghost small" data-act="odds">${openCaseId === id ? 'Hide contents' : 'Contents'}</button>
+    </div>
+  </div>`;
+}
 function renderCases(logged, bal) {
-  const out = [];
-  for (const id of (stock ? stock.cases : [])) {
-    const c = CASES[id];
-    const have = (inv && inv.cases[id]) | 0;
-    const can = logged && inv && !busy;
-    const afford = bal >= c.price;
-    out.push(`<div class="ui-card shop-case" data-case="${id}" style="--case:${c.color}">
-      <div class="shop-case-pic"><img src="${casePicURL(id)}" alt="" draggable="false"></div>
-      <div class="ui-row shop-case-head"><b>${esc(c.name)}</b><span class="ui-price">${money(c.price)}</span>${have ? `<span class="ui-badge accent">${have} owned</span>` : ''}</div>
-      <div class="ui-row shop-case-btns">
-        <button class="primary small" data-act="buy" data-n="1" ${can && afford ? '' : 'disabled'}>Buy</button>
-        <button class="secondary small" data-act="buy" data-n="5" ${can && bal >= c.price * 5 ? '' : 'disabled'}>Buy 5 (${money(c.price * 5)})</button>
-        ${have ? `<button class="secondary small" data-act="open" ${can ? '' : 'disabled'}>Open (${have})</button>` : ''}
-        <button class="ghost small" data-act="odds">${openCaseId === id ? 'Hide contents' : 'Contents'}</button>
-      </div>
-    </div>`);
-  }
+  const out = (stock ? stock.cases : []).map(id => caseCard(id, logged, bal, null));
+  const rare = stock && stock.weekly.length ? `<div class="ui-head shop-stock"><b>This week's rare case</b><span class="note">New every Monday (UTC)</span></div>
+    <div class="ui-grid shop-case-grid" style="--min: 260px">${stock.weekly.map(w => caseCard(w.id, logged, bal, w)).join('')}</div>` : '';
   // what's in a case and the odds of each tier, under the cases (the database rolls with the same numbers)
   const odds = openCaseId && CASES[openCaseId]
     ? `<div class="ui-panel shop-odds-panel"><div class="ui-head"><b>${esc(CASES[openCaseId].name)}: what's inside</b></div>${oddsHTML(openCaseId)}</div>` : '';
   const head = stock ? `<div class="ui-head shop-stock"><b>Today's cases</b><span class="note">3 cases a day, the same for everyone. New cases in <b id="shop-restock">${untilNext()}</b></span></div>` : '';
-  $('shop-cases').innerHTML = head + `<p class="note">Buying a case doesn't open it: it waits in your Inventory until you want to open it (or you can trade it with a friend under Trades). Cases you bought on other days stay yours.</p>
+  $('shop-cases').innerHTML = rare + head + `<p class="note">Buying a case doesn't open it: it waits in your Inventory until you want to open it (or you can trade it with a friend under Trades). Cases you bought on other days stay yours.</p>
     ${stock ? `<div class="ui-grid shop-case-grid" style="--min: 260px">${out.join('')}</div>` : '<div class="ui-skeleton" style="height: 120px"></div>'}${odds}`;
 }
 function oddsHTML(id) {
@@ -268,6 +278,7 @@ async function buy(id, count = 1) {
   try {
     const r = await acct.buyCase(id, count);
     inv.balance = r.balance; inv.cases[id] = r.n;
+    if (CASES[id].weekly) syncSkins();   // the weekly stock changed for everyone
     initAudio(); playCase('buy');
     hooks.toast(`Bought ${count} × ${CASES[id].name} (${money(CASES[id].price * count)}). ${count === 1 ? "It's" : "They're"} in your Inventory: open ${count === 1 ? 'it' : 'them'} whenever you like.`, 4000);
   } catch (e) { hooks.toast(e.message, 4000); }

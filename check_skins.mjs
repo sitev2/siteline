@@ -69,5 +69,12 @@ ok(/case_stock_ids\(\(now\(\) at time zone 'utc'\)::date\)/.test(fnBody('buy_cas
 ok(/case_stock_ids\(\(now\(\) at time zone 'utc'\)::date\)/.test(fnBody('open_case')), 'open_case only buys today\'s cases');
 const tradeSql = sql.slice(sql.indexOf('-- ---------- trading skins and cases'));
 ok(tradeSql.length > 100 && !/update public\.profiles|balance_cents\s*=/.test(tradeSql), 'trading never changes a balance');
+// the rare weekly case(s): the same in both, never in the daily rotation
+const wk = (sql.match(/set weekly = case id ([^;]*) end;/) || [, ''])[1];
+const wkSql = Object.fromEntries([...wk.matchAll(/when '([a-z0-9_]+)' then (\d+)/g)].map(m => [m[1], +m[2]]));
+const wkJs = Object.fromEntries(Object.entries(CASES).filter(([, c]) => c.weekly).map(([id, c]) => [id, c.weekly]));
+ok(JSON.stringify(wkSql) === JSON.stringify(wkJs) && Object.keys(wkJs).length >= 1, `weekly cases: ${JSON.stringify(wkSql)} in supabase.sql, ${JSON.stringify(wkJs)} in skins.js`);
+ok(/active and weekly is null/.test(fnBody('case_stock_ids') || sql.slice(sql.indexOf('function public.case_stock_ids'), sql.indexOf('function public.case_stock()'))), 'weekly cases stay out of the daily 3');
+ok(/returning n into sold/.test(fnBody('buy_case')), 'buy_case takes the weekly stock in one step');
 console.log(fails ? `\n${fails} check(s) failed` : `skins: ${Object.keys(SKINS).length} skins in ${Object.keys(CASES).length} cases, skins.js and supabase.sql match`);
 process.exit(fails ? 1 : 0);
