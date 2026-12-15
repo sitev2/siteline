@@ -104,7 +104,7 @@ export class Server {
   later(sec, fn) { this.pending.push([performance.now() + sec * 1000, fn]); }
 
   roster() {
-    return [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, dummy: p.dummy, bot: !!p.bot, ping: p.ping, owner: p.id === this.ownerId, xh: p.xh || null, mc: this.mapColors().get(p.id), kv: p.kdVote || null }));
+    return [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, dummy: p.dummy, bot: !!p.bot, ping: p.ping, owner: p.id === this.ownerId, xh: p.xh || null, sk: p.sk || null, mc: this.mapColors().get(p.id), kv: p.kdVote || null }));
   }
   // each player's map pointer colour (Level 0): their own pick if free, else the first free one, in join order
   mapColors() {
@@ -394,6 +394,13 @@ export class Server {
         // their crosshair style (a share code from crosshair.js), so spectators can see it
         const c = typeof msg.c === 'string' && /^SL-[A-Za-z0-9+/]{4,60}$/.test(msg.c) ? msg.c : null;
         if (c && c !== p.xh) { p.xh = c; this.broadcastRoster(); }
+        return;
+      }
+      case 'sk': {
+        // their gun-skin ticket (supabase.sql skin_ticket): other screens look up what they have equipped with it in the
+        // database, so nobody can show a skin they don't own. Only the ticket's shape is checked here.
+        const k = typeof msg.k === 'string' && /^[a-z0-9]{16}$/.test(msg.k) ? msg.k : null;
+        if (k !== (p.sk || null)) { p.sk = k; this.broadcastRoster(); }
         return;
       }
       case 'mcol': {

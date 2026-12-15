@@ -237,11 +237,38 @@ The only folder is `server/` (the optional home game server).
   shadows too (`lampShadows`). Not in the Poolrooms (no flashlight there).
 - `ragdoll.js` — death ragdolls (cannon-es physics), client only; the host never runs it. A ragdoll can be held by one end (`hold`): the Backrooms entity swings it about; `keepTogether` closes every joint again after each physics step while it is held (+2.5 s), because swung hard the joints stretched and limbs came away from the body (owner saw it)
 - `three.module.js`, `three.core.js`, `peerjs.min.js`, `cannon-es.js` — bundled libraries, don't edit
-- Gun skins (prepared, not used yet): every gun mesh in `models.js` carries `userData.slot` (one of `GUN_SKIN_SLOTS`: body, furniture,
+- Gun skin slots: every gun mesh in `models.js` carries `userData.slot` (one of `GUN_SKIN_SLOTS`: body, furniture,
   mag, metal, detail, optic, suppressor, rubber; glass and ammo are never skinned) and `userData.finish` (the `G` finish it was built
   from). `GUN_FINISH` says per gun which finish is its 'body' (glock poly, ak47 steel…); `FINISH_SLOT` maps the rest. `skinGun(gun, skin)`
   recolours a built gun (view model or world model): `skin = { body: '#hex' | { color, map, metal, rough, emissive }, … }`, `null` puts
   the original back. Keep new gun parts on a `G` finish (never a one-off `mat()`), so they land in a slot.
+- **Skins and cases** (owner's request, Dec 2026; draft PR, NOT released yet: ships with the next big update, the final skin designs
+  come later with the owner; the 24 skins now are PLACEHOLDER recolours). Money = the account's existing `profiles.balance_cents`
+  (players' saved balances were kept as they were). Earn-only: never bought with real money, never cashed out (say so wherever it
+  shows). `report_match` pays EVERY reported match 25 to 100 cents by performance (25 + 25 a win + 2 a kill (≤ 10) + 1 per 100
+  damage (≤ 15) + 2 a headshot (≤ 3) + 1 a round won in 2v2 (or a kill past 10 in deathmatch, ≤ 9)), from the numbers it already
+  caps; the 2-minute limit is unchanged.
+  - `skins.js` (no three.js): `RARITIES` (common 550, uncommon 270, rare 120, epic 45, legendary 12, mythic 3 out of 1000; colours
+    `--ui-r-*`), `SKINS` (id → gun, name, rarity, `look` = slots for `skinGun`), `CASES` (field / neon / arctic, $0.50 each, 8 skins),
+    `caseOdds`, `fakeRoll` (ONLY for the reel's filler), my loadout (`setMyLoadout` / `mySkin(gun)`), my ticket (`skinTicket`), and
+    others' skins (`wantLoadouts(tickets)` → `otherSkin(ticket, gun)`, asked through `setLoadoutFetcher`, cached a minute).
+    **supabase.sql holds a copy of the catalogue: change both together; `node check_skins.mjs` checks they match** (and the payout).
+  - supabase.sql "gun skins and cases": tables `skin_rarities`, `skin_cases`, `skin_catalog`, `skin_case_items`, `skin_owned_cases`,
+    `skin_items` (one row per skin owned, `seed` 0–999 for patterns later, `source`), `skin_loadout` (user, gun → item), `skin_log`
+    (every buy / open), `profiles.skin_ticket`; no browser access to any of them. RPCs: `skins_mine`, `buy_case(case, 1–10)`,
+    `open_case(case, buy)` (the roll: `skin_rand` from gen_random_uuid; a tier by weight over the tiers the case has, then a skin
+    evenly), `equip_skin(item)`, `unequip_skin(gun)`, `skin_loadouts(tickets ≤ 16)` (anyone). 2000 skins an account at most. Old
+    cases / skins are marked inactive, never deleted. Room left for TRADING (a skin row can change owner: trigger `skin_item_moved`
+    takes it off the old owner's gun) and other spending; neither is built.
+  - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen): Cases tab (crate pictures drawn on a canvas, Buy / Open (n) / Buy and
+    open, Contents = each tier's odds and skins), Inventory tab (one tile per skin owned, ×count, tap = equip on its gun / tap again =
+    off, filter by gun), and the `#case-open` overlay: the database rolls FIRST, then a 52-tile reel slides 5.5 s to the won skin at
+    tile 44 (ticks, a reveal sound by rarity: `playCase` in audio.js), Skip / Esc jumps to the end; Equip, Open another, Done. Gun
+    pictures: each gun rendered once off screen (`makeGunModel` in models.js + `skinGun`). Guests see the cases and odds only.
+  - In game (game.js): your view model and your own ragdoll wear your skin (`skinOf`, the skin id is part of `vmKey`); others' guns
+    in their hands (`setModelSkin` in models.js) and while spectating them. Each logged-in player's game sends `{t:'sk', k: ticket}`;
+    `server.js` checks its shape, keeps `p.sk` and puts it in the roster as `sk`; every screen asks the database what those tickets
+    have equipped, so nobody can show a skin they don't own. Bots never have skins. Dropped guns stay plain for now.
 - `envmap.js` — `skyEnv(renderer, { night })` = the sky + sun reflection picture (PMREM) the 3D client uses for metal (moved out of
   game.js); `metalEnv(scene, env)` gives it to every metallic material that has none (Deathrun, Board games and Estates call it once a
   second; without it their steel drew nearly black). `userData.noEnv` on a material opts out.

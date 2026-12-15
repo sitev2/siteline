@@ -111,3 +111,26 @@ let ticket = null;
 export const setSkinTicket = (t) => { ticket = typeof t === 'string' && /^[a-z0-9]{16}$/.test(t) ? t : null; };
 export const skinTicket = () => ticket;
 export const TICKET_RE = /^[a-z0-9]{16}$/;
+
+// ---------- other players' skins ----------
+// game.js asks wantLoadouts([tickets]) whenever the room's roster changes; the answers (from the database, through the
+// fetcher main.js sets: accounts.js skinLoadouts) are cached here for a minute. otherSkin(ticket, gun) = a skin id or null.
+let fetcher = null;
+const seen = new Map();          // ticket → { at (ms), guns: { gun: skin id } }
+let pending = null;
+export function setLoadoutFetcher(fn) { fetcher = fn; }
+export function otherSkin(ticket, gun) {
+  const e = ticket && seen.get(ticket);
+  const id = e && e.guns[gun];
+  return id && SKINS[id] && SKINS[id].gun === gun ? id : null;
+}
+export function wantLoadouts(tickets, maxAge = 60000) {
+  if (!fetcher || pending) return;
+  const now = Date.now();
+  const ask = [...new Set(tickets)].filter(t => TICKET_RE.test(t || '') && (!seen.has(t) || now - seen.get(t).at > maxAge)).slice(0, 16);
+  if (!ask.length) return;
+  for (const t of ask) seen.set(t, { at: now, guns: (seen.get(t) || {}).guns || {} });   // (asked: not again for a minute, even if it fails)
+  pending = Promise.resolve().then(() => fetcher(ask)).then(res => {
+    for (const t of ask) seen.set(t, { at: Date.now(), guns: (res && res[t]) || {} });
+  }).catch(() => null).finally(() => { pending = null; });
+}

@@ -38,9 +38,10 @@ import { KD_MAPS, KD_MAP_IDS, kdReady, kdMapName, paintKdPreview } from './kdmap
 import { initPadNav } from './padnav.js';
 import { renderPatchNotes, setPatchDetail } from './patchnotes.js';
 import { UI_DEFAULTS, uiCfg, applyUi, bindAppearance, showUiKit } from './uitheme.js';
+import { initShop, openShop } from './shop.js';
 
 const $ = (id) => document.getElementById(id);
-const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard'];
+const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard', 'shop'];
 
 // The Backrooms is open to everyone (the owner made it public). Set this to false to show it only to the
 // test accounts below again (friends who join their room play along; the lock is only in the page).
@@ -2311,7 +2312,7 @@ async function reportToAccount(msg) {
       mode: dm ? 'dm' : 'wingman', won, kills: me.kills, deaths: me.deaths, headshots: me.hs, damage: me.dmg,
       roundsWon: dm ? 0 : (msg.score && msg.score[me.team]) || 0, weaponKills: app.game.weaponKills || {},
     });
-    if (r && r.bonus_cents) toast(`Match win! +$${(r.bonus_cents / 100).toFixed(2)} added to your balance`, 5000);
+    if (r && r.bonus_cents) toast(`[[coin]] +$${(r.bonus_cents / 100).toFixed(2)} added to your balance (spend it on cases under Skins)`, 5000);
     else toast('Stats saved to your account');
   } catch (e) { toast(`Couldn't save stats: ${e.message}`); }
 }
@@ -2493,6 +2494,8 @@ function init() {
   $('btn-admin').addEventListener('click', () => { openSub('admin'); openAdmin(); });
   initDroneBoard();
   $('btn-dboard').addEventListener('click', () => { openSub('dboard'); openDroneBoard(); });
+  $('btn-shop').addEventListener('click', () => { openSub('shop'); openShop(); });
+  initShop({ toast });
   initAdmin({ isOpen: () => !$('admin').classList.contains('hidden') });
   initFriends({
     joinGame: (code) => { if (app.mode) leaveToMenu(); joinGame(code); },

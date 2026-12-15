@@ -1137,6 +1137,7 @@ const YAXIS = new THREE.Vector3(0, 1, 0);
 export function setModelWeapon(model, weapon) {
   if (model.weapon === weapon) return;
   model.weapon = weapon;
+  model.skinId = null;
   model.gunHolder.clear();
   // empty hands (the Backrooms): nothing to hold, both arms hang free
   if (weapon === 'none') { model.gunData = { kind: 'melee' }; model.gunHolder.position.copy(HOLD.melee); return; }
@@ -1144,6 +1145,22 @@ export function setModelWeapon(model, weapon) {
   model.gunHolder.add(gun);
   model.gunData = gun.userData;
   model.gunHolder.position.copy(HOLD[gun.userData.kind] || HOLD.rifle);
+}
+
+// a gun skin on the gun in a player model's hands (id = the skin's id, so it is only repainted when it changes;
+// look = skins.js SKINS[id].look, null = the gun's own look). setModelWeapon clears it, so call this after it.
+export function setModelSkin(model, id, look) {
+  id = id || null;
+  if (model.skinId === id) return;
+  model.skinId = id;
+  skinGun(model.gunHolder, id ? look : null);
+}
+
+// one gun on its own (the shop's and inventory's pictures), silencer on
+export function makeGunModel(weapon) {
+  const gun = gunMesh(weapon);
+  if (gun.userData.silencer) gun.userData.silencer.visible = true;
+  return gun;
 }
 
 // two-bone IK: point the upper arm and forearm so the hand reaches `target` (arms space)

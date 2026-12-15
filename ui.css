@@ -496,3 +496,32 @@ html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display
   :where(html[data-ui="modern"]) .overlay > .panel { animation: none; }
   .ui-skeleton { animation: none; }
 }
+
+/* ---------- Skins: the case shop, the case-opening reel, the inventory (shop.js); both styles ---------- */
+.shop-panel { width: min(1100px, 100%); }
+.shop-bal { color: var(--ui-muted); font: 700 .85rem var(--ui-font-display); letter-spacing: .06em; text-transform: uppercase; }
+.shop-bal b { font-size: 1.1rem; margin-left: 6px; }
+.shop-case { display: grid; gap: 10px; text-align: left; border-top: 3px solid var(--case, var(--accent)); }
+.shop-case-pic { display: grid; place-items: center; aspect-ratio: 16 / 9; background: radial-gradient(ellipse at 50% 70%, color-mix(in srgb, var(--case) 28%, transparent), transparent 70%); }
+.shop-case-pic img { width: 100%; height: 100%; object-fit: contain; }
+.shop-case-head { gap: 10px; align-items: center; flex-wrap: wrap; }
+.shop-case-head b { font: 700 1.05rem var(--ui-font-display); margin-right: auto; }
+.shop-case-btns { gap: 8px; flex-wrap: wrap; }
+.shop-odds { display: grid; gap: 8px; padding-top: 4px; }
+.shop-odds-tier { margin-top: 4px; }
+.shop-tile { min-width: 0; }
+.shop-tile .ui-item-pic img { width: 92%; height: 92%; object-fit: contain; pointer-events: none; }
+.shop-tile-tags { gap: 6px; margin-top: 4px; min-height: 0; }
+.shop-loadout, .shop-filter { gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.case-panel { width: min(900px, 100%); display: grid; gap: 14px; text-align: center; }
+.co-window { position: relative; overflow: hidden; padding: 10px 0; border-block: 1px solid var(--ui-line-2, rgba(255,255,255,.15));
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+.co-reel { display: flex; gap: 8px; will-change: transform; }
+.co-reel > .ui-item { flex: 0 0 150px; }
+.co-mark { position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1px; background: var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+.co-won { display: grid; justify-content: center; }
+.co-won > .ui-item { width: min(300px, 80vw); }
+.co-btns { gap: 8px; justify-content: center; flex-wrap: wrap; }
+@media (max-width: 520px) { .co-reel > .ui-item { flex-basis: 118px; } }
+.shop-panel .note:empty { display: none; }
+.shop-odds-panel { margin-top: 12px; text-align: left; }
