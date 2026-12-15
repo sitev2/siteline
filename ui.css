@@ -526,3 +526,25 @@ html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display
 .shop-panel .note:empty { display: none; }
 .shop-odds-panel { margin-top: 12px; text-align: left; }
 #shop-inv > .ui-head { margin: 10px 0 6px; }
+/* trading (Skins → Trades) */
+#shop-trades > .ui-head, .trade-side > .ui-head { margin: 12px 0 6px; justify-content: space-between; }
+.trade-new { gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.trade-new select { min-width: 180px; }
+.trade-list { display: grid; gap: 10px; }
+.trade-offer { display: grid; gap: 8px; text-align: left; }
+.trade-offer-head { gap: 10px; align-items: center; flex-wrap: wrap; }
+.trade-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.trade-label { display: block; margin: 4px 0; color: var(--ui-muted); font: 700 var(--ui-fs-xs, .72rem) var(--ui-font-display); letter-spacing: .12em; text-transform: uppercase; }
+.trade-none { margin: 4px 0; }
+.trade-things .ui-item b { font-size: .82rem; }
+.trade-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.trade-side { text-align: left; max-height: 60vh; overflow: auto; }
+.trade-case .ui-item-pic img { width: 88%; height: 88%; object-fit: contain; }
+.trade-count { gap: 6px; margin-top: 6px; }
+.trade-count button { min-width: 44px; }
+.shop-tile[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.trade-send { gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.trade-draft-head { justify-content: space-between; }
+.trade-past > .ui-row { gap: 10px; align-items: center; flex-wrap: wrap; }
+.trade-past > .ui-row > span:first-child { margin-right: auto; }
+@media (max-width: 700px) { .trade-cols, .trade-sides { grid-template-columns: 1fr; } .trade-side { max-height: none; padding: 10px; } .trade-side .ui-grid, .trade-things { --min: 96px !important; } .trade-count button { min-width: 40px; } }

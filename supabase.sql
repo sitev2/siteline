@@ -920,8 +920,8 @@ grant execute on function public.es_report(boolean, integer) to authenticated;
 -- in the functions below, never in the browser: players can't write any of these tables directly.
 -- The catalogue here is a copy of skins.js in the game (ids, guns, names, rarities, odds, prices, what is in each
 -- case): change both together (node check_skins.mjs compares them). The skins are placeholders for now.
--- Room for later (not built yet): trading = moving a skin_items row to another user_id (the trigger below then
--- takes it out of the old owner's loadout); gambling would spend the same balance through new functions like these.
+-- Trading (friends swap skins and unopened cases; never balance) is at the end. Room for later (not built yet):
+-- gambling would spend the same balance through new functions like these.
 
 -- rarity tiers: weight = chance out of the case's total (a case without a tier shares its chance out over the rest)
 create table if not exists public.skin_rarities (
@@ -974,14 +974,18 @@ create table if not exists public.skin_loadout (
 create table if not exists public.skin_log (
   id            bigserial primary key,
   user_id       uuid not null references public.profiles(id) on delete cascade,
-  kind          text not null check (kind in ('buy', 'open')),
+  kind          text not null check (kind in ('buy', 'open', 'trade')),
   case_id       text,
   cents         integer not null default 0,           -- balance spent
   item_id       bigint,                                -- the skin a case gave
+  trade_id      bigint,                                -- the trade (kind 'trade': one row for each side)
   balance_after integer,
   created_at    timestamptz not null default now()
 );
 create index if not exists skin_log_user on public.skin_log (user_id, id);
+alter table public.skin_log add column if not exists trade_id bigint;
+alter table public.skin_log drop constraint if exists skin_log_kind_check;
+alter table public.skin_log add constraint skin_log_kind_check check (kind in ('buy', 'open', 'trade'));
 -- the ticket a player shows in game rooms, so others' screens can look up what they have equipped (skin_loadouts)
 alter table public.profiles add column if not exists skin_ticket text unique;
 
@@ -1100,7 +1104,9 @@ begin
     'items',   (select coalesce(json_agg(json_build_object('id', id, 'skin', skin_id, 'seed', seed, 'at', created_at) order by id desc), '[]'::json)
                 from public.skin_items where user_id = me),
     'loadout', (select coalesce(json_object_agg(gun, item_id), '{}'::json) from public.skin_loadout where user_id = me),
-    'ticket',  public.skin_ticket());
+    'ticket',  public.skin_ticket(),
+    'trades',  (select count(*) from public.skin_trades t where t.to_id = me and t.status = 'open'
+                and t.created_at > now() - interval '7 days'));
 end $$;
 revoke all on function public.skins_mine() from public, anon;
 grant execute on function public.skins_mine() to authenticated;
@@ -1232,3 +1238,210 @@ language sql security definer set search_path = public stable as $$
 $$;
 revoke all on function public.skin_loadouts(text[]) from public;
 grant execute on function public.skin_loadouts(text[]) to anon, authenticated;
+
+
+-- ---------- trading skins and cases between friends ----------
+-- A player offers some of their skins and unopened cases for some of a friend's; the friend accepts or declines.
+-- Balance can never be traded (it stays earn-only and can't be passed on or sold). Everything is checked and moved
+-- here, in one step, when the offer is accepted: if either side no longer has what was offered, the trade fails and
+-- nothing moves. A skin that moves comes off its old owner's gun (trigger skin_item_moved). Offers last 7 days.
+create table if not exists public.skin_trades (
+  id         bigserial primary key,
+  from_id    uuid not null references public.profiles(id) on delete cascade,   -- made the offer
+  to_id      uuid not null references public.profiles(id) on delete cascade,   -- answers it
+  give_items bigint[] not null default '{}',     -- from_id's skins (skin_items ids)
+  give_cases jsonb not null default '{}',        -- from_id's cases { case id: count }
+  get_items  bigint[] not null default '{}',     -- to_id's skins
+  get_cases  jsonb not null default '{}',        -- to_id's cases
+  status     text not null default 'open' check (status in ('open', 'done', 'declined', 'cancelled', 'failed', 'expired')),
+  created_at timestamptz not null default now(),
+  done_at    timestamptz,
+  check (from_id <> to_id)
+);
+create index if not exists skin_trades_to on public.skin_trades (to_id, status);
+create index if not exists skin_trades_from on public.skin_trades (from_id, status);
+alter table public.skin_trades enable row level security;
+revoke all on public.skin_trades from anon, authenticated;
+
+-- why owner can't give these (null = they can): every skin theirs, every case count in hand
+create or replace function public.trade_problem(owner uuid, items bigint[], cases jsonb) returns text
+language plpgsql security definer set search_path = public stable as $$
+declare k text; v jsonb; have integer;
+begin
+  items := coalesce(items, '{}'); cases := coalesce(cases, '{}'::jsonb);
+  if jsonb_typeof(cases) <> 'object' then return 'bad cases'; end if;
+  if cardinality(items) > 20 then return 'At most 20 skins a side.'; end if;
+  if (select count(distinct x) from unnest(items) x) <> cardinality(items) then return 'A skin is in the trade twice.'; end if;
+  if (select count(*) from public.skin_items where id = any (items) and user_id = owner) <> cardinality(items) then
+    return 'Some of those skins have changed hands since.';
+  end if;
+  for k, v in select * from jsonb_each(cases) loop
+    if jsonb_typeof(v) <> 'number' or (v #>> '{}') !~ '^[0-9]+$' or (v #>> '{}')::integer not between 1 and 50 then return 'bad case count'; end if;
+    if not exists (select 1 from public.skin_cases where id = k) then return 'unknown case'; end if;
+    select n into have from public.skin_owned_cases where user_id = owner and case_id = k;
+    if coalesce(have, 0) < (v #>> '{}')::integer then return 'Some of those cases have been opened or traded since.'; end if;
+  end loop;
+  return null;
+end $$;
+revoke all on function public.trade_problem(uuid, bigint[], jsonb) from public, anon, authenticated;
+
+-- offers to and from me past 7 days run out
+create or replace function public.trade_expire(me uuid) returns void
+language sql security definer set search_path = public as $$
+  update public.skin_trades set status = 'expired', done_at = now()
+  where status = 'open' and created_at < now() - interval '7 days' and me in (from_id, to_id);
+$$;
+revoke all on function public.trade_expire(uuid) from public, anon, authenticated;
+
+-- what a friend has that I could ask for: { name, items: [{id, skin, seed}], cases: { id: n } }
+create or replace function public.trade_inventory(p_name text) returns json
+language plpgsql security definer set search_path = public stable as $$
+declare me uuid := auth.uid(); them uuid; nm text;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  select id, username into them, nm from public.profiles where lower(username) = lower(trim(p_name));
+  if them is null or not public.are_friends(me, them) then raise exception 'You can only trade with your friends.'; end if;
+  return json_build_object('name', nm,
+    'items', (select coalesce(json_agg(json_build_object('id', id, 'skin', skin_id, 'seed', seed) order by id desc), '[]'::json)
+              from public.skin_items where user_id = them),
+    'cases', (select coalesce(json_object_agg(case_id, n), '{}'::json) from public.skin_owned_cases where user_id = them and n > 0));
+end $$;
+revoke all on function public.trade_inventory(text) from public, anon;
+grant execute on function public.trade_inventory(text) to authenticated;
+
+-- make an offer: my skins / cases (give) for a friend's (get). Returns { id }.
+create or replace function public.trade_offer(p_to text, p_give bigint[], p_give_cases jsonb, p_get bigint[], p_get_cases jsonb) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); them uuid; why text; nid bigint;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  select id into them from public.profiles where lower(username) = lower(trim(p_to));
+  if them is null or them = me or not public.are_friends(me, them) then raise exception 'You can only trade with your friends.'; end if;
+  p_give := coalesce(p_give, '{}'); p_get := coalesce(p_get, '{}');
+  p_give_cases := coalesce(p_give_cases, '{}'::jsonb); p_get_cases := coalesce(p_get_cases, '{}'::jsonb);
+  if cardinality(p_give) = 0 and cardinality(p_get) = 0 and p_give_cases = '{}'::jsonb and p_get_cases = '{}'::jsonb then
+    raise exception 'Pick something to trade first.';
+  end if;
+  perform public.trade_expire(me);
+  if (select count(*) from public.skin_trades where from_id = me and status = 'open') >= 10 then
+    raise exception 'You already have 10 offers waiting: cancel one first.';
+  end if;
+  if (select count(*) from public.skin_trades where from_id = me and created_at > now() - interval '1 minute') >= 6 then
+    raise exception 'Slow down a little: try again in a minute.';
+  end if;
+  why := public.trade_problem(me, p_give, p_give_cases);
+  if why is not null then raise exception '%', why; end if;
+  why := public.trade_problem(them, p_get, p_get_cases);
+  if why is not null then raise exception '%', why; end if;
+  insert into public.skin_trades (from_id, to_id, give_items, give_cases, get_items, get_cases)
+    values (me, them, p_give, p_give_cases, p_get, p_get_cases) returning id into nid;
+  return json_build_object('id', nid);
+end $$;
+revoke all on function public.trade_offer(text, bigint[], jsonb, bigint[], jsonb) from public, anon;
+grant execute on function public.trade_offer(text, bigint[], jsonb, bigint[], jsonb) to authenticated;
+
+-- my offers: { incoming: [...], outgoing: [...], past: [...] (the last 20 finished, 14 days) }; each
+-- { id, from, to, give: [{id, skin, seed}], give_cases, get: [...], get_cases, status, at, ok (open: still possible) }
+create or replace function public.trade_list() returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  perform public.trade_expire(me);
+  return (with t as (
+    select t.*, pf.username as from_name, pt.username as to_name,
+      (select coalesce(json_agg(json_build_object('id', i.id, 'skin', i.skin_id, 'seed', i.seed) order by i.id), '[]'::json)
+       from public.skin_items i where i.id = any (t.give_items)) as give,
+      (select coalesce(json_agg(json_build_object('id', i.id, 'skin', i.skin_id, 'seed', i.seed) order by i.id), '[]'::json)
+       from public.skin_items i where i.id = any (t.get_items)) as get,
+      case when t.status = 'open' then public.trade_problem(t.from_id, t.give_items, t.give_cases) is null
+                                    and public.trade_problem(t.to_id, t.get_items, t.get_cases) is null end as ok
+    from public.skin_trades t
+    join public.profiles pf on pf.id = t.from_id
+    join public.profiles pt on pt.id = t.to_id
+    where me in (t.from_id, t.to_id) and (t.status = 'open' or t.done_at > now() - interval '14 days')
+  ), j as (
+    select t.*, json_build_object('id', t.id, 'from', t.from_name, 'to', t.to_name, 'give', t.give, 'give_cases', t.give_cases,
+      'get', t.get, 'get_cases', t.get_cases, 'status', t.status, 'at', coalesce(t.done_at, t.created_at), 'ok', t.ok) as o
+    from t
+  )
+  select json_build_object(
+    'incoming', (select coalesce(json_agg(o order by id desc), '[]'::json) from j where status = 'open' and to_id = me),
+    'outgoing', (select coalesce(json_agg(o order by id desc), '[]'::json) from j where status = 'open' and from_id = me),
+    'past',     (select coalesce(json_agg(o order by done_at desc), '[]'::json)
+                 from (select * from j where status <> 'open' order by done_at desc limit 20) p)));
+end $$;
+revoke all on function public.trade_list() from public, anon;
+grant execute on function public.trade_list() to authenticated;
+
+-- accept an offer made to me: everything moves at once, or nothing does. Returns { ok, error }.
+create or replace function public.trade_accept(p_id bigint) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); t public.skin_trades%rowtype; why text; k text; v jsonb; cnt integer;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  perform public.trade_expire(me);
+  select * into t from public.skin_trades where id = p_id and to_id = me for update;
+  if not found then raise exception 'That offer isn''t there any more.'; end if;
+  if t.status <> 'open' then raise exception 'That offer has already been answered or has run out.'; end if;
+  if not public.are_friends(t.from_id, t.to_id) then
+    update public.skin_trades set status = 'failed', done_at = now() where id = t.id;
+    return json_build_object('ok', false, 'error', 'You are no longer friends.');
+  end if;
+  -- both players' balance rows locked, always in the same order: no case can be opened or bought meanwhile
+  perform 1 from public.profiles where id in (t.from_id, t.to_id) order by id for update;
+  perform 1 from public.skin_items where id = any (t.give_items || t.get_items) order by id for update;
+  why := coalesce(public.trade_problem(t.from_id, t.give_items, t.give_cases), public.trade_problem(t.to_id, t.get_items, t.get_cases));
+  if why is null and (select count(*) from public.skin_items where user_id = t.to_id) + cardinality(t.give_items) - cardinality(t.get_items) > 2000
+    then why := 'Your inventory would be over 2000 skins.'; end if;
+  if why is null and (select count(*) from public.skin_items where user_id = t.from_id) + cardinality(t.get_items) - cardinality(t.give_items) > 2000
+    then why := 'Their inventory would be over 2000 skins.'; end if;
+  if why is not null then
+    update public.skin_trades set status = 'failed', done_at = now() where id = t.id;
+    return json_build_object('ok', false, 'error', why);
+  end if;
+  update public.skin_items set user_id = t.to_id where id = any (t.give_items);
+  update public.skin_items set user_id = t.from_id where id = any (t.get_items);
+  for k, v in select * from jsonb_each(t.give_cases) loop
+    cnt := (v #>> '{}')::integer;
+    update public.skin_owned_cases set n = skin_owned_cases.n - cnt where user_id = t.from_id and case_id = k;
+    insert into public.skin_owned_cases (user_id, case_id, n) values (t.to_id, k, cnt)
+      on conflict (user_id, case_id) do update set n = skin_owned_cases.n + excluded.n;
+  end loop;
+  for k, v in select * from jsonb_each(t.get_cases) loop
+    cnt := (v #>> '{}')::integer;
+    update public.skin_owned_cases set n = skin_owned_cases.n - cnt where user_id = t.to_id and case_id = k;
+    insert into public.skin_owned_cases (user_id, case_id, n) values (t.from_id, k, cnt)
+      on conflict (user_id, case_id) do update set n = skin_owned_cases.n + excluded.n;
+  end loop;
+  update public.skin_trades set status = 'done', done_at = now() where id = t.id;
+  insert into public.skin_log (user_id, kind, trade_id, balance_after)
+    select x, 'trade', t.id, (select balance_cents from public.profiles where id = x) from unnest(array[t.from_id, t.to_id]) x;
+  return json_build_object('ok', true);
+end $$;
+revoke all on function public.trade_accept(bigint) from public, anon;
+grant execute on function public.trade_accept(bigint) to authenticated;
+
+-- decline an offer made to me, or cancel one I made
+create or replace function public.trade_close(p_id bigint) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); t public.skin_trades%rowtype;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  select * into t from public.skin_trades where id = p_id and me in (from_id, to_id) and status = 'open' for update;
+  if not found then raise exception 'That offer isn''t open any more.'; end if;
+  update public.skin_trades set status = case when me = t.to_id then 'declined' else 'cancelled' end, done_at = now() where id = t.id;
+  return json_build_object('ok', true);
+end $$;
+revoke all on function public.trade_close(bigint) from public, anon;
+grant execute on function public.trade_close(bigint) to authenticated;
+
+-- for the game's quick check once a minute: { waiting: offers to me, last: my newest finished trade's id (changes when one goes through) }
+create or replace function public.trade_waiting() returns json
+language sql security definer set search_path = public stable as $$
+  select json_build_object(
+    'waiting', (select count(*) from public.skin_trades where to_id = auth.uid() and status = 'open' and created_at > now() - interval '7 days'),
+    'last',    (select coalesce(max(id), 0) from public.skin_trades where auth.uid() in (from_id, to_id) and status = 'done'));
+$$;
+revoke all on function public.trade_waiting() from public, anon;
+grant execute on function public.trade_waiting() to authenticated;

@@ -139,6 +139,9 @@ Matches run in a player's browser: the host's browser runs the match, and each p
   so nobody can give themselves balance, cases or skins, or pick what a case gives. Every buy and open is written to
   `skin_log` (who, which case, the cost, the balance after). Other players' skins are looked up in the database
   (`skin_loadouts`), so nobody can show a skin they don't own.
+- Trading skins and cases: only between friends, and only skins and unopened cases (balance can never be traded).
+  An offer is checked again when the friend accepts it, and everything moves in one step (`trade_accept`), or
+  nothing does if either side no longer has what was offered. Every finished trade is written to `skin_log`.
 
 **Not protected:**
 

@@ -242,6 +242,14 @@ export const buyCase = (id, count = 1) => rpc('buy_case', { p_case: String(id), 
 export const openCase = (id, buy = false) => rpc('open_case', { p_case: String(id), p_buy: !!buy }).then(setBalance);
 export const equipSkin = (item) => rpc('equip_skin', { p_item: item | 0 });
 export const unequipSkin = (gun) => rpc('unequip_skin', { p_gun: String(gun) });
+// trading skins and unopened cases with friends (never balance); the database checks and moves everything
+export const tradeInventory = (name) => rpc('trade_inventory', { p_name: String(name) });
+export const tradeOffer = (to, give, giveCases, get, getCases) => rpc('trade_offer', {
+  p_to: String(to), p_give: give.map(n => n | 0), p_give_cases: giveCases || {}, p_get: get.map(n => n | 0), p_get_cases: getCases || {} });
+export const tradeList = () => rpc('trade_list');
+export const tradeAccept = (id) => rpc('trade_accept', { p_id: id | 0 });
+export const tradeClose = (id) => rpc('trade_close', { p_id: id | 0 });
+export const tradeWaiting = () => rpc('trade_waiting');
 // what other players have equipped, by the tickets they show in the room (guests can read it too)
 export const skinLoadouts = (tickets) => call('/rest/v1/rpc/skin_loadouts', { method: 'POST', body: { p_tickets: tickets }, auth: loggedIn() });
 export const adminOverview = () => rpc('admin_overview');

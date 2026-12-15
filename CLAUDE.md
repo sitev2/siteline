@@ -258,9 +258,19 @@ The only folder is `server/` (the optional home game server).
     (every buy / open), `profiles.skin_ticket`; no browser access to any of them. RPCs: `skins_mine`, `buy_case(case, 1–10)`,
     `open_case(case, buy)` (the roll: `skin_rand` from gen_random_uuid; a tier by weight over the tiers the case has, then a skin
     evenly), `equip_skin(item)`, `unequip_skin(gun)`, `skin_loadouts(tickets ≤ 16)` (anyone). 2000 skins an account at most. Old
-    cases / skins are marked inactive, never deleted. Room left for TRADING (a skin row can change owner: trigger `skin_item_moved`
-    takes it off the old owner's gun) and other spending; neither is built.
-  - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen): Cases tab (crate pictures drawn on a canvas, Buy / Buy 5 / Open (n),
+    cases / skins are marked inactive, never deleted. Room left for gambling / other spending (not built).
+  - TRADING (owner's request): FRIENDS ONLY, skins and unopened cases, NEVER balance (earn-only, can't be passed on). Table
+    `skin_trades` (from, to, give_items / give_cases = the offerer's, get_items / get_cases = the friend's, status open / done /
+    declined / cancelled / failed / expired; 7 days), RPCs `trade_inventory(name)` (a friend's skins + cases), `trade_offer(to,
+    give, give_cases, get, get_cases)` (≤ 20 skins a side, ≤ 50 of a case, ≤ 10 open offers, 6 a minute), `trade_list()`
+    (incoming / outgoing with `ok` = still possible / past 20), `trade_accept(id)` (locks both profiles + the skins, re-checks
+    everything with `trade_problem`, moves it all at once or marks it 'failed' with `{ok:false, error}`; a moved skin comes off
+    its old owner's gun by trigger `skin_item_moved`; one `skin_log` row 'trade' per side), `trade_close(id)` (decline / cancel),
+    `trade_waiting()` ({waiting, last}: the game asks once a minute → a toast for new offers, re-sync when a trade went through);
+    `skins_mine` also returns `trades` (offers waiting). shop.js "Trades" tab (`#shop-trades`): pick a friend → New trade (two
+    sides: You give / NAME gives, tap skins, − / + for cases) → Send offer; Offers to you (Accept / Decline, "No longer possible"
+    when something changed hands), Your offers (Cancel), Recent trades.
+  - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen, tabs Cases / Inventory / Trades): Cases tab (crate pictures drawn on a canvas, Buy / Buy 5 / Open (n),
     Contents = each tier's odds and skins). BUYING NEVER OPENS (owner: buy cases, keep them, trade them or open them later): bought
     cases wait in `skin_owned_cases` (a count per case: trading can move them later) and the Inventory tab's "Your cases" opens them
     (`open_case(case, false)`; the database's buy-and-open option is unused). Inventory tab: your cases, then one tile per skin owned

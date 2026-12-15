@@ -23,6 +23,8 @@ const rarName = (r) => (RARITY[r] && RARITY[r].name) || r;
 let hooks = { toast: () => {} };
 let inv = null;            // { balance, cases: { id: n }, items: [{ id, skin, seed, at }], loadout: { gun: item id } } — the database's answer
 let tab = 'cases', gunFilter = 'all', busy = false, openCaseId = null, reelCase = null;
+// trading: the database's lists, my friends' names, the trade being put together, offers waiting for me
+let trades = null, friends = null, draft = null, waiting = 0, lastDone = null, tradesAt = 0;
 
 // ---------- gun pictures (rendered once per skin, off screen) ----------
 let R = null, scene = null, cam = null;
@@ -102,11 +104,12 @@ function loadoutSkins(l) {
 }
 // Called on start-up and whenever the account changes: what this player owns and has equipped.
 export async function syncSkins() {
-  if (!acct.loggedIn()) { inv = null; setMyLoadout({}); setSkinTicket(null); render(); return; }
+  if (!acct.loggedIn()) { inv = null; trades = friends = draft = lastDone = null; waiting = 0; setMyLoadout({}); setSkinTicket(null); render(); return; }
   try {
     const r = await acct.skinsMine();
     inv = { balance: r.balance | 0, cases: r.cases || {}, items: r.items || [], loadout: r.loadout || {} };
     setSkinTicket(r.ticket);
+    waiting = r.trades | 0;
     setMyLoadout(loadoutSkins(inv.loadout));
     msg('');
   } catch (e) {
@@ -120,9 +123,11 @@ function msg(t) { const el = $('shop-msg'); if (el) el.textContent = t || ''; }
 export function initShop(h = {}) {
   hooks = { ...hooks, ...h };
   setLoadoutFetcher((tickets) => acct.skinLoadouts(tickets));
-  for (const b of document.querySelectorAll('#shop-tabs .ui-seg-btn')) b.addEventListener('click', () => { tab = b.dataset.tab; render(); });
+  for (const b of document.querySelectorAll('#shop-tabs .ui-seg-btn')) b.addEventListener('click', () => { tab = b.dataset.tab; render(); if (tab === 'trades') loadTrades(); });
   $('shop-cases').addEventListener('click', onCasesClick);
   $('shop-inv').addEventListener('click', onInvClick);
+  $('shop-trades').addEventListener('click', onTradesClick);
+  setInterval(checkTrades, 60000);
   $('co-skip').addEventListener('click', () => { if (reel) reel.skip = true; });
   $('co-done').addEventListener('click', closeOpening);
   $('co-again').addEventListener('click', () => { const id = reelCase; closeOpening(); if (id) openOne(id); });
@@ -139,6 +144,7 @@ export function openShop(which) {
   if (which) tab = which;
   render();
   syncSkins();
+  if (tab === 'trades') loadTrades();
 }
 
 // ---------- drawing the screen ----------
@@ -150,8 +156,11 @@ function render() {
   for (const b of document.querySelectorAll('#shop-tabs .ui-seg-btn')) b.classList.toggle('selected', b.dataset.tab === tab);
   $('shop-cases').classList.toggle('hidden', tab !== 'cases');
   $('shop-inv').classList.toggle('hidden', tab !== 'inv');
+  $('shop-trades').classList.toggle('hidden', tab !== 'trades');
+  const tb = document.querySelector('#shop-tabs [data-tab="trades"]');
+  if (tb) tb.innerHTML = `Trades${waiting ? ` <span class="ui-badge accent">${waiting}</span>` : ''}`;
   $('shop-login').classList.toggle('hidden', logged);
-  if (tab === 'cases') renderCases(logged, bal); else renderInv(logged);
+  if (tab === 'cases') renderCases(logged, bal); else if (tab === 'trades') renderTrades(logged); else renderInv(logged);
   fillIcons($('shop'));
 }
 
@@ -175,7 +184,7 @@ function renderCases(logged, bal) {
   // what's in a case and the odds of each tier, under the cases (the database rolls with the same numbers)
   const odds = openCaseId && CASES[openCaseId]
     ? `<div class="ui-panel shop-odds-panel"><div class="ui-head"><b>${esc(CASES[openCaseId].name)}: what's inside</b></div>${oddsHTML(openCaseId)}</div>` : '';
-  $('shop-cases').innerHTML = `<p class="note">Buying a case doesn't open it: it waits in your Inventory until you want to open it (and it will be something you can trade once trading comes).</p>
+  $('shop-cases').innerHTML = `<p class="note">Buying a case doesn't open it: it waits in your Inventory until you want to open it (or you can trade it with a friend under Trades).</p>
     <div class="ui-grid shop-case-grid" style="--min: 260px">${out.join('')}</div>${odds}`;
 }
 function oddsHTML(id) {
@@ -346,3 +355,168 @@ function closeOpening() {
 }
 export const openingShown = () => !$('case-open').classList.contains('hidden');
 export { closeOpening };
+
+// ---------- trading with friends (skins and unopened cases; never balance) ----------
+const STATUS = { done: 'Done', declined: 'Declined', cancelled: 'Cancelled', failed: 'Didn\'t go through', expired: 'Ran out' };
+const MAX_SIDE = 20;
+const shopVisible = () => $('shop') && !$('shop').classList.contains('hidden');
+const myName = () => ((acct.currentProfile() || {}).username || '').toLowerCase();
+const sumCases = (c) => Object.values(c || {}).reduce((a, n) => a + (n | 0), 0);
+function when(at) {
+  const d = new Date(at); if (isNaN(d)) return '';
+  const s = (Date.now() - d) / 1000;
+  return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago';
+}
+const byRarity = (a, b) => RARITY[SKINS[b.skin].rarity].rank - RARITY[SKINS[a.skin].rarity].rank || a.skin.localeCompare(b.skin) || a.id - b.id;
+
+// once a minute while logged in: tell the player about new offers, and pick up trades that went through
+async function checkTrades() {
+  if (!acct.loggedIn() || document.visibilityState !== 'visible' || !inv) return;
+  let r; try { r = await acct.tradeWaiting(); } catch { return; }
+  const w = r.waiting | 0, last = r.last | 0;
+  if (w > waiting) hooks.toast(`[[cart]] You have ${w === 1 ? 'a trade offer' : w + ' trade offers'} waiting (Skins → Trades)`);
+  waiting = w;
+  if (lastDone !== null && last !== lastDone) { syncSkins(); if (tab === 'trades' && shopVisible()) loadTrades(); }
+  lastDone = last;
+  render();
+}
+async function loadTrades() {
+  if (!acct.loggedIn()) return;
+  try {
+    const [t, f] = await Promise.all([acct.tradeList(), acct.friendList().catch(() => null)]);
+    trades = t; tradesAt = Date.now();
+    waiting = (t.incoming || []).length;
+    if (f) friends = f.filter(x => x.state === 'friend').map(x => x.username);
+    msg('');
+  } catch (e) { msg(/could not find the function|schema cache/i.test(e.raw || e.message) ? 'Trading isn\'t set up in the database yet: the owner needs to run supabase.sql again (see SUPABASE.md).' : e.message); }
+  render();
+}
+// while the Trades tab is open, its lists are kept fresh
+setInterval(() => { if (tab === 'trades' && shopVisible() && !draft && !busy && Date.now() - tradesAt > 15000) loadTrades(); }, 5000);
+
+function caseTile(id, sub, attrs = '', extra = '') {
+  return `<div class="ui-item shop-tile trade-case" ${attrs}><span class="ui-item-pic"><img src="${casePicURL(id)}" alt="" draggable="false"></span><b>${esc(CASES[id].name)}</b><small>${sub}</small>${extra}</div>`;
+}
+function thingsHTML(items, cases) {
+  const parts = [];
+  for (const [id, n] of Object.entries(cases || {})) if (CASES[id]) parts.push(caseTile(id, `Case ×${n | 0}`));
+  for (const it of (items || []).filter(i => SKINS[i.skin]).sort(byRarity)) parts.push(tileHTML(it.skin));
+  return parts.length ? `<div class="ui-grid trade-things" style="--min: 108px">${parts.join('')}</div>` : '<p class="note trade-none">Nothing</p>';
+}
+function offerHTML(t, mine) {
+  const give = mine ? [t.give, t.give_cases] : [t.get, t.get_cases];
+  const get = mine ? [t.get, t.get_cases] : [t.give, t.give_cases];
+  return `<div class="ui-card trade-offer" data-trade="${t.id | 0}">
+    <div class="ui-row trade-offer-head"><b>${mine ? 'To' : 'From'} ${esc(mine ? t.to : t.from)}</b><small class="note">${when(t.at)}</small>${t.ok === false ? '<span class="ui-badge warn">No longer possible</span>' : ''}</div>
+    <div class="trade-sides"><div><span class="trade-label">You give</span>${thingsHTML(...give)}</div><div><span class="trade-label">You get</span>${thingsHTML(...get)}</div></div>
+    <div class="ui-row shop-case-btns">${mine
+      ? `<button class="ghost small" data-act="cancel" ${busy ? 'disabled' : ''}>Cancel offer</button>`
+      : `<button class="primary small" data-act="accept" ${busy || t.ok === false ? 'disabled' : ''}>Accept</button><button class="ghost small" data-act="decline" ${busy ? 'disabled' : ''}>Decline</button>`}</div>
+  </div>`;
+}
+function renderTrades(logged) {
+  const el = $('shop-trades');
+  if (!logged || !inv) { el.innerHTML = ''; return; }
+  if (draft) { el.innerHTML = draftHTML(); return; }
+  const fr = friends || [];
+  let h = `<p class="note">Swap skins and unopened cases with your friends. Balance can't be traded. Nothing changes hands until your friend accepts, and then everything moves at once. Offers last 7 days.</p>
+    <div class="ui-row trade-new"><label class="field inline"><span>Trade with</span><select id="trade-friend" ${fr.length ? '' : 'disabled'}>${fr.length ? fr.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('') : '<option value="">No friends yet</option>'}</select></label>
+    <button class="primary small" data-act="new" ${fr.length && !busy ? '' : 'disabled'}>New trade</button></div>`;
+  if (friends && !fr.length) h += '<p class="note">Add friends on the Friends screen to trade with them.</p>';
+  if (!trades) { el.innerHTML = h + '<div class="ui-skeleton" style="height: 90px"></div>'; return; }
+  const sec = (title, list, mine, empty) => `<div class="ui-head"><b>${title}</b></div>` +
+    (list.length ? `<div class="trade-list">${list.map(t => offerHTML(t, mine)).join('')}</div>` : `<p class="note">${empty}</p>`);
+  h += sec('Offers to you', trades.incoming || [], false, 'No offers waiting for you.');
+  h += sec('Your offers', trades.outgoing || [], true, 'You have no offers waiting for an answer.');
+  const past = trades.past || [];
+  if (past.length) h += `<div class="ui-head"><b>Recent trades</b></div><div class="ui-list trade-past">${past.map(t => {
+    const out = String(t.from).toLowerCase() === myName();
+    return `<div class="ui-row"><span>${out ? 'To' : 'From'} ${esc(out ? t.to : t.from)}</span><span class="ui-badge ${t.status === 'done' ? 'good' : ''}">${STATUS[t.status] || esc(t.status)}</span><small class="note">${when(t.at)}</small></div>`;
+  }).join('')}</div>`;
+  el.innerHTML = h;
+}
+function sideHTML(side, title, items, cases, picked, pickedCases) {
+  const caseIds = Object.keys(CASES).filter(id => (cases[id] | 0) > 0);
+  const full = picked.size >= MAX_SIDE;
+  const on = side === 'give' ? loadoutSkins(inv.loadout) : {};
+  const caseTiles = caseIds.map(id => {
+    const n = pickedCases[id] | 0, max = Math.min(cases[id] | 0, 50);
+    return caseTile(id, `${n} of ${cases[id] | 0} in the trade`,
+      `data-side="${side}" data-tcase="${id}"`,
+      `<span class="ui-row trade-count"><button class="secondary small" data-d="-1" ${n ? '' : 'disabled'} aria-label="One less">−</button><button class="secondary small" data-d="1" ${n < max ? '' : 'disabled'} aria-label="One more">+</button></span>`);
+  });
+  const list = items.filter(i => SKINS[i.skin]).sort(byRarity);
+  const tiles = list.map(it => {
+    const sel = picked.has(it.id), eq = on[SKINS[it.skin].gun] === it.skin;
+    return tileHTML(it.skin, `<span class="ui-row shop-tile-tags">${sel ? '<span class="ui-badge accent">In the trade</span>' : ''}${eq ? '<span class="ui-badge good">Equipped</span>' : ''}</span>`,
+      'button', `data-side="${side}" data-item="${it.id | 0}" aria-pressed="${sel}" ${!sel && full ? 'disabled' : ''}`);
+  });
+  return `<div class="ui-panel trade-side">
+    <div class="ui-head"><b>${title}</b><small class="note">${picked.size + sumCases(pickedCases)} picked</small></div>
+    ${caseTiles.length ? `<span class="trade-label">Cases</span><div class="ui-grid" style="--min: 130px">${caseTiles.join('')}</div>` : ''}
+    <span class="trade-label">Skins${full ? ' (20 at most)' : ''}</span>
+    ${tiles.length ? `<div class="ui-grid" style="--min: 118px">${tiles.join('')}</div>` : '<p class="note">No skins.</p>'}
+  </div>`;
+}
+function draftHTML() {
+  const d = draft;
+  const nothing = !d.give.size && !d.get.size && !sumCases(d.giveCases) && !sumCases(d.getCases);
+  return `<div class="ui-head trade-draft-head"><b>Trade with ${esc(d.name)}</b><button class="ghost small" data-act="back">Cancel</button></div>
+    <p class="note">Tap what you want to give and what you want from ${esc(d.name)}. You can also ask for something for nothing, or give a gift.</p>
+    <div class="trade-cols">${sideHTML('give', 'You give', inv.items, inv.cases, d.give, d.giveCases)}${sideHTML('get', `${esc(d.name)} gives`, d.theirs.items, d.theirs.cases, d.get, d.getCases)}</div>
+    <div class="ui-row trade-send"><button class="primary" data-act="send" ${nothing || busy ? 'disabled' : ''}>Send offer</button><span class="note">${esc(d.name)} sees it under Skins → Trades.</span></div>`;
+}
+
+async function onTradesClick(e) {
+  const b = e.target.closest('button');
+  if (!b || busy) return;
+  const act = b.dataset.act;
+  if (act === 'new') {
+    const name = ($('trade-friend') || {}).value;
+    if (!name) return;
+    busy = true; render();
+    try { const r = await acct.tradeInventory(name); draft = { name: r.name || name, theirs: { items: r.items || [], cases: r.cases || {} }, give: new Set(), giveCases: {}, get: new Set(), getCases: {} }; }
+    catch (err) { hooks.toast(err.message); }
+    busy = false; render(); return;
+  }
+  if (act === 'back') { draft = null; render(); loadTrades(); return; }
+  if (act === 'send' && draft) {
+    const d = draft;
+    busy = true; render();
+    try {
+      await acct.tradeOffer(d.name, [...d.give], d.giveCases, [...d.get], d.getCases);
+      playCase('buy');
+      hooks.toast(`Offer sent to ${d.name}`);
+      draft = null;
+    } catch (err) { hooks.toast(err.message); }
+    busy = false; await loadTrades(); return;
+  }
+  if (draft && b.dataset.item) {
+    const set = b.dataset.side === 'give' ? draft.give : draft.get, id = +b.dataset.item;
+    if (set.has(id)) set.delete(id); else if (set.size < MAX_SIDE) set.add(id);
+    render(); return;
+  }
+  const tc = b.closest('[data-tcase]');
+  if (draft && tc && b.dataset.d) {
+    const give = tc.dataset.side === 'give', id = tc.dataset.tcase;
+    const pick = give ? draft.giveCases : draft.getCases, have = ((give ? inv.cases : draft.theirs.cases)[id] | 0);
+    const n = Math.max(0, Math.min(Math.min(have, 50), (pick[id] | 0) + (+b.dataset.d)));
+    if (n) pick[id] = n; else delete pick[id];
+    render(); return;
+  }
+  const card = b.closest('[data-trade]');
+  if (!card) return;
+  const id = +card.dataset.trade;
+  busy = true; render();
+  try {
+    if (act === 'accept') {
+      const r = await acct.tradeAccept(id);
+      if (r && r.ok) { playCase('reveal2'); hooks.toast('Trade done: the skins and cases are in your Inventory'); await syncSkins(); }
+      else hooks.toast((r && r.error) || 'That trade didn\'t go through.');
+    } else if (act === 'decline' || act === 'cancel') {
+      await acct.tradeClose(id);
+      hooks.toast(act === 'decline' ? 'Offer declined' : 'Offer cancelled');
+    }
+  } catch (err) { hooks.toast(err.message); }
+  busy = false; await loadTrades();
+}
