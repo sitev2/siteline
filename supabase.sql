@@ -1533,3 +1533,198 @@ language sql security definer set search_path = public stable as $$
 $$;
 revoke all on function public.trade_waiting() from public, anon;
 grant execute on function public.trade_waiting() to authenticated;
+
+-- ---------- games of chance with the balance (house games + duels between players) ----------
+-- The balance is earned by playing only: never bought with real money, never cashed out, never traded. Every bet, roll and
+-- payout happens here, in one step, with the player's profile locked: a browser only says "I bet N on X" and shows the answer.
+-- Limits: 5 cents to $5.00 a bet (gamble_min / gamble_max), never more than you have, at most 30 bets a minute.
+-- Coin Flip: heads or tails, a win pays 1.9x the bet (95 % back on average). Dice: pick a win chance of 5–90 %, the roll is
+-- 0.00–99.99, under your chance wins bet x 95 / chance (also 95 % back on average). Duels: a coin flip between two players,
+-- each puts in the same bet and the winner takes both (nothing kept by the game); open to anyone or sent to one friend,
+-- 3 open at a time, gone after 10 minutes (the bet comes back).
+create table if not exists public.gamble_log (
+  id bigserial primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  game text not null check (game in ('coin', 'dice', 'duel')),
+  bet integer not null,
+  payout integer not null default 0,
+  roll integer,
+  pick text,
+  balance_after integer,
+  at timestamptz not null default now()
+);
+create index if not exists gamble_log_user on public.gamble_log (user_id, at desc);
+alter table public.gamble_log enable row level security;
+revoke all on public.gamble_log from anon, authenticated;
+
+create table if not exists public.gamble_duels (
+  id bigserial primary key,
+  from_id uuid not null references public.profiles(id) on delete cascade,
+  to_id uuid references public.profiles(id) on delete cascade,      -- null = open to anyone
+  bet integer not null check (bet > 0),
+  status text not null default 'open' check (status in ('open', 'done', 'cancelled', 'expired')),
+  by_id uuid references public.profiles(id) on delete set null,     -- who took it
+  winner uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  done_at timestamptz
+);
+create index if not exists gamble_duels_open on public.gamble_duels (status, created_at);
+alter table public.gamble_duels enable row level security;
+revoke all on public.gamble_duels from anon, authenticated;
+
+create or replace function public.gamble_min() returns integer language sql immutable as $$ select 5 $$;
+create or replace function public.gamble_max() returns integer language sql immutable as $$ select 500 $$;
+
+-- checks a bet and takes it from the (locked) balance; returns the balance left
+create or replace function public.gamble_take(me uuid, p_bet integer) returns integer
+language plpgsql security definer set search_path = public as $$
+declare bal integer;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  if p_bet is null or p_bet < public.gamble_min() or p_bet > public.gamble_max() then
+    raise exception 'Bets are $% to $%.', to_char(public.gamble_min() / 100.0, 'FM0.00'), to_char(public.gamble_max() / 100.0, 'FM0.00');
+  end if;
+  select balance_cents into bal from public.profiles where id = me for update;
+  if bal is null then raise exception 'no profile'; end if;
+  if bal < p_bet then raise exception 'Not enough balance: you have $%.', to_char(bal / 100.0, 'FM999990.00'); end if;
+  if (select count(*) from public.gamble_log where user_id = me and at > now() - interval '1 minute') >= 30 then
+    raise exception 'Slow down a little: try again in a minute.';
+  end if;
+  update public.profiles set balance_cents = balance_cents - p_bet where id = me returning balance_cents into bal;
+  return bal;
+end $$;
+revoke all on function public.gamble_take(uuid, integer) from public, anon, authenticated;
+
+create or replace function public.gamble_coin(p_bet integer, p_side text) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); bal integer; flip text; pay integer := 0;
+begin
+  if p_side not in ('heads', 'tails') then raise exception 'Pick heads or tails.'; end if;
+  perform public.gamble_take(me, p_bet);
+  flip := case when public.skin_rand(2) = 0 then 'heads' else 'tails' end;
+  if flip = p_side then pay := p_bet * 19 / 10; end if;
+  update public.profiles set balance_cents = balance_cents + pay where id = me returning balance_cents into bal;
+  insert into public.gamble_log (user_id, game, bet, payout, pick, roll, balance_after) values (me, 'coin', p_bet, pay, p_side, (flip = 'heads')::int, bal);
+  return json_build_object('flip', flip, 'win', pay > 0, 'payout', pay, 'balance', bal);
+end $$;
+revoke all on function public.gamble_coin(integer, text) from public, anon;
+grant execute on function public.gamble_coin(integer, text) to authenticated;
+
+create or replace function public.gamble_dice(p_bet integer, p_chance integer) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); bal integer; r integer; pay integer := 0;
+begin
+  if p_chance is null or p_chance < 5 or p_chance > 90 then raise exception 'Pick a chance from 5 %% to 90 %%.'; end if;
+  perform public.gamble_take(me, p_bet);
+  r := public.skin_rand(10000);                      -- 0.00 … 99.99
+  if r < p_chance * 100 then pay := p_bet * 95 / p_chance; end if;
+  update public.profiles set balance_cents = balance_cents + pay where id = me returning balance_cents into bal;
+  insert into public.gamble_log (user_id, game, bet, payout, pick, roll, balance_after) values (me, 'dice', p_bet, pay, p_chance::text, r, bal);
+  return json_build_object('roll', r, 'win', pay > 0, 'payout', pay, 'balance', bal);
+end $$;
+revoke all on function public.gamble_dice(integer, integer) from public, anon;
+grant execute on function public.gamble_dice(integer, integer) to authenticated;
+
+-- duels left open 10 minutes go back to whoever made them
+create or replace function public.duel_expire() returns void
+language plpgsql security definer set search_path = public as $$
+declare d record;
+begin
+  for d in update public.gamble_duels set status = 'expired', done_at = now()
+           where status = 'open' and created_at < now() - interval '10 minutes' returning from_id, bet loop
+    update public.profiles set balance_cents = balance_cents + d.bet where id = d.from_id;
+  end loop;
+end $$;
+revoke all on function public.duel_expire() from public, anon, authenticated;
+
+create or replace function public.duel_create(p_bet integer, p_to text default null) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); them uuid; bal integer; nid bigint;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  perform public.duel_expire();
+  if p_to is not null and trim(p_to) <> '' then
+    select id into them from public.profiles where lower(username) = lower(trim(p_to));
+    if them is null or them = me or not public.are_friends(me, them) then raise exception 'You can only send a duel to a friend.'; end if;
+  end if;
+  if (select count(*) from public.gamble_duels where from_id = me and status = 'open') >= 3 then
+    raise exception 'You already have 3 duels waiting: cancel one first.';
+  end if;
+  bal := public.gamble_take(me, p_bet);
+  insert into public.gamble_duels (from_id, to_id, bet) values (me, them, p_bet) returning id into nid;
+  insert into public.gamble_log (user_id, game, bet, payout, pick, balance_after) values (me, 'duel', p_bet, 0, 'made', bal);
+  return json_build_object('id', nid, 'balance', bal);
+end $$;
+revoke all on function public.duel_create(integer, text) from public, anon;
+grant execute on function public.duel_create(integer, text) to authenticated;
+
+create or replace function public.duel_cancel(p_id bigint) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); b integer; bal integer;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  update public.gamble_duels set status = 'cancelled', done_at = now()
+    where id = p_id and from_id = me and status = 'open' returning bet into b;
+  if b is null then raise exception 'That duel isn''t open any more.'; end if;
+  update public.profiles set balance_cents = balance_cents + b where id = me returning balance_cents into bal;
+  return json_build_object('balance', bal);
+end $$;
+revoke all on function public.duel_cancel(bigint) from public, anon;
+grant execute on function public.duel_cancel(bigint) to authenticated;
+
+-- take someone's duel: your bet goes in, the coin is flipped here, the winner gets both bets
+create or replace function public.duel_accept(p_id bigint) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); d public.gamble_duels%rowtype; bal integer; win uuid; mybal integer;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  perform public.duel_expire();
+  select * into d from public.gamble_duels where id = p_id for update;
+  if not found or d.status <> 'open' then raise exception 'That duel isn''t open any more.'; end if;
+  if d.from_id = me then raise exception 'That''s your own duel.'; end if;
+  if d.to_id is not null and d.to_id <> me then raise exception 'That duel was sent to someone else.'; end if;
+  -- both profiles locked in the same order every time (no deadlocks)
+  perform 1 from public.profiles where id in (me, d.from_id) order by id for update;
+  bal := public.gamble_take(me, d.bet);
+  win := case when public.skin_rand(2) = 0 then d.from_id else me end;
+  update public.profiles set balance_cents = balance_cents + d.bet * 2 where id = win;
+  update public.gamble_duels set status = 'done', by_id = me, winner = win, done_at = now() where id = d.id;
+  select balance_cents into mybal from public.profiles where id = me;
+  insert into public.gamble_log (user_id, game, bet, payout, pick, balance_after)
+    values (me, 'duel', d.bet, case when win = me then d.bet * 2 else 0 end, 'took', mybal),
+           (d.from_id, 'duel', d.bet, case when win = d.from_id then d.bet * 2 else 0 end, 'result', null);
+  return json_build_object('win', win = me, 'payout', case when win = me then d.bet * 2 else 0 end, 'balance', mybal,
+    'other', (select username from public.profiles where id = d.from_id));
+end $$;
+revoke all on function public.duel_accept(bigint) from public, anon;
+grant execute on function public.duel_accept(bigint) to authenticated;
+
+-- open duels you can take, your own open ones and your last 10 finished ones; your last 10 bets of any game
+create or replace function public.duel_list() returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  perform public.duel_expire();
+  return json_build_object(
+    'min', public.gamble_min(), 'max', public.gamble_max(),
+    'open', coalesce((select json_agg(x order by x.at desc) from (
+      select d.id, d.bet, p.username as "from", d.to_id is not null as private, d.created_at as at
+      from public.gamble_duels d join public.profiles p on p.id = d.from_id
+      where d.status = 'open' and d.from_id <> me and (d.to_id is null or d.to_id = me)
+      order by d.created_at desc limit 20) x), '[]'::json),
+    'mine', coalesce((select json_agg(x order by x.at desc) from (
+      select d.id, d.bet, t.username as "to", d.created_at as at
+      from public.gamble_duels d left join public.profiles t on t.id = d.to_id
+      where d.status = 'open' and d.from_id = me) x), '[]'::json),
+    'past', coalesce((select json_agg(x order by x.at desc) from (
+      select d.id, d.bet, case when d.from_id = me then b.username else f.username end as other, d.winner = me as won, d.done_at as at
+      from public.gamble_duels d join public.profiles f on f.id = d.from_id left join public.profiles b on b.id = d.by_id
+      where d.status = 'done' and me in (d.from_id, d.by_id)
+      order by d.done_at desc limit 10) x), '[]'::json),
+    'history', coalesce((select json_agg(x order by x.at desc) from (
+      select game, bet, payout, at from public.gamble_log where user_id = me and not (game = 'duel' and pick = 'made')
+      order by at desc limit 10) x), '[]'::json));
+end $$;
+revoke all on function public.duel_list() from public, anon;
+grant execute on function public.duel_list() to authenticated;

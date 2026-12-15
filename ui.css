@@ -553,3 +553,15 @@ html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display
 .shop-rare { border-top-width: 3px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-r-legendary, #c8a24a) 35%, transparent); }
 .shop-rare-note { margin: 0; }
 .shop-rare-note b { color: var(--ui-text, #fff); }
+/* Skins → Games tab (coin flip, dice, duels) */
+.shop-gbet { gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.shop-gbet input[type=range] { flex: 1; min-width: 120px; }
+.shop-games-grid { --min: 220px; gap: 10px; margin: 10px 0; }
+.shop-games-grid .ui-card { display: flex; flex-direction: column; gap: 8px; }
+.shop-games-grid .ui-head { justify-content: space-between; }
+.shop-gres { margin: 8px 0; padding: 10px 12px; text-align: center; }
+.shop-gres.win { border-color: var(--ui-good, #4caf50); }
+.shop-gres.lose { opacity: 0.85; }
+.shop-gline { gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.shop-gline > span:first-child { flex: 1; }
+#shop-games h3 { margin: 14px 0 4px; font-size: 1em; }

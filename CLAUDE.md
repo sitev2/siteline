@@ -283,6 +283,15 @@ The only folder is `server/` (the optional home game server).
     `skins_mine` also returns `trades` (offers waiting). shop.js "Trades" tab (`#shop-trades`): pick a friend → New trade (two
     sides: You give / NAME gives, tap skins, − / + for cases) → Send offer; Offers to you (Accept / Decline, "No longer possible"
     when something changed hands), Your offers (Cancel), Recent trades.
+  - GAMBLING (owner's request; Skins → "Games" tab `#shop-games`, logged-in only): bets with the earn-only balance, every
+    outcome and every cent moved by the database (supabase.sql "games of chance"): `gamble_min()` 5 / `gamble_max()` 500 cents
+    a bet; `gamble_take` (no direct access) locks the profile, checks the limits + balance, 30 bets a minute, takes the bet.
+    House games: `gamble_coin(bet, heads|tails)` pays 1.9× (95 % back), `gamble_dice(bet, chance 5–90)` rolls 0–9999 and pays
+    bet × 95 ÷ chance under chance × 100 (≤ 95 % back). Player vs player: `duel_create(bet, friend | null)` (≤ 3 open, a named
+    one must be a friend; the bet is taken at once), `duel_accept(id)` (both profiles locked in id order, same bet in, a coin,
+    the winner gets 2×), `duel_cancel(id)`, open duels go back after 10 min (`duel_expire`), `duel_list()` (min, max, open,
+    mine, past, history). Tables `gamble_log`, `gamble_duels` (no browser access). accounts.js `gambleCoin` / `gambleDice` /
+    `duel*`. `check_skins.mjs` checks the grants, limits and payouts.
   - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen, tabs Cases / Inventory / Trades): Cases tab (crate pictures drawn on a canvas, Buy / Buy 5 / Open (n),
     Contents = each tier's odds and skins). BUYING NEVER OPENS (owner: buy cases, keep them, trade them or open them later): bought
     cases wait in `skin_owned_cases` (a count per case: trading can move them later) and the Inventory tab's "Your cases" opens them

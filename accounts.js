@@ -242,6 +242,13 @@ export const buyCase = (id, count = 1) => rpc('buy_case', { p_case: String(id), 
 export const openCase = (id, buy = false) => rpc('open_case', { p_case: String(id), p_buy: !!buy }).then(setBalance);
 export const equipSkin = (item) => rpc('equip_skin', { p_item: item | 0 });
 export const unequipSkin = (gun) => rpc('unequip_skin', { p_gun: String(gun) });
+// games of chance with the balance (earn-only money): the database takes the bet, decides the result and pays out
+export const gambleCoin = (bet, side) => rpc('gamble_coin', { p_bet: bet | 0, p_side: String(side) }).then(setBalance);
+export const gambleDice = (bet, chance) => rpc('gamble_dice', { p_bet: bet | 0, p_chance: chance | 0 }).then(setBalance);
+export const duelList = () => rpc('duel_list');
+export const duelCreate = (bet, to = null) => rpc('duel_create', { p_bet: bet | 0, p_to: to ? String(to) : null }).then(setBalance);
+export const duelCancel = (id) => rpc('duel_cancel', { p_id: id | 0 }).then(setBalance);
+export const duelAccept = (id) => rpc('duel_accept', { p_id: id | 0 }).then(setBalance);
 // trading skins and unopened cases with friends (never balance); the database checks and moves everything
 export const tradeInventory = (name) => rpc('trade_inventory', { p_name: String(name) });
 export const tradeOffer = (to, give, giveCases, get, getCases) => rpc('trade_offer', {

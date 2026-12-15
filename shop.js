@@ -3,8 +3,8 @@
 // cashed out. Every buy, every roll and every equip is done by the database (supabase.sql: skins_mine, buy_case,
 // open_case, equip_skin, unequip_skin): this page only asks and shows the answer. The reel is a picture of a result
 // the database has ALREADY decided; skipping it changes nothing.
-// Room for later (not built): trading (a skin is its own row, skin_items, that can change owner) and other ways to
-// spend the balance.
+// Trading (friends only) and the Games tab (coin flip, dice, duels: supabase.sql gamble_* / duel_*) are here too; every
+// bet is taken, decided and paid by the database.
 import * as THREE from 'three';
 import * as acct from './accounts.js';
 import { WEAPONS } from './weapons.js';
@@ -25,6 +25,7 @@ let inv = null;            // { balance, cases: { id: n }, items: [{ id, skin, s
 let tab = 'cases', gunFilter = 'all', busy = false, openCaseId = null, reelCase = null;
 // trading: the database's lists, my friends' names, the trade being put together, offers waiting for me
 let stock = null;          // today's cases in the shop: { day, cases: [ids], next } (the database picks 3 a day, the same for everyone)
+let games = null, gamesAt = 0, gBet = 25, gSide = 'heads', gChance = 50, gLast = null, gTo = '';
 let trades = null, friends = null, draft = null, waiting = 0, lastDone = null, tradesAt = 0;
 
 // ---------- gun pictures (rendered once per skin, off screen) ----------
@@ -106,7 +107,7 @@ function loadoutSkins(l) {
 // Called on start-up and whenever the account changes: what this player owns and has equipped.
 export async function syncSkins() {
   if (!acct.loggedIn()) {
-    inv = null; trades = friends = draft = lastDone = null; waiting = 0; setMyLoadout({}); setSkinTicket(null); render();
+    inv = null; games = gLast = null; trades = friends = draft = lastDone = null; waiting = 0; setMyLoadout({}); setSkinTicket(null); render();
     try { setStock(await acct.caseStock()); } catch { /* the database isn't updated yet: no cases shown */ }
     render(); return;
   }
@@ -143,7 +144,9 @@ function msg(t) { const el = $('shop-msg'); if (el) el.textContent = t || ''; }
 export function initShop(h = {}) {
   hooks = { ...hooks, ...h };
   setLoadoutFetcher((tickets) => acct.skinLoadouts(tickets));
-  for (const b of document.querySelectorAll('#shop-tabs .ui-seg-btn')) b.addEventListener('click', () => { tab = b.dataset.tab; render(); if (tab === 'trades') loadTrades(); });
+  for (const b of document.querySelectorAll('#shop-tabs .ui-seg-btn')) b.addEventListener('click', () => { tab = b.dataset.tab; render(); if (tab === 'trades') loadTrades(); if (tab === 'games') loadGames(); });
+  $('shop-games').addEventListener('click', onGamesClick);
+  $('shop-games').addEventListener('input', onGamesInput);
   $('shop-cases').addEventListener('click', onCasesClick);
   $('shop-inv').addEventListener('click', onInvClick);
   $('shop-trades').addEventListener('click', onTradesClick);
@@ -165,6 +168,7 @@ export function openShop(which) {
   render();
   syncSkins();
   if (tab === 'trades') loadTrades();
+  if (tab === 'games') loadGames();
 }
 // the stock changes at midnight (UTC): ask again when it is out of date
 setInterval(() => { if (stock && stockOld() && $('shop') && !$('shop').classList.contains('hidden')) syncSkins(); else if (tab === 'cases' && stock) { const el = $('shop-restock'); if (el) el.textContent = untilNext(); } }, 30000);
@@ -179,10 +183,11 @@ function render() {
   $('shop-cases').classList.toggle('hidden', tab !== 'cases');
   $('shop-inv').classList.toggle('hidden', tab !== 'inv');
   $('shop-trades').classList.toggle('hidden', tab !== 'trades');
+  $('shop-games').classList.toggle('hidden', tab !== 'games');
   const tb = document.querySelector('#shop-tabs [data-tab="trades"]');
   if (tb) tb.innerHTML = `Trades${waiting ? ` <span class="ui-badge accent">${waiting}</span>` : ''}`;
   $('shop-login').classList.toggle('hidden', logged);
-  if (tab === 'cases') renderCases(logged, bal); else if (tab === 'trades') renderTrades(logged); else renderInv(logged);
+  if (tab === 'cases') renderCases(logged, bal); else if (tab === 'trades') renderTrades(logged); else if (tab === 'games') renderGames(logged, bal); else renderInv(logged);
   fillIcons($('shop'));
 }
 
@@ -548,4 +553,99 @@ async function onTradesClick(e) {
     }
   } catch (err) { hooks.toast(err.message); }
   busy = false; await loadTrades();
+}
+
+// ---------- games of chance (the database takes the bet, decides and pays; this page only asks and shows) ----------
+// Coin flip: pays 1.9× (95 % back on average). Dice: pick your chance (5–90 %), a win pays 95 ÷ chance ×.
+// Duels: put a bet up (open to anyone, or for one friend); whoever takes it puts the same in, a coin decides, the
+// winner gets both. Duels not taken in 10 minutes go back. Bets $0.05 to $5.00 (the database's limits).
+async function loadGames() {
+  if (!acct.loggedIn()) return;
+  if (!friends) acct.friendList().then(f => { if (f) { friends = f.filter(x => x.state === 'friend').map(x => x.username); if (tab === 'games') render(); } }).catch(() => {});
+  try { games = await acct.duelList(); gamesAt = Date.now(); } catch (e) { msg(e.message || 'Could not load the games'); }
+  if (tab === 'games') render();
+}
+setInterval(() => { if (tab === 'games' && $('shop') && !$('shop').classList.contains('hidden') && Date.now() - gamesAt > 9000) loadGames(); }, 10000);
+
+function betLimits() { return { min: games ? games.min | 0 : 5, max: games ? games.max | 0 : 500 }; }
+function clampBet(b, bal) { const { min, max } = betLimits(); return Math.max(min, Math.min(max, Math.round(b) || min)); }
+const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - Date.parse(t)) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+
+function renderGames(logged, bal) {
+  const el = $('shop-games');
+  if (!logged) { el.innerHTML = '<p class="ui-empty">Log in to play. You bet the balance you earned by playing matches.</p>'; return; }
+  const { min, max } = betLimits();
+  gBet = clampBet(gBet, bal);
+  const off = busy || !games ? 'disabled' : '';
+  const short = gBet > bal ? 'disabled' : '';
+  const mult = (95 / gChance);
+  const res = gLast ? `<div class="ui-panel shop-gres ${gLast.win ? 'win' : 'lose'}"><b>${esc(gLast.text)}</b></div>` : '';
+  const duels = games ? games.open.map(d => `<div class="ui-row shop-gline"><span>${esc(d.from)}${d.private ? ' <span class="ui-badge accent">to you</span>' : ''}</span><span class="ui-price">${money(d.bet)}</span><span class="note">${ago(d.at)}</span><button class="primary small" data-act="dtake" data-id="${d.id}" ${off} ${d.bet > bal ? 'disabled' : ''}>Take it</button></div>`).join('') : '';
+  const mine = games ? games.mine.map(d => `<div class="ui-row shop-gline"><span>${d.to ? 'To ' + esc(d.to) : 'Open to anyone'}</span><span class="ui-price">${money(d.bet)}</span><span class="note">${ago(d.at)}</span><button class="secondary small" data-act="dcancel" data-id="${d.id}" ${off}>Cancel</button></div>`).join('') : '';
+  const past = games ? games.past.map(d => `<div class="ui-row shop-gline"><span>vs ${esc(d.other || '?')}</span><span class="ui-price">${money(d.bet)}</span><span class="ui-badge ${d.won ? 'good' : 'bad'}">${d.won ? 'Won ' + money(d.bet * 2) : 'Lost'}</span></div>`).join('') : '';
+  const hist = games ? games.history.map(h => `<div class="ui-row shop-gline"><span>${h.game === 'coin' ? 'Coin flip' : h.game === 'dice' ? 'Dice' : 'Duel'}</span><span class="ui-price">${money(h.bet)}</span><span class="ui-badge ${h.payout > 0 ? 'good' : 'bad'}">${h.payout > 0 ? '+' + money(h.payout) : 'Lost'}</span><span class="note">${ago(h.at)}</span></div>`).join('') : '';
+  const fr = (friends || []).map(n => `<option value="${esc(n)}" ${n === gTo ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  el.innerHTML = `
+    <p class="note">Bet the balance you earned by playing: ${money(min)} to ${money(max)} a bet. The game's server decides every result. It's earn-only money: it can't be bought or cashed out.</p>
+    <div class="ui-row shop-gbet"><span>Your bet</span>
+      <button class="secondary small" data-act="bet" data-d="-25" ${off}>−</button>
+      <input id="g-bet" type="range" min="${min}" max="${max}" step="5" value="${gBet}" ${off}>
+      <button class="secondary small" data-act="bet" data-d="25" ${off}>+</button>
+      <span class="ui-price">${money(gBet)}</span></div>
+    ${gBet > bal ? '<p class="note">That is more than your balance.</p>' : ''}
+    ${res}
+    <div class="ui-grid shop-games-grid">
+      <div class="ui-card"><div class="ui-head"><b>Coin flip</b><span class="ui-badge">pays 1.9×</span></div>
+        <div class="ui-seg"><button class="ui-seg-btn ${gSide === 'heads' ? 'selected' : ''}" data-act="side" data-v="heads">Heads</button><button class="ui-seg-btn ${gSide === 'tails' ? 'selected' : ''}" data-act="side" data-v="tails">Tails</button></div>
+        <button class="primary" data-act="coin" ${off} ${short}>Flip for ${money(gBet)}</button></div>
+      <div class="ui-card"><div class="ui-head"><b>Dice</b><span class="ui-badge">${gChance} % chance</span></div>
+        <input id="g-chance" type="range" min="5" max="90" step="1" value="${gChance}" ${off}>
+        <p class="note">Win ${money(Math.floor(gBet * 95 / gChance))} (${mult.toFixed(2)}×) if the roll is under ${gChance}.</p>
+        <button class="primary" data-act="dice" ${off} ${short}>Roll for ${money(gBet)}</button></div>
+      <div class="ui-card"><div class="ui-head"><b>Duel</b><span class="ui-badge">winner takes both</span></div>
+        <p class="note">Put ${money(gBet)} up. Whoever takes it puts the same in and a coin decides. Not taken in 10 minutes: your bet comes back.</p>
+        <label class="field"><span>Who can take it</span><select id="g-to" ${off}><option value="">Anyone</option>${fr}</select></label>
+        <button class="primary" data-act="duel" ${off} ${short}>Start a duel</button></div>
+    </div>
+    <h3>Duels you can take</h3>${duels || '<p class="ui-empty">None right now.</p>'}
+    ${mine ? `<h3>Your duels</h3>${mine}` : ''}
+    ${past ? `<h3>Finished duels</h3>${past}` : ''}
+    ${hist ? `<h3>Your last bets</h3>${hist}` : ''}`;
+}
+
+function onGamesInput(e) {
+  if (e.target.id === 'g-bet') { gBet = +e.target.value; const p = e.target.parentNode.querySelector('.ui-price'); if (p) p.textContent = money(gBet); }
+  if (e.target.id === 'g-chance') { gChance = +e.target.value; render(); }
+  if (e.target.id === 'g-to') gTo = e.target.value;
+}
+document.addEventListener('change', (e) => { if (e.target && (e.target.id === 'g-bet')) render(); });
+
+async function onGamesClick(e) {
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled || busy) return;
+  const act = b.dataset.act;
+  if (act === 'bet') { gBet = clampBet(gBet + +b.dataset.d); render(); return; }
+  if (act === 'side') { gSide = b.dataset.v; render(); return; }
+  busy = true; msg(''); render();
+  try {
+    initAudio();
+    if (act === 'coin') {
+      const r = await acct.gambleCoin(gBet, gSide);
+      gLast = { win: r.win, text: `${r.flip === 'heads' ? 'Heads' : 'Tails'}: ${r.win ? 'you won ' + money(r.payout) : 'you lost ' + money(gBet)}` };
+    } else if (act === 'dice') {
+      const r = await acct.gambleDice(gBet, gChance);
+      gLast = { win: r.win, text: `Rolled ${(r.roll / 100).toFixed(2)}: ${r.win ? 'you won ' + money(r.payout) : 'you lost ' + money(gBet)}` };
+    } else if (act === 'duel') {
+      await acct.duelCreate(gBet, gTo || null);
+      gLast = null; hooks.toast(gTo ? `Duel sent to ${gTo}` : 'Duel started: waiting for someone to take it');
+    } else if (act === 'dcancel') {
+      await acct.duelCancel(+b.dataset.id); gLast = null;
+    } else if (act === 'dtake') {
+      const r = await acct.duelAccept(+b.dataset.id);
+      gLast = { win: r.win, text: `Duel with ${r.other}: ${r.win ? 'you won ' + money(r.payout) : 'you lost'}` };
+    }
+    if (gLast) playCase(gLast.win ? 'reveal2' : 'tick');
+    if (inv) { const p = acct.currentProfile(); if (p) inv.balance = p.balance_cents | 0; }
+    games = await acct.duelList().catch(() => games); gamesAt = Date.now();
+  } catch (err) { msg(err.message || 'That did not work'); }
+  busy = false; render();
 }

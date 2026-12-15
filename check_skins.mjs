@@ -67,7 +67,7 @@ const fnBody = (name) => { const a = sql.indexOf(`create or replace function pub
 ok(/limit 3/.test(sql.slice(sql.indexOf('function public.case_stock_ids'), sql.indexOf('function public.case_stock()'))), 'case_stock_ids picks 3 cases');
 ok(/case_stock_ids\(\(now\(\) at time zone 'utc'\)::date\)/.test(fnBody('buy_case')), 'buy_case only sells today\'s cases');
 ok(/case_stock_ids\(\(now\(\) at time zone 'utc'\)::date\)/.test(fnBody('open_case')), 'open_case only buys today\'s cases');
-const tradeSql = sql.slice(sql.indexOf('-- ---------- trading skins and cases'));
+const tradeSql = sql.slice(sql.indexOf('-- ---------- trading skins and cases'), sql.indexOf('-- ---------- games of chance'));
 ok(tradeSql.length > 100 && !/update public\.profiles|balance_cents\s*=/.test(tradeSql), 'trading never changes a balance');
 // the rare weekly case(s): the same in both, never in the daily rotation
 const wk = (sql.match(/set weekly = case id ([^;]*) end;/) || [, ''])[1];
@@ -76,5 +76,21 @@ const wkJs = Object.fromEntries(Object.entries(CASES).filter(([, c]) => c.weekly
 ok(JSON.stringify(wkSql) === JSON.stringify(wkJs) && Object.keys(wkJs).length >= 1, `weekly cases: ${JSON.stringify(wkSql)} in supabase.sql, ${JSON.stringify(wkJs)} in skins.js`);
 ok(/active and weekly is null/.test(fnBody('case_stock_ids') || sql.slice(sql.indexOf('function public.case_stock_ids'), sql.indexOf('function public.case_stock()'))), 'weekly cases stay out of the daily 3');
 ok(/returning n into sold/.test(fnBody('buy_case')), 'buy_case takes the weekly stock in one step');
+// gambling: every game in the database, limits there, never callable by guests, the house keeps ~5 %
+{
+  const g = sql.slice(sql.indexOf('-- ---------- games of chance'));
+  for (const f of ['gamble_coin', 'gamble_dice', 'duel_create', 'duel_cancel', 'duel_accept', 'duel_list'])
+    ok(new RegExp(`revoke all on function public\\.${f}\\([^)]*\\) from public, anon;`).test(sql) && !new RegExp(`grant execute on function public\\.${f}\\([^)]*\\) to [^;]*anon`).test(sql), `${f}: logged-in players only`);
+  for (const f of ['gamble_take', 'duel_expire']) ok(new RegExp(`revoke all on function public\\.${f}\\([^)]*\\) from public, anon, authenticated;`).test(sql), `${f}: no direct access`);
+  ok(/select 5 \$\$/.test(fnBody('gamble_min') || g) && /select 500 \$\$/.test(fnBody('gamble_max') || g), 'bets $0.05 to $5.00');
+  const take = fnBody('gamble_take') || '';
+  ok(/for update/.test(take) && /Not enough balance/.test(take) && /gamble_min\(\)/.test(take) && /gamble_max\(\)/.test(take), 'gamble_take: locks, checks the limits and the balance');
+  ok(/p_bet \* 19 \/ 10/.test(fnBody('gamble_coin') || ''), 'coin flip pays 1.9x (95 % back)');
+  ok(/p_bet \* 95 \/ p_chance/.test(fnBody('gamble_dice') || ''), 'dice pays 95 / chance (95 % back)');
+  ok(/d\.bet \* 2/.test(fnBody('duel_accept') || '') && /order by id for update/.test(fnBody('duel_accept') || ''), 'duel: winner gets both bets, both players locked in order');
+  ok(!/balance_cents\s*=\s*\d/.test(g), 'gambling never sets a balance to a fixed number');
+  let rtp = 0; for (let c = 5; c <= 90; c++) rtp = Math.max(rtp, (c / 100) * Math.floor(100 * 95 / c) / 100);
+  ok(rtp <= 0.95 + 1e-9, `dice never pays back more than 95 % (worst ${rtp.toFixed(4)})`);
+}
 console.log(fails ? `\n${fails} check(s) failed` : `skins: ${Object.keys(SKINS).length} skins in ${Object.keys(CASES).length} cases, skins.js and supabase.sql match`);
 process.exit(fails ? 1 : 0);
