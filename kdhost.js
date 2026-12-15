@@ -1,7 +1,7 @@
 // Kingdoms: the match on the host (the host's browser and the home server; server.js makes
 // a KingdomHost in startKingdoms and hands it every 'kd…' message and every tick). It decides everything; the screens
 // (kdgame.js) only draw it and send orders.
-// Stage 1 (v7.7): the map, a castle for every player, the setup phase (move your castle), the 20-minute clock, the win
+// Stage 1 (v7.7): the map, a castle for every player, the setup phase (move your castle), the win
 // rules, quick messages. Stage 2 (v7.8): troops (kdunits.js): a starting band, training, wandering and standing guard on
 // their own, orders (march in formation, stop, go home). Stage 3 (v7.9): buildings and resources (kdbuild.js): placing,
 // building, upgrading and pulling down buildings, walls and gates, workers who find work by themselves (building,
@@ -9,9 +9,7 @@
 // for doing things. Stage 4 (v8.0): war (kdwar.js, added onto this class): fighting, breaking walls, siege engines,
 // ships, research, falling castles, joining another kingdom. Stage 5 (v8.3): bot kingdoms in Practice (kdbot.js).
 //
-// The phases: 'setup' (KD.setup s: a look round; castles can't be moved (owner, v8.2); all ready = it ends early) → 'play' (KD.match s; in the
-// sandbox no clock) → 'over'. A castle at 0 health = that kingdom is out. Ends: one kingdom left (online), or time up: the
-// best score wins (castle health in % + 1 a building), see standings().
+// The phases: 'setup' (KD.setup s: a look round; castles can't be moved (owner, v8.2); all ready = it ends early) → 'play' (no time limit since v9.0; it lasts until one castle is left) → 'over'. A castle at 0 health = that kingdom is out. Ends: one kingdom left (online). standings() ranks by castle health in % + 1 a building.
 import { loadKdMap, castleOk, spotsFor, findSpot, KD_MAPS, kdReady, KD_MAP_IDS, KD_SIZE } from './kdmap.js';
 import { KD_UNITS, KD_UNIT_IDS, ST, NavGrid, formation, stepSpeed, UNIT_R, isShip, isSiege } from './kdunits.js';
 import { WAR, WAR_METHODS } from './kdwar.js';
@@ -23,7 +21,6 @@ import {
 
 export const KD = {
   setup: 15,            // s: the setup phase (a look round before it starts: everyone starts where they are put)
-  match: 1200,          // s: a match (20 minutes)
   castleHp: 6000,       // a castle's health
   castleR: 13,          // m round a castle's middle that nobody can walk through
   maxKings: 8,
@@ -80,7 +77,7 @@ const isWorker = (u) => KD_UNITS[u.type].role === 'work';
 const fights = (u) => KD_UNITS[u.type].role !== 'work' && KD_UNITS[u.type].atk > 0;
 
 export class KingdomHost {
-  // opts: { map, practice, sandbox, setupTime, matchTime, turn, rand, bots (Practice: bot kingdoms, 0–7), level (easy | normal | hard) }
+  // opts: { map, practice, sandbox, setupTime, turn, rand, bots (Practice: bot kingdoms, 0–7), level (easy | normal | hard) }
   constructor(server, opts = {}) {
     this.server = server;
     this.mapId = KD_MAPS[opts.map] && kdReady(opts.map) ? opts.map : 'crown';
@@ -94,7 +91,6 @@ export class KingdomHost {
     this.practice = !!opts.practice;
     this.sandbox = !!opts.sandbox;                      // Practice alone on an empty map: no clock, nobody to beat
     this.setupTime = opts.setupTime ?? KD.setup;
-    this.matchTime = opts.matchTime ?? KD.match;
     this.turn = opts.turn ?? 0;                         // which of the map's spots the first kingdom gets
     this.kings = [];
     this.units = new Map();                             // id → troop
@@ -944,7 +940,7 @@ export class KingdomHost {
   resRow(k) { return [k.i, ...RES.map(r => Math.floor(k.res[r] || 0))]; }
   state(full = false) {
     const s = {
-      ph: this.ph, t: this.t == null ? -1 : r1(this.t), c: r1(this.clock), map: this.mapId, sandbox: this.sandbox, setup: this.setupTime, match: this.matchTime,
+      ph: this.ph, t: this.t == null ? -1 : r1(this.t), c: r1(this.clock), map: this.mapId, sandbox: this.sandbox, setup: this.setupTime,
       kings: this.kings.map(k => ({
         i: k.i, id: k.id, name: k.name, col: k.col, x: k.x, z: k.z, hp: Math.round(k.hp), max: k.max, bld: k.bld, out: k.out, gone: k.gone, ready: k.ready, bot: k.bot,
         n: this.unitsOf(k), cap: k.cap, boost: k.boost, q: k.q, qt: r1(k.qt), res: RES.map(r => Math.floor(k.res[r] || 0)),

@@ -1,4 +1,4 @@
-// Kingdoms (test account only, for now): the game on your screen. A 3D island seen from above, bright and simple:
+// Kingdoms: the game on your screen. A 3D island seen from above, bright and simple:
 // the ground, the sea, trees, rocks, every kingdom's castle and troops. You move the camera round (W A S D, right drag /
 // one finger, wheel / pinch to zoom, Q / E or a two-finger twist to turn), look round in the short setup (everyone starts where they are put), select
 // troops (click, box, double click, the army button), send them places, train more at your castle, and talk (chat + quick

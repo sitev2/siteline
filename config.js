@@ -31,6 +31,12 @@ export const CONFIG = {
   //   { name: 'Home', url: 'wss://gamebox.tail1234.ts.net' },
   //   { name: 'Render', url: 'wss://siteline-server.onrender.com' },
   servers: [
+    // HOME PC first. TODO (owner): put your home server's address between the quotes, with wss://
+    // in front, e.g. 'wss://yourpc.tail1234.ts.net' (the "Game link" the server install prints, or
+    // run `tailscale funnel status` on the home PC). While it is empty it is skipped on purpose,
+    // so the game just uses Render.
+    { name: 'Home', url: '' },
+    // Backup: free Render sleeps, so the first player may wait up to 90 s for it to wake.
     { name: 'Render', url: 'wss://siteline-server.onrender.com' },
   ],
   // Test one server on its own with ?server=wss://... in the page address
@@ -78,8 +84,8 @@ export const RULES = {
   // Deathrun online: 2–6 players, one of them the Killer each round (alone, from Practice against the bot Killer).
   // The round rules (2:30 rounds, the countdown, points) are DR in drhost.js; the traps' timings are in drtraps.js
   dr: { minPlayers: 2, maxPlayers: 7 },
-  // Kingdoms online (test account only, for now): 2–8 players, free-for-all, no bots online (alone, from Practice).
-  // A 20-minute match, last castle standing; its rules are KD in kdhost.js
+  // Kingdoms online (public): 2–8 players, free-for-all, no bots online (alone, from Practice).
+  // No time limit, last castle standing; its rules are KD in kdhost.js
   kd: { minPlayers: 2, maxPlayers: 8 },
   // Board Games (bghost.js): 2–6 people in the room; the first in join order take the game's seats, the rest watch
   bg: { minPlayers: 2, maxPlayers: 6 },

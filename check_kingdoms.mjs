@@ -3,7 +3,7 @@
 // the lobby's map vote (most votes wins, ties and no votes pick a ready map, "coming soon" maps refused), and the match
 // on the real server.js with pretend players: the mode lock, room size, castles for everyone, the setup phase (moving a
 // castle: good and bad spots, only in the setup, only your own; everyone ready ends it early), quick messages (and their
-// rate limit), the 20-minute clock, a castle falling, the last castle standing, time up (best castle + buildings wins),
+// rate limit), the clock, a castle falling, the last castle standing, time up (best castle + buildings wins),
 // leaving and coming back, late joiners (a castle in the setup, watching after it), Practice alone (no clock), Play again.
 let simNow = 0;
 globalThis.performance = { now: () => simNow };
@@ -211,7 +211,7 @@ ok(H.ph === 'play', 'the setup ends by itself');
 H.damage(H.kingOf('host').i, KD.castleHp * 0.3);
 H.kingOf('host').bld = 20;
 H.damage(H.kingOf('b').i, KD.castleHp * 0.1);
-tick(srv, KD.match + 60);
+tick(srv, 1260);
 ok(H.ph === 'play', 'no time limit: the match is still going after the old 20 minutes');
 H.damage(H.kingOf('b').i, KD.castleHp);
 tick(srv, 1.2);
@@ -831,7 +831,7 @@ ok(!srv.players.has('bot') && [...srv.players.values()].every(p => !p.bot), 'Pra
 srv.receive('host', { t: 'kdReady' });
 tick(srv, 3.2);
 ok(H.ph === 'play' && H.t == null, 'Practice: the sandbox has no clock');
-tick(srv, KD.match + 60);
+tick(srv, 1260);
 ok(H.ph === 'play', 'Practice: the sandbox never ends by itself');
 ok(last('kdt').pt === -1, 'Practice: the screens are told there is no clock');
 H.damage(0, KD.castleHp);

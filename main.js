@@ -45,8 +45,7 @@ const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 
 // test accounts below again (friends who join their room play along; the lock is only in the page).
 const BACKROOMS_OPEN = true;
 const BACKROOMS_TESTERS = ['test123'];
-// Level 1 of the Backrooms (the garage) is still being built: only its tester account sees it, as a Level choice
-// in Practice. Set LEVEL1_OPEN to true to show it to everyone.
+// Level 1 of the Backrooms (the garage) is public. Set LEVEL1_OPEN to false to limit it to LEVEL1_TESTERS again.
 const LEVEL1_OPEN = true;
 const LEVEL1_TESTERS = ['test123'];
 // How far you have got in the Backrooms: 1 = escaped Level 0 (Level 1 unlocked), 2 = escaped Level 1 (the
@@ -126,8 +125,8 @@ function greenhillsOpen() { return greenhillsAllowed() && level1Allowed() && (gh
 // escaped Green Hills: a small tick after its name in the Level choosers (this device only)
 const GH_ESCAPED = 'siteline-gh-escaped';
 function greenhillsEscaped() { try { return localStorage.getItem(GH_ESCAPED) === '1'; } catch (e) { return false; } }
-// FPV drones are still being tested: only these accounts see them (friends who join their room fly along; the lock is
-// only in the page, and the host's game tells its room it may: settings.fpvOk). Set DRONES_OPEN to true to open them to all.
+// FPV drones are public. Set DRONES_OPEN to false to limit them to these accounts (friends who join their room fly along; the lock is
+// only in the page, and the host's game tells its room it may: settings.fpvOk).
 const DRONES_OPEN = true;
 const DRONE_TESTERS = ['test123'];
 function dronesAllowed() {
@@ -138,8 +137,8 @@ function dronesAllowed() {
 // Deathrun: open to everyone (owner: "release it", v5.9). Set DEATHRUN_OPEN to false to limit it to DEATHRUN_TESTERS again
 // (friends who join their room play along; the host's game tells its room it may: settings.drOk).
 // Kingdoms (owner's request, v7.7; it replaced Empires): a real-time 3D medieval strategy game, 2–8 players free-for-all,
-// last castle standing (kdgame.js / kdhost.js / kdmap.js). Test account only for now; set KINGDOMS_OPEN to true to open
-// it to everyone (friends who join a tester's room play along: the host's game tells its room, settings.kdOk).
+// last castle standing (kdgame.js / kdhost.js / kdmap.js). Public; set KINGDOMS_OPEN to false to limit it to
+// KINGDOMS_TESTERS (friends who join a tester's room play along: the host's game tells its room, settings.kdOk).
 // Detailed patch notes (owner's request, v7.5; for everyone since v7.6): a "Detailed patch notes" switch in the home screen's
 // patch-notes box (patchnotes.js / patchdetails.js). Set PATCH_DETAIL_OPEN to false to limit it to PATCH_DETAIL_ACCOUNTS again.
 const PATCH_DETAIL_OPEN = true;
@@ -674,9 +673,18 @@ async function joinGame(rawCode) {
     onMessage: deliver,
     onStatus: (text) => { if (app.clientNet === net && !$('loading').classList.contains('hidden')) loading(text); },
     onClose: () => {
+      if (app.reconnToast) { app.reconnToast.remove(); app.reconnToast = null; }
       if (app.mode !== 'client') return;
       toast('Disconnected from the host.', 5000);
       leaveToMenu();
+    },
+    // the screen locked / the Wi-Fi blinked: it reconnects by itself and the host keeps your seat 35 s (net.js ClientNet)
+    onReconnect: (state) => {
+      if (app.reconnToast) { app.reconnToast.remove(); app.reconnToast = null; }
+      if (app.mode !== 'client' || app.clientNet !== net) return;
+      if (state === 'back') { toast('Reconnected', 2500); return; }
+      toast('Connection lost: reconnecting…', 32000);
+      app.reconnToast = $('toasts').lastElementChild;
     },
   });
   try {
@@ -745,7 +753,7 @@ function hideBackrooms() {
   // Deathrun: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="dr"], [data-pmode="dr"]')) el.classList.toggle('hidden', !dr);
   if (!dr && settings.practice.kind === 'dr') settings.practice.kind = 'range';
-  // Kingdoms: test account only (for now)
+  // Kingdoms: open to everyone (KINGDOMS_OPEN)
   const kd = kingdomsAllowed();
   for (const el of document.querySelectorAll('[data-mode="kd"], [data-pmode="kd"]')) el.classList.toggle('hidden', !kd);
   if (!kd && settings.practice.kind === 'kd') settings.practice.kind = 'range';
@@ -760,7 +768,7 @@ function hideBackrooms() {
   for (const el of document.querySelectorAll('[data-mode="br"], [data-pmode="br"]')) el.classList.toggle('hidden', !ok);
   // Minigames + Volleyball: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="mg"], [data-pmode="mg"], [data-mode="vb"], [data-pmode="vb"]')) el.classList.toggle('hidden', !party);
-  // FPV drones: the mode buttons and the Drones tab in Settings, for the test account only (for now)
+  // FPV drones + Laser drones: the mode buttons and the Drones tab in Settings (open to everyone: DRONES_OPEN)
   for (const el of document.querySelectorAll('[data-mode="fpv"], [data-pmode="fpv"], [data-mode="lz"], [data-pmode="lz"], .tab[data-tab="drones"], #btn-dboard')) el.classList.toggle('hidden', !fpv);
   // (lay the buttons out in rows that fit how many there are)
   for (const pick of [$('lobby').querySelector('.mode-pick'), $('practice').querySelector('.mode-pick')]) {
@@ -877,7 +885,7 @@ function renderPracticeMenu() {
   $('p-fpvnote').textContent = droneMapNote($('p-fpvmap').value);
   $('p-fpvfly').value = droneSettings(settings).fly;
   $('p-night').checked = !!P.night;
-  // Levels 1 and 2 (testers only while Level 1 is being tested): each locked until you escaped the one before
+  // Levels 1 and 2: each locked until you escaped the one before
   const l1 = P.kind === 'br' && level1Allowed(), open = level1Unlocked(), open2 = level2Unlocked();
   document.querySelector('.p-stageopt').classList.toggle('hidden', !l1);
   if (!l1 || (P.stage === 1 && !open) || (P.stage === 2 && !open2)) P.stage = 0;
@@ -885,8 +893,8 @@ function renderPracticeMenu() {
   $('p-stage').options[1].textContent = open ? 'Level 1: the garage' : 'Level 1: locked';
   $('p-stage').options[2].disabled = !open2;
   $('p-stage').options[2].textContent = stageName(2, open2);
-  // the Courtyard: only where it is allowed (its tester, for now), locked until Level 1 is escaped
-  // (two layouts while it is being built: as in the owner's photo, and the first version with galleries)
+  // the Courtyard: open to everyone (the galleries layout: test account only), locked until Level 1 is escaped
+  // (two layouts: as in the owner's photo, and the first version with galleries)
   for (const v of [3, 4]) {
     const o = $('p-stage').querySelector(`option[value="${v}"]`);
     o.hidden = v === 4 ? !galleriesAllowed() : !courtyardAllowed(); o.disabled = !courtyardOpen(); o.textContent = stageName(v, courtyardOpen());
@@ -1156,7 +1164,7 @@ function renderLobby() {
   document.body.classList.toggle('is-host', isLeader());
   $('room-code').textContent = app.code || '-----';
   const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', mg = app.lobby.mode === 'mg', vb = app.lobby.mode === 'vb', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz', kd = app.lobby.mode === 'kd';
-  // Kingdoms (test account only): the host's game tells the room whether this host may play it; everyone votes for the map
+  // Kingdoms: the host's game tells the room whether this host may play it; everyone votes for the map
   if (isLeader() && !!app.lobby.kdOk !== kingdomsAllowed()) sendToServer({ t: 'settings', kdOk: kingdomsAllowed() });
   $('lobby').classList.toggle('kd', kd);
   if (kd) renderKdVote();
@@ -1195,7 +1203,7 @@ function renderLobby() {
   $('lobby').classList.toggle('dr', dr);
   $('lobby-drrounds').value = String(app.lobby.drRounds || 10);
   $('lobby-drrounds').disabled = !isLeader();
-  // FPV drones: the host's game tells the room whether this host may fly them (test account only, for now)
+  // FPV drones: the host's game tells the room whether this host may fly them (everyone since v5.0)
   if (isLeader() && !!app.lobby.fpvOk !== dronesAllowed()) sendToServer({ t: 'settings', fpvOk: dronesAllowed() });
   $('lobby').classList.toggle('fpv', fpv);
   renderDroneLobby(fpv);
@@ -1216,7 +1224,7 @@ function renderLobby() {
   $('lobby-night').disabled = !isLeader();
   $('lobby-level').value = app.lobby.level || 'normal';
   $('lobby-level').disabled = !isLeader();
-  // the Backrooms level: the host tells the room whether Level 1 may be played at all (testers only for now),
+  // the Backrooms level: the host tells the room whether Level 1 may be played at all (everyone now),
   // and can only choose it once they have escaped Level 0 themselves
   // (and the Poolrooms only once the host has escaped Level 1: the host's game says so, the host checks it)
   // (the Courtyard too: cyOk = it exists for this host, so the garage's lift carries the run on into it; l3 = the host may
@@ -1813,21 +1821,20 @@ function renderBgPick(box, cur, canPick, pick) {
   for (const b of box.children) { b.classList.toggle('selected', b.dataset.game === cur); b.disabled = !canPick; }
 }
 
-// Kingdoms: the lobby's map vote (everyone votes; the cards show the votes so far; maps still being built: "coming soon")
+// Kingdoms: the lobby's map vote (everyone votes; the cards show the votes so far; every map is ready)
 function renderKdVote() {
   const box = $('kd-vote');
   if (!box.children.length) {
     for (const id of KD_MAP_IDS) {
       const M = KD_MAPS[id], b = document.createElement('button');
-      b.className = 'kd-card'; b.dataset.map = id; b.disabled = !M.ready;
+      b.className = 'kd-card'; b.dataset.map = id;
       const cv = document.createElement('canvas'); cv.width = 96; cv.height = 96;
       const g = cv.getContext('2d');
-      if (M.ready) paintKdPreview(g, id, 96, 96);
-      else { g.fillStyle = '#3a6d8c'; g.fillRect(0, 0, 96, 96); g.fillStyle = 'rgba(255,255,255,.6)'; g.font = '700 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 48, 50); }
+      paintKdPreview(g, id, 96, 96);
       const t = document.createElement('div');
       t.innerHTML = '<b></b><small></small><span class="kd-votes"></span>';
       t.querySelector('b').textContent = M.name;
-      t.querySelector('small').textContent = M.ready ? M.desc : 'Coming soon';
+      t.querySelector('small').textContent = M.desc;
       b.append(cv, t);
       b.addEventListener('click', () => { const mine = (app.roster.find(p => p.id === app.myId) || {}).kv; sendToServer({ t: 'kdVote', map: mine === id ? null : id }); });
       box.appendChild(b);
@@ -2234,7 +2241,7 @@ function renderAccount() {
     ['Matches played', p.matches_played], ['Matches won', p.matches_won], ['Rounds won', p.rounds_won], ['Deathmatch wins', p.dm_wins],
     ['Favourite weapon', fav && WEAPONS[fav] ? WEAPONS[fav].name : '—'],
   ];
-  // Kingdoms (once played: the test account, for now)
+  // Kingdoms (once played)
   // Board Games (once played)
   for (const [g, name] of [['chess', 'Chess'], ['check', 'Checkers'], ['c4', 'Connect 4'], ['ships', 'Battleship']]) if (p[`bg_${g}_played`]) stats.push([`${name}: played`, p[`bg_${g}_played`]], [`${name}: won`, p[`bg_${g}_won`] || 0]);
   // Estates (its own mode since v8.9; once played)

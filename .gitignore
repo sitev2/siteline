@@ -1,2 +1,7 @@
 server/node_modules/
 server/package-lock.json
+server/installed-version.txt
+server/update.log
+server/_update/
+server/my-settings.bat
+server/auto-update-off.txt

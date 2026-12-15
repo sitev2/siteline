@@ -4,7 +4,7 @@
 // upgrades, defends what it has and sends its army at a neighbour in waves. Difficulty (KD_BOT) changes how often it
 // thinks, how many workers and buildings it aims for, how early and how big its attacks are, and how far it researches.
 import { KD_UNITS, KD_UNIT_IDS, ST, isShip, isSiege } from './kdunits.js';
-import { KD_BUILD, RESEARCH, canAfford, costOf, halfSize, placeProblem, CAP, TIER_NEEDS } from './kdbuild.js';
+import { KD_BUILD, RESEARCH, canAfford, costOf, halfSize, placeProblem, CAP, TIER_NEEDS, rectCells, solidRect } from './kdbuild.js';
 import { KD_SIZE } from './kdmap.js';
 
 export const KD_BOT_NAMES = ['Ironvale', 'Ashford', 'Brightmoor', 'Stonecrest', 'Thornwick', 'Duskmere', 'Highgarde'];
@@ -109,7 +109,8 @@ export class KdBot {
     for (const b of this.blds()) if (b.tier === 0 && b.prog < 0.02 && t - (b.at || 0) > 120 && (!b.builders.size || t - (b.at || 0) > 180)) h.removeBuilding(b);
     const all = this.blds();
     const sites = all.filter(b => b.tier === 0 || b.up).length;
-    if (sites >= L.sites || (this.techDue() && t - this.lastRs > 240)) return;
+    // (the first research waits for nothing: short of wood, a bot used to keep building and only started it after 6 minutes)
+    if (sites >= L.sites || (this.techDue() && (t - this.lastRs > 240 || !k.tech.size))) return;
     const count = (type) => all.filter(b => b.type === type).length;
     const finished = (type) => all.filter(b => b.type === type && b.tier >= 1).length;
     const room = k.cap - units.length - this.queued();
@@ -155,7 +156,12 @@ export class KdBot {
     if (type === 'tower') { const e = this.nearestEnemy(); if (e) aim = Math.atan2(e.z - k.z, e.x - k.x); }
     // only where its workers can walk to (from the castle's gate)
     const gp = { x: k.x + g.fx * 16, z: k.z + g.fz * 16 }, home = h.nav.flow(gp.x, gp.z, k.i);
-    const rings = type === 'tower' ? [24, 28, 32] : B.rock ? [22, 27, 32, 37, 42, 47, 52, 57] : [21, 26, 31, 36, 41, 46, 51, 56];
+    let tests = 12;                               // (the cut-off test below walks the island: a few a search)
+    const memo = {};
+    // (2.5 m apart: on a small island the ground that fits can be a band only a few metres wide)
+    const rings = [];
+    if (type === 'tower') rings.push(24, 28, 32);
+    else for (let r = B.rock ? 22 : 21; r <= 57; r += 2.5) rings.push(r);
     for (const r of rings) {
       const n = Math.max(10, Math.round((r * TAU) / 5));
       for (let s = 0; s < n; s++) {
@@ -168,10 +174,45 @@ export class KdBot {
         if (!this.roomy(type, x, z, rot, g)) continue;
         if (home && !h.nav.reach(home, x, z)) continue;
         if (placeProblem(h.map, h.nav, h.kings, h.bList(), k, type, x, z, rot)) continue;
+        if (tests-- <= 0) return null;
+        if (this.cutsOff(type, x, z, rot, gp, memo)) continue;
         return { x, z, rot };
       }
     }
     return null;
+  }
+  // would its solid part cut its own kingdom's ground in two? (Seven Isles: a mine across the 8 m causeway to the next
+  // island shut its farm site off, and the bot starved.) Walks the grid from the gate with and without it: nothing but
+  // the building's own cells may drop out, and its workers must still reach a side of it
+  cutsOff(type, x, z, rot, gp, memo = {}) {
+    const nav = this.h.nav, k = this.k.i, N = nav.N;
+    const start = nav.nearestFree(gp.x, gp.z, 12, null, k);
+    if (!start) return true;
+    const sr = solidRect(type, x, z, rot), solid = new Set(rectCells(sr));
+    const walk = (skip) => {
+      const seen = new Uint8Array(N * N), stack = new Int32Array(N * N), s0 = nav.cell(start.x, start.z);
+      if (skip) for (const c of skip) seen[c] = 2;
+      let top = 0, n = 0;
+      seen[s0] = 1; stack[top++] = s0;
+      const add = (q) => { if (!seen[q] && nav.freeCell(q, k)) { seen[q] = 1; stack[top++] = q; } };
+      while (top) {
+        const c = stack[--top], i = c % N;
+        n++;
+        if (i > 0) add(c - 1);
+        if (i < N - 1) add(c + 1);
+        if (c >= N) add(c - N);
+        if (c < N * N - N) add(c + N);
+      }
+      return { n, seen };
+    };
+    const before = memo.before || (memo.before = walk(null)), after = walk(solid);
+    let gone = 0;
+    for (const c of solid) if (before.seen[c] === 1) gone++;
+    if (after.n < before.n - gone - 6) return true;
+    // a side its builders can stand on
+    for (let a = sr.x0 - 1; a <= sr.x1 + 1.01; a += 1) for (const b of [sr.z0 - 1, sr.z1 + 1]) { const c = nav.cell(a, b); if (c >= 0 && after.seen[c] === 1) return false; }
+    for (let b = sr.z0 - 1; b <= sr.z1 + 1.01; b += 1) for (const a of [sr.x0 - 1, sr.x1 + 1]) { const c = nav.cell(a, b); if (c >= 0 && after.seen[c] === 1) return false; }
+    return true;
   }
   roomy(type, x, z, rot, g) {
     const k = this.k, [hx, hz] = halfSize(type, rot), gap = 3;

@@ -64,7 +64,7 @@ export class Server {
     this.localId = localId;
     this.players = new Map();
     this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbSets: 3, fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, lzRounds: 5, drRounds: 10, drOk: false, kdOk: false, bgOk: false, bgGame: 'chess', bgClock: 0, bgMove: 0, bgTurn: 0, bgColor: 'random', esOk: false, esTime: 0, esShort: false, esPark: false, esTurn: 0 };   // es: Estates (eshost.js): esOk = the host's game says this host may play it; a timed game (minutes), the short game (properties dealt at the start), taxes into the Picnic Park pot, a turn timer (s)   // bg: Board Games (bghost.js): the game, its options, bgOk = the host's game says this host may play them   // kd: Kingdoms (kdhost.js; test account only: kdOk; the map is voted for: p.kdVote)   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
-      // fpv: FPV drones (dronehost.js): fpvMap, fpvLaps; fpvOk = the host's game says this host may play it (test account only for now)   // level: Backrooms difficulty   // mode: 'wingman' (2v2 bomb), 'dm' (deathmatch), 'br' (Backrooms) or 'mg' (Minigames: mgRun 'party' | 'single', mgGame, mgRounds 1–5, mgTeams: Dodgeball in two teams)
+      // fpv: FPV drones (dronehost.js): fpvMap, fpvLaps; fpvOk = the host's game says this host may play it (public since v5.0)   // level: Backrooms difficulty   // mode: 'wingman' (2v2 bomb), 'dm' (deathmatch), 'br' (Backrooms) or 'mg' (Minigames: mgRun 'party' | 'single', mgGame, mgRounds 1–5, mgTeams: Dodgeball in two teams)
     this.dm = false;               // true while a deathmatch is being played
     this.br = false;               // true while a Backrooms escape is being played
     this.mg = false;               // true while the Minigames are being played (mghost.js: this.mgHost)
@@ -448,7 +448,7 @@ export class Server {
         return;
       case 'settings':
         if (id !== this.ownerId || this.phase !== 'lobby') return;
-        // FPV drones: only when the host's game says this host may play them (the test account, for now)
+        // FPV drones: only when the host's game says this host may play them (everyone since v5.0)
         if (typeof msg.fpvOk === 'boolean') { this.settings.fpvOk = msg.fpvOk; if (!msg.fpvOk && this.settings.mode === 'fpv') this.settings.mode = 'wingman'; }
         // Deathrun: the same, while it is being tested (settings.drOk)
         if (typeof msg.drOk === 'boolean') { this.settings.drOk = msg.drOk; if (!msg.drOk && this.settings.mode === 'dr') this.settings.mode = 'wingman'; }
@@ -483,12 +483,12 @@ export class Server {
         if (typeof msg.night === 'boolean') this.settings.night = msg.night;
         if (BR_LEVELS[msg.level]) this.settings.level = msg.level;
         // the Backrooms level to start at (0 or 1), and whether this host may play Level 1 at all (their game
-        // says so: while Level 1 is being tested, only the test account's does)
+        // says so: Level 1 is public now, so every host's does)
         if (typeof msg.l1 === 'boolean') { this.settings.l1 = msg.l1; if (!msg.l1) this.settings.stage = 0; }
         // the Poolrooms (Level 2): only if the host's game says they have escaped Level 1 (the host checks it)
         if (typeof msg.l2 === 'boolean') { this.settings.l2 = msg.l2 && !!this.settings.l1; if (!this.settings.l2 && this.settings.stage === 2) this.settings.stage = 0; }
         // the Courtyard: whether it exists for this host (cyOk: then the garage's lift carries the run on into it, not into
-        // the Poolrooms) and whether the host may start in it (l3: they have escaped Level 1). Test account only, for now.
+        // the Poolrooms) and whether the host may start in it (l3: they have escaped Level 1). The photo layout is public.
         if (typeof msg.cyOk === 'boolean') this.settings.cyOk = msg.cyOk && !!this.settings.l1;
         if (typeof msg.l3 === 'boolean') this.settings.l3 = msg.l3 && !!this.settings.cyOk;
         // (its galleries version, stage 4: only the test account's game says so: cyGal)
@@ -1987,12 +1987,12 @@ export class Server {
     this.broadcast({ t: 'over', mode: 'es', ...res });
   }
 
-  // ---------- Kingdoms (kdhost.js; test account only, for now) ----------
+  // ---------- Kingdoms (kdhost.js; public since v8.1) ----------
   // cfg (Practice only): { map, sandbox, bots, level }. Online: 2–8 players, the map with the most votes (kdVote in the lobby).
   startKingdoms(cfg = null) {
     const n = this.humans().length, R = RULES.kd;
     if (!cfg && (n < R.minPlayers || n > R.maxPlayers || !this.settings.kdOk)) {
-      this.send(this.ownerId, { t: 'toast', text: !this.settings.kdOk ? 'Kingdoms is still being tested.' : n < R.minPlayers ? 'Kingdoms needs at least 2 players online. Alone, build from Practice.' : `Kingdoms takes ${R.maxPlayers} players at most.` });
+      this.send(this.ownerId, { t: 'toast', text: !this.settings.kdOk ? 'Kingdoms is not available in this room. Ask the host to update the game page and try again.' : n < R.minPlayers ? 'Kingdoms needs at least 2 players online. Alone, build from Practice.' : `Kingdoms takes ${R.maxPlayers} players at most.` });
       return;
     }
     if (this.br) this.brEnd();
@@ -2013,7 +2013,7 @@ export class Server {
       Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, ammo: {}, armor: 0, helmet: false, kit: false, money: 0, alive: false, kills: 0, deaths: 0, hs: 0, dmg: 0 });
     }
     const map = cfg ? cfg.map : this.voteMap();
-    this.kdHost = new KingdomHost(this, { map, practice: !!cfg, sandbox: !!(cfg && cfg.sandbox !== false), setupTime: cfg && cfg.setupTime, matchTime: cfg && cfg.matchTime, turn: Math.floor(Math.random() * 8), bots: cfg ? cfg.bots | 0 : 0, level: cfg && cfg.level });
+    this.kdHost = new KingdomHost(this, { map, practice: !!cfg, sandbox: !!(cfg && cfg.sandbox !== false), setupTime: cfg && cfg.setupTime, turn: Math.floor(Math.random() * 8), bots: cfg ? cfg.bots | 0 : 0, level: cfg && cfg.level });
     this.phase = 'kd';
     this.broadcast(this.startMsg());
     this.broadcastRoster();
@@ -2033,7 +2033,7 @@ export class Server {
   startDrones() {
     const n = this.humans().length, F = RULES.fpv, laser = this.settings.mode === 'lz';
     if (!this.botCfg && (n < (laser ? RULES.lz.minPlayers : F.minPlayers) || n > F.maxPlayers || !this.settings.fpvOk)) {
-      this.send(this.ownerId, { t: 'toast', text: !this.settings.fpvOk ? 'FPV drones are still being tested.' : laser && n < RULES.lz.minPlayers ? 'Laser drones need at least 2 pilots online. Alone, play it from Practice against bots.' : `FPV drones take ${F.maxPlayers} players at most.` });
+      this.send(this.ownerId, { t: 'toast', text: !this.settings.fpvOk ? 'FPV drones are not available in this room. Ask the host to update the game page and try again.' : laser && n < RULES.lz.minPlayers ? 'Laser drones need at least 2 pilots online. Alone, play it from Practice against bots.' : `FPV drones take ${F.maxPlayers} players at most.` });
       return;
     }
     if (this.br) this.brEnd();
