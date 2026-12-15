@@ -99,7 +99,7 @@ class Builder {
     for (let k = 0; k < n; k++) { const a = a0 + (k / n) * Math.PI * 2, x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r; this.station(kind, x, z, faceYaw(cx - x, cz - z)); }
   }
   // water: a solid edge nobody can walk into (drawn as water by hdview.js)
-  pool(x0, z0, x1, z1, o = {}) { this.solid(x0, z0, x1, z1, 1.1, null, -1, { water: true, noShot: true }); this.water.push({ x0, z0, x1, z1, ...o }); }
+  pool(x0, z0, x1, z1, o = {}) { this.solid(x0, z0, x1, z1, 2, null, -1, { water: true, noShot: true }); this.water.push({ x0, z0, x1, z1, ...o }); }
   path(pts, w = 3) { this.paths.push({ pts, w }); }
 }
 

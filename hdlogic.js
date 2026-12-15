@@ -15,7 +15,7 @@ export const HD = {
   shotGap: 0.85,     // s between shots
   cooldown: 45,      // s a power takes to come back
   powerDelay: 10,    // s into a round before powers work
-  points: { catch: 3, catchAll: 2, task: 1, list: 1, gem: 1, gold: 3, survive: 3 },
+  points: { catch: 3, catchAll: 2, task: 1, list: 1, gem: 1, gold: 3, survive: 3, trap: 1 },
   listSize: 3,       // tasks on a hider's list (a finished list gives a bonus and a new list)
   taskReach: 1.3,    // m from a task spot to start it
   gemReach: 1.6,
@@ -314,26 +314,36 @@ export function raySmoke(smokes, o, d, now) {
   }
   return best;
 }
-// How far along a ray a standing person at (x, y, z) is hit (a capsule ~0.32 m wide from the shins to the head), or Infinity.
-// tol: extra width allowed (the host allows a little for lag)
-export function rayPerson(o, d, x, y, z, tol = 0) {
-  const r = 0.3 + tol, y0 = y + 0.25, y1 = y + 1.72;
-  // closest approach between the ray and the vertical segment (x, y0..y1, z)
-  const wx = o[0] - x, wz = o[2] - z;
-  const a = d[0] * d[0] + d[2] * d[2];
-  let t;
-  if (a < 1e-6) t = 0; else t = -(wx * d[0] + wz * d[2]) / a;
-  // try a few points along the ray round that spot (cheap and robust enough for a body)
+// How far along a ray a person standing at (x, y, z) is hit (or Infinity): the body an upright cylinder from the
+// feet to the shoulders, the head a ball. low: sitting / crouching (shorter). tol: extra width (the host allows a
+// little for lag).
+export function rayPerson(o, d, x, y, z, tol = 0, low = false) {
+  const r = 0.27 + tol, top = y + (low ? 1.0 : 1.42), hy = y + (low ? 1.17 : 1.6), hr = 0.16 + tol;
   let best = Infinity;
-  for (const tt of [t - 0.6, t - 0.3, t, t + 0.3, t + 0.6]) {
-    if (tt < 0) continue;
-    const px = o[0] + d[0] * tt, py = o[1] + d[1] * tt, pz = o[2] + d[2] * tt;
-    const cy = Math.max(y0, Math.min(y1, py));
-    const hr = py > y + 1.45 ? r * 0.75 : r;
-    if ((px - x) * (px - x) + (pz - z) * (pz - z) + (py - cy) * (py - cy) * 0.6 < hr * hr && tt < best) best = tt;
+  const ox = o[0] - x, oz = o[2] - z, a = d[0] * d[0] + d[2] * d[2];
+  if (a > 1e-9) {
+    const b = ox * d[0] + oz * d[2], c = ox * ox + oz * oz - r * r, disc = b * b - a * c;
+    if (disc >= 0) {
+      const sq = Math.sqrt(disc);
+      for (const t of [(-b - sq) / a, (-b + sq) / a]) {
+        if (t < 0) continue;
+        const py = o[1] + d[1] * t;
+        if (py >= y && py <= top) { best = t; break; }
+      }
+    }
   }
+  // in through the top or the bottom
+  if (Math.abs(d[1]) > 1e-9) for (const py of [y, top]) {
+    const t = (py - o[1]) / d[1];
+    if (t > 0 && t < best) { const px = o[0] + d[0] * t - x, pz = o[2] + d[2] * t - z; if (px * px + pz * pz <= r * r) best = t; }
+  }
+  const cx = x - o[0], cy = hy - o[1], cz = z - o[2], tc = cx * d[0] + cy * d[1] + cz * d[2];
+  const dd = cx * cx + cy * cy + cz * cz - tc * tc;
+  if (dd <= hr * hr) { const t = tc - Math.sqrt(hr * hr - dd); if (t > 0 && t < best) best = t; }
   return best;
 }
+// is this pose low (sitting, crouching)? (anim code, its argument)
+export const lowPose = (anim, arg) => (anim === A.task && (POSES[arg] === 'sit' || POSES[arg] === 'crouch')) || anim === A.pick;
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
