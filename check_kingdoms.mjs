@@ -774,7 +774,8 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   for (let s = 0; s < 60 && crew.some(u => !u.aboard); s++) tick(srv, 1);
   tick(srv, 0.3);
   ok(crew.every(u => u.aboard === boat.id) && boat.cargo.length === 3, `the troops boarded (${boat.cargo.length})`);
-  ok(sent.some(([id, m]) => id === 'host' && m.t === 'kdu' && m.m && m.m.some((v, i) => i % 6 === 4 && v === ST.aboard)), 'the screens are told they are aboard');
+  // (as a change, or — when they got on before the screens first heard of them — in their first row)
+  ok(sent.some(([id, m]) => id === 'host' && m.t === 'kdu' && ((m.m && m.m.some((v, i) => i % 6 === 4 && v === ST.aboard)) || (m.a && m.a.some((v, i) => i % 8 === 6 && v === ST.aboard)))), 'the screens are told they are aboard');
   // an islet in a corner: only by boat
   const islet = [[54, 52], [266, 50], [270, 268], [50, 266]].map(([x, z]) => H.nav.nearestFree(x, z, 10)).find(p => p && !H.nav.reach(H.nav.flow(p.x, p.z, C.i), crew[0].x, crew[0].z) && H.sea.reach(H.sea.flow(p.x, p.z), boat.x, boat.z));
   ok(!!islet, 'an islet the boat can sail to');
@@ -794,7 +795,120 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
   for (let s = 0; s < 90 && boat.st !== ST.dead; s++) tick(srv, 1);
   ok(boat.st === ST.dead && rider.st === ST.dead, 'a warship sinks a boat with everyone on it');
 
-  // out of the game: ask to join someone still standing; they say yes; then both rule that kingdom
+  // a ship ordered to attack something it can't get within range of from the water gives up (and says so)
+  {
+    let far = null;
+    for (let z = 20; z < KD_SIZE - 20 && !far; z += 4) for (let x = 20; x < KD_SIZE - 20 && !far; x += 4) {
+      const w = H.sea.nearestFree(x, z, 2);
+      if (w && H.sea.reach(H.sea.flow(w.x, w.z), ws.x, ws.z) && H.nav.free(x + 0, z + 0) && Math.hypot(x - w.x, z - w.z) < 3) {
+        // land 40+ m from any water the warship can reach
+        const inland = H.nav.nearestWhere(w.x, w.z, 70, (c, p) => (H.sea.nearestFree(p.x, p.z, 40) ? null : true));
+        if (inland) far = inland;
+      }
+    }
+    if (far) {
+      const foe = H.spawn(C, 'swordsman', far.x, far.z);
+      H.guard(foe, foe.x, foe.z);
+      sent.length = 0;
+      ws.task = 'guard';
+      srv.receive('b', { t: 'kdCmd', k: 'attack', ids: [ws.id], unit: foe.id });
+      for (let s = 0; s < 120 && ws.task === 'attack'; s++) tick(srv, 1);
+      ok(ws.task !== 'attack' && evs('noreach', 'b').length, 'a warship gives up on a target it can\'t reach from the water');
+    }
+  }
+
+  // boats on every map: troops anywhere on a shore, the boat anywhere on the water: they get on (or, when it can't sail to
+  // them, they are told at once and nobody waits for ever); the troops on board go where the boat goes; it lands them by
+  // the spot they were sent to, or ("Land troops") on the nearest shore; a boat sent elsewhere mid-boarding; ships keep apart
+  for (const map of KD_MAP_IDS.filter(kdReady)) {
+    const bs = makeRoom(true);
+    bs.addPlayer('host', 'Ace');
+    bs.startBotGame({ kind: 'kd', map, sandbox: true, setupTime: 0.1 });
+    tick(bs, 1);
+    const B = bs.kdHost, K = B.kings[0];
+    const shores = [];
+    for (let z = 6; z < KD_SIZE - 6; z += 4) for (let x = 6; x < KD_SIZE - 6; x += 4) {
+      if (!B.nav.free(x, z, K.i)) continue;
+      if ([[3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => heightAt(B.map, x + a, z + b) < 0)) shores.push({ x, z });
+    }
+    let tries = 0, boarded = 0, refused = 0, stuck = 0, landed = 0, landTries = 0, minGap = Infinity, follow = true;
+    for (let trial = 0; trial < 6; trial++) {
+      const a = shores[Math.floor(Math.random() * shores.length)];
+      let w = null;
+      for (let k = 0; k < 50 && !w; k++) w = B.sea.nearestFree(Math.random() * KD_SIZE, Math.random() * KD_SIZE, 6);
+      const boat = B.spawnShip(K, 'boat', w.x, w.z, 0);
+      const other = (() => { const q = B.sea.nearestFree(w.x + 4, w.z + 2, 30); return q ? B.spawnShip(K, 'warship', q.x, q.z, 0) : null; })();
+      const crew = [0, 1, 2, 3, 4].map(i => B.spawn(K, ['swordsman', 'archer', 'spearman'][i % 3], a.x, a.z)).filter(Boolean);
+      for (const u of crew) B.guard(u, u.x, u.z);
+      tick(bs, 0.5);
+      sent.length = 0;
+      tries++;
+      bs.receive('host', { t: 'kdCmd', k: 'board', ids: crew.map(u => u.id), ship: boat.id });
+      const told = sent.some(([, m]) => m.t === 'kdEv' && m.k === 'boatfar');
+      let s = 0;
+      for (; s < 160 && crew.some(u => u.task === 'board'); s++) {
+        tick(bs, 1);
+        if (other && s > 3) minGap = Math.min(minGap, Math.hypot(other.x - boat.x, other.z - boat.z));
+      }
+      if (crew.some(u => u.task === 'board')) stuck++;
+      if (crew.every(u => u.aboard === boat.id)) boarded++;
+      else if (told || sent.some(([, m]) => m.t === 'kdEv' && m.k === 'boatfar')) refused++;
+      // sail them somewhere else they can't walk to, and land them there
+      if (boat.cargo.length === crew.length) {
+        let b = null;
+        for (let k = 0; k < 60 && !b; k++) { const c = shores[Math.floor(Math.random() * shores.length)]; if (Math.hypot(c.x - a.x, c.z - a.z) > 70 && B.sea.reach(B.sea.flow(c.x, c.z), boat.x, boat.z)) b = c; }
+        if (b) {
+          landTries++;
+          bs.receive('host', { t: 'kdCmd', k: 'unload', ids: [boat.id], x: b.x, z: b.z });
+          for (s = 0; s < 200 && boat.cargo.length; s++) {
+            tick(bs, 0.5);
+            if (boat.cargo.some(id => { const u = B.units.get(id); return u && (u.x !== boat.x || u.z !== boat.z); })) follow = false;
+          }
+          if (crew.every(u => !u.aboard && Math.hypot(u.x - b.x, u.z - b.z) < 30 && B.nav.free(u.x, u.z, K.i))) landed++;
+          else console.log(`  (${map}: landed ${crew.filter(u => !u.aboard).length} of ${crew.length}, the boat at ${boat.x.toFixed(0)}, ${boat.z.toFixed(0)}, sent to ${b.x}, ${b.z})`);
+        }
+      }
+      for (const u of [...crew, boat, other]) if (u && B.units.has(u.id)) B.kill(u, null);
+      tick(bs, 0.5);
+    }
+    ok(stuck === 0, `${map}: ${stuck} groups of troops still waiting for a boat after 160 s`);
+    ok(boarded + refused === tries && boarded >= tries / 2, `${map}: troops got on a boat ${boarded} times and were told it can't come ${refused} times, of ${tries}`);
+    ok(landed === landTries, `${map}: a boat landed its troops where they were sent ${landed} of ${landTries} times`);
+    ok(follow, `${map}: the troops on a boat didn't go where it went`);
+    ok(minGap > 4.5, `${map}: two ships sailed on top of each other (${minGap.toFixed(1)} m apart)`);
+    // "Land troops" (no spot): the nearest shore; and a boat sent elsewhere while troops walk to it: they stop waiting
+    {
+      const a = shores[Math.floor(Math.random() * shores.length)], w = B.sea.nearestFree(a.x, a.z, 40);
+      const boat = B.spawnShip(K, 'boat', w.x, w.z, 0);
+      const crew = [0, 1, 2].map(() => B.spawn(K, 'swordsman', a.x, a.z));
+      for (const u of crew) B.guard(u, u.x, u.z);
+      bs.receive('host', { t: 'kdCmd', k: 'board', ids: crew.map(u => u.id), ship: boat.id });
+      for (let s = 0; s < 60 && crew.some(u => !u.aboard); s++) tick(bs, 1);
+      ok(crew.every(u => u.aboard), `${map}: troops on the shore by a boat get on it`);
+      let open = null;
+      for (let k = 0; k < 200 && !open; k++) { const p = B.sea.nearestFree(Math.random() * KD_SIZE, Math.random() * KD_SIZE, 4); if (p && Math.hypot(p.x - boat.x, p.z - boat.z) > 50 && B.sea.reach(B.sea.flow(p.x, p.z), boat.x, boat.z) && !B.nav.nearestFree(p.x, p.z, 14, null, K.i)) open = p; }
+      if (open) {
+        bs.receive('host', { t: 'kdCmd', k: 'move', ids: [boat.id], x: open.x, z: open.z });
+        for (let s = 0; s < 120 && boat.task === 'sail'; s++) tick(bs, 1);
+        ok(crew.every(u => u.aboard && u.x === boat.x && u.z === boat.z), `${map}: the troops on board sail with the boat`);
+        bs.receive('host', { t: 'kdCmd', k: 'unload', ids: [boat.id] });
+        for (let s = 0; s < 120 && boat.cargo.length; s++) tick(bs, 1);
+        ok(crew.every(u => !u.aboard && B.nav.free(u.x, u.z, K.i)), `${map}: "Land troops" puts them off on the nearest shore`);
+        // they walk off to get on again; the boat is sent off meanwhile: they don't wait for it for ever
+        const b2 = B.spawnShip(K, 'boat', open.x, open.z, 0);
+        bs.receive('host', { t: 'kdCmd', k: 'board', ids: crew.map(u => u.id), ship: b2.id });
+        tick(bs, 2);
+        if (crew.some(u => u.task === 'board')) {
+          const q = B.sea.nearestFree(open.x + 30, open.z, 30) || open;
+          bs.receive('host', { t: 'kdCmd', k: 'move', ids: [b2.id], x: q.x, z: q.z });
+          tick(bs, 3);
+          ok(crew.every(u => u.task !== 'board' || u.aboard), `${map}: troops still wait for a boat that was sent somewhere else`);
+        }
+      }
+    }
+  }
+
+
   srv = makeRoom(false);
   for (const [id, n] of [['host', 'Ace'], ['b', 'Bee'], ['c', 'Cid']]) srv.addPlayer(id, n);
   srv.receive('host', { t: 'settings', kdOk: true, mode: 'kd' });

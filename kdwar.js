@@ -144,32 +144,67 @@ export const WAR_METHODS = {
     if (!auto) { u.ax = u.x; u.az = u.z; u.hold = this.clock + 25; }
     u.wbest = Infinity; u.wstuck = 0;
   },
-  // board: troops walk to a transport boat of theirs and get on (the boat comes to the shore near them)
+  // a place a boat can lie (`dock`, on the water) with dry land right by it (`land`), nearest to (x, z): only water the
+  // boat can sail to (sf: the sea's flow field to the boat), and (tf, when given) only land those troops can walk to.
+  // skip: water cells already taken by other boats in the same order
+  dockNear(x, z, sf, k, tf = null, max = 90, skip = null) {
+    const nav = this.nav;
+    const d = this.sea.nearestWhere(x, z, max, (c, p) => {
+      if (sf.dist[c] >= 1e9 || (skip && skip.has(c))) return null;
+      const q = nav.nearestFree(p.x, p.z, 9, null, k);
+      return q && (!tf || nav.reach(tf, q.x, q.z)) ? q : null;
+    });
+    return d ? { x: d.x, z: d.z, cell: d.cell, lx: d.v.x, lz: d.v.z } : null;
+  },
+  // board: the boat sails to the shore nearest the troops (water it can reach, land they can walk to) and anchors there;
+  // they walk to that spot on the shore and get on when the boat is there (or as soon as they are right by it)
   boardOrder(k, list, m) {
     const ship = this.units.get(m.ship | 0);
     if (!ship || ship.k !== k.i || ship.type !== 'boat' || ship.st === ST.dead) return false;
-    const land = list.filter(u => !isShip(u.type) && !u.aboard);
+    let land = list.filter(u => !isShip(u.type) && !u.aboard);
     if (!land.length) return false;
+    const room = KD_UNITS.boat.carry - (ship.cargo || []).length;
+    if (room <= 0) { this.event({ k: 'full', n: k.i, u: ship.id }); return true; }
+    // the troop nearest the middle of the group: the others must be able to walk to where it can
     let cx = 0, cz = 0;
     for (const u of land) { cx += u.x; cz += u.z; }
     cx /= land.length; cz /= land.length;
-    // the boat sails to the water nearest them; they walk to the shore by it
-    const dock = this.sea.nearestFree(cx, cz, 60);
-    if (!dock) return false;
-    this.shipTo(ship, dock.x, dock.z, 'dock');
-    for (const u of land) { this.dropJob(u); u.task = 'board'; u.ship = ship.id; u.st = ST.march; u.wf = null; u.wbest = Infinity; u.wstuck = 0; u.hold = this.clock + 30; }
+    const lead = land.reduce((a, u) => (Math.hypot(u.x - cx, u.z - cz) < Math.hypot(a.x - cx, a.z - cz) ? u : a));
+    const tf = this.nav.flow(lead.x, lead.z, k.i);
+    if (!tf) return false;
+    land = land.filter(u => this.nav.reach(tf, u.x, u.z));
+    // already lying right by them: get on where it is
+    const sf = this.sea.flow(ship.x, ship.z);
+    if (!sf) return false;
+    const dock = this.dockNear(lead.x, lead.z, sf, k.i, tf);
+    if (!dock) { this.event({ k: 'boatfar', n: k.i, u: ship.id }); return true; }
+    if (Math.hypot(dock.x - ship.x, dock.z - ship.z) > 4 || ship.task === 'sail') this.shipTo(ship, dock.x, dock.z, 'dock');
+    ship.dock = dock;
+    // the nearest ones first (a full boat leaves the rest on the shore)
+    land.sort((a, b) => Math.hypot(a.x - dock.lx, a.z - dock.lz) - Math.hypot(b.x - dock.lx, b.z - dock.lz));
+    for (const u of land) {
+      this.dropJob(u);
+      u.task = 'board'; u.ship = ship.id; u.st = ST.march; u.wf = null; u.wbest = Infinity; u.wstuck = 0; u.tgt = null; u.back = null;
+      u.hold = this.clock + 30; u.boardBy = this.clock + 150;
+    }
     return true;
   },
-  // unload: a transport sails to the shore by (x, z) and puts its troops off there
+  // unload: a transport sails to the shore by (x, z) and puts its troops off there (no x, z: the shore nearest it)
   unloadOrder(k, ships, m) {
-    if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) return false;
+    const here = !Number.isFinite(m.x) || !Number.isFinite(m.z);
     let n = 0;
+    const taken = new Set();
     for (const s of ships) {
       if (s.type !== 'boat') continue;
-      const p = this.sea.nearestFree(m.x, m.z, 30);
-      if (!p) continue;
-      this.shipTo(s, p.x, p.z, 'unload');
-      s.land = { x: m.x, z: m.z };
+      const sf = this.sea.flow(s.x, s.z);
+      if (!sf) continue;
+      const x = here ? s.x : m.x, z = here ? s.z : m.z;
+      const dock = this.dockNear(x, z, sf, k.i, null, here ? 120 : 60, taken);
+      if (!dock) { this.event({ k: 'noland', n: k.i, u: s.id }); continue; }
+      // boats in the same order lie a little apart
+      for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) taken.add(dock.cell + dj * this.sea.N + di);
+      if (!this.shipTo(s, dock.x, dock.z, 'unload')) continue;
+      s.land = here ? { x: dock.lx, z: dock.lz } : { x: m.x, z: m.z };
       n++;
     }
     return n > 0;
@@ -177,7 +212,10 @@ export const WAR_METHODS = {
   shipTo(s, x, z, why = 'sail') {
     const f = this.sea.flow(x, z, s.k);
     if (!f || !this.sea.reach(f, s.x, s.z)) return false;
-    s.task = 'sail'; s.field = f; s.gx = f.x; s.gz = f.z; s.why = why; s.st = ST.sail; s.best = Infinity; s.stuck = 0; s.tgt = null;
+    s.task = 'sail'; s.field = f; s.gx = f.x; s.gz = f.z; s.why = why; s.st = ST.sail; s.best = Infinity; s.stuck = 0; s.tgt = null; s.retry = 0;
+    // a new order for the boat: troops walking to it for an earlier one stop waiting for it there
+    if (why !== 'dock') s.dock = null;
+    if (why !== 'unload') s.land = null;
     return true;
   },
   // a group order for ships (move: sail there)
@@ -277,9 +315,13 @@ export const WAR_METHODS = {
     if (isShip(u.type)) {
       // sail towards it (as close as the water goes)
       if (!u.af || Math.hypot((u.afx ?? 0) - t.x, (u.afz ?? 0) - t.z) > 4) { u.af = this.sea.flow(t.x, t.z, u.k); u.afx = t.x; u.afz = t.z; }
-      const n = u.af ? this.sea.next(u.af, u.x, u.z) : null;
-      if (!n) { this.afterFight(u); return; }
-      this.sailStep(u, n.x, n.z, dt);
+      const n = u.af ? this.sea.ahead(u.af, u.x, u.z) : null;
+      // no way there, or as near as the water goes and still out of range: give up (it can't reach it from the sea)
+      if (!n || !this.sea.reach(u.af, u.x, u.z) || (Math.hypot(u.af.x - u.x, u.af.z - u.z) < 2.5 && t.dist > range + 0.15)) {
+        if (!u.auto) this.event({ k: 'noreach', n: u.k, u: u.id });
+        this.afterFight(u); return;
+      }
+      this.sailStep(u, n.x, n.z, dt, Math.hypot(u.af.x - u.x, u.af.z - u.z));
       return;
     }
     // walk up to it: a building or castle — to the nearest open spot beside it; a troop — to it
@@ -392,38 +434,54 @@ export const WAR_METHODS = {
   },
 
   // ---------- ships ----------
-  // one step of a ship sailing (on its own grid; ships keep apart)
-  sailStep(s, tx, tz, dt) {
+  // one step of a ship sailing towards (tx, tz) (on its own grid; ships keep apart). goal: metres left to where it is
+  // going in the end (it slows down coming in, so it doesn't circle round the spot)
+  sailStep(s, tx, tz, dt, goal = Infinity) {
     const dx = tx - s.x, dz = tz - s.z, dl = Math.hypot(dx, dz);
     if (dl < 1e-4) return;
     const want = Math.atan2(dx, dz);
     let d = (want - s.h) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2;
-    s.h += Math.max(-2.2 * dt, Math.min(2.2 * dt, d));
-    const sp = KD_UNITS[s.type].speed * (Math.abs(d) > 1.2 ? 0.35 : 1), step = Math.min(dl, sp * dt);
-    const nx = s.x + Math.sin(s.h) * step, nz = s.z + Math.cos(s.h) * step;
-    if (this.sea.free(nx, nz)) { s.x = nx; s.z = nz; }
-    else if (this.sea.free(s.x + (dx / dl) * step, s.z + (dz / dl) * step)) { s.x += (dx / dl) * step; s.z += (dz / dl) * step; }
-    else s.stuck += dt;
-    for (const id of s.cargo || []) { const c = this.units.get(id); if (c) { c.x = s.x; c.z = s.z; } }
+    s.h += Math.max(-1.6 * dt, Math.min(1.6 * dt, d));
+    // a ship can't turn on the spot: slow while it comes round, and coming in to its spot
+    const turn = Math.abs(d), sp = KD_UNITS[s.type].speed * Math.max(0.25, Math.cos(Math.min(turn, 1.4))) * Math.min(1, Math.max(0.35, goal / 7));
+    const step = Math.min(dl, sp * dt);
+    const free = (a) => { const nx = s.x + Math.sin(a) * step, nz = s.z + Math.cos(a) * step; return this.sea.free(nx, nz) ? [nx, nz] : null; };
+    // along its heading; if that runs aground, a little to either side; then straight at the next spot
+    let p = free(s.h);
+    for (const o of [0.35, -0.35, 0.7, -0.7]) { if (p) break; p = free(s.h + o); }
+    if (!p) p = free(want);
+    if (p) { s.x = p[0]; s.z = p[1]; }
+    else {
+      // wedged on a corner: back off towards the middle of its own cell
+      const c = this.sea.centre(this.sea.cell(s.x, s.z));
+      s.x += (c.x - s.x) * Math.min(1, dt * 2); s.z += (c.z - s.z) * Math.min(1, dt * 2);
+    }
+    this.carry(s);
   },
+  // the troops on a boat go where it goes
+  carry(s) { for (const id of s.cargo || []) { const c = this.units.get(id); if (c) { c.x = s.x; c.z = s.z; c.h = s.h; } } },
   stepShip(s, dt) {
     if (s.task === 'attack') { this.stepAttack(s, dt); return; }
     if (s.task === 'sail') {
       const d = Math.hypot(s.gx - s.x, s.gz - s.z);
       let n = null;
       if (d < 1.2) n = null;
-      else if (d < 14 && this.sea.line(s.x, s.z, s.gx, s.gz)) n = { x: s.gx, z: s.gz };
-      else n = this.sea.next(s.field, s.x, s.z);
+      else if (d < 18 && this.sea.line(s.x, s.z, s.gx, s.gz)) n = { x: s.gx, z: s.gz };
+      else n = this.sea.ahead(s.field, s.x, s.z);
       const left = n && (n.x !== s.gx || n.z !== s.gz) ? this.sea.left(s.field, s.x, s.z) : d;
       if (left < s.best - 0.2) { s.best = left; s.stuck = 0; } else s.stuck += dt;
       if (!n || d < 1.2 || s.stuck > 6) {
+        // held up (another ship in the way, a corner): try again once before settling for where it is
+        if (s.stuck > 6 && d > 4 && !s.retry) { s.retry = 1; s.stuck = 0; s.best = Infinity; return; }
         // there (or as near as it gets)
         const why = s.why;
         s.task = 'guard'; s.st = ST.idle; s.wait = 1;
         if (why === 'unload') this.unload(s);
+        // couldn't get to the troops waiting for it: they stop waiting (unless it is near enough to them anyway)
+        if (why === 'dock' && s.dock && Math.hypot(s.x - s.dock.x, s.z - s.dock.z) > 8) { s.dock = null; this.event({ k: 'boatfar', n: s.k, u: s.id }); }
         return;
       }
-      this.sailStep(s, n.x, n.z, dt);
+      this.sailStep(s, n.x, n.z, dt, left);
       s.st = ST.sail;
       return;
     }
@@ -431,49 +489,60 @@ export const WAR_METHODS = {
     s.st = ST.idle;
     if (this.ph === 'play') this.lookRound(s);
   },
-  // troops on their way to board: walk to the shore by the boat, get on when close
+  // a troop gets on a boat (if there is room)
+  getOn(u, s) {
+    s.cargo = s.cargo || [];
+    if (s.cargo.length >= KD_UNITS[s.type].carry) { this.guard(u, u.x, u.z); this.event({ k: 'full', n: u.k, u: s.id }); return false; }
+    s.cargo.push(u.id);
+    this.dropJob(u);
+    u.aboard = s.id; u.task = 'aboard'; u.st = ST.aboard; u.x = s.x; u.z = s.z; u.h = s.h; u.tgt = null; u.wf = null; u.field = null;
+    return true;
+  },
+  // troops on their way to board: walk to the spot on the shore where the boat will lie; get on once it is there
+  // (or whenever it is right by them)
   stepBoard(u, dt) {
     const s = this.units.get(u.ship);
-    if (!s || s.st === ST.dead) { u.task = 'guard'; this.guard(u, u.x, u.z); return; }
-    const d = Math.hypot(s.x - u.x, s.z - u.z);
-    if (d < 5.5) {
-      s.cargo = s.cargo || [];
-      if (s.cargo.length >= KD_UNITS[s.type].carry) { this.guard(u, u.x, u.z); this.event({ k: 'full', n: u.k, u: s.id }); return; }
-      s.cargo.push(u.id);
-      u.aboard = s.id; u.task = 'aboard'; u.st = ST.aboard; u.x = s.x; u.z = s.z; u.tgt = null;
-      return;
+    if (!s || s.st === ST.dead || this.clock > (u.boardBy ?? Infinity)) { this.guard(u, u.x, u.z); return; }
+    const near = Math.hypot(s.x - u.x, s.z - u.z), anchored = s.task !== 'sail', dk = s.dock;
+    if (near < 5.5) { this.getOn(u, s); return; }
+    if (!dk) {
+      // the boat was sent somewhere else: get on only if it lies right here, else wait where they are
+      if (anchored && near < 14) { u.st = ST.march; if (this.walk(u, s.x, s.z, dt, 0.8) !== 'go') this.getOn(u, s); return; }
+      this.guard(u, u.x, u.z); return;
     }
-    if (!u.dock || Math.hypot(u.dock.sx - s.x, u.dock.sz - s.z) > 3) {
-      const p = this.nav.nearestFree(s.x, s.z, 14, null, u.k);
-      u.dock = p ? { x: p.x, z: p.z, sx: s.x, sz: s.z } : null;
-    }
-    if (!u.dock) { u.st = ST.idle; return; }
-    u.st = ST.march;
-    const w = this.walk(u, u.dock.x, u.dock.z, dt, 0.8);
-    // at the shore by the boat (boats stay in deeper water, a few metres out): wade out and get on
-    if (w === 'here' && d < 12 && s.task !== 'sail') u.dock.at = true;
-    if (u.dock.at && d < 12) { u.dock = null; s.cargo = s.cargo || []; if (s.cargo.length < KD_UNITS[s.type].carry) { s.cargo.push(u.id); u.aboard = s.id; u.task = 'aboard'; u.st = ST.aboard; u.x = s.x; u.z = s.z; u.tgt = null; } else { this.guard(u, u.x, u.z); this.event({ k: 'full', n: u.k, u: s.id }); } return; }
-    if (w === 'fail') { this.guard(u, u.x, u.z); }
+    const atShore = Math.hypot(dk.lx - u.x, dk.lz - u.z) < 7;
+    // at the shore with the boat lying by it (boats stay in deeper water, a few metres out): wade out and get on
+    if (atShore && anchored && Math.hypot(s.x - dk.x, s.z - dk.z) < 8 && near < 16) { this.getOn(u, s); return; }
+    const w = this.walk(u, dk.lx, dk.lz, dt, 2.5);
+    u.st = w === 'go' ? ST.march : ST.idle;
+    if (w === 'fail') { this.guard(u, u.x, u.z); this.event({ k: 'noway', n: u.k }); }
   },
   // a transport at the shore: everyone off, onto the land by it (towards where they were sent)
   unload(s) {
     if (!s.cargo || !s.cargo.length) return;
     const land = s.land || { x: s.x, z: s.z }, list = [];
+    // the land nearest the boat, on the side it was sent to
+    const k = this.units.get(s.cargo[0]) ? this.units.get(s.cargo[0]).k : s.k;
+    const p = this.nav.nearestFree(s.x + (land.x - s.x) * 0.15, s.z + (land.z - s.z) * 0.15, 16, null, k);
+    if (!p) { this.event({ k: 'noland', n: s.k, u: s.id }); return; }
+    const used = new Set();
     for (const id of s.cargo) {
       const u = this.units.get(id);
       if (!u) continue;
-      // the land nearest the boat, on the side it was sent to
-      const p = this.nav.nearestFree(s.x + (land.x - s.x) * 0.15, s.z + (land.z - s.z) * 0.15, 16, null, u.k);
-      if (!p) continue;
-      u.aboard = null; u.x = p.x; u.z = p.z; u.st = ST.idle;
+      // each on a cell of its own round that spot (so nobody is stuck inside anybody, or out on a rock)
+      const q = this.nav.nearestFree(p.x, p.z, 10, used, u.k) || p;
+      used.add(this.nav.cell(q.x, q.z));
+      u.aboard = null; u.ship = null; u.x = q.x; u.z = q.z; u.st = ST.idle;
       list.push(u);
     }
     s.cargo = s.cargo.filter(id => !list.some(u => u.id === id));
     if (!list.length) { this.event({ k: 'noland', n: s.k, u: s.id }); return; }
     let fx = land.x - s.x, fz = land.z - s.z;
+    if (Math.hypot(fx, fz) < 1) { fx = p.x - s.x; fz = p.z - s.z; }
     if (Math.hypot(fx, fz) < 1) { fx = 1; fz = 0; }
-    const p0 = list[0];
-    for (const f of formation(this.nav, list, p0.x + fx / Math.hypot(fx, fz) * 4, p0.z + fz / Math.hypot(fx, fz) * 4, fx, fz)) { this.guard(f.u, f.u.x, f.u.z); f.u.task = 'stroll'; f.u.gx = f.x; f.u.gz = f.z; f.u.ax = f.x; f.u.az = f.z; f.u.stuck = 0; }
+    const fl = Math.hypot(fx, fz);
+    for (const f of formation(this.nav, list, p.x + fx / fl * 4, p.z + fz / fl * 4, fx, fz)) { this.guard(f.u, f.u.x, f.u.z); f.u.task = 'stroll'; f.u.gx = f.x; f.u.gz = f.z; f.u.ax = f.x; f.u.az = f.z; f.u.stuck = 0; f.u.hold = this.clock + 20; }
+    s.land = null;
     this.event({ k: 'landed', n: s.k, u: s.id, c: list.length });
   },
   // where a port's ships come out: the water off its pier

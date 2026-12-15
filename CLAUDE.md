@@ -1499,10 +1499,18 @@ The only folder is `server/` (the optional home game server).
     'wrecked', `removeBuilding(b, false)`, gold to whoever did it), `hurtCastle` → `damage()` → `fall(k)` (its troops fall, its
     buildings collapse, `k.mates` cleared). `walk(…, breach)` and the march: the next cell another kingdom's → `wallInWay`:
     that building becomes the target (`u.back` = the march to go back to; inside an attack `u.tgtStack`). Orders (`kdCmd` k):
-    'attack' (unit | b | castle), 'board' (ship: the boat sails to the water nearest the troops, they walk to the shore by it
-    and get on within 12 m — boats stay a few metres off the beach; `u.aboard`, `s.cargo`), 'unload' (x, z: the boat sails to
-    the nearest deep water and puts them off onto the land by it, in formation; `kdEv` landed / noland), 'move' with ships =
-    `shipMove` (sail; ships keep 5 m apart: `separateShips`). Research `{t:'kdResearch', id}` (one at a time, paid; `kdEv`
+    'attack' (unit | b | castle), 'board' (ship) and 'unload' (x, z; none = the shore nearest the boat) — boats fixed in a
+    later pass (owner: "buggy, don't work on mobile"): `dockNear` picks a place to lie (`s.dock` = water `x, z` + the shore
+    spot `lx, lz`): water the BOAT can sail to (the sea's flow field from it; the inland lake / closed bays are other water)
+    with dry land within 9 m the TROOPS can walk to (`NavGrid.nearestWhere`). Boarding troops walk to that fixed shore spot
+    (they used to chase the moving boat and give up mid-way) and get on once the boat lies there (`getOn`), or whenever they
+    are within 5.5 m of it; no such place → `kdEv` boatfar at once; a boat sent elsewhere meanwhile (`shipTo` clears
+    `s.dock`) → they stop waiting; `u.boardBy` 150 s at most. Ships steer along the field with look-ahead (`NavGrid.ahead`:
+    the farthest point straight ahead, ≤ 18 m), slow in turns and coming in, slide round corners, retry once when held up
+    (`s.retry`); the troops on board move with their boat (`carry`, also after `separateShips`, which keeps ships
+    `SHIP_GAP` apart (boat 3, warship 4.2 a side) with a gentle shove). Unloading puts each on a free cell of its own; a
+    warship that can't get in range from the water gives up (`kdEv` noreach). Orders never move troops that are aboard.
+    'move' with ships = `shipMove` (sail). Research `{t:'kdResearch', id}` (one at a time, paid; `kdEv`
     researched; farming / mining +30 %, plate +2 armour, fletching +3 m range and +2 attack for ranged / towers / castles).
     Joining: `{t:'kdAsk', n}` (only a player whose own castle fell, to a standing kingdom with a player) → that player gets
     `kdEv` ask → `{t:'kdAnswer', from, yes}` → `k.mates` gets them: `kingOf(id)` returns that kingdom for them (they give
@@ -1513,8 +1521,15 @@ The only folder is `server/` (the optional home game server).
     (`u.fall`, siege engines collapse, ships tilt and sink), lie 6 s, sink away (`this.dying`); aboard ones are hidden
     (`u.hide`). `shotsMsg` / `stepFlying` (InstancedMesh arrows / stones on arcs), `puff` / `stepPuffs` (smoke from damaged
     buildings and castles, fire below 30–40 %, dust when something falls down), a fallen castle sinks into ruins. Right click /
-    touch tap with troops selected: `warOrder` (enemy troop / building / castle = attack (red ring); own boat = board; boats
-    selected + dry land = unload; ships + water = sail). The flask button / U = the research panel (`.kd-research`); train and
+    touch tap with troops selected: `warOrder` (enemy troop / building / castle = attack (red ring); own boat = board (touch:
+    a tap on your boat with land troops selected boards it; a second tap selects it); boats selected + dry land = unload (the
+    rest of the selection walks there); ships + water = sail). Card buttons (`actsHTML`): "Board boat" (the nearest boat of
+    mine with room, `boardBoat`) and "Land troops" (unload at the nearest shore); `shipTip` says how per device. Picking skips
+    hidden passengers (they used to be picked instead of their boat) and measures a ship by its hull's line on screen; box /
+    double-click / Ctrl+A / army selection skip them too; ships get a ring round the whole hull. Models: `hullGeo` /
+    `deckGeo` (tapered hull: pointed bow, rounded stern, keel, sheer; inside in lighter wood) and `stick` (oars) in
+    kdmodels.js: a longboat (benches, stem post, three oars a side, steering oar) and a cog (fore and stern castles, rails,
+    shields, a sail with a cross, a pennant). The flask button / U = the research panel (`.kd-research`); train and
     upgrade buttons say what research they need; `alarm()` (a horn + `.kd-alert` "under attack" button that flies you there,
     at most every 20 s); `.kd-out` (your castle fell: ask a kingdom to let you in) and `.kd-asks` (someone asks you: Let them
     in / No). `kdmodels.js` `RIG` per type (bone pivots; 'foot', 'horse' with four legs in diagonal pairs, 'siege' arm / log
