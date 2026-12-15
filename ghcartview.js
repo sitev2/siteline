@@ -11,7 +11,7 @@ import { radialTexture } from './textures.js';
 const PAINT = ['#f4f1e6', '#e9e2cc', '#cfe0c4', '#b93a32', '#2f5d8a', '#f1d36a'];
 const BEHIND = 100;              // ms: others' carts are drawn this far behind the host's updates
 
-function makeCartModel(paint) {
+export function makeCartModel(paint) {
   const g = new THREE.Group(), tilt = new THREE.Group();
   g.add(tilt);
   const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, metalness: 0, ...o });

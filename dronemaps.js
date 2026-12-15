@@ -7,6 +7,7 @@
 import { hash2, World } from './world.js';
 import { MAPS, resolveMap, isDmMap } from './maps.js';
 import { gateFrame, MapCollider, GridCollider, DRONE, groundHeight } from './dronephys.js';
+import { buildRoad, indexRoad, roadNear, roadAt, yawOf } from './cdphys.js';
 
 // ---------- noise ----------
 function vnoise(x, z, seed = 0) {
@@ -176,6 +177,7 @@ const LOOKS = {
   valley: { sky: ['#4a8fd8', '#e6eef0'], fog: '#cfdde4', fogFar: 600, sun: '#fff0d4', sunI: 2.7, sunDir: [0.5, 0.55, -0.4], hemi: ['#d2e6ff', '#6c7a4a', 1.3], amb: 'snow' },
   meadow: { sky: ['#4b92dc', '#e2eef4'], fog: '#d8e6ec', fogFar: 420, sun: '#fff3dc', sunI: 2.6, sunDir: [-0.3, 0.7, 0.45], hemi: ['#d4e8ff', '#6f8048', 1.3], amb: 'village' },
   hangar: { sky: ['#20242a', '#2b3038'], fog: '#1d2126', fogFar: 260, sun: '#e8eeff', sunI: 0.9, sunDir: [0.2, 1, 0.1], hemi: ['#9aa6b8', '#3a3a3a', 1.6], amb: 'industrial', indoor: true },
+  ridge: { sky: ['#4a8ed8', '#e4eef2'], fog: '#d6e4ea', fogFar: 560, sun: '#fff1d8', sunI: 2.7, sunDir: [-0.5, 0.6, 0.35], hemi: ['#d4e8ff', '#6d7c48', 1.3], amb: 'village' },
   canyon: { sky: ['#5b8fcf', '#f3dcc0'], fog: '#e8d2b6', fogFar: 600, sun: '#fff0d8', sunI: 2.8, sunDir: [0.55, 0.5, 0.3], hemi: ['#cfe0ff', '#9a6a44', 1.3], amb: 'desert' },
 };
 
@@ -744,8 +746,136 @@ function laserarena() {
   return m;
 }
 
+// ---------- Ridgeway: Carts vs Drones (cdhost.js / cdclient.js) ----------
+// A long country road winding west → east through green hills (~1.4 km): the cart team drives it from the start arch to
+// the finish arch; the drone team launches from pads beside it. Two short tunnels and a covered bridge give the carts
+// a little cover; farms, hay bales, woods and rocks round about. Our own design.
+export const CD_MAP = 'cartrun';
+const CD_CTRL = [[60, 230], [140, 220], [200, 150], [280, 110], [350, 160], [340, 260], [390, 340], [480, 350], [530, 270], [490, 180],
+  [540, 100], [630, 90], [700, 160], [690, 260], [740, 330], [820, 320]];
+function cartrun() {
+  const W = 880, D = 440;
+  const m = begin({ id: 'cartrun', name: 'Ridgeway', kind: 'cart', seed: 71, size: [W, D], ceil: 140, res: 2, look: LOOKS.ridge,
+    desc: 'A long country road through green hills: tunnels, a covered bridge, farms and woods.', groundMat: 'cart' });
+  const road = indexRoad(buildRoad(CD_CTRL, 9), 72);
+  const hw = road.w / 2;
+  const H0 = (x, z) => {
+    const edge = Math.min(x, z, W - x, D - z);
+    return 16 * (fbm(x / 130, z / 130, 4, 3) - 0.42) + 7 * fbm(x / 46 + 3, z / 46, 3, 8)
+      + 55 * (1 - sstep(8, 75, edge)) * (0.6 + 0.4 * fbm(x / 40, z / 40, 3, 5));
+  };
+  // the road's own height: the hills under it, smoothed over ±40 m (gentle climbs and dips, no bumps)
+  const raw = road.pts.map(p => H0(p[0], p[1]));
+  for (let i = 0; i < raw.length; i++) {
+    let s = 0, n = 0;
+    for (let k = -20; k <= 20; k++) { const j = Math.max(0, Math.min(raw.length - 1, i + k)); s += raw[j]; n++; }
+    road.y[i] = s / n;
+  }
+  m.road = road;
+  m.height = (x, z) => {
+    const h = H0(x, z), n = roadNear(road, x, z);
+    if (!n) return h;
+    return lerp(n.y, h, sstep(hw + 1.5, hw + 16, Math.abs(n.d)));
+  };
+  const rp = (s, d = 0) => { const a = roadAt(road, s); return { x: a.x - a.dz * d, z: a.z + a.dx * d, y: a.y, dx: a.dx, dz: a.dz, yaw: yawOf(a.dx, a.dz) }; };
+  // where the carts line up (two a row, behind the start arch), the start line, the finish line, the checkpoints
+  m.cdStart = [];
+  for (let r = 0; r < 4; r++) for (const d of [-2.2, 2.2]) { const p = rp(30 - r * 7, d); m.cdStart.push({ x: p.x, z: p.z, yaw: p.yaw }); }
+  m.cdStartS = 36; m.cdFinishS = Math.floor(road.L - 40);
+  m.cdCps = [];
+  for (let s = 150; s < m.cdFinishS - 60; s += 140) m.cdCps.push(s);
+  // what nothing else may stand on
+  const keep = [];                     // [x, z, r]
+  const clearOfRoad = (x, z, extra) => { const n = roadNear(road, x, z); return !n || Math.abs(n.d) > hw + extra; };
+  const freeSpot = (x, z, r) => keep.every(k => Math.hypot(x - k[0], z - k[1]) > r + k[2]);
+  // the arches (start / finish) and checkpoint posts: drawn by droneview (deco 'cdarch' / 'cdpost'), their legs collide
+  const arch = (s, label, c) => {
+    const p = rp(s);
+    deco(m, 'cdarch', { x: p.x, z: p.z, y: p.y, yaw: p.yaw, w: road.w + 3, label, c });
+    for (const sg of [-1, 1]) { const q = rp(s, sg * (hw + 1.5)); box(m, q.x, gh(m, q.x, q.z) - 0.5, q.z, 0.7, 7.5, 0.7, 'steel', p.yaw, { novis: true }); }
+    keep.push([p.x, p.z, 12]);
+  };
+  arch(m.cdStartS, 'START', '#ffffff'); arch(m.cdFinishS, 'FINISH', '#ffd23a');
+  for (const s of m.cdCps) for (const sg of [-1, 1]) { const q = rp(s, sg * (hw + 1.2)); deco(m, 'cdpost', { x: q.x, z: q.z, y: gh(m, q.x, q.z), yaw: q.yaw, sg }); keep.push([q.x, q.z, 3]); }
+  // tunnels and a covered bridge: walls along both sides of the road and a roof over it (cover from the drones)
+  const tunnel = (s0, s1, mat, roofMat, h = 5.2) => {
+    for (let s = s0; s < s1; s += 4) {
+      const a = rp(s + 2), y = a.y;
+      for (const sg of [-1, 1]) { const q = rp(s + 2, sg * (hw + 1.1)); box(m, q.x, y - 1, q.z, 1.2, h + 1, 4.6, mat, a.yaw); }
+      box(m, a.x, y + h, a.z, road.w + 3.4, 0.8, 4.6, roofMat, a.yaw);
+    }
+    for (let s = s0; s <= s1; s += 6) { const a = rp(s); keep.push([a.x, a.z, 10]); }
+    m.cdCover = m.cdCover || []; m.cdCover.push([s0, s1]);
+  };
+  const L = road.L;
+  tunnel(Math.round(L * 0.27), Math.round(L * 0.27) + 36, 'stone', 'stone');
+  tunnel(Math.round(L * 0.58), Math.round(L * 0.58) + 28, 'wood', 'tin', 4.8);
+  tunnel(Math.round(L * 0.83), Math.round(L * 0.83) + 30, 'concrete', 'concrete');
+  // drone launch pads beside the road, every ~70 m, either side (drones start and come back on them: cdhost.js)
+  m.cdPads = [];
+  for (let s = 110, k = 0; s < L - 50; s += 70, k++) {
+    for (let t = 0; t < 6; t++) {
+      const side = (k + t) % 2 ? 1 : -1, d = side * (26 + ((k * 7 + t * 3) % 11));
+      const q = rp(s + t * 4, d);
+      if (q.x < 20 || q.z < 20 || q.x > W - 20 || q.z > D - 20 || !clearOfRoad(q.x, q.z, 14) || !freeSpot(q.x, q.z, 8)) continue;
+      const toward = rp(Math.max(0, s - 40));
+      pad(m, q.x, q.z, yawTo(q.x, q.z, toward.x, toward.z));
+      m.cdPads.push({ ...m.spawns[m.spawns.length - 1], s: s + t * 4 });
+      keep.push([q.x, q.z, 6]);
+      break;
+    }
+  }
+  // farms by the road: a barn, a farmhouse, a silo; hay bales (round, they collide) along the verges
+  const farm = (s, side) => {
+    const q = rp(s, side * 34);
+    if (!clearOfRoad(q.x, q.z, 24) || !freeSpot(q.x, q.z, 20)) return;
+    house(m, q.x, q.z, 12, 18, 6.5, q.yaw, 'barn', 'tin');
+    const h2 = rp(s + 22, side * 30);
+    if (clearOfRoad(h2.x, h2.z, 20)) house(m, h2.x, h2.z, 8, 10, 5, h2.yaw + Math.PI / 2, 'plaster', 'tiles');
+    const si = rp(s - 14, side * 32);
+    cyl(m, si.x, gh(m, si.x, si.z) - 1, si.z, 2.6, 14, 'silo'); sph(m, si.x, gh(m, si.x, si.z) + 13, si.z, 2.6, 'silo');
+    keep.push([q.x, q.z, 22], [h2.x, h2.z, 10], [si.x, si.z, 5]);
+  };
+  farm(L * 0.12, 1); farm(L * 0.44, -1); farm(L * 0.7, 1);
+  for (let s = 70; s < L - 60; s += 37) {
+    if (hash2(s, 9) < 0.55) continue;
+    const side = hash2(s, 3) < 0.5 ? -1 : 1, q = rp(s, side * (hw + 2.6 + hash2(s, 5) * 3));
+    if (!freeSpot(q.x, q.z, 3)) continue;
+    const g = gh(m, q.x, q.z);
+    cap(m, [q.x - 0.6, g + 0.75, q.z], [q.x + 0.6, g + 0.75, q.z], 0.75, 'hay');
+    keep.push([q.x, q.z, 2]);
+  }
+  // fences along a few stretches (drawn only: rails)
+  for (let s = 40; s < L - 40; s += 6) {
+    if (fbm(s / 90, 3, 2, 21) < 0.55) continue;
+    for (const sg of [-1, 1]) {
+      const a = rp(s, sg * (hw + 4.2)), b = rp(s + 6, sg * (hw + 4.2));
+      if (!freeSpot(a.x, a.z, 1)) continue;
+      const ya = gh(m, a.x, a.z), yb = gh(m, b.x, b.z);
+      deco(m, 'rail', { a: [a.x, ya + 0.95, a.z], b: [b.x, yb + 0.95, b.z] }); deco(m, 'rail', { a: [a.x, ya + 0.5, a.z], b: [b.x, yb + 0.5, b.z] });
+      box(m, a.x, ya - 0.2, a.z, 0.14, 1.25, 0.14, 'wood', a.yaw);
+    }
+  }
+  // rocks, then woods (dense in patches, never on the road or its verge)
+  for (let i = 0; i < 70; i++) {
+    const x = 20 + rnd() * (W - 40), z = 20 + rnd() * (D - 40);
+    if (!clearOfRoad(x, z, 9) || !freeSpot(x, z, 4)) continue;
+    sph(m, x, gh(m, x, z) + 0.3, z, 1 + rnd() * 2.4, 'rock');
+  }
+  let n = 0;
+  for (let i = 0; i < 5000 && n < 650; i++) {
+    const x = 10 + rnd() * (W - 20), z = 10 + rnd() * (D - 20);
+    if (!clearOfRoad(x, z, 7) || !freeSpot(x, z, 3)) continue;
+    const dens = fbm(x / 60, z / 60, 3, 17), near = roadNear(road, x, z);
+    if (dens < (near && Math.abs(near.d) < 30 ? 0.52 : 0.47)) continue;
+    tree(m, x, z, 8 + rnd() * 9, rnd() < 0.35 ? 'leaf' : 'pine');
+    n++;
+  }
+  return m;
+}
+
 // ---------- the list ----------
-const BUILD = { bando, skyline, valley, meadow, hangar, canyon, laserarena };
+const BUILD = { bando, skyline, valley, meadow, hangar, canyon, laserarena, cartrun };
 export const DRONE_MAPS = {
   bando: { name: 'Bando', kind: 'free', desc: 'An empty factory yard: a roofless hall, a concrete frame, a chimney and a water tower.' },
   skyline: { name: 'Skyline', kind: 'free', desc: 'City blocks: towers with a sky bridge, a crane, a car park and a railway on stilts.' },
@@ -755,6 +885,8 @@ export const DRONE_MAPS = {
   canyon: { name: 'Canyon Run', kind: 'race', desc: 'A long, fast loop through a desert gorge: a rock arch, a tunnel, a trestle bridge.' },
   // (Laser drones' own map: only that mode uses it, never offered for free flight or races)
   laserarena: { name: 'Laser Arena', kind: 'laser', desc: 'A walled arena with cover to dodge round, and a waiting room behind glass.' },
+  // (Carts vs Drones' own map: only that mode uses it)
+  cartrun: { name: 'Ridgeway', kind: 'cart', desc: 'A long country road through green hills: tunnels, a covered bridge, farms and woods.' },
 };
 export const LASER_MAP = 'laserarena';
 // is a point inside the waiting room (Laser Arena)?

@@ -212,7 +212,7 @@ const defaults = {
   name: '', sens: 1, fov: 75, volume: 0.7, ambience: 0.6, camShake: 0.5, headBob: 0.5, mapColor: 0, quality: 'auto', touchMode: 'auto', invert: false, showChat: true,
   keys: {}, crosshair: { ...DEFAULT_CROSSHAIR }, touchLayout: {}, graphics: { preset: 'auto', custom: {} },
   // last practice choices
-  practice: { kind: 'range', map: 'outpost', bots: true, sprayGuide: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown', kdBots: 3, kdLevel: 'normal', bgGame: 'chess', bgLevel: 'normal', bgClock: 0, bgMove: 0 },
+  practice: { kind: 'range', map: 'outpost', bots: true, sprayGuide: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, cdSize: 2, cdSide: 'carts', cdHalf: 2, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown', kdBots: 3, kdLevel: 'normal', bgGame: 'chess', bgLevel: 'normal', bgClock: 0, bgMove: 0 },
   drone: { ...DRONE_DEFAULTS },
   bgs: { ...BG_SETTINGS_DEFAULTS },
   ui: { ...UI_DEFAULTS },     // the menus' look: new / original style and the theme colour (uitheme.js)
@@ -792,7 +792,7 @@ function hideBackrooms() {
   // Minigames + Volleyball: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="mg"], [data-pmode="mg"], [data-mode="vb"], [data-pmode="vb"]')) el.classList.toggle('hidden', !party);
   // FPV drones + Laser drones: the mode buttons and the Drones tab in Settings (open to everyone: DRONES_OPEN)
-  for (const el of document.querySelectorAll('[data-mode="fpv"], [data-pmode="fpv"], [data-mode="lz"], [data-pmode="lz"], .tab[data-tab="drones"], #btn-dboard')) el.classList.toggle('hidden', !fpv);
+  for (const el of document.querySelectorAll('[data-mode="fpv"], [data-pmode="fpv"], [data-mode="lz"], [data-pmode="lz"], [data-mode="cd"], [data-pmode="cd"], .tab[data-tab="drones"], #btn-dboard')) el.classList.toggle('hidden', !fpv);
   // (lay the buttons out in rows that fit how many there are)
   for (const pick of [$('lobby').querySelector('.mode-pick'), $('practice').querySelector('.mode-pick')]) {
     const n = [...pick.children].filter(b => !b.classList.contains('hidden')).length;
@@ -800,7 +800,7 @@ function hideBackrooms() {
   }
   if (!ok && settings.practice.kind === 'br') { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
   if (!party && (settings.practice.kind === 'mg' || settings.practice.kind === 'vb')) { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
-  if (!fpv && (settings.practice.kind === 'fpv' || settings.practice.kind === 'lz')) { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
+  if (!fpv && (settings.practice.kind === 'fpv' || settings.practice.kind === 'lz' || settings.practice.kind === 'cd')) { settings.practice.kind = 'range'; if (!$('practice').classList.contains('hidden')) renderPracticeMenu(); }
   // (the Level choosers' test-account levels: Green Hills)
   if (!$('practice').classList.contains('hidden')) renderPracticeMenu();
 }
@@ -826,7 +826,7 @@ function practiceMaps(kind, count) {
 function renderPracticeMenu() {
   const P = settings.practice;
   const el = $('practice');
-  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz', 'm-kd', 'm-bg', 'm-es');
+  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz', 'm-cd', 'm-kd', 'm-bg', 'm-es');
   // Estates: how many bots, how good, the game's length, the short game, the Picnic Park house rule
   if (P.kind === 'es' && !estatesAllowed()) P.kind = 'range';
   $('p-esbots').value = String(Math.max(1, Math.min(5, P.esBots || 3)));
@@ -850,7 +850,11 @@ function renderPracticeMenu() {
   $('p-kdbots').value = String(Math.max(0, Math.min(7, P.kdBots ?? 3)));
   $('p-kdlevel').value = ['easy', 'normal', 'hard'].includes(P.kdLevel) ? P.kdLevel : 'normal';
   el.querySelectorAll('.p-kdlv').forEach(e => e.classList.toggle('hidden', !(P.kdBots ?? 3)));
-  if ((P.kind === 'fpv' || P.kind === 'lz') && !dronesAllowed()) P.kind = 'range';
+  if ((P.kind === 'fpv' || P.kind === 'lz' || P.kind === 'cd') && !dronesAllowed()) P.kind = 'range';
+  // Carts vs Drones: players a team (you + bots, against bots), the side you start on, rounds a side
+  $('p-cdsize').value = String(Math.max(1, Math.min(4, P.cdSize || 2)));
+  $('p-cdside').value = P.cdSide === 'drones' ? 'drones' : 'carts';
+  $('p-cdhalf').value = String([1, 2, 3].includes(P.cdHalf) ? P.cdHalf : 2);
   // Laser drones: how many bot drones, how many rounds
   $('p-lzbots').value = String(Math.max(1, Math.min(5, P.lzBots || 3)));
   $('p-lzrounds').value = String([3, 5, 8].includes(P.lzRounds) ? P.lzRounds : 5);
@@ -961,6 +965,9 @@ function bindPracticeMenu() {
   $('p-fpvlaps').addEventListener('change', e => { P().fpvLaps = Number(e.target.value) || 3; save(); });
   $('p-lzbots').addEventListener('change', e => { P().lzBots = Number(e.target.value) || 3; save(); });
   $('p-lzrounds').addEventListener('change', e => { P().lzRounds = Number(e.target.value) || 5; save(); });
+  $('p-cdsize').addEventListener('change', e => { P().cdSize = Number(e.target.value) || 2; save(); });
+  $('p-cdside').addEventListener('change', e => { P().cdSide = e.target.value; save(); });
+  $('p-cdhalf').addEventListener('change', e => { P().cdHalf = Number(e.target.value) || 2; save(); });
   $('p-fpvfly').addEventListener('change', e => { settings.drone = { ...droneSettings(settings), fly: e.target.value }; save(); });
   $('p-mgrun').addEventListener('change', e => { P().mgRun = e.target.value; save(); });
   $('p-mggame').addEventListener('change', e => { P().mgGame = e.target.value; save(); });
@@ -976,6 +983,11 @@ function bindPracticeMenu() {
     if (p.kind === 'lz') {
       if (!dronesAllowed()) return;
       practice({ kind: 'lz', bots: Math.max(1, Math.min(5, p.lzBots || 3)), rounds: [3, 5, 8].includes(p.lzRounds) ? p.lzRounds : 5, level: p.level });
+      return;
+    }
+    if (p.kind === 'cd') {
+      if (!dronesAllowed()) return;
+      practice({ kind: 'cd', size: Math.max(1, Math.min(4, p.cdSize || 2)), side: p.cdSide === 'drones' ? 'drones' : 'carts', half: [1, 2, 3].includes(p.cdHalf) ? p.cdHalf : 2, level: p.level });
       return;
     }
     if (p.kind === 'bg') {
@@ -1091,6 +1103,7 @@ function showLobby() {
 // what friends see next to your name (friends.js)
 function activityText() {
   if (app.game && app.game.lz) return 'Playing Laser drones';
+  if (app.game && app.game.cd) return 'Playing Carts vs Drones';
   if (app.game && app.game.fpvMode) return 'Flying FPV drones';
   if (app.game && app.game.drMode) return 'Playing Deathrun';
   if (app.game && app.game.kdMode) return 'Playing Kingdoms';
@@ -1155,7 +1168,7 @@ function renderDroneLobby(on) {
   const wrap = $('fpv-maps');
   if (!on) return;
   if (!wrap.children.length) {
-    for (const id of Object.keys(DRONE_MAPS).filter(i => DRONE_MAPS[i].kind !== 'laser')) {
+    for (const id of Object.keys(DRONE_MAPS).filter(i => DRONE_MAPS[i].kind !== 'laser' && DRONE_MAPS[i].kind !== 'cart')) {
       const d = DRONE_MAPS[id];
       const b = document.createElement('button');
       b.className = 'map-card fpv-card';
@@ -1186,7 +1199,17 @@ function renderLobby() {
   if ($('lobby').classList.contains('hidden')) return;
   document.body.classList.toggle('is-host', isLeader());
   $('room-code').textContent = app.code || '-----';
-  const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', mg = app.lobby.mode === 'mg', vb = app.lobby.mode === 'vb', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz', kd = app.lobby.mode === 'kd';
+  const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', mg = app.lobby.mode === 'mg', vb = app.lobby.mode === 'vb', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz', kd = app.lobby.mode === 'kd', cd = app.lobby.mode === 'cd';
+  // Carts vs Drones: two teams (Orange starts in the carts), rounds a side (the leader picks)
+  $('lobby').classList.toggle('cd', cd);
+  $('lobby-cdhalf').value = String([1, 2, 3].includes(app.lobby.cdHalf) ? app.lobby.cdHalf : 2);
+  $('lobby-cdhalf').disabled = !isLeader();
+  for (const [t, a, b] of [['atk', 'Orange', 'drives first'], ['def', 'Blue', 'flies first']]) {
+    const h = document.querySelector(`.teams .team.${t} h3`), j = document.querySelector(`.team-join[data-team="${t}"]`);
+    if (!h.dataset.orig) { h.dataset.orig = h.innerHTML; j.dataset.orig = j.textContent; }
+    h.innerHTML = cd ? `${a} <small>${b}</small>` : h.dataset.orig;
+    j.textContent = cd ? `Join ${a}` : j.dataset.orig;
+  }
   // Kingdoms: the host's game tells the room whether this host may play it; everyone votes for the map
   if (isLeader() && !!app.lobby.kdOk !== kingdomsAllowed()) sendToServer({ t: 'settings', kdOk: kingdomsAllowed() });
   $('lobby').classList.toggle('kd', kd);
@@ -1318,7 +1341,7 @@ function renderLobby() {
   }
   const me = app.roster.find(p => p.id === app.myId);
   for (const b of document.querySelectorAll('.team-join')) {
-    const full = app.roster.filter(p => p.team === b.dataset.team && !p.dummy).length >= RULES.teamSize;
+    const full = app.roster.filter(p => p.team === b.dataset.team && !p.dummy).length >= (cd ? RULES.cd.teamSize : RULES.teamSize);
     b.classList.toggle('hidden', (!!me && me.team === b.dataset.team) || full);
   }
   renderMapCards();
@@ -1335,6 +1358,8 @@ function renderLobby() {
     ? `<b>Board Games: ${BG_NAMES[app.lobby.bgGame] || 'Chess'}</b> · ${bgSeats} play, up to ${RULES.bg.maxPlayers - bgSeats} more watch · ${bgG.clock && app.lobby.bgClock ? `${app.lobby.bgClock / 60} minutes each on the clock` : bgG.move && app.lobby.bgMove ? `${app.lobby.bgMove} s a move` : 'no clock'} · chat and quick messages for everyone`
     : kd
     ? `<b>Kingdoms</b> · ${RULES.kd.minPlayers}–${RULES.kd.maxPlayers} players, everyone for themselves · build your kingdom, then take the others' castles · last castle standing wins · no time limit`
+    : cd
+    ? `<b>Carts vs Drones</b> · ${RULES.cd.minPlayers}–${RULES.cd.maxPlayers} players in two teams on Ridgeway · ${([1, 2, 3].includes(app.lobby.cdHalf) ? app.lobby.cdHalf : 2) * 2} rounds of 2:30 · one team drives golf carts to the finish line, the other flies kamikaze drones that blow up on contact · the sides swap at half time · most rounds won wins`
     : lz
     ? `<b>Laser drones</b> · ${RULES.lz.minPlayers}–${RULES.fpv.maxPlayers} pilots on the Laser Arena · ${app.lobby.lzRounds || 5} rounds of 2:30 · a laser every 3 s, one hit blows a drone up · out until the round ends (watch, or fly in the waiting room) · the last drone flying wins the round`
     : dr
@@ -1372,6 +1397,12 @@ function renderLobby() {
     note = !isLeader() ? (n < C.minPlayers ? 'Kingdoms needs at least 2 players. Waiting for one more…' : 'Vote for a map. Waiting for the host to start…')
       : n < C.minPlayers ? 'Kingdoms needs at least 2 players online. Share the room code or invite link (alone, build from Practice).'
         : n > C.maxPlayers ? `Kingdoms takes ${C.maxPlayers} players at most.` : `${n} players ready. The map with the most votes is played (a tie: one of them at random). Friends who join during the setup get a castle too.`;
+  } else if (cd) {
+    const C = RULES.cd;
+    ready = n >= C.minPlayers && n <= C.maxPlayers && counts.atk > 0 && counts.def > 0 && counts.atk <= C.teamSize && counts.def <= C.teamSize && !!app.lobby.fpvOk;
+    note = !isLeader() ? (n < C.minPlayers ? 'Carts vs Drones needs at least 2 players. Waiting for one more…' : 'Pick a team. Waiting for the host to start…')
+      : n < C.minPlayers ? 'Carts vs Drones needs at least 2 players online, one on each team. Share the room code or invite link (alone, play it from Practice against bots).'
+        : n > C.maxPlayers ? `Carts vs Drones takes ${C.maxPlayers} players at most.` : !(counts.atk > 0 && counts.def > 0) ? 'Each team needs at least one player.' : `${n} players ready. Friends who join later play from the next round.`;
   } else if (lz) {
     const Z = RULES.lz;
     ready = n >= Z.minPlayers && n <= RULES.fpv.maxPlayers && !!app.lobby.fpvOk;
@@ -1450,7 +1481,7 @@ async function shareInvite() {
 // ---------- game ----------
 // The loading screen: building a map (and baking the Backrooms' lighting) can take a moment, so the
 // screen says what is loading and the bar moves on as each step is done.
-const MODE_NAMES = { es: 'Estates', bg: 'Board Games', kd: 'Kingdoms', wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
+const MODE_NAMES = { es: 'Estates', bg: 'Board Games', kd: 'Kingdoms', wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones', cd: 'Carts vs Drones' };
 const nextPaint = () => new Promise(r => {
   let done = false;
   const go = () => { if (!done) { done = true; setTimeout(r, 0); } };
@@ -1469,7 +1500,7 @@ function gameLoading(step, frac, msg = null) {
     const def = msg.mode === 'es' ? { name: 'Estates' } : msg.mode === 'bg' ? { name: BG_NAMES[msg.bg && msg.bg.g] || 'Board Games' } : msg.mode === 'kd' ? { name: kdMapName(msg.map) } : msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
     const lv = msg.mode === 'br' && typeof msg.variant === 'string' ? msg.variant.split(':').pop() : '';
     $('gl-title').textContent = def ? def.name : 'Loading';
-    $('gl-sub').textContent = [msg.practice ? 'Practice' : '', MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : 'fpv') : isVbMap(msg.map) ? 'vb' : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
+    $('gl-sub').textContent = [msg.practice ? 'Practice' : '', MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : droneKind(msg.map) === 'cart' ? 'cd' : 'fpv') : isVbMap(msg.map) ? 'vb' : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : droneKind(msg.map) === 'cart' ? `${(msg.fpv && msg.fpv.rounds) || 4} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
     el.dataset.mode = msg.mode || '';
     el.dataset.map = msg.map || '';
     $('gl-fill').style.transition = 'none'; $('gl-fill').style.width = '0';
@@ -1586,14 +1617,14 @@ function endGame() {
 function showPause(first = false) {
   if (!app.game) return;
   app.game.paused = true;
-  const titles = { bg: 'Board Games', kd: 'Kingdoms', range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
+  const titles = { cd: 'Carts vs Drones', bg: 'Board Games', kd: 'Kingdoms', range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones', cd: 'Carts vs Drones' };
   const drm = !!app.game.drMode, kn = (a) => keyLabel(keyMap(settings.keys)[a]);
   const fpv = !!app.game.fpvMode;
   // FPV drones: the leader can end free flight online; the flight mode can be changed right here
-  const lz = fpv && !!app.game.lz;
+  const lz = fpv && !!app.game.lz, cdm = fpv && !!app.game.cd;
   $('btn-fpv-end').classList.toggle('hidden', !(fpv && !app.game.race && isLeader() && app.mode !== 'practice'));
-  $('btn-fpv-end').textContent = lz ? 'End the match (show the results)' : 'End free flight (back to the lobby)';
-  $('pause-fpv').classList.toggle('hidden', !fpv);
+  $('btn-fpv-end').textContent = lz || cdm ? 'End the match (show the results)' : 'End free flight (back to the lobby)';
+  $('pause-fpv').classList.toggle('hidden', !fpv || cdm);
   if (fpv) $('pause-fly').value = droneSettings(settings).fly;
   // (Laser drones fly their own easier mode: no flight-mode choice)
   $('pause-fly-row').classList.toggle('hidden', lz);
@@ -1612,6 +1643,7 @@ function showPause(first = false) {
     : bgm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap a piece, then where it goes (Connect 4: tap a column; Battleship: tap a ship, then your sea, then fire at theirs).' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Click a piece, then where it goes (Connect 4: click a column; Battleship: click a ship, then your sea, R turns it, then fire at theirs). G quick messages, Enter chat, M the move list.')
     : app.game.kdMode ? (settings.touch ? 'The match keeps going while you\'re in this menu. One finger moves the map, two fingers zoom and turn. Tap a troop to select it (the box button selects several, the swords button your army), then tap the ground to send them, an enemy to attack it, a tree, rock or building to put workers to work, or your boat to board it. The hammer builds, the flask researches.' : 'The match keeps going while you\'re in this menu. Left click selects (drag a box, double click for every one of a kind, F for your army); right click sends them, attacks an enemy, puts workers to work, boards your boat (or, with a boat selected, lands its troops). B builds (R turns, Shift keeps building), U researches, right drag or W A S D moves the map, wheel zooms, Q / E turn, Space goes home, C your castle, X stop, V home, G quick messages, Enter chat.')
     : drm ? (first === true ? (settings.touch ? 'Left side of the screen: move. Right side: look. Jump and slide buttons on the right.' : `Click Play. Move with ${kn('moveF')} ${kn('moveL')} ${kn('moveB')} ${kn('moveR')}, jump with ${kn('jump')}, slide with ${kn('slide')} (change them in Settings). Press Esc any time for this menu.`) : 'The round keeps going while you\'re in this menu.')
+    : cdm ? (first === true ? (settings.touch ? 'Tap Play. Driving: left stick steers, right stick is gas / brake, hold the boost button for speed. Flying: your drone blows up when it touches a cart (the red button sets it off). The sides swap at half time.' : 'Click Play. Driving: W / S gas and brake, A / D steer, Space boost, R back to the checkpoint. Flying: fly into a cart to blow it up (click sets it off). The sides swap at half time. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
     : lz ? (first === true ? (settings.touch ? 'Tap Play, then fly. The red button fires your laser (once every 3 s). One hit blows a drone up; the last drone flying wins the round.' : 'Click Play, then fly. Click fires your laser (once every 3 s); the mouse turns and aims. One hit blows a drone up; the last drone flying wins the round. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
     : fpv ? (first === true ? 'Click Play, then fly. Change the controls in Settings → Drones. Press Esc any time for this menu.' : 'Your drone keeps hovering while you\'re in this menu.')
     : first === true
@@ -1928,8 +1960,29 @@ function boardLine(msg) {
     $('over-stats').appendChild(p);
   });
 }
+// Carts vs Drones: rounds won by each team, then every player's carts blown up, wrecks, damage and finishes
+function showCdOver(msg) {
+  const st = msg.standings || [], sc = msg.score || { A: 0, B: 0 }, me = st.find(r => r.id === app.myId);
+  const names = { A: 'Orange', B: 'Blue' }, cols = { A: '#ff8a2a', B: '#3aa0ff' };
+  $('over-title').textContent = !msg.winner ? 'A draw' : me && me.team === msg.winner ? 'Your team wins!' : `${names[msg.winner]} wins`;
+  $('over-title').style.color = msg.winner ? cols[msg.winner] : 'var(--text)';
+  $('over-score').innerHTML = `<span style="color:${cols.A}">${sc.A}</span> – <span style="color:${cols.B}">${sc.B}</span>`;
+  const table = document.createElement('table');
+  table.innerHTML = '<tr><th>Team</th><th>Player</th><th>Carts blown up</th><th>Damage</th><th>Wrecked</th><th>Finishes</th></tr>';
+  for (const r of st) {
+    const tr = document.createElement('tr');
+    for (const v of [names[r.team] || '', r.name + (r.left ? ' (left)' : ''), r.kills, r.dmg, r.wrecks, r.fin]) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
+    tr.style.color = r.id === app.myId ? 'var(--accent)' : cols[r.team];
+    table.appendChild(tr);
+  }
+  const note = document.createElement('p'); note.className = 'note';
+  note.textContent = `${msg.rounds || 0} of ${msg.of || msg.rounds || 0} rounds played on Ridgeway.${msg.winner || !msg.prog ? '' : ' Level on rounds: the team whose carts got further down the road wins (none did).'}`;
+  $('over-stats').replaceChildren(table, note);
+  finishOver();
+}
 function showFpvOver(msg) {
   if (msg.lz) return showLzOver(msg);
+  if (msg.cd) return showCdOver(msg);
   const fmt = (s) => { if (!(s >= 0)) return '—'; const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`; };
   const res = msg.results || [];
   const win = res.find(r => r.pos === 1 && r.time != null);
@@ -2272,6 +2325,7 @@ function renderAccount() {
   for (const [g, name] of [['chess', 'Chess'], ['check', 'Checkers'], ['c4', 'Connect 4'], ['ships', 'Battleship']]) if (p[`bg_${g}_played`]) stats.push([`${name}: played`, p[`bg_${g}_played`]], [`${name}: won`, p[`bg_${g}_won`] || 0]);
   // Estates (its own mode since v8.9; once played)
   if (p.es_played) stats.push(['Estates: played', p.es_played], ['Estates: won', p.es_won || 0], ['Estates: top 3', p.es_podium || 0]);
+  if (p.cd_played) stats.push(['Carts vs Drones: played', p.cd_played], ['Carts vs Drones: won', p.cd_won || 0], ['Carts vs Drones: carts blown up', p.cd_wrecked || 0]);
   if (p.kd_matches) stats.push(['Kingdoms matches', p.kd_matches], ['Kingdoms wins', p.kd_wins], ['Kingdoms: enemy troops killed', p.kd_kills], ['Kingdoms: buildings built', p.kd_built], ['Kingdoms: buildings destroyed', p.kd_wrecked]);
   $('acct-stats').innerHTML = stats.map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
 }
@@ -2302,6 +2356,7 @@ function onLogin() {
 
 // After a real online match, add it to the account (practice and bot games never count).
 async function reportToAccount(msg) {
+  if (msg.mode === 'fpv' && msg.cd) return reportCd(msg);
   if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !app.game || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || msg.mode === 'fpv' || msg.mode === 'dr' || msg.mode === 'kd' || msg.mode === 'bg' || msg.mode === 'es') return;
   const me = msg.stats.find(s => s.id === app.myId);
   if (!me) return;
@@ -2314,6 +2369,18 @@ async function reportToAccount(msg) {
     });
     if (r && r.bonus_cents) toast(`[[coin]] +$${(r.bonus_cents / 100).toFixed(2)} added to your balance (spend it on cases under Skins)`, 5000);
     else toast('Stats saved to your account');
+  } catch (e) { toast(`Couldn't save stats: ${e.message}`); }
+}
+
+// Carts vs Drones: online matches pay out like a 2v2 match (report_match, mode 'cd': carts blown up, blast damage, rounds
+// won; it has its own counters on the account, not the shooter stats)
+async function reportCd(msg) {
+  if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !msg.online) return;
+  const me = (msg.standings || []).find(s => s.id === app.myId);
+  if (!me) return;
+  try {
+    const r = await acct.reportMatch({ mode: 'cd', won: !!msg.winner && msg.winner === me.team, kills: me.kills, deaths: me.wrecks, headshots: 0, damage: me.dmg, roundsWon: (msg.score && msg.score[me.team]) || 0, weaponKills: {} });
+    if (r && r.bonus_cents) toast(`[[coin]] +$${(r.bonus_cents / 100).toFixed(2)} added to your balance (spend it on cases under Skins)`, 5000);
   } catch (e) { toast(`Couldn't save stats: ${e.message}`); }
 }
 
@@ -2427,10 +2494,11 @@ function init() {
   $('btn-leave-lobby').addEventListener('click', leaveToMenu);
   for (const b of document.querySelectorAll('.team-join')) b.addEventListener('click', () => sendToServer({ t: 'team', team: b.dataset.team }));
   $('btn-shuffle').addEventListener('click', () => sendToServer({ t: 'shuffle' }));
-  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : b.dataset.mode === 'kd' ? { t: 'settings', kdOk: kingdomsAllowed(), mode: 'kd' } : b.dataset.mode === 'bg' ? { t: 'settings', bgOk: boardgamesAllowed(), mode: 'bg' } : b.dataset.mode === 'es' ? { t: 'settings', esOk: estatesAllowed(), mode: 'es' } : { t: 'settings', mode: b.dataset.mode }));
+  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' || b.dataset.mode === 'cd' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : b.dataset.mode === 'kd' ? { t: 'settings', kdOk: kingdomsAllowed(), mode: 'kd' } : b.dataset.mode === 'bg' ? { t: 'settings', bgOk: boardgamesAllowed(), mode: 'bg' } : b.dataset.mode === 'es' ? { t: 'settings', esOk: estatesAllowed(), mode: 'es' } : { t: 'settings', mode: b.dataset.mode }));
   $('lobby-drrounds').addEventListener('change', e => sendToServer({ t: 'settings', drRounds: Number(e.target.value) || 10 }));
   $('lobby-fpvlaps').addEventListener('change', e => sendToServer({ t: 'settings', fpvLaps: Number(e.target.value) || 3 }));
   $('lobby-lzrounds').addEventListener('change', e => sendToServer({ t: 'settings', lzRounds: Number(e.target.value) || 5 }));
+  $('lobby-cdhalf').addEventListener('change', e => sendToServer({ t: 'settings', cdHalf: Number(e.target.value) || 2 }));
   $('lobby-bgclock').addEventListener('change', e => sendToServer({ t: 'settings', bgClock: Number(e.target.value) || 0 }));
   $('lobby-bgmove').addEventListener('change', e => sendToServer({ t: 'settings', bgMove: Number(e.target.value) || 0 }));
   $('lobby-bgcolor').addEventListener('change', e => sendToServer({ t: 'settings', bgColor: e.target.value }));

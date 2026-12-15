@@ -1023,6 +1023,23 @@ body.touch #dr-chat { bottom: auto; top: calc(130px + var(--sat)); }
 .lz-spec-btns button.down { background: rgba(240,160,64,.45); border-color: var(--accent); }
 #fpv.lz.lz-spec #fpv-next, #fpv.lz.lz-spec #fpv-room, #fpv.lz.lz-room.lz-out #fpv-watch { display: grid; }
 
+/* ---------- Carts vs Drones (cdclient.js, cdhost.js): two teams, Ridgeway's road; its own lobby options and phone buttons ---------- */
+.lobby-row .cd-opt { display: none; margin: 0; }
+#lobby.cd .lobby-row .cd-opt { display: grid; }
+#lobby.cd #map-cards, #lobby.cd .night-toggle, #lobby.cd .lobby-settings > .eyebrow { display: none; }
+.p-cd { display: none; }
+#practice.m-cd .p-cd, #practice.m-cd .p-botopt { display: grid; }
+#practice.m-cd p.p-cd { display: block; }
+#practice.m-cd .p-map, #practice.m-cd .p-nightopt, #practice.m-cd #p-note { display: none; }
+/* driving: a big boost button (held) on the right; flying: the red button sets the drone off */
+.cd-btn { display: none; pointer-events: auto; }
+#fpv-boost { position: absolute; right: calc(26px + var(--sar)); bottom: calc(42% + var(--sab)); width: 82px; height: 82px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, rgba(90,230,220,.7), rgba(20,120,130,.6)); border: 2px solid rgba(200,255,250,.8);
+  box-shadow: 0 0 16px rgba(60,220,210,.45); color: #fff; place-items: center; touch-action: none; }
+#fpv-boost .ico { width: 54%; height: 54%; }
+#fpv-boost.down { background: radial-gradient(circle at 50% 45%, rgba(230,255,252,.95), rgba(80,230,220,.8)); }
+#fpv.cd.cd-cart #fpv-boost, #fpv.cd.cd-drone #fpv-fire { display: grid; }
+
 /* ---------- Kingdoms (kdgame.js): a 3D island from above, its own HUD (#kdm) ---------- */
 .p-kd { display: none; }
 #practice.m-kd .p-kd { display: grid; }
