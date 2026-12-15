@@ -14,6 +14,7 @@ import { makeDrModel, animateDr } from './drmodel.js';
 import { Ragdolls } from './ragdoll.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
+import { skyEnv, metalEnv } from './envmap.js';
 import * as sfx from './audio.js';
 import { icon, iconHTML } from './icons.js';
 
@@ -59,6 +60,7 @@ export class DeathrunGame {
     this.canvas.id = 'game-canvas';
     document.getElementById('stage').appendChild(this.canvas);
     this.scene = new THREE.Scene();
+    this.metalEnv = skyEnv(this.renderer);          // (reflections for the metal parts only: envmap.js)
     this.camera = new THREE.PerspectiveCamera(settings.fov || 75, window.innerWidth / window.innerHeight, 0.05, 400);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
@@ -338,6 +340,8 @@ export class DeathrunGame {
     this.view.setGate(!(this.st.ph === 'wait' || this.st.ph === 'count'), dt);
     this.view.update(dt, now, this.camera);
     this.updateFx(dt);
+    this.envT = (this.envT || 0) - dt;
+    if (this.envT <= 0) { this.envT = 1; metalEnv(this.scene, this.metalEnv); }
     sfx.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.camera.rotation.y, this.camera.rotation.x);
     if (this.post) this.post.render(this.scene, this.camera);
     else { this.renderer.setRenderTarget(null); this.renderer.clear(); this.renderer.render(this.scene, this.camera); }
@@ -790,6 +794,7 @@ export class DeathrunGame {
     if (this.rags) this.rags.clear();
     if (this.post) this.post.dispose();
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+    if (this.metalEnv) this.metalEnv.dispose();
     this.renderer.dispose();
     this.canvas.remove();
   }

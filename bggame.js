@@ -14,6 +14,7 @@ import { ShipsView } from './bgships.js';
 import { BG_SAYS, BG_REASONS } from './bghost.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
+import { skyEnv, metalEnv } from './envmap.js';
 import { icon } from './icons.js';
 import * as sfx from './audio.js';
 
@@ -65,6 +66,7 @@ export class BoardGame {
     this.canvas.classList.add('bg-canvas');
     document.getElementById('stage').appendChild(this.canvas);
     this.scene = new THREE.Scene();
+    this.metalEnv = skyEnv(this.renderer);          // (reflections for the metal parts only: envmap.js)
     this.scene.background = new THREE.Color(0x140e0a);
     this.scene.fog = new THREE.Fog(0x140e0a, 45, 110);
     this.camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 300);
@@ -633,6 +635,8 @@ export class BoardGame {
     this.placeCamera();
     this.anims.step(dt);
     this.view.update(this.t, dt);
+    this.envT = (this.envT || 0) - dt;
+    if (this.envT <= 0) { this.envT = 1; metalEnv(this.scene, this.metalEnv); }
     this.hudT = (this.hudT || 0) - dt;
     if (this.hudT <= 0) { this.hudT = 0.2; this.renderClocks(); }
     sfx.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, c.yaw, 0);
@@ -664,6 +668,7 @@ export class BoardGame {
     this.view.dispose();
     this.scene.remove(this.room.group); this.room.dispose();
     if (this.post) this.post.dispose();
+    if (this.metalEnv) this.metalEnv.dispose();
     this.renderer.dispose();
     cv.remove();
   }

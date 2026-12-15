@@ -18,6 +18,7 @@ import { Ragdolls } from './ragdoll.js';
 import { keyMap, keyLabel, reverseMap } from './keys.js';
 import { radialTexture } from './textures.js';
 import { resolveGraphics } from './graphics.js';
+import { skyEnv } from './envmap.js';
 import { PostFX } from './post.js';
 import { inspectPose, inspectTrick, drawPose, swingPose, poseViewModel } from './anim.js';
 import * as sfx from './audio.js';
@@ -122,25 +123,7 @@ export class Game {
     this.renderer.autoClear = false;
     setModelDetail(G.modelDetail);
     // soft reflections for metal and plastic (guns, gear): a tiny sky-and-sun scene baked once
-    if (G.modelDetail !== 'low') {
-      const pm = new THREE.PMREMGenerator(this.renderer);
-      const envScene = new THREE.Scene();
-      const geo = new THREE.SphereGeometry(10, 24, 12);
-      const top = new THREE.Color(this.night ? '#1a2238' : '#d6e6ff'), mid = new THREE.Color(this.night ? '#2a2a30' : '#b8a888'), low = new THREE.Color(this.night ? '#0c0c10' : '#4a3e30');
-      const cols = [];
-      for (let i = 0; i < geo.attributes.position.count; i++) {
-        const y = geo.attributes.position.getY(i) / 10;
-        const c = y > 0 ? mid.clone().lerp(top, y) : mid.clone().lerp(low, -y);
-        cols.push(c.r, c.g, c.b);
-      }
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-      envScene.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-      const sunPanel = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: this.night ? '#6a7fb0' : '#fff6e0', side: THREE.DoubleSide }));
-      sunPanel.position.set(4, 7, 3); sunPanel.lookAt(0, 0, 0);
-      envScene.add(sunPanel);
-      this.envMap = pm.fromScene(envScene, 0.04).texture;
-      pm.dispose();
-    }
+    if (G.modelDetail !== 'low') this.envMap = skyEnv(this.renderer, { night: this.night });
     this.post = usePost ? new PostFX(this.renderer, { ao: !!G.ao, bloom: !!G.bloom, fxaa: G.aa === 'fxaa', msaa: G.aa === 'msaa', look: !!G.look }) : null;
     this.canvas = this.renderer.domElement;
     this.canvas.id = 'game-canvas';
