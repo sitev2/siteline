@@ -3,7 +3,7 @@
 Accounts are optional. Without them everyone plays as a guest. With them, players can sign up with a username and password (no email), and the game keeps:
 
 - their stats: kills, deaths, headshots, damage, matches played and won, rounds won, deathmatch wins and favourite weapon
-- their balance: 10–80 cents per match win
+- their balance: 25 cents to $1.00 for every match they finish online (more for a win, kills, damage, headshots and rounds won), spent on gun-skin cases ($0.50 each) under **Skins** in the menu. It is earned only by playing: never bought with real money, never cashed out
 - their settings: keybinds, crosshair, phone layout and graphics
 
 It takes about 10 minutes.
@@ -132,8 +132,16 @@ Matches run in a player's browser: the host's browser runs the match, and each p
 - Players can only read and change **their own** profile. Nobody can edit someone else's stats.
 - Stats and balance can **only** change through the `report_match` function. A player can't simply set their balance to $1,000.
 - `report_match` caps every number at what one match can produce: at most 60 kills, headshots no more than kills, 9,000 damage, 9 rounds won. Only real gun names count towards favourite weapon.
-- **One report every 2 minutes per account**, so even a faked report can only add a small amount, slowly. Each win adds 10–80 cents.
+- **One report every 2 minutes per account**, so even a faked report can only add a small amount, slowly. Each match adds 25 cents to $1.00, worked out in the database from the capped numbers.
 - Practice and bot games never report.
+- Gun skins and cases: buying a case, opening it (which skin you get), and putting a skin on a gun all happen inside the
+  database (`buy_case`, `open_case`, `equip_skin`). The tables behind them can't be read or changed from a browser at all,
+  so nobody can give themselves balance, cases or skins, or pick what a case gives. Every buy and open is written to
+  `skin_log` (who, which case, the cost, the balance after). Other players' skins are looked up in the database
+  (`skin_loadouts`), so nobody can show a skin they don't own.
+- Trading skins and cases: only between friends, and only skins and unopened cases (balance can never be traded).
+  An offer is checked again when the friend accepts it, and everything moves in one step (`trade_accept`), or
+  nothing does if either side no longer has what was offered. Every finished trade is written to `skin_log`.
 
 **Not protected:**
 

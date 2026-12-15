@@ -3,6 +3,7 @@
 // side profiles (extruded 2D outlines) with separate moving parts (magazine, slide,
 // bolt, pump) and "anchor" points that tell the hands where to hold them.
 import * as THREE from 'three';
+import { paintPattern, tickSkins } from './skinfx.js';
 import { labelTexture } from './textures.js';
 
 export const TEAM_COLORS = {
@@ -318,7 +319,7 @@ function tagSlots(g, weapon, u) {
   if (u.silencer) tag(u.silencer, 'suppressor');
 }
 // Paint a gun (the one in a view model, a player's hands or on the floor): skin = { slot: '#rrggbb' |
-// { color, map, metal, rough, emissive } }; slots it leaves out keep the gun's own look. skinGun(gun, null)
+// { color, map, metal, rough, emissive, pat… (skinfx.js) } }; slots it leaves out keep the gun's own look. skinGun(gun, null)
 // puts the original look back. Each painted mesh gets its own material (the gun materials are shared).
 // A map is a texture laid along the part's own UVs (side profiles: metres along the gun and up).
 export function skinGun(gun, skin) {
@@ -337,6 +338,7 @@ export function skinGun(gun, skin) {
     if (d.metal != null && 'metalness' in m) m.metalness = d.metal;
     if (d.rough != null && 'roughness' in m) m.roughness = d.rough;
     if (d.emissive) m.emissive.set(d.emissive);
+    if (d.pat) { paintPattern(m, d); if (d.anim) o.onBeforeRender = tickSkins; }
     o.material = ud.skinMat = m;
   });
 }
@@ -1137,6 +1139,7 @@ const YAXIS = new THREE.Vector3(0, 1, 0);
 export function setModelWeapon(model, weapon) {
   if (model.weapon === weapon) return;
   model.weapon = weapon;
+  model.skinId = null;
   model.gunHolder.clear();
   // empty hands (the Backrooms): nothing to hold, both arms hang free
   if (weapon === 'none') { model.gunData = { kind: 'melee' }; model.gunHolder.position.copy(HOLD.melee); return; }
@@ -1144,6 +1147,22 @@ export function setModelWeapon(model, weapon) {
   model.gunHolder.add(gun);
   model.gunData = gun.userData;
   model.gunHolder.position.copy(HOLD[gun.userData.kind] || HOLD.rifle);
+}
+
+// a gun skin on the gun in a player model's hands (id = the skin's id, so it is only repainted when it changes;
+// look = skins.js SKINS[id].look, null = the gun's own look). setModelWeapon clears it, so call this after it.
+export function setModelSkin(model, id, look) {
+  id = id || null;
+  if (model.skinId === id) return;
+  model.skinId = id;
+  skinGun(model.gunHolder, id ? look : null);
+}
+
+// one gun on its own (the shop's and inventory's pictures), silencer on
+export function makeGunModel(weapon) {
+  const gun = gunMesh(weapon);
+  if (gun.userData.silencer) gun.userData.silencer.visible = true;
+  return gun;
 }
 
 // two-bone IK: point the upper arm and forearm so the hand reaches `target` (arms space)

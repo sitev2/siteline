@@ -150,7 +150,8 @@ export function saveAccountSettings(settings) {
   }, 1500);
 }
 
-// After a real match (not practice or bots): add the stats; a win adds 10–80 cents.
+// After a real match (not practice or bots): add the stats; every reported match adds 25 cents to $1.00 by how well
+// you played (worked out in the database, supabase.sql report_match).
 // stats: { mode, won, kills, deaths, headshots, damage, roundsWon, weaponKills: { ak47: 3, … } }
 export async function reportMatch(stats) {
   if (!loggedIn()) return null;
@@ -233,6 +234,33 @@ export const bgReport = (game, won, draw) => rpc('bg_report', { p_game: String(g
 export const esReport = (won, rank) => rpc('es_report', { p_won: !!won, p_rank: rank | 0 }).then(() => loadProfile()).catch(() => null);
 export const kdReport = (won, kills, lost, built, wrecked) => rpc('kd_report', { p_won: !!won, p_kills: kills | 0, p_lost: lost | 0, p_built: built | 0, p_wrecked: wrecked | 0 }).then(() => loadProfile()).catch(() => null);
 export const droneBoard = (map) => call('/rest/v1/rpc/drone_board', { method: 'POST', body: { p_map: map }, auth: loggedIn() });
+// Gun skins and cases (supabase.sql: skins_mine / buy_case / open_case / equip_skin / unequip_skin / skin_loadouts).
+// Every buy and every roll is decided by the database; these only ask. The balance in the profile follows the answers.
+const setBalance = (r) => { if (r && profile && typeof r.balance === 'number') profile.balance_cents = r.balance; return r; };
+export const skinsMine = () => rpc('skins_mine').then(setBalance);
+export const buyCase = (id, count = 1) => rpc('buy_case', { p_case: String(id), p_count: count | 0 }).then(setBalance);
+export const openCase = (id, buy = false) => rpc('open_case', { p_case: String(id), p_buy: !!buy }).then(setBalance);
+export const equipSkin = (item) => rpc('equip_skin', { p_item: item | 0 });
+export const unequipSkin = (gun) => rpc('unequip_skin', { p_gun: String(gun) });
+// games of chance with the balance (earn-only money): the database takes the bet, decides the result and pays out
+export const gambleCoin = (bet, side) => rpc('gamble_coin', { p_bet: bet | 0, p_side: String(side) }).then(setBalance);
+export const gambleDice = (bet, chance) => rpc('gamble_dice', { p_bet: bet | 0, p_chance: chance | 0 }).then(setBalance);
+export const duelList = () => rpc('duel_list');
+export const duelCreate = (bet, to = null) => rpc('duel_create', { p_bet: bet | 0, p_to: to ? String(to) : null }).then(setBalance);
+export const duelCancel = (id) => rpc('duel_cancel', { p_id: id | 0 }).then(setBalance);
+export const duelAccept = (id) => rpc('duel_accept', { p_id: id | 0 }).then(setBalance);
+// trading skins and unopened cases with friends (never balance); the database checks and moves everything
+export const tradeInventory = (name) => rpc('trade_inventory', { p_name: String(name) });
+export const tradeOffer = (to, give, giveCases, get, getCases) => rpc('trade_offer', {
+  p_to: String(to), p_give: give.map(n => n | 0), p_give_cases: giveCases || {}, p_get: get.map(n => n | 0), p_get_cases: getCases || {} });
+export const tradeList = () => rpc('trade_list');
+export const tradeAccept = (id) => rpc('trade_accept', { p_id: id | 0 });
+export const tradeClose = (id) => rpc('trade_close', { p_id: id | 0 });
+export const tradeWaiting = () => rpc('trade_waiting');
+// what other players have equipped, by the tickets they show in the room (guests can read it too)
+// today's 3 cases in the shop (the same for everyone; guests can read it too)
+export const caseStock = () => call('/rest/v1/rpc/case_stock', { method: 'POST', body: {}, auth: loggedIn() });
+export const skinLoadouts = (tickets) => call('/rest/v1/rpc/skin_loadouts', { method: 'POST', body: { p_tickets: tickets }, auth: loggedIn() });
 export const adminOverview = () => rpc('admin_overview');
 export const adminPlayers = () => rpc('admin_players');
 export const adminPlayer = (name) => rpc('admin_player', { p_username: name });

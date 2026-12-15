@@ -1287,6 +1287,27 @@ export function playBg(kind, gain = 1) {
   if (!cache.has(key)) cache.set(key, BGS[kind]());
   play(cache.get(key), { gain, wet: 0.12, important: kind === 'win' || kind === 'lose' || kind === 'turn', rate: kind === 'click' || kind === 'drop' || kind === 'capture' ? 0.94 + Math.random() * 0.12 : 1 });
 }
+// Gun-skin cases (shop.js): a buy, the case unlocking, the reel's ticks as each skin slides past, and the reveal
+// (brighter and longer the rarer the skin: rank 0 common … 5 mythic)
+const CASE_SFX = {
+  buy: () => buf(0.6, (x, sr) => { for (let k = 0; k < 4; k++) partials(x, sr, k * 0.05, [[2400 + k * 160, 0.35, 0.07], [4800 + k * 90, 0.12, 0.05]], 1); normalize(x, 0.45); }),
+  open: () => buf(0.7, (x, sr) => { click(x, sr, 0, 1500, 4, 0.9, 0.02); thump(x, sr, 0, 260, 120, 0.06, 0.7); click(x, sr, 0.12, 2100, 4, 0.7, 0.015); sweepNoise(x, sr, 0.14, 0.4, 900, 3200, 0.8, 0.4, 0.3); normalize(x, 0.55); }),
+  tick: () => buf(0.06, (x, sr) => { click(x, sr, 0, 3200, 6, 0.8, 0.008); normalize(x, 0.3); }),
+};
+for (let r = 0; r < 6; r++) {
+  CASE_SFX['reveal' + r] = () => buf(1.0 + r * 0.3, (x, sr) => {
+    const notes = [523, 659, 784, 1047, 1319, 1568].slice(0, 2 + Math.min(4, r));
+    notes.forEach((f, k) => partials(x, sr, k * 0.08, [[f, 0.45, 0.35 + r * 0.08], [f * 2, 0.1, 0.25], [f * 3, 0.04 + r * 0.01, 0.2]], 1));
+    if (r >= 3) sweepNoise(x, sr, 0, 0.5 + r * 0.1, 2000, 7000, 0.5, 0.15 + r * 0.04, 0.3);
+    normalize(x, 0.4 + r * 0.05);
+  });
+}
+export function playCase(kind, gain = 1) {
+  if (!ctx || !CASE_SFX[kind]) return;
+  const key = `case:${kind}`;
+  if (!cache.has(key)) cache.set(key, CASE_SFX[kind]());
+  play(cache.get(key), { gain, wet: 0.08, important: kind.startsWith('reveal'), rate: kind === 'tick' ? 0.96 + Math.random() * 0.08 : 1 });
+}
 // Estates (esgame.js): gentle, cheerful toy sounds. A gliding sine (boing, whistle), a soft brass note (the sad trombone)
 function glide(x, sr, at, f0, f1, dur, gain, wob = 0, wobF = 18) {
   const n0 = Math.floor(at * sr), n = Math.floor(dur * sr);

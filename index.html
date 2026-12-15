@@ -22,12 +22,12 @@
     // New .js files: add them to this list (libraries stay unversioned).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var files = ['accounts', 'admin', 'anim', 'audio', 'bgc4', 'bgcheck', 'bgchess', 'bggame', 'bghost', 'bgpics', 'bgships', 'bgview', 'bots', 'c4rules', 'checkrules', 'chessrules', 'shiprules', 'spraywall', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'envmap', 'esgame', 'eshost', 'esmodels', 'estatesrules', 'esview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'kdbot', 'kdbuild', 'kdgame', 'kdhost', 'kdmap', 'kdmodels', 'kdunits', 'kdview', 'kdwar', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchdetails', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'uitheme', 'vbmaps', 'volley', 'weapons', 'world'];
+      var files = ['accounts', 'admin', 'anim', 'audio', 'bgc4', 'bgcheck', 'bgchess', 'bggame', 'bghost', 'bgpics', 'bgships', 'bgview', 'bots', 'c4rules', 'checkrules', 'chessrules', 'shiprules', 'spraywall', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'envmap', 'esgame', 'eshost', 'esmodels', 'estatesrules', 'esview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'kdbot', 'kdbuild', 'kdgame', 'kdhost', 'kdmap', 'kdmodels', 'kdunits', 'kdview', 'kdwar', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchdetails', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'shop', 'skins', 'skinfx', 'textures', 'touchlayout', 'uitheme', 'vbmaps', 'volley', 'weapons', 'world'];
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '9.7';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '9.8';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
@@ -257,6 +257,7 @@
           <button id="btn-account" class="link"><i data-icon="user" class="ui-mi"></i><span class="ui-ml">Account</span><span class="ui-ms">Log in</span></button>
           <button id="btn-settings" class="link"><i data-icon="gear" class="ui-mi"></i><span class="ui-ml">Settings</span></button>
           <button id="btn-nettest" class="link"><i data-icon="signal" class="ui-mi"></i><span class="ui-ml">Connection check</span></button>
+          <button id="btn-shop" class="link"><i data-icon="cart" class="ui-mi"></i><span class="ui-ml">Skins</span></button>
           <button id="btn-dboard" class="link"><i data-icon="trophy" class="ui-mi"></i><span class="ui-ml">Drone leaderboard</span></button>
           <button id="btn-admin" class="link hidden"><i data-icon="shield" class="ui-mi"></i><span class="ui-ml">Admin</span></button>
         </div>
@@ -604,6 +605,38 @@
         <button class="ghost back">Back</button>
       </div>
     </section>
+
+    <section id="shop" class="screen hidden">
+      <div class="panel admin-panel shop-panel">
+        <div class="admin-top"><h2>Skins</h2><span class="shop-bal">Balance <b id="shop-balance" class="ui-money">—</b></span></div>
+        <div id="shop-tabs" class="ui-seg" role="tablist"><button class="ui-seg-btn selected" data-tab="cases">Cases</button><button class="ui-seg-btn" data-tab="inv">Inventory</button><button class="ui-seg-btn" data-tab="trades">Trades</button><button class="ui-seg-btn" data-tab="games">Games</button></div>
+        <p id="shop-login" class="note hidden">Log in (Account) to open cases and keep skins. Your balance grows by 25 cents to $1.00 with every match you finish online.</p>
+        <p id="shop-msg" class="note friend-msg"></p>
+        <div id="shop-cases"></div>
+        <div id="shop-inv" class="hidden"></div>
+        <div id="shop-trades" class="hidden"></div>
+        <div id="shop-games" class="hidden"></div>
+        <p class="note">Every case costs $0.50 of your balance. You earn balance only by playing: 25 cents to $1.00 a match, more for a win, kills, damage, headshots and rounds won. It can't be bought with real money and can't be cashed out.</p>
+        <button class="ghost back">Back</button>
+      </div>
+    </section>
+
+    <div id="case-open" class="overlay hidden">
+      <div class="panel case-panel">
+        <h2 id="co-title">Case</h2>
+        <div id="co-window" class="co-window"><div id="co-reel" class="co-reel"></div><div class="co-mark"></div></div>
+        <div id="co-result" class="co-result hidden">
+          <div id="co-won" class="co-won"></div>
+          <p class="note">Balance <b id="co-balance" class="ui-money"></b></p>
+          <div class="ui-row co-btns">
+            <button id="co-equip" class="primary">Equip</button>
+            <button id="co-again" class="secondary">Open another</button>
+            <button id="co-done" class="ghost back-lite">Done</button>
+          </div>
+        </div>
+        <button id="co-skip" class="link">Skip</button>
+      </div>
+    </div>
 
     <section id="dboard" class="screen hidden">
       <div class="panel admin-panel">

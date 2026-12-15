@@ -9,8 +9,9 @@ import { buildMapScene, THEMES } from './mapview.js';
 import { WEAPONS, SPOON, U, TOP_SPEED, ACCURATE_SPEED, TAGGING, tagAmount, STARTER_PISTOL, runSpeed, penMetres, patternAt, recoilRecover, itemDef, itemName } from './weapons.js';
 import { SprayWall } from './spraywall.js';
 import { DEFAULT_CROSSHAIR, crosshairCode, parseCrosshairCode } from './crosshair.js';
+import { mySkin, otherSkin, skinLook, skinTicket, wantLoadouts } from './skins.js';
 import { RULES } from './config.js';
-import { makePlayerModel, setModelWeapon, animateModel, modelRecoil, modelSwing, makeViewModel, makeBombModel, makeDropModel, setModelDetail, TEAM_COLORS, makeMonsterModel, animateMonster, hazmatMat } from './models.js';
+import { makePlayerModel, setModelWeapon, setModelSkin, skinGun, animateModel, modelRecoil, modelSwing, makeViewModel, makeBombModel, makeDropModel, setModelDetail, TEAM_COLORS, makeMonsterModel, animateMonster, hazmatMat } from './models.js';
 import { makeFigureModel, animateFigure } from './figmodel.js';
 import { fuseMesh } from './garprops.js';
 import { FlashShadow, FLASH_GLSL } from './flashshadow.js';
@@ -467,10 +468,20 @@ export class Game {
     return !!id && (id === me.inv.primary || id === me.inv.secondary || id === me.melee);
   }
 
-  setViewModel(weapon = this.me.weapon, team = this.me.team) {
+  // the gun skin a player has on this gun (skins.js): mine from my loadout, others' from the database by their ticket
+  skinOf(who, weapon) {
+    if (!who || !weapon) return null;
+    if (who === this.me || who.id === this.myId) return mySkin(weapon);
+    return who.bot ? null : otherSkin(who.sk, weapon);
+  }
+  vmKeyOf(V, team) { return V.weapon + '|' + team + '|' + (this.skinOf(V, V.weapon) || ''); }
+
+  setViewModel(weapon = this.me.weapon, team = this.me.team, who = this.me) {
     if (this.viewModel) this.vmScene.remove(this.viewModel);
-    this.vmKey = weapon + '|' + team;
+    const skin = this.skinOf(who, weapon);
+    this.vmKey = weapon + '|' + team + '|' + (skin || '');
     this.viewModel = makeViewModel(weapon, team);
+    if (skin) skinGun(this.viewModel.userData.gun, skinLook(skin));
     this.viewModel.scale.setScalar(0.85);
     // the muzzle flash rides on the gun's muzzle point (so it follows reload / recoil motion)
     this.viewModel.userData.muzzle.add(this.vmFlash);
@@ -506,6 +517,7 @@ export class Game {
       rem.bot = !!r.bot;
       rem.mapCol = r.mc;
       if (rem.xhCode !== r.xh) { rem.xhCode = r.xh; rem.xh = r.xh ? parseCrosshairCode(r.xh) : null; }
+      rem.sk = r.bot ? null : (r.sk || null);
       if (!rem.model && r.team === 'monster') {
         rem.model = this.gar ? makeShifterModel(this.builtMap.group.userData) : this.cy ? makeFigureModel() : makeMonsterModel();
         rem.model.root.visible = false;
@@ -522,6 +534,8 @@ export class Game {
     for (const [id, rem] of this.remotes) {
       if (!ids.has(id)) { this.scene.remove(rem.model.root); this.remotes.delete(id); }
     }
+    // what everyone has equipped (asked from the database; again for a newcomer, and once a minute)
+    wantLoadouts(roster.map(r => r.sk).filter(Boolean));
     // teammates' name tags depend on our team
     for (const rem of this.remotes.values()) {
       if (rem.model.monster || this.br) continue;
@@ -1104,6 +1118,7 @@ export class Game {
       model = this.myModel;
       pos = me.pos; vel = me.vel; yaw = me.yaw; pitch = me.pitch;
       setModelWeapon(model, me.weapon);
+      setModelSkin(model, this.skinOf(me, me.weapon), skinLook(this.skinOf(me, me.weapon)));
       animateModel(model, 0.016, { speed: Math.hypot(me.vel.x, me.vel.z), pitch });
     } else {
       const r = this.remotes.get(id);
@@ -2778,7 +2793,7 @@ export class Game {
         continue;
       }
       if (r.w === 'none') setModelWeapon(m, 'none');
-      else if (itemDef(r.w)) setModelWeapon(m, r.w);
+      else if (itemDef(r.w)) { setModelWeapon(m, r.w); const sk = this.skinOf(r, r.w); setModelSkin(m, sk, skinLook(sk)); }
       if (this.gar) this.setHandFuse(m, r.alive && this.fuseHeldBy(r.id));
       if (this.cy) this.setHandKey(m, r.alive && this.keyHeldBy(r.id));
       // Green Hills: sitting in a golf cart (drawn on its seat, where the cart is drawn, not where the last update said)
@@ -3422,6 +3437,7 @@ export class Game {
       const rlLeft = spec.rlAt == null ? 0 : Math.max(0.001, sw.reload - (this.clock - spec.rlAt));
       const vel = spec.vel || { x: 0, y: 0, z: 0 };
       V = {
+        id: spec.id, sk: spec.sk, bot: spec.bot,
         alive: true, zoom: spec.zm || 0, weapon: spec.w, team: spec.team, yaw: spec.rp.yaw, pitch: spec.rp.pitch, vel,
         onGround: Math.abs(vel.y || 0) < 1.2, reloading: rlLeft, reloadEmpty: false, deployUntil: spec.drawUntil || 0, inspectAt: -1,
         swingAt: spec.swingAt == null ? -10 : spec.swingAt, swingStab: !!spec.swingStab, swingDir: spec.swingDir || 1,
@@ -3440,7 +3456,7 @@ export class Game {
 
     // view-model: draw, reload, recoil, bob, landing dip
     const vTeam = V === me ? me.team : V.team;
-    if (V !== me ? V.weapon + '|' + vTeam !== this.vmKey : this.vmKey !== me.weapon + '|' + me.team) this.setViewModel(V.weapon, vTeam);
+    if (this.vmKeyOf(V, vTeam) !== this.vmKey) this.setViewModel(V.weapon, vTeam, V);
     const vm = this.viewModel;
     if (vm) {
       vm.visible = V.alive && !V.zoom;
@@ -3912,6 +3928,10 @@ export class Game {
       this.xhTimer = 1;
       const code = crosshairCode(this.settings.crosshair);
       if (code !== this.sentXh) { this.sentXh = code; this.transport.send({ t: 'xh', c: code }); }
+      // our gun-skin ticket (others look up what we have equipped with it, in the database)
+      const sk = skinTicket();
+      if (sk !== (this.sentSk || null)) { this.sentSk = sk; this.transport.send({ t: 'sk', k: sk }); }
+      if (this.roster) wantLoadouts(this.roster.map(r => r.sk).filter(Boolean));     // (others' changes show within a minute)
       const mc = this.settings.mapColor | 0;
       if (mc !== this.sentMc) { this.sentMc = mc; this.transport.send({ t: 'mcol', c: mc }); }
     }

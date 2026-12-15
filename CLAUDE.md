@@ -237,11 +237,72 @@ The only folder is `server/` (the optional home game server).
   shadows too (`lampShadows`). Not in the Poolrooms (no flashlight there).
 - `ragdoll.js` — death ragdolls (cannon-es physics), client only; the host never runs it. A ragdoll can be held by one end (`hold`): the Backrooms entity swings it about; `keepTogether` closes every joint again after each physics step while it is held (+2.5 s), because swung hard the joints stretched and limbs came away from the body (owner saw it)
 - `three.module.js`, `three.core.js`, `peerjs.min.js`, `cannon-es.js` — bundled libraries, don't edit
-- Gun skins (prepared, not used yet): every gun mesh in `models.js` carries `userData.slot` (one of `GUN_SKIN_SLOTS`: body, furniture,
+- Gun skin slots: every gun mesh in `models.js` carries `userData.slot` (one of `GUN_SKIN_SLOTS`: body, furniture,
   mag, metal, detail, optic, suppressor, rubber; glass and ammo are never skinned) and `userData.finish` (the `G` finish it was built
   from). `GUN_FINISH` says per gun which finish is its 'body' (glock poly, ak47 steel…); `FINISH_SLOT` maps the rest. `skinGun(gun, skin)`
   recolours a built gun (view model or world model): `skin = { body: '#hex' | { color, map, metal, rough, emissive }, … }`, `null` puts
   the original back. Keep new gun parts on a `G` finish (never a one-off `mat()`), so they land in a slot.
+- **Skins and cases** (owner's request, Dec 2026; released in v9.8 with trading and gambling, 48 skins in 6 cases, our own
+  designs: each case a theme (Field military, Neon city night, Arctic ice, Ember fire, Dusk evening sky, Vault precious stone and
+  metal) and each tier clearly flashier: common plain paint, uncommon a two-colour pattern, rare three colours over body + mag,
+  epic pattern + metal finish, legendary glowing accent lines, mythic a glow that MOVES). Patterns are drawn by shader code in
+  `skinfx.js` (`paintPattern`, kinds camo / digital / stripes / tiger / hex / marble / carbon / wave / damascus / circuit / flame /
+  crystal / splatter / aurora; laid out in the gun's own space, no textures; works on Lambert / Low too); a slot's look may hold
+  `{ pat, a, b, c, scale, glow, anim }`. Skin ids never change (players own them); names live in skins.js AND supabase.sql. Money = the account's existing `profiles.balance_cents`
+  (players' saved balances were kept as they were). Earn-only: never bought with real money, never cashed out (say so wherever it
+  shows). `report_match` pays EVERY reported match 25 to 100 cents by performance (25 + 25 a win + 2 a kill (≤ 10) + 1 per 100
+  damage (≤ 15) + 2 a headshot (≤ 3) + 1 a round won in 2v2 (or a kill past 10 in deathmatch, ≤ 9)), from the numbers it already
+  caps; the 2-minute limit is unchanged.
+  - `skins.js` (no three.js): `RARITIES` (common 550, uncommon 270, rare 120, epic 45, legendary 12, mythic 3 out of 1000; colours
+    `--ui-r-*`), `SKINS` (id → gun, name, rarity, `look` = slots for `skinGun`), `CASES` (field / neon / arctic / ember / dusk + the rare weekly `vault` (rare skins and up only), $0.50 each, 8 skins; case colours stay MILD, muted greyish tones: owner's request),
+    `caseOdds`, `fakeRoll` (ONLY for the reel's filler), my loadout (`setMyLoadout` / `mySkin(gun)`), my ticket (`skinTicket`), and
+    others' skins (`wantLoadouts(tickets)` → `otherSkin(ticket, gun)`, asked through `setLoadoutFetcher`, cached a minute).
+    **supabase.sql holds a copy of the catalogue: change both together; `node check_skins.mjs` checks they match** (and the payout).
+  - supabase.sql "gun skins and cases": tables `skin_rarities`, `skin_cases`, `skin_catalog`, `skin_case_items`, `skin_owned_cases`,
+    `skin_items` (one row per skin owned, `seed` 0–999 for patterns later, `source`), `skin_loadout` (user, gun → item), `skin_log`
+    (every buy / open), `profiles.skin_ticket`; no browser access to any of them. RPCs: `skins_mine`, `buy_case(case, 1–10)`,
+    `case_stock()` (anyone: `{ day, cases, next }`) = DAILY STOCK (owner's request): every UTC day 3 of the active cases, picked at random
+    but the same for every player (`case_stock_ids(date)`: md5 of id + date, first 3); `buy_case` / `open_case(…, buy)` refuse the
+    others; owned cases from other days still open and trade; `skins_mine` returns `stock`; the Cases tab shows only those 3 with
+    "New cases in …" (shop.js `stock`, re-asked after midnight UTC). RARE WEEKLY CASE (owner's request): `skin_cases.weekly` = how many the WHOLE GAME may buy each week (Monday 00:00 UTC,
+    `skin_weekly_sales` per case + week, taken in one step in `buy_case`: two players can never both get the last); `vault` has
+    weekly 1 (`update ... set weekly = case id when 'vault' then 1 end`, `weekly: 1` in skins.js; check_skins compares them);
+    weekly cases are never in the daily 3; `case_stock().weekly` = [{ id, left, next }]; the Cases tab shows "This week's rare
+    case" (left this week / Sold out, time to Monday) above today's 3.
+    `open_case(case, buy)` (the roll: `skin_rand` from gen_random_uuid; a tier by weight over the tiers the case has, then a skin
+    evenly), `equip_skin(item)`, `unequip_skin(gun)`, `skin_loadouts(tickets ≤ 16)` (anyone). 2000 skins an account at most. Old
+    cases / skins are marked inactive, never deleted.
+  - TRADING (owner's request): FRIENDS ONLY, skins and unopened cases, NEVER balance (earn-only, can't be passed on). Table
+    `skin_trades` (from, to, give_items / give_cases = the offerer's, get_items / get_cases = the friend's, status open / done /
+    declined / cancelled / failed / expired; 7 days), RPCs `trade_inventory(name)` (a friend's skins + cases), `trade_offer(to,
+    give, give_cases, get, get_cases)` (≤ 20 skins a side, ≤ 50 of a case, ≤ 10 open offers, 6 a minute), `trade_list()`
+    (incoming / outgoing with `ok` = still possible / past 20), `trade_accept(id)` (locks both profiles + the skins, re-checks
+    everything with `trade_problem`, moves it all at once or marks it 'failed' with `{ok:false, error}`; a moved skin comes off
+    its old owner's gun by trigger `skin_item_moved`; one `skin_log` row 'trade' per side), `trade_close(id)` (decline / cancel),
+    `trade_waiting()` ({waiting, last}: the game asks once a minute → a toast for new offers, re-sync when a trade went through);
+    `skins_mine` also returns `trades` (offers waiting). shop.js "Trades" tab (`#shop-trades`): pick a friend → New trade (two
+    sides: You give / NAME gives, tap skins, − / + for cases) → Send offer; Offers to you (Accept / Decline, "No longer possible"
+    when something changed hands), Your offers (Cancel), Recent trades.
+  - GAMBLING (owner's request; Skins → "Games" tab `#shop-games`, logged-in only): bets with the earn-only balance, every
+    outcome and every cent moved by the database (supabase.sql "games of chance"): `gamble_min()` 5 / `gamble_max()` 500 cents
+    a bet; `gamble_take` (no direct access) locks the profile, checks the limits + balance, 30 bets a minute, takes the bet.
+    House games: `gamble_coin(bet, heads|tails)` pays 1.9× (95 % back), `gamble_dice(bet, chance 5–90)` rolls 0–9999 and pays
+    bet × 95 ÷ chance under chance × 100 (≤ 95 % back). Player vs player: `duel_create(bet, friend | null)` (≤ 3 open, a named
+    one must be a friend; the bet is taken at once), `duel_accept(id)` (both profiles locked in id order, same bet in, a coin,
+    the winner gets 2×), `duel_cancel(id)`, open duels go back after 10 min (`duel_expire`), `duel_list()` (min, max, open,
+    mine, past, history). Tables `gamble_log`, `gamble_duels` (no browser access). accounts.js `gambleCoin` / `gambleDice` /
+    `duel*`. `check_skins.mjs` checks the grants, limits and payouts.
+  - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen, tabs Cases / Inventory / Trades / Games): Cases tab (crate pictures drawn on a canvas, Buy / Buy 5 / Open (n),
+    Contents = each tier's odds and skins). BUYING NEVER OPENS (owner: buy cases, keep them, trade them or open them later): bought
+    cases wait in `skin_owned_cases` (a count per case: trading can move them later) and the Inventory tab's "Your cases" opens them
+    (`open_case(case, false)`; the database's buy-and-open option is unused). Inventory tab: your cases, then one tile per skin owned
+    (×count, tap = equip on its gun / tap again = off, filter by gun), and the `#case-open` overlay: the database rolls FIRST, then a 52-tile reel slides 5.5 s to the won skin at
+    tile 44 (ticks, a reveal sound by rarity: `playCase` in audio.js), Skip / Esc jumps to the end; Equip, Open another, Done. Gun
+    pictures: each gun rendered once off screen (`makeGunModel` in models.js + `skinGun`). Guests see the cases and odds only.
+  - In game (game.js): your view model and your own ragdoll wear your skin (`skinOf`, the skin id is part of `vmKey`); others' guns
+    in their hands (`setModelSkin` in models.js) and while spectating them. Each logged-in player's game sends `{t:'sk', k: ticket}`;
+    `server.js` checks its shape, keeps `p.sk` and puts it in the roster as `sk`; every screen asks the database what those tickets
+    have equipped, so nobody can show a skin they don't own. Bots never have skins. Dropped guns stay plain for now.
 - `envmap.js` — `skyEnv(renderer, { night })` = the sky + sun reflection picture (PMREM) the 3D client uses for metal (moved out of
   game.js); `metalEnv(scene, env)` gives it to every metallic material that has none (Deathrun, Board games and Estates call it once a
   second; without it their steel drew nearly black). `userData.noEnv` on a material opts out.
