@@ -518,6 +518,7 @@ export class KingdomsGame {
       down: (e) => {
         if (this.paused) return;
         e.preventDefault();
+        this.setPadAim(false);
         const p = pos(e);
         P.set(e.pointerId, { ...p });
         try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -531,7 +532,7 @@ export class KingdomsGame {
       },
       move: (e) => {
         const p = pos(e);
-        if (!P.has(e.pointerId)) { if (e.pointerType === 'mouse') this.hover = p; return; }
+        if (!P.has(e.pointerId)) { if (e.pointerType === 'mouse') { this.hover = p; if (this.padAim && (Math.abs(e.movementX) + Math.abs(e.movementY)) > 2) this.setPadAim(false); } return; }
         const q = P.get(e.pointerId), dx = p.x - q.x, dy = p.y - q.y;
         q.x = p.x; q.y = p.y;
         if (e.pointerType === 'mouse') this.hover = p;
@@ -591,6 +592,10 @@ export class KingdomsGame {
         if (this.paused) return;
         if (e.code === 'Escape') {
           e.preventDefault();
+          // the controller's B: padnav.js sends Escape to the window and the document, so it arrives twice (only the first counts)
+          if (!e.isTrusted) { const t = performance.now(); if (t - (this.synEsc || -1e9) < 60) return; this.synEsc = t; }
+          // the controller's B on the buttons with no panel open: back to the map
+          if (!e.isTrusted && this.padUI && !this.panelOpen()) { this.setPadUI(false); return; }
           if (this.helpOpen) this.toggleHelp(false);
           else if (this.place) this.cancelPlace();
           else if (this.buildOpen) this.toggleBuild(false);
@@ -746,9 +751,12 @@ export class KingdomsGame {
       <div class="kd-out hidden"></div>
       <div class="kd-asks hidden"></div>
       <div class="kd-place hidden"></div>
-      <div class="kd-boxsel hidden"></div>`;
+      <div class="kd-boxsel hidden"></div>
+      <div class="kd-reticle hidden"></div>`;
     const q = (s) => r.querySelector(s);
-    this.el = { phase: q('.kd-phase'), sub: q('.kd-sub'), ready: q('.kd-ready'), list: q('.kd-list'), says: q('.kd-says'), big: q('.kd-big'), hint: q('.kd-hint'), feed: q('.kd-feed'), labels: q('.kd-labels'), sel: q('.kd-sel'), box: q('.kd-boxsel'), res: q('.kd-res'), build: q('.kd-build:not(.kd-research)'), research: q('.kd-research'), place: q('.kd-place'), alert: q('.kd-alert'), out: q('.kd-out'), asks: q('.kd-asks'), lhead: q('.kd-lhead'), help: q('.kd-help') };
+    this.el = { phase: q('.kd-phase'), sub: q('.kd-sub'), ready: q('.kd-ready'), list: q('.kd-list'), says: q('.kd-says'), big: q('.kd-big'), hint: q('.kd-hint'), feed: q('.kd-feed'), labels: q('.kd-labels'), sel: q('.kd-sel'), box: q('.kd-boxsel'), res: q('.kd-res'), build: q('.kd-build:not(.kd-research)'), research: q('.kd-research'), place: q('.kd-place'), alert: q('.kd-alert'), out: q('.kd-out'), asks: q('.kd-asks'), lhead: q('.kd-lhead'), help: q('.kd-help'), reticle: q('.kd-reticle') };
+    // (panels with buttons are dialogs to the controller's menu highlight, padnav.js: it stays inside the open one)
+    for (const el of [this.el.build, this.el.research, this.el.help, this.el.says]) el.setAttribute('role', 'dialog');
     // the kingdoms list can be folded away (remembered on this device; folded at first on small screens)
     let saved = null;
     try { saved = localStorage.getItem('siteline-kd-list'); } catch {}
@@ -1052,10 +1060,12 @@ export class KingdomsGame {
     const B = KD_BUILD[type];
     if (!canAfford(this.myRes(), costOf(type, 1))) { this.hint(`Not enough for a ${B.name.toLowerCase()}: ${costText(costOf(type, 1))}`); sfx.playDeny(); }
     this.place = { type, rot: this.lastRot || 0, x: null, z: null, a: null, ok: false, why: '' };
+    if (this.padUI) { this.setPadUI(false); this.setPadAim(true); }
     this.toggleBuild(false);
     this.clearSel();
     this.root.classList.add('kd-placing');
     this.renderPlace();
+    if (this.padAim) { this.hint(B.wall ? 'A where the wall starts, A again where it ends · B stops' : 'Move it with the left stick · A builds · RB turns · B stops'); return; }
     this.hint(B.wall ? (this.settings.touch ? 'Tap where the wall starts, then where it ends' : 'Click where the wall starts, then where it ends') : this.settings.touch ? 'Tap where it should go, then press Build' : 'Click where it should go (R turns it, Esc stops)');
   }
   cancelPlace() {
@@ -1157,7 +1167,7 @@ export class KingdomsGame {
     const B = KD_BUILD[P.type], n = B.wall ? Math.max(1, P.n || 1) : 1;
     el.classList.remove('hidden');
     const html = `<b>${esc(B.name)}${B.wall && P.n > 1 ? ` × ${P.n}` : ''}</b><span>${resHTML(costOf(P.type, 1), n)}</span>${P.why && P.x != null ? `<em>${esc(PLACE_WHY[P.why] || '')}</em>` : ''}
-      <div>${B.wall ? '' : `<button data-p="rot">${icon('reload')} Turn <small class="kbd">R</small></button>`}${this.settings.touch ? `<button data-p="ok" class="ok"${P.ok ? '' : ' disabled'}>${icon('hammer')} Build</button>` : ''}<button data-p="no">✕ <small class="kbd">Esc</small></button></div>`;
+      <div>${B.wall ? '' : `<button data-p="rot">${icon('reload')} Turn <small class="kbd">${this.padAim ? 'RB' : 'R'}</small></button>`}${this.settings.touch || this.padAim ? `<button data-p="ok" class="ok"${P.ok ? '' : ' disabled'}>${icon('hammer')} Build${this.padAim ? ' <small class="kbd">A</small>' : ''}</button>` : ''}<button data-p="no">✕ <small class="kbd">${this.padAim ? 'B' : 'Esc'}</small></button></div>`;
     if (html !== this.placeHTML) { this.placeHTML = html; el.innerHTML = html; }
   }
   toggleBuild(on = !this.buildOpen) {
@@ -1375,7 +1385,17 @@ export class KingdomsGame {
         ${row('Right click', 'send / attack / work there')}
         ${row('Left or right drag', 'move or turn the map; wheel zooms')}
         ${row('Keys', 'B build, U research, F army, H castle, X stop, V home, Tab kingdoms, G messages')}`}
-      </ul></section></div>`;
+      </ul>${this.padSeen ? `<h4>Controller</h4><ul>
+        ${row('Left stick', 'move the map (the ring in the middle is where you point)')}
+        ${row('Right stick, LT / RT', 'turn, zoom')}
+        ${row('A', 'select (twice = all of a kind on screen); place a building')}
+        ${row('X', 'send / attack / work at the ring')}
+        ${row('Y', 'select your army (setup: Ready)')}
+        ${row('B', 'stop placing, close, clear the selection')}
+        ${row('LB / RB', 'build menu / research (RB turns a building while placing)')}
+        ${row('D-pad', 'the on-screen buttons (A presses, B back to the map)')}
+        ${row('L3 / View', 'your castle / the kingdoms list')}
+      </ul>` : ''}</section></div>`;
     sfx.playClick();
   }
   toggleSays(on = !this.saysOpen) { this.saysOpen = on; this.el.says.classList.toggle('hidden', !on); if (on) sfx.playClick(); }
@@ -1411,6 +1431,64 @@ export class KingdomsGame {
   }
 
   // ---------- chat (the shared #chat-box) ----------
+  // ---------- a game controller (the same conventions as the board games): left stick moves the map, right stick turns
+  // and zooms, LT / RT zoom; A acts where the ring in the middle of the screen points like a left click, X like a right click
+  // (send / attack / work there), B backs out (stop placing, close, clear), Y your army, LB build, RB research (turns a
+  // building while placing), L3 your castle, View the kingdoms list. The D-pad goes to the on-screen buttons: padnav.js moves
+  // its highlight round them while buyOpen (A presses, B back to the map); open panels (build, research…) take it too.
+  get buyOpen() { return !!(this.padUI || this.panelOpen()); }
+  panelOpen() { return !!(this.buildOpen || this.researchOpen || this.helpOpen || this.saysOpen); }
+  centre() { return { x: this.canvas.clientWidth / 2, y: this.canvas.clientHeight / 2 }; }
+  setPadAim(on) {
+    if (this.padAim === on) return;
+    this.padAim = on;
+    if (this.el && this.el.reticle) this.el.reticle.classList.toggle('hidden', !on);
+  }
+  setPadUI(on) {
+    if (this.padUI === on) return;
+    this.padUI = on;
+    if (on) this.hint('D-pad moves between the buttons · A presses · B back to the map');
+  }
+  pollPad(dt) {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pad = [...pads].find(x => x && x.connected);
+    if (!pad) { this.padPrev = null; return; }
+    if (!this.padSeen) { this.padSeen = true; if (this.helpOpen) this.toggleHelp(true); }
+    const btn = pad.buttons.map(b => !!(b && b.pressed));
+    const prev = this.padPrev || btn;          // (buttons already down when it appears don't count)
+    this.padPrev = btn;
+    const edge = (i) => btn[i] && !prev[i];
+    if (this.paused || this.chatOpen || this.buyOpen) return;
+    const ax = (i) => { const v = pad.axes[i] || 0; return Math.abs(v) < 0.18 ? 0 : v; };
+    const c = this.cam, lx = ax(0), ly = ax(1), rx = ax(2), ry = ax(3);
+    const lt = pad.buttons[6] ? pad.buttons[6].value : 0, rt = pad.buttons[7] ? pad.buttons[7].value : 0;
+    if (lx || ly) {
+      this.goal = null; this.setPadAim(true);
+      const sp = c.dist * 1.1 * dt, f = -ly, s = lx;
+      c.x += (-Math.sin(c.yaw) * f + Math.cos(c.yaw) * s) * sp; c.z += (-Math.cos(c.yaw) * f - Math.sin(c.yaw) * s) * sp;
+    }
+    if (rx) { this.goal = null; c.yaw -= rx * 2.2 * dt; }
+    const zoom = ry * 1.2 + (lt > 0.05 ? lt : 0) * 1.2 - (rt > 0.05 ? rt : 0) * 1.2;
+    if (zoom) { this.goal = null; c.dist = clamp(c.dist * Math.exp(zoom * dt), ZOOM_MIN, ZOOM_MAX); }
+    if (btn.some((b, i) => b && !prev[i])) this.setPadAim(true);
+    const mid = this.centre();
+    if (edge(0)) { if (this.place) this.placeTap(this.groundAt(mid.x, mid.y), true); else this.tap(mid); }
+    if (edge(2)) this.command(mid);
+    if (edge(1)) {
+      if (this.place) this.cancelPlace();
+      else if (this.sel.size || this.inspect) { this.clearSel(); sfx.playClick(); }
+    }
+    if (edge(3)) {
+      if (this.st.ph === 'setup') { const me = this.me; if (me) { this.transport.send({ t: 'kdReady', on: !me.ready }); sfx.playClick(); } }
+      else { this.selectArmy(); sfx.playClick(); }
+    }
+    if (edge(4)) { if (this.place) this.cancelPlace(); this.toggleResearch(false); this.toggleBuild(); }
+    if (edge(5)) { if (this.place) this.rotatePlace(); else this.toggleResearch(); }
+    if (edge(10)) this.home();
+    if (edge(8)) { this.setListHidden(!this.listHidden); sfx.playClick(); }
+    if (edge(12) || edge(13) || edge(14) || edge(15)) this.setPadUI(true);
+  }
+
   bindChat() {
     const box = document.getElementById('chat-box'), input = document.getElementById('chat-input');
     this.chatHandlers = {
@@ -1476,7 +1554,9 @@ export class KingdomsGame {
     this.world.update(this.t);
     for (const cs of this.castles.values()) cs.model.userData.update(this.t);
     // buildings: placing one (follows the mouse), walls, trees that were chopped or grew back, the chosen one's outline
-    if (this.place && this.hover && !this.settings.touch && !this.paused) this.updatePlace(this.groundAt(this.hover.x, this.hover.y));
+    this.pollPad(dt);
+    const aim = this.padAim ? this.centre() : this.hover;
+    if (this.place && aim && (this.padAim || !this.settings.touch) && !this.paused) this.updatePlace(this.groundAt(aim.x, aim.y));
     else if (this.place) this.updatePlace(null);
     if (this.wallsDirty) this.drawWalls();
     this.world.flushTrees();
