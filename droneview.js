@@ -506,6 +506,8 @@ function addRoad(group, m, renderer, shadows, lowTex) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  // (the ribbon must face up: turn the triangles over if they came out facing down)
+  { const P = (k) => [pos[idx[k] * 3], pos[idx[k] * 3 + 2]], [x0, z0] = P(0), [x1, z1] = P(1), [x2, z2] = P(2); if ((z1 - z0) * (x2 - x0) - (x1 - x0) * (z2 - z0) < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } }
   geo.setIndex(idx); geo.computeVertexNormals();
   const t = lowTex ? null : cdRoadTex(renderer);
   const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: t, color: lowTex ? '#55575b' : '#ffffff', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));

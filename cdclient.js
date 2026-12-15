@@ -280,17 +280,19 @@ export class CartClient {
       p.age += dt;
       const u = p.age / p.life;
       p.o.position.y += (1.2 + u) * dt; p.o.position.x += p.w * dt;
-      p.o.scale.setScalar(0.6 + u * 3.2);
+      p.o.scale.setScalar((0.6 + u * 3.2) * p.k);
       p.o.material.opacity = Math.max(0, 0.55 * (1 - u));
       if (u >= 1) { this.group.remove(p.o); p.o.material.dispose(); this.puffs.splice(i, 1); }
     }
   }
   puff(x, y, z, fire) {
     if (this.puffs.length > (this.g.gfx.effects === 'low' ? 40 : 120)) return;
-    const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, color: fire ? '#ff8a30' : '#2f2c29', transparent: true, depthWrite: false, blending: fire ? THREE.AdditiveBlending : THREE.NormalBlending }));
+    // (fire: a wreck's flames; 'jet': a boosting cart's exhaust, small and cyan; else smoke)
+    const jet = fire === 'jet';
+    const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, color: jet ? '#6fe6ff' : fire ? '#ff8a30' : '#2f2c29', transparent: true, depthWrite: false, blending: fire ? THREE.AdditiveBlending : THREE.NormalBlending }));
     o.position.set(x + (Math.random() - 0.5) * 0.6, y, z + (Math.random() - 0.5) * 0.6);
     this.group.add(o);
-    this.puffs.push({ o, age: 0, life: fire ? 0.6 : 2.4 + Math.random(), w: 0.4 });
+    this.puffs.push({ o, age: 0, life: jet ? 0.3 : fire ? 0.6 : 2.4 + Math.random(), w: 0.4, k: jet ? 0.25 : 1 });
   }
 
   // ---------- each frame ----------
@@ -437,7 +439,7 @@ export class CartClient {
         const fxk = this.g.gfx.effects === 'low' ? 2 : 1;
         if (c.fl & 1) { c.smokeT = 0.12 * fxk; this.puff(d.x, d.y + 1, d.z, Math.random() < 0.35); }
         else if (c.hp < 45) { c.smokeT = 0.25 * fxk; this.puff(d.x - Math.sin(d.yaw) * -1, d.y + 0.9, d.z - Math.cos(d.yaw) * -1, false); }
-        else if (d.boost) { c.smokeT = 0.08 * fxk; this.puff(d.x + Math.sin(d.yaw) * 1.4, d.y + 0.35, d.z + Math.cos(d.yaw) * 1.4, true); }
+        else if (d.boost) { c.smokeT = 0.08 * fxk; this.puff(d.x + Math.sin(d.yaw) * 1.5, d.y + 0.35, d.z + Math.cos(d.yaw) * 1.5, 'jet'); }
         else c.smokeT = 0.2;
       }
       // engines: my own is not positional; the nearest three others are heard
@@ -528,7 +530,7 @@ export class CartClient {
     if (ph === 'count') {
       const n = Math.ceil(left);
       if (n !== this.lastCount && n > 0 && n <= 3) { sfx.playMG('count'); this.lastCount = n; }
-      if (n >= 1 && n <= 3) txt(String(n), cx, cy - H * 0.12, 'center', '#ffd36a', big * 4);
+      if (n >= 1 && n <= 3) txt(String(n), cx, cy + H * 0.04, 'center', '#ffd36a', big * 4);
     }
     // driving: health, boost, speed, drones close by
     const bottom = H - (touch ? 30 : 34);
