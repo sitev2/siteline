@@ -22,7 +22,7 @@ const PROPS = {
   stall: { col: () => [[-1.5, -0.75, 1.5, 0.75, 1.05]], st: (o) => [[-0.75, 1.22, 'in', o.task || 'stall'], [0.75, 1.22, 'in', o.task || 'stall']] },
   cart: { col: () => [[-1.0, -0.6, 1.0, 0.6, 1.1]], st: (o) => [[0, 1.05, 'in', o.task || 'icecream']] },
   kiosk: { col: () => [[-1.6, -1.4, 1.6, 1.4, 3]], st: (o) => [[-0.7, 1.85, 'in', o.task || 'kiosk'], [0.7, 1.85, 'in', o.task || 'kiosk']] },
-  table: { col: () => [[-0.42, -0.42, 0.42, 0.42, 0.78]], st: (o) => [[0, 0.95, 'in', o.task || 'cafe'], [0, -0.95, 'back2', o.task || 'cafe']] },
+  table: { col: () => [[-0.42, -0.42, 0.42, 0.42, 0.78], [-0.22, 0.52, 0.22, 0.92, 0.5], [-0.22, -0.92, 0.22, -0.52, 0.5]], st: (o) => [[0, 0.95, 'in', o.task || 'cafe'], [0, -0.95, 'back2', o.task || 'cafe']] },
   picnic: { col: () => [[-1.0, -0.85, 1.0, 0.85, 0.78]], st: (o) => [[-0.5, 1.2, 'in', 'picnic'], [0.5, 1.2, 'in', 'picnic'], [-0.5, -1.2, 'back2', 'picnic'], [0.5, -1.2, 'back2', 'picnic']] },
   notice: { col: () => [[-0.95, -0.12, 0.95, 0.12, 2.2]], st: (o) => [[-0.5, 0.72, 'in', o.task || 'notice'], [0.5, 0.72, 'in', o.task || 'notice']] },
   flowerbox: { col: () => [[-1.0, -0.35, 1.0, 0.35, 0.6]], st: () => [[0, 0.85, 'in', 'flowers']] },
@@ -87,7 +87,7 @@ class Builder {
       const [wx, wz] = toWorld(x, z, lx, lz, rot);
       // 'in': facing the prop (−z); 'out' / 'back': facing away (sitting with the seat behind); 'side': facing −x; 'back2': the far side facing in
       const yaw = how === 'in' ? rot : how === 'out' ? rot + Math.PI : how === 'back' ? rot : how === 'back2' ? rot + Math.PI : rot - Math.PI / 2;
-      this.station(kind, wx, wz, yaw, { sit: how === 'out' || how === 'back' ? 'back' : (kind === 'cafe' || kind === 'picnic') ? 'front' : null });
+      this.station(kind, wx, wz, yaw, { sit: how === 'out' || how === 'back' ? 'back' : kind === 'cafe' ? 'chair' : kind === 'picnic' ? 'front' : null });
     }
   }
   station(kind, x, z, yaw, o = {}) {

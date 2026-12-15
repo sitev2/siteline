@@ -3,7 +3,7 @@
 // Everyone in the crowd is a "figure" with a number that is shuffled every round: the screens are never told which
 // figures are people. A hider moves on their own screen and says where their figure is (~15 times a second); the
 // townspeople and the bots move here. Shots are checked here (what the hunter's screen saw, within reason).
-import { HD, HD_MODES, MOVE, NPC_SPEED, JOG, A, POSES, EMOTES, TASKS, POWERS, HIDE_POWERS, HUNT_POWERS, rayBoxes, raySmoke, rayPerson, lowPose, angDiff } from './hdlogic.js';
+import { HD, HD_MODES, MOVE, NPC_SPEED, JOG, A, POSES, EMOTES, TASKS, POWERS, HIDE_POWERS, HUNT_POWERS, rayBoxes, raySmoke, rayPerson, lowPose, angDiff, bodySpot } from './hdlogic.js';
 import { loadHdMap, HD_MAP_IDS, isHdMap } from './hdmaps.js';
 
 const BOT_NAMES = ['Mara', 'Jonah', 'Tess', 'Ilya', 'Noor', 'Bram', 'Odile', 'Kit'];
@@ -255,7 +255,7 @@ export class HideHost {
       this.stepCrowd(dt);
       if (this.ph === 'play' || this.ph === 'intro') this.stepBots(dt);
     }
-    for (const f of this.figs) { f.hist.push([this.clock, f.x, f.y, f.z, f.anim, f.arg]); if (f.hist.length > HIST) f.hist.shift(); }
+    for (const f of this.figs) { const [bx, bz] = this.body(f); f.hist.push([this.clock, bx, f.y, bz, f.anim, f.arg]); if (f.hist.length > HIST) f.hist.shift(); }
     this.snapT += dt;
     if (this.snapT >= 0.04) { this.snapT = 0; this.snapshot(); }
     this.stateT += dt;
@@ -410,6 +410,9 @@ export class HideHost {
     }
     this.idle(f, 0.6 + this.rnd() * 2.6, this.rnd() < 0.3);
   }
+
+  // where a figure's body is (a sitting one is off its spot: hdlogic.js bodySpot)
+  body(f) { return f.task ? bodySpot(f.x, f.z, f.yaw, this.map.stations[f.task.i]) : [f.x, f.z]; }
 
   // ---------- jobs ----------
   startTask(f, i, scale = 1) {
@@ -608,7 +611,8 @@ export class HideHost {
     let hit = null, ht = Infinity;
     const c = claim ? this.byF.get(claim) : null;
     if (c && c.alive) {
-      for (const h of [...c.hist, [this.clock, c.x, c.y, c.z, c.anim, c.arg]]) {
+      const [cx, cz] = this.body(c);
+      for (const h of [...c.hist, [this.clock, cx, c.y, cz, c.anim, c.arg]]) {
         if (this.clock - h[0] > 0.75) continue;
         const t = rayPerson(o, d, h[1], h[2], h[3], 0.14, lowPose(h[4], h[5]));
         if (t < ht) ht = t;
@@ -617,7 +621,8 @@ export class HideHost {
     }
     if (!hit) for (const f of this.figs) {
       if (!f.alive) continue;
-      const t = rayPerson(o, d, f.x, f.y, f.z, 0, lowPose(f.anim, f.arg));
+      const [bx, bz] = this.body(f);
+      const t = rayPerson(o, d, bx, f.y, bz, 0, lowPose(f.anim, f.arg));
       if (t < ht && t < stop) { ht = t; hit = f; }
     }
     const t = hit ? ht : Math.min(stop, 90);

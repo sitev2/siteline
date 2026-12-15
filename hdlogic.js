@@ -343,6 +343,15 @@ export function rayPerson(o, d, x, y, z, tol = 0, low = false) {
   return best;
 }
 // is this pose low (sitting, crouching)? (anim code, its argument)
+// sitting moves the body off its task spot (the hips over the seat, not where the feet were): metres along the way
+// the person faces (+ forwards). 'back' = a bench behind them, 'front' = a picnic bench (legs under the table),
+// 'chair' = a café chair. The host checks shots against it and the screens draw it (hdmodel.js animatePerson sit).
+export const SIT_SHIFT = { back: -0.36, front: 0.5, chair: 0.22 };
+// where a figure's body is: (x, z) moved by the sit shift (yaw: the way it faces is (−sin yaw, −cos yaw))
+export function bodySpot(x, z, yaw, st) {
+  const k = st && st.sit ? SIT_SHIFT[st.sit] || 0 : 0;
+  return k ? [x - Math.sin(yaw) * k, z - Math.cos(yaw) * k] : [x, z];
+}
 export const lowPose = (anim, arg) => (anim === A.task && (POSES[arg] === 'sit' || POSES[arg] === 'crouch')) || anim === A.pick;
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
