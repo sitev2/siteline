@@ -22,7 +22,7 @@ const rarName = (r) => (RARITY[r] && RARITY[r].name) || r;
 
 let hooks = { toast: () => {} };
 let inv = null;            // { balance, cases: { id: n }, items: [{ id, skin, seed, at }], loadout: { gun: item id } } — the database's answer
-let tab = 'cases', gunFilter = 'all', busy = false, openCaseId = null;
+let tab = 'cases', gunFilter = 'all', busy = false, openCaseId = null, reelCase = null;
 
 // ---------- gun pictures (rendered once per skin, off screen) ----------
 let R = null, scene = null, cam = null;
@@ -125,7 +125,7 @@ export function initShop(h = {}) {
   $('shop-inv').addEventListener('click', onInvClick);
   $('co-skip').addEventListener('click', () => { if (reel) reel.skip = true; });
   $('co-done').addEventListener('click', closeOpening);
-  $('co-again').addEventListener('click', () => { const id = openCaseId; closeOpening(); if (id) openOne(id); });
+  $('co-again').addEventListener('click', () => { const id = reelCase; closeOpening(); if (id) openOne(id); });
   $('co-equip').addEventListener('click', () => { if (lastWon) equip(lastWon.skin).then(() => showResultButtons()); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openingShown()) { e.stopImmediatePropagation(); e.preventDefault(); closeOpening(); } }, true);
   // (only when who is logged in changes: the account also changes after every buy, which would ask again and again)
@@ -161,13 +161,13 @@ function renderCases(logged, bal) {
     const have = (inv && inv.cases[id]) | 0;
     const can = logged && inv && !busy;
     const afford = bal >= c.price;
-    const openLabel = have ? `Open (${have})` : 'Buy and open';
     out.push(`<div class="ui-card shop-case" data-case="${id}" style="--case:${c.color}">
       <div class="shop-case-pic"><img src="${casePicURL(id)}" alt="" draggable="false"></div>
       <div class="ui-row shop-case-head"><b>${esc(c.name)}</b><span class="ui-price">${money(c.price)}</span>${have ? `<span class="ui-badge accent">${have} owned</span>` : ''}</div>
       <div class="ui-row shop-case-btns">
-        <button class="primary small" data-act="open" ${can && (have || afford) ? '' : 'disabled'}>${openLabel}</button>
-        <button class="secondary small" data-act="buy" ${can && afford ? '' : 'disabled'}>Buy</button>
+        <button class="primary small" data-act="buy" data-n="1" ${can && afford ? '' : 'disabled'}>Buy</button>
+        <button class="secondary small" data-act="buy" data-n="5" ${can && bal >= c.price * 5 ? '' : 'disabled'}>Buy 5 (${money(c.price * 5)})</button>
+        ${have ? `<button class="secondary small" data-act="open" ${can ? '' : 'disabled'}>Open (${have})</button>` : ''}
         <button class="ghost small" data-act="odds">${openCaseId === id ? 'Hide contents' : 'Contents'}</button>
       </div>
     </div>`);
@@ -175,7 +175,8 @@ function renderCases(logged, bal) {
   // what's in a case and the odds of each tier, under the cases (the database rolls with the same numbers)
   const odds = openCaseId && CASES[openCaseId]
     ? `<div class="ui-panel shop-odds-panel"><div class="ui-head"><b>${esc(CASES[openCaseId].name)}: what's inside</b></div>${oddsHTML(openCaseId)}</div>` : '';
-  $('shop-cases').innerHTML = `<div class="ui-grid shop-case-grid" style="--min: 260px">${out.join('')}</div>${odds}`;
+  $('shop-cases').innerHTML = `<p class="note">Buying a case doesn't open it: it waits in your Inventory until you want to open it (and it will be something you can trade once trading comes).</p>
+    <div class="ui-grid shop-case-grid" style="--min: 260px">${out.join('')}</div>${odds}`;
 }
 function oddsHTML(id) {
   return `<div class="shop-odds">${caseOdds(id).slice().reverse().map(t => `
@@ -196,16 +197,23 @@ function renderInv(logged) {
   if (gunFilter !== 'all' && !guns.includes(gunFilter)) gunFilter = 'all';
   const list = [...bySkin.keys()].filter(s => gunFilter === 'all' || SKINS[s].gun === gunFilter)
     .sort((a, b) => RARITY[SKINS[b].rarity].rank - RARITY[SKINS[a].rarity].rank || SKIN_GUNS.indexOf(SKINS[a].gun) - SKIN_GUNS.indexOf(SKINS[b].gun) || a.localeCompare(b));
+  const owned = Object.keys(CASES).filter(id => (inv.cases[id] | 0) > 0);
+  const casesHTML = owned.length ? `<div class="ui-head"><b>Your cases</b></div>
+    <div class="ui-grid shop-owned" style="--min: 200px">${owned.map(id => `<div class="ui-card shop-case shop-owned-case" data-case="${id}" style="--case:${CASES[id].color}">
+      <div class="shop-case-pic"><img src="${casePicURL(id)}" alt="" draggable="false"></div>
+      <div class="ui-row shop-case-head"><b>${esc(CASES[id].name)}</b><span class="ui-badge accent">×${inv.cases[id]}</span></div>
+      <div class="ui-row shop-case-btns"><button class="primary small" data-act="open" ${busy ? 'disabled' : ''}>Open</button></div></div>`).join('')}</div>
+    <div class="ui-head"><b>Your skins</b></div>` : '';
   const loadout = SKIN_GUNS.filter(g => on[g]).map(g => `<span class="ui-chip">${esc(gunName(g))}: <b>${esc(SKINS[on[g]].name)}</b></span>`).join('');
-  $('shop-inv').innerHTML = !bySkin.size
-    ? `<div class="ui-card ui-empty"><i data-icon="star"></i><span>No skins yet. Open a case in the Cases tab.</span></div>`
+  $('shop-inv').innerHTML = casesHTML + (!bySkin.size
+    ? `<div class="ui-card ui-empty"><i data-icon="star"></i><span>No skins yet. ${owned.length ? 'Open one of your cases above.' : 'Buy a case in the Cases tab, then open it here.'}</span></div>`
     : `<p class="note">Tap a skin to put it on its gun. Tap it again to take it off. You see it in your hands, and other players see it too.</p>
       <div class="ui-row shop-loadout">${loadout || '<span class="note">Every gun has its own look.</span>'}</div>
       <div class="ui-row shop-filter">${['all', ...guns].map(g => `<button class="ui-chip ${g === gunFilter ? 'selected' : ''}" data-gun="${g}">${g === 'all' ? 'All' : esc(gunName(g))}</button>`).join('')}</div>
       <div class="ui-grid" style="--min: 140px">${list.map(s => {
         const n = bySkin.get(s).length, eq = on[SKINS[s].gun] === s;
         return tileHTML(s, `<span class="ui-row shop-tile-tags">${eq ? '<span class="ui-badge good">Equipped</span>' : ''}${n > 1 ? `<span class="ui-badge">×${n}</span>` : ''}</span>`, 'button', `data-skin="${s}" ${busy ? 'disabled' : ''}`);
-      }).join('')}</div>`;
+      }).join('')}</div>`);
 }
 
 // ---------- actions ----------
@@ -214,10 +222,12 @@ function onCasesClick(e) {
   if (!b || !card || busy) return;
   const id = card.dataset.case;
   if (b.dataset.act === 'odds') { openCaseId = openCaseId === id ? null : id; render(); return; }
-  if (b.dataset.act === 'buy') buy(id);
+  if (b.dataset.act === 'buy') buy(id, +b.dataset.n || 1);
   if (b.dataset.act === 'open') openOne(id);
 }
 function onInvClick(e) {
+  const o = e.target.closest('[data-case] button[data-act="open"]');
+  if (o) { if (!busy) openOne(o.closest('[data-case]').dataset.case); return; }
   const f = e.target.closest('[data-gun]');
   if (f) { gunFilter = f.dataset.gun; render(); return; }
   const t = e.target.closest('[data-skin]');
@@ -226,13 +236,13 @@ function onInvClick(e) {
   if (on[SKINS[s].gun] === s) unequip(SKINS[s].gun); else equip(s);
 }
 
-async function buy(id) {
+async function buy(id, count = 1) {
   busy = true; render();
   try {
-    const r = await acct.buyCase(id, 1);
+    const r = await acct.buyCase(id, count);
     inv.balance = r.balance; inv.cases[id] = r.n;
     initAudio(); playCase('buy');
-    hooks.toast(`Bought a ${CASES[id].name} (${money(CASES[id].price)})`);
+    hooks.toast(`Bought ${count} × ${CASES[id].name} (${money(CASES[id].price * count)}). ${count === 1 ? "It's" : "They're"} in your Inventory: open ${count === 1 ? 'it' : 'them'} whenever you like.`, 4000);
   } catch (e) { hooks.toast(e.message, 4000); }
   busy = false; render();
 }
@@ -267,13 +277,14 @@ async function openOne(id) {
   initAudio();
   let r;
   try {
-    r = await acct.openCase(id, !((inv.cases[id] | 0) > 0));    // the database rolls it here
+    if (!((inv.cases[id] | 0) > 0)) { busy = false; render(); return; }
+    r = await acct.openCase(id, false);    // the database rolls it here (and only opens a case you own)
   } catch (e) { hooks.toast(e.message, 4000); busy = false; render(); return; }
   const item = r.item;
   inv.balance = r.balance; inv.cases[id] = r.n;
   inv.items.unshift({ id: item.id, skin: item.skin, seed: item.seed, at: item.at });
   lastWon = item;
-  openCaseId = id;
+  reelCase = id;
   busy = false;
   render();
   playCase('open');
@@ -323,9 +334,9 @@ function showResultButtons() {
   const s = SKINS[lastWon.skin], on = loadoutSkins(inv.loadout)[s.gun] === lastWon.skin;
   $('co-equip').disabled = on || busy;
   $('co-equip').textContent = on ? `Equipped on the ${gunName(s.gun)}` : `Equip on the ${gunName(s.gun)}`;
-  const id = openCaseId, have = (inv.cases[id] | 0) > 0, afford = inv.balance >= ((CASES[id] && CASES[id].price) | 0);
-  $('co-again').disabled = !(have || afford);
-  $('co-again').textContent = have ? `Open another (${inv.cases[id]})` : `Buy and open another (${money(CASES[id].price)})`;
+  const id = reelCase, have = (inv.cases[id] | 0) > 0;
+  $('co-again').classList.toggle('hidden', !have);
+  $('co-again').textContent = `Open another (${inv.cases[id] | 0} left)`;
   $('co-balance').textContent = money(inv.balance);
 }
 function closeOpening() {

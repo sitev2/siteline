@@ -525,3 +525,4 @@ html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display
 @media (max-width: 520px) { .co-reel > .ui-item { flex-basis: 118px; } }
 .shop-panel .note:empty { display: none; }
 .shop-odds-panel { margin-top: 12px; text-align: left; }
+#shop-inv > .ui-head { margin: 10px 0 6px; }

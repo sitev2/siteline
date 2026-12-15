@@ -260,9 +260,11 @@ The only folder is `server/` (the optional home game server).
     evenly), `equip_skin(item)`, `unequip_skin(gun)`, `skin_loadouts(tickets ≤ 16)` (anyone). 2000 skins an account at most. Old
     cases / skins are marked inactive, never deleted. Room left for TRADING (a skin row can change owner: trigger `skin_item_moved`
     takes it off the old owner's gun) and other spending; neither is built.
-  - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen): Cases tab (crate pictures drawn on a canvas, Buy / Open (n) / Buy and
-    open, Contents = each tier's odds and skins), Inventory tab (one tile per skin owned, ×count, tap = equip on its gun / tap again =
-    off, filter by gun), and the `#case-open` overlay: the database rolls FIRST, then a 52-tile reel slides 5.5 s to the won skin at
+  - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen): Cases tab (crate pictures drawn on a canvas, Buy / Buy 5 / Open (n),
+    Contents = each tier's odds and skins). BUYING NEVER OPENS (owner: buy cases, keep them, trade them or open them later): bought
+    cases wait in `skin_owned_cases` (a count per case: trading can move them later) and the Inventory tab's "Your cases" opens them
+    (`open_case(case, false)`; the database's buy-and-open option is unused). Inventory tab: your cases, then one tile per skin owned
+    (×count, tap = equip on its gun / tap again = off, filter by gun), and the `#case-open` overlay: the database rolls FIRST, then a 52-tile reel slides 5.5 s to the won skin at
     tile 44 (ticks, a reveal sound by rarity: `playCase` in audio.js), Skip / Esc jumps to the end; Equip, Open another, Done. Gun
     pictures: each gun rendered once off screen (`makeGunModel` in models.js + `skinGun`). Guests see the cases and odds only.
   - In game (game.js): your view model and your own ragdoll wear your skin (`skinOf`, the skin id is part of `vmKey`); others' guns
