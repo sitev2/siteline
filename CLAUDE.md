@@ -37,7 +37,14 @@ The only folder is `server/` (the optional home game server).
   Short drops (v8.8, owner: an iPad locked for a few seconds was kicked): `server/server.mjs` keeps a dropped player's seat
   `RESUME_GRACE` 35 s (`room.held`: everything the game sends them is kept, max 8 MB) and their page's `ServerNet` reconnects by
   itself (`{t:'resume', code, id, key}`, key from the `room` message; tries for 30 s; also when the page shows again after ≥ 4 s
-  hidden) and gets the kept messages in order, so `server.js` never sees them leave. Direct P2P rooms don't have it.
+  hidden) and gets the kept messages in order, so `server.js` never sees them leave.
+  Direct P2P rooms have it too (owner's request) while the host stays: `HostNet` gives each player a seat key (`{t:'session', id,
+  key}`, eaten by `ClientNet`, never reaches the game), keeps every message to them for `KEEP_MS` 40 s (all of it, max 8 MB, while
+  the seat is held `RESUME_GRACE` 35 s: a dead WebRTC link can look open for ~30 s) and only calls `onLeave` when the time is up;
+  `ClientNet` reconnects with a fresh Peer (`{t:'resume', id, key, got}`, got = messages it had; tries for 30 s) when the link
+  closes, is ICE-'disconnected' 4 s (host: 6 s), or nothing arrives within 3 s of the page showing after ≥ 4 s hidden; the host
+  replays from `got` (`{t:'resumed'}` first, `{t:'noresume'}` = refused). Leaving on purpose sends `{t:'bye'}`: no seat kept.
+  Held seats count toward the room size. `node check_p2p.mjs` (pretend PeerJS + clock).
 - Game servers: `CONFIG.servers` = [{ name, url }] best first (owner's plan: home PC first, Render as backup); `?server=wss://…` uses only
   that one. Host picks the first that answers (4 s check), else waits up to 90 s for one to wake (free Render sleeps), else makes a
   direct P2P room. Server room codes are 6 chars with the server's list position in front ("1ABCDE" = first server, `roomRoute()` in
