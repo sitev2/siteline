@@ -73,9 +73,9 @@ function casePic(id) {
   const col = c.color;
   g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(160, 158, 120, 12, 0, 0, Math.PI * 2); g.fill();
   const x = 50, y = 46, w = 220, h = 104;
-  const grd = g.createLinearGradient(0, y, 0, y + h); grd.addColorStop(0, col); grd.addColorStop(1, shade(col, -0.35));
+  const grd = g.createLinearGradient(0, y, 0, y + h); grd.addColorStop(0, col); grd.addColorStop(1, shade(col, -0.2));
   g.fillStyle = grd; g.fillRect(x, y, w, h);
-  g.fillStyle = shade(col, 0.25); g.fillRect(x, y - 16, w, 20);                         // lid
+  g.fillStyle = shade(col, 0.15); g.fillRect(x, y - 16, w, 20);                         // lid
   g.fillStyle = shade(col, -0.5); g.fillRect(x, y + 2, w, 4);
   g.fillStyle = '#1a1c20'; for (const bx of [x + 14, x + w - 34]) g.fillRect(bx, y - 16, 20, h + 16);   // straps
   g.fillStyle = '#c8ccd2'; g.fillRect(150, y - 4, 20, 16); g.fillStyle = '#2a2c30'; g.fillRect(157, y + 2, 6, 6);  // latch

@@ -64,9 +64,9 @@ export const SKINS = {
 
 // case id → { name, price (cents), color (its picture), skins }
 export const CASES = {
-  field: { name: 'Field Case', price: CASE_PRICE, color: '#8a7350', skins: ['glock_sand', 'mp9_olive', 'galil_moss', 'mag7_rust', 'usp_slate', 'm4a4_forest', 'ak47_copper', 'awp_gold'] },
-  neon: { name: 'Neon Case', price: CASE_PRICE, color: '#c0309a', skins: ['tec9_lime', 'mac10_cyan', 'xm1014_violet', 'glock_pink', 'ssg08_teal', 'deagle_magenta', 'm4a1s_ultra', 'ak47_neon'] },
-  arctic: { name: 'Arctic Case', price: CASE_PRICE, color: '#5c8eb8', skins: ['usp_frost', 'mag7_ice', 'mp9_glacier', 'tec9_storm', 'galil_white', 'awp_polar', 'deagle_chrome', 'm4a4_aurora'] },
+  field: { name: 'Field Case', price: CASE_PRICE, color: '#7d725e', skins: ['glock_sand', 'mp9_olive', 'galil_moss', 'mag7_rust', 'usp_slate', 'm4a4_forest', 'ak47_copper', 'awp_gold'] },
+  neon: { name: 'Neon Case', price: CASE_PRICE, color: '#7d6478', skins: ['tec9_lime', 'mac10_cyan', 'xm1014_violet', 'glock_pink', 'ssg08_teal', 'deagle_magenta', 'm4a1s_ultra', 'ak47_neon'] },
+  arctic: { name: 'Arctic Case', price: CASE_PRICE, color: '#66798a', skins: ['usp_frost', 'mag7_ice', 'mp9_glacier', 'tec9_storm', 'galil_white', 'awp_polar', 'deagle_chrome', 'm4a4_aurora'] },
 };
 
 export const skinLook = (id) => (SKINS[id] && SKINS[id].look) || null;

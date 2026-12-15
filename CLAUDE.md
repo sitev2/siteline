@@ -249,7 +249,7 @@ The only folder is `server/` (the optional home game server).
   damage (≤ 15) + 2 a headshot (≤ 3) + 1 a round won in 2v2 (or a kill past 10 in deathmatch, ≤ 9)), from the numbers it already
   caps; the 2-minute limit is unchanged.
   - `skins.js` (no three.js): `RARITIES` (common 550, uncommon 270, rare 120, epic 45, legendary 12, mythic 3 out of 1000; colours
-    `--ui-r-*`), `SKINS` (id → gun, name, rarity, `look` = slots for `skinGun`), `CASES` (field / neon / arctic, $0.50 each, 8 skins),
+    `--ui-r-*`), `SKINS` (id → gun, name, rarity, `look` = slots for `skinGun`), `CASES` (field / neon / arctic, $0.50 each, 8 skins; case colours stay MILD, muted greyish tones: owner's request),
     `caseOdds`, `fakeRoll` (ONLY for the reel's filler), my loadout (`setMyLoadout` / `mySkin(gun)`), my ticket (`skinTicket`), and
     others' skins (`wantLoadouts(tickets)` → `otherSkin(ticket, gun)`, asked through `setLoadoutFetcher`, cached a minute).
     **supabase.sql holds a copy of the catalogue: change both together; `node check_skins.mjs` checks they match** (and the payout).

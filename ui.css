@@ -502,7 +502,7 @@ html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display
 .shop-bal { color: var(--ui-muted); font: 700 .85rem var(--ui-font-display); letter-spacing: .06em; text-transform: uppercase; }
 .shop-bal b { font-size: 1.1rem; margin-left: 6px; }
 .shop-case { display: grid; gap: 10px; text-align: left; border-top: 3px solid var(--case, var(--accent)); }
-.shop-case-pic { display: grid; place-items: center; aspect-ratio: 16 / 9; background: radial-gradient(ellipse at 50% 70%, color-mix(in srgb, var(--case) 28%, transparent), transparent 70%); }
+.shop-case-pic { display: grid; place-items: center; aspect-ratio: 16 / 9; background: radial-gradient(ellipse at 50% 70%, color-mix(in srgb, var(--case) 14%, transparent), transparent 70%); }
 .shop-case-pic img { width: 100%; height: 100%; object-fit: contain; }
 .shop-case-head { gap: 10px; align-items: center; flex-wrap: wrap; }
 .shop-case-head b { font: 700 1.05rem var(--ui-font-display); margin-right: auto; }
