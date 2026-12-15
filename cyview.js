@@ -1020,7 +1020,7 @@ export function buildCourtyardScene(world, renderer, gfx = {}) {
       const cx = (s.x0 + s.x1) / 2, cz = (s.z0 + s.z1) / 2, w = s.x1 - s.x0, d = s.z1 - s.z0;
       for (const k of [-1, 0, 1]) { parts.push({ geo: new THREE.BoxGeometry(w, 0.08, 0.08), color: '#1d1f22', m: M(cx, ROOF + 0.3, cz + k * d / 2) }); parts.push({ geo: new THREE.BoxGeometry(0.08, 0.08, d), color: '#1d1f22', m: M(cx + k * w / 2, ROOF + 0.3, cz) }); }
     }
-    group.add(new THREE.Mesh(bakeParts(parts, 4), cyMaterial()));
+    if (parts.length) group.add(new THREE.Mesh(bakeParts(parts, 4), cyMaterial()));      // (the photo layout has no trusses or skylights)
     if (photo) {
       // frosted glass all over, glowing with the dusk outside (brighter in the middle, a warmer tinge in the west)
       const rt = roofGlassTex(renderer); rt.repeat.set((C.x1 - C.x0) / 2.5, (C.z1 - C.z0) / 2.5);

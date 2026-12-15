@@ -12,6 +12,7 @@ import * as R from './estatesrules.js';
 import { ES_SAYS, ES_TOKENS, ES_TOKEN_NAMES, ES_REASONS, esPace } from './eshost.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
+import { skyEnv, metalEnv } from './envmap.js';
 import { icon } from './icons.js';
 import * as sfx from './audio.js';
 
@@ -73,6 +74,7 @@ export class EstatesGame {
     this.canvas.classList.add('es-canvas');
     document.getElementById('stage').appendChild(this.canvas);
     this.scene = new THREE.Scene();
+    this.metalEnv = skyEnv(this.renderer);          // (reflections for the metal parts only: envmap.js)
     this.camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 400);
     this.world = buildWorld(G);
     this.scene.add(this.world.group);
@@ -1121,6 +1123,8 @@ export class EstatesGame {
       if (t.blink < 0) { const k = Math.min(1, -t.blink / 0.14); for (const e of eyes) e.scale.y = 1 - Math.sin(Math.PI * k) * 0.9; if (k >= 1) t.blink = 2 + Math.random() * 4; }
     }
     this.world.update(this.t, dt);
+    this.envT = (this.envT || 0) - dt;
+    if (this.envT <= 0) { this.envT = 1; metalEnv(this.scene, this.metalEnv); }
     this.stepCash(dt);
     this.hudT = (this.hudT || 0) - dt;
     if (this.hudT <= 0) { this.hudT = 0.25; this.renderTimes(); if (this.v.result && !this.busy()) this.showResult(); }
@@ -1156,6 +1160,7 @@ export class EstatesGame {
     this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     this.world.dispose();
     if (this.post) this.post.dispose();
+    if (this.metalEnv) this.metalEnv.dispose();
     this.renderer.dispose();
     cv.remove();
   }

@@ -689,7 +689,8 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
       for (const t of [core, halo]) { if (d.ax === 'y') t.rotation.x = Math.PI / 2; else if (d.ax === 'x') t.rotation.y = Math.PI / 2; o.add(t); }
       o.position.set(d.x, d.y, d.z); group.add(o);
       if (d.spin) anim.push((dt, t) => { o.rotation.y = t * d.spin; });
-    } else if (d.kind === 'field') {
+    } else if (d.kind === 'field' && d.y1 != null) {
+      // (the Laser Arena's energy barrier; a 'field' with no height is a crop field, painted into the ground)
       const w = Math.hypot(d.x1 - d.x0, d.z1 - d.z0), h = d.y1 - d.y0;
       const t = fieldTex(renderer).clone(); t.needsUpdate = true; t.repeat.set(w / 5, h / 5);
       const fm = new THREE.MeshBasicMaterial({ map: t, color: '#5fd8ff', transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: true });

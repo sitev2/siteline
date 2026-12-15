@@ -134,7 +134,7 @@ export function buildCourseScene(course, renderer, G) {
   const group = new THREE.Group();
   const shadows = G.shadows !== 'off';
   const lambert = G.textures === 'low';
-  const M = (opts) => (lambert ? new THREE.MeshLambertMaterial(opts) : new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.05, ...opts }));
+  const M = (opts) => (lambert ? new THREE.MeshLambertMaterial((({ metalness, roughness, ...o }) => o)(opts)) : new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.05, ...opts }));
   const mats = {}, scales = {};
   const matFor = (key) => {
     if (!mats[key]) {

@@ -28,33 +28,41 @@ const HI = () => DETAIL !== 'low';
 
 // ---------- materials ----------
 const matCache = new Map();
-function mat(color, { metal = 0, rough = 0.85, map = null, emissive = null } = {}) {
-  const key = `${color}|${metal}|${rough}|${map ? map.uuid : ''}|${emissive}|${DETAIL}`;
+function mat(color, { metal = 0, rough = 0.85, map = null, emissive = null, tag = '' } = {}) {
+  const key = `${color}|${metal}|${rough}|${map ? map.uuid : ''}|${emissive}|${tag}|${DETAIL}`;
   if (!matCache.has(key)) {
     const opts = { color, map, emissive: emissive || '#000000' };
-    matCache.set(key, HI() ? new THREE.MeshStandardMaterial({ ...opts, metalness: metal, roughness: rough })
-      : new THREE.MeshLambertMaterial(opts));
+    const m = HI() ? new THREE.MeshStandardMaterial({ ...opts, metalness: metal, roughness: rough })
+      : new THREE.MeshLambertMaterial(opts);
+    if (tag) m.userData.finish = tag;
+    matCache.set(key, m);
   }
   return matCache.get(key);
 }
-// gun finishes
+// gun finishes: every gun part is one of these. Each material remembers its finish's name
+// (material.userData.finish), so after the fixed parts are merged a gun is one mesh per finish,
+// and gunMesh() gives every mesh a skin slot (body, furniture, mag…; see GUN_SKIN_SLOTS) for skinGun().
+const fin = (name, color, o = {}) => () => mat(color, { ...o, tag: name });
 const G = {
-  steel: () => mat('#3a3e44', { metal: 0.65, rough: 0.38 }),
-  blued: () => mat('#22252b', { metal: 0.55, rough: 0.42 }),
-  dark: () => mat('#1b1c20', { metal: 0.3, rough: 0.55 }),
-  poly: () => mat('#26282c', { metal: 0.05, rough: 0.8 }),
-  polyLight: () => mat('#3a3d42', { metal: 0.05, rough: 0.78 }),
-  wood: () => mat('#93582e', { rough: 0.55 }),
-  woodDark: () => mat('#64381a', { rough: 0.6 }),
-  tan: () => mat('#a48c66', { rough: 0.75 }),
-  olive: () => mat('#5a6544', { rough: 0.72 }),
-  green: () => mat('#46613c', { rough: 0.6 }),
-  chrome: () => mat('#c9cdd2', { metal: 0.9, rough: 0.2 }),
-  grey: () => mat('#5c6067', { metal: 0.45, rough: 0.45 }),
-  glass: () => mat('#2b5a86', { metal: 0.4, rough: 0.05, emissive: '#0b2034' }),
-  brass: () => mat('#c29a42', { metal: 0.85, rough: 0.3 }),
-  red: () => mat('#b03a2c', { rough: 0.5 }),
-  rubber: () => mat('#141416', { rough: 0.95 }),
+  steel: fin('steel', '#3a3e44', { metal: 0.65, rough: 0.38 }),
+  blued: fin('blued', '#22252b', { metal: 0.55, rough: 0.42 }),
+  dark: fin('dark', '#1b1c20', { metal: 0.3, rough: 0.55 }),
+  poly: fin('poly', '#26282c', { metal: 0.05, rough: 0.8 }),
+  polyLight: fin('polyLight', '#3a3d42', { metal: 0.05, rough: 0.78 }),
+  wood: fin('wood', '#93582e', { rough: 0.55 }),
+  woodDark: fin('woodDark', '#64381a', { rough: 0.6 }),
+  tan: fin('tan', '#a48c66', { rough: 0.75 }),
+  olive: fin('olive', '#5a6544', { rough: 0.72 }),
+  green: fin('green', '#46613c', { rough: 0.6 }),
+  chrome: fin('chrome', '#c9cdd2', { metal: 0.9, rough: 0.2 }),
+  grey: fin('grey', '#5c6067', { metal: 0.45, rough: 0.45 }),
+  glass: fin('glass', '#2b5a86', { metal: 0.4, rough: 0.05, emissive: '#0b2034' }),
+  brass: fin('brass', '#c29a42', { metal: 0.85, rough: 0.3 }),
+  copper: fin('copper', '#b8743a', { metal: 0.7, rough: 0.35 }),
+  red: fin('red', '#b03a2c', { rough: 0.5 }),
+  rubber: fin('rubber', '#141416', { rough: 0.95 }),
+  optic: fin('optic', '#1b1c20', { metal: 0.3, rough: 0.55 }),    // (looks like 'dark': its own name so a skin can paint the scope)
+  barrel: fin('barrel', '#22252b', { metal: 0.55, rough: 0.42 }), // (looks like 'blued': for barrels on guns whose body is blued)
 };
 
 // seeded camouflage pattern (tiles seamlessly)
@@ -222,7 +230,7 @@ function chargingHandle(g, u, x, y, z, stroke, build) {
 // the top cartridge sitting in a magazine (seen when the magazine is out)
 function topRound(m, len, r, z = 0, y = -0.003) {
   P(m, cylZ(r, r * 0.92, len * 0.62, 10), G.brass, 0, y, z + len * 0.12);
-  P(m, cylZ(r * 0.9, r * 0.35, len * 0.38, 10), mat('#b8743a', { metal: 0.7, rough: 0.35 }), 0, y, z - len * 0.38);
+  P(m, cylZ(r * 0.9, r * 0.35, len * 0.38, 10), G.copper, 0, y, z - len * 0.38);
 }
 // a magazine as its own group (pivot = top of the magazine, where it meets the gun)
 function magGroup(parent, x, y, z, tilt) {
@@ -234,13 +242,13 @@ function magGroup(parent, x, y, z, tilt) {
 }
 // scope with rings and lenses
 function scope(g, y, z0, len, r, objR, eyeR, base, mount = G.dark) {
-  P(g, cylZ(r, r, len), G.dark, 0, y, z0);
-  P(g, cylZ(r, objR, 0.06), G.dark, 0, y, z0 - len / 2 - 0.03);
-  P(g, cylZ(eyeR, r, 0.05), G.dark, 0, y, z0 + len / 2 + 0.025);
+  P(g, cylZ(r, r, len), G.optic, 0, y, z0);
+  P(g, cylZ(r, objR, 0.06), G.optic, 0, y, z0 - len / 2 - 0.03);
+  P(g, cylZ(eyeR, r, 0.05), G.optic, 0, y, z0 + len / 2 + 0.025);
   D(g, cylZ(objR - 0.003, objR - 0.003, 0.004), G.glass, 0, y, z0 - len / 2 - 0.061);
   D(g, cylZ(eyeR - 0.004, eyeR - 0.004, 0.004), G.glass, 0, y, z0 + len / 2 + 0.051);
-  D(g, cylY(0.009, 0.009, 0.02), G.dark, 0, y + r + 0.006, z0);          // elevation turret
-  D(g, cylZ(0.009, 0.009, 0.02), G.dark, r + 0.006, y, z0, 0, Math.PI / 2, 0);
+  D(g, cylY(0.009, 0.009, 0.02), G.optic, 0, y + r + 0.006, z0);          // elevation turret
+  D(g, cylZ(0.009, 0.009, 0.02), G.optic, r + 0.006, y, z0, 0, Math.PI / 2, 0);
   for (const dz of [-len * 0.3, len * 0.3]) {
     const mh = y - r - base + 0.006;
     P(g, rbox(0.018, mh, 0.016, 0.003), mount, 0, base - 0.003 + mh / 2, z0 + dz);       // ring mount down to the receiver
@@ -269,11 +277,68 @@ function gunMesh(weapon) {
   }
   mergeStatic(g);
   for (const k of ['mag', 'slide', 'bolt', 'pump', 'silencer', 'handle', 'hammer']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
+  tagSlots(g, weapon, u);
   const mz = new THREE.Object3D();
   mz.position.copy(u.muzzleAt);
   g.add(mz);
   u.muzzle = mz;
   return g;
+}
+
+// ---------- skin slots ----------
+// Every gun mesh gets mesh.userData.slot (what part of the gun it is, for skins) and .finish (its paint).
+// A skin paints slots, so the same skin fits every gun: body = receiver / frame / slide, furniture = stock,
+// grip and handguard, mag, metal = barrel and steel bits, detail = small dark parts (sights, rails,
+// trigger…), optic = the scope, suppressor, rubber = butt pads. 'glass' and 'ammo' are never painted.
+export const GUN_SKIN_SLOTS = ['body', 'furniture', 'mag', 'metal', 'detail', 'optic', 'suppressor', 'rubber'];
+const FINISH_SLOT = {
+  poly: 'furniture', polyLight: 'furniture', wood: 'furniture', woodDark: 'furniture', tan: 'furniture', olive: 'furniture', green: 'furniture',
+  steel: 'metal', blued: 'metal', grey: 'metal', chrome: 'metal', dark: 'detail', red: 'detail', rubber: 'rubber', optic: 'optic',
+  glass: 'glass', brass: 'ammo', copper: 'ammo', barrel: 'metal',
+};
+// per gun: the finishes that are its main body colour, and any other finish that isn't in its usual slot
+const B = 'body';
+const GUN_FINISH = {
+  glock: { poly: B }, usp: { poly: B, grey: B }, deagle: { blued: B, chrome: B }, tec9: { blued: B }, mac10: { blued: B }, mp9: { poly: B },
+  mag7: { olive: B }, xm1014: { dark: B }, galil: { steel: B }, ak47: { steel: B }, m4a4: { dark: B }, m4a1s: { dark: B },
+  ssg08: { blued: B, grey: 'furniture' }, awp: { blued: B }, spoon: { chrome: B },
+};
+function tagSlots(g, weapon, u) {
+  const own = GUN_FINISH[weapon] || {};
+  const tag = (root, group) => root.traverse(o => {
+    if (!o.isMesh) return;
+    const f = o.material && o.material.userData.finish;
+    if (!f) return;
+    let slot = own[f] || FINISH_SLOT[f] || 'detail';
+    if (group && slot !== 'glass' && slot !== 'ammo') slot = group;
+    o.userData.slot = slot; o.userData.finish = f;
+  });
+  tag(g, null);
+  if (u.mag) tag(u.mag, 'mag');
+  if (u.silencer) tag(u.silencer, 'suppressor');
+}
+// Paint a gun (the one in a view model, a player's hands or on the floor): skin = { slot: '#rrggbb' |
+// { color, map, metal, rough, emissive } }; slots it leaves out keep the gun's own look. skinGun(gun, null)
+// puts the original look back. Each painted mesh gets its own material (the gun materials are shared).
+// A map is a texture laid along the part's own UVs (side profiles: metres along the gun and up).
+export function skinGun(gun, skin) {
+  if (!gun) return;
+  gun.traverse(o => {
+    if (!o.isMesh || !o.userData.slot) return;
+    const ud = o.userData;
+    if (!ud.baseMat) ud.baseMat = o.material;
+    if (ud.skinMat) { ud.skinMat.dispose(); ud.skinMat = null; }
+    const s = skin && skin[ud.slot];
+    if (!s || ud.slot === 'glass' || ud.slot === 'ammo') { o.material = ud.baseMat; return; }
+    const d = typeof s === 'string' ? { color: s } : s;
+    const m = ud.baseMat.clone();
+    if (d.color) m.color.set(d.color);
+    if (d.map) { m.map = d.map; if (!d.color) m.color.set('#ffffff'); }
+    if (d.metal != null && 'metalness' in m) m.metalness = d.metal;
+    if (d.rough != null && 'roughness' in m) m.roughness = d.rough;
+    if (d.emissive) m.emissive.set(d.emissive);
+    o.material = ud.skinMat = m;
+  });
 }
 
 function pistolFrame(g, key, { len = 0.155, gripH = 0.12, color = G.poly, w = 0.03 } = {}) {
@@ -560,7 +625,7 @@ const BUILD = {
     [[[0.09, -0.005], [0.15, 0.0], [0.17, -0.04], [0.1, -0.042]]]), G.grey);
     P(g, rbox(0.046, 0.15, 0.02, 0.006), G.rubber, 0, -0.03, 0.365);
     P(g, profile('ssgrcv', [[0.08, 0.018], [0.08, 0.05], [0.06, 0.058], [-0.13, 0.058], [-0.14, 0.05], [-0.14, 0.018]], 0.036, 0.004), G.blued);
-    P(g, cylZ(0.012, 0.009, 0.46), G.blued, 0, 0.038, -0.37);
+    P(g, cylZ(0.012, 0.009, 0.46), G.barrel, 0, 0.038, -0.37);
     P(g, cylZ(0.011, 0.011, 0.03), G.dark, 0, 0.038, -0.6);
     scope(g, 0.1, -0.04, 0.2, 0.017, 0.028, 0.024, 0.058);
     trigger(g, 0.035, -0.04);
@@ -589,7 +654,7 @@ const BUILD = {
     D(g, rbox(0.05, 0.03, 0.14, 0.008), G.dark, 0, 0.075, 0.31);                    // cheek rest
     P(g, rbox(0.064, 0.18, 0.025, 0.008), G.rubber, 0, -0.03, 0.452);
     P(g, profile('awprcv', [[0.09, 0.025], [0.09, 0.062], [0.07, 0.07], [-0.16, 0.07], [-0.17, 0.06], [-0.17, 0.025]], 0.044, 0.004), G.blued);
-    P(g, cylZ(0.019, 0.016, 0.44), G.blued, 0, 0.048, -0.39);
+    P(g, cylZ(0.019, 0.016, 0.44), G.barrel, 0, 0.048, -0.39);
     P(g, cylZ(0.022, 0.022, 0.07), G.dark, 0, 0.048, -0.64);                        // muzzle brake
     if (HI()) for (const dz of [-0.62, -0.645]) P(g, rbox(0.05, 0.012, 0.01, 0.003), G.dark, 0, 0.048, dz);
     scope(g, 0.125, -0.04, 0.26, 0.024, 0.04, 0.033, 0.07);
@@ -833,6 +898,16 @@ function nameTexture(name) {
 
 // look: null = team uniform; 'hazmat' = the Backrooms: a yellow hazmat suit with a respirator hood and the
 // player's name printed on the back (instead of a name tag over the head)
+// wrap-around glasses that sit on the face: two lenses angled round the eyes, a bridge, and arms back
+// along the sides of the head to the ears (detail only; nothing sticks out past the head)
+function glasses(g, lens, frame) {
+  if (!HI()) return;
+  for (const sx of [-1, 1]) {
+    P(g, rbox(0.05, 0.028, 0.008, 0.006), lens, 0.039 * sx, 0.022, -0.111 + 0.002, 0, -0.2 * sx, 0);
+    P(g, rbox(0.006, 0.008, 0.108, 0.0025), frame, 0.08 * sx, 0.027, -0.052, 0, 0.28 * sx, 0);       // arm from the lens back to the ear
+  }
+  P(g, rbox(0.018, 0.007, 0.007, 0.0025), frame, 0, 0.031, -0.117);                                  // bridge
+}
 export function makePlayerModel(team, name, showName, look = null) {
   const hz = look === 'hazmat';
   const c0 = TEAM_COLORS[team] || TEAM_COLORS.atk;
@@ -982,13 +1057,14 @@ export function makePlayerModel(team, name, showName, look = null) {
     if (team === 'def') {
       // ballistic helmet with rails, NVG mount and headset; tinted glasses
       const helm = mat(c.gear, { rough: 0.6 });
-      P(g, sphere(0.128, 0, Math.PI * 0.52), helm, 0, 0.018, 0.004).scale.set(1, 0.92, 1.06);
-      P(g, new THREE.TorusGeometry(0.124, 0.008, 6, 22), helm, 0, 0.016, 0.004, Math.PI / 2, 0, 0);
-      D(g, rbox(0.03, 0.03, 0.12, 0.006), dark, 0.118, 0.035, 0.0);                  // side rails
-      D(g, rbox(0.03, 0.03, 0.12, 0.006), dark, -0.118, 0.035, 0.0);
+      // (its rim sits just above the brows, so the eyes and glasses show under it)
+      P(g, sphere(0.128, 0, Math.PI * 0.46), helm, 0, 0.034, 0.008).scale.set(1, 0.92, 1.06);
+      P(g, new THREE.TorusGeometry(0.125, 0.008, 6, 22), helm, 0, 0.05, 0.008, Math.PI / 2, 0, 0);
+      D(g, rbox(0.03, 0.03, 0.12, 0.006), dark, 0.116, 0.066, 0.004);                // side rails
+      D(g, rbox(0.03, 0.03, 0.12, 0.006), dark, -0.116, 0.066, 0.004);
       D(g, rbox(0.05, 0.035, 0.03, 0.008), dark, 0, 0.09, -0.125);                    // NVG mount
       for (const sx of [-1, 1]) D(g, cylY(0.038, 0.038, 0.03), dark, 0.11 * sx, -0.015, 0.0, 0, 0, Math.PI / 2);   // ear cups
-      D(g, rbox(0.16, 0.026, 0.02, 0.008), mat('#101418', { metal: 0.3, rough: 0.15 }), 0, 0.02, -0.112);   // glasses
+      glasses(g, mat('#101418', { metal: 0.3, rough: 0.15 }), dark);                    // tinted glasses
     } else if (team === 'atk') {
       // shemagh wrapped over the lower face and a soft cap
       const wrap = mat(c.scarf, { rough: 0.95, map: camoTex([c.scarf, '#8a4a2a', '#c27a4c', '#6e3a20'], 2) });
@@ -996,10 +1072,10 @@ export function makePlayerModel(team, name, showName, look = null) {
       P(g, rbox(0.17, 0.1, 0.14, 0.04), wrap, 0, -0.085, -0.02);
       P(g, sphere(0.114, 0, Math.PI * 0.45), mat(c.gear, { rough: 0.9 }), 0, 0.03, 0.004).scale.set(1, 0.85, 1.05);
       P(g, rbox(0.15, 0.012, 0.08, 0.006), mat(c.gear, { rough: 0.9 }), 0, 0.045, -0.12, -0.15, 0, 0);   // peak
-      D(g, rbox(0.2, 0.03, 0.02, 0.008), mat('#151515', { metal: 0.3, rough: 0.2 }), 0, 0.02, -0.112);   // sunglasses
+      glasses(g, mat('#151515', { metal: 0.3, rough: 0.2 }), mat('#1c1c1c', { rough: 0.5 }));   // sunglasses
     } else {
       P(g, sphere(0.114, 0, Math.PI * 0.5), mat(c.gear, { rough: 0.95 }), 0, 0.025, 0.004).scale.set(1, 0.95, 1.05);   // beanie
-      D(g, rbox(0.18, 0.02, 0.012, 0.004), mat('#2c3320', { rough: 0.9 }), 0, -0.04, -0.104);   // face paint
+      for (const sx of [-1, 1]) D(g, rbox(0.04, 0.011, 0.006, 0.003), mat('#2c3320', { rough: 0.9 }), 0.047 * sx, -0.002, -0.1, 0, -0.42 * sx, 0);   // face paint on the cheeks
     }
   });
 
