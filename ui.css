@@ -548,3 +548,5 @@ html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display
 .trade-past > .ui-row { gap: 10px; align-items: center; flex-wrap: wrap; }
 .trade-past > .ui-row > span:first-child { margin-right: auto; }
 @media (max-width: 700px) { .trade-cols, .trade-sides { grid-template-columns: 1fr; } .trade-side { max-height: none; padding: 10px; } .trade-side .ui-grid, .trade-things { --min: 96px !important; } .trade-count button { min-width: 40px; } }
+.shop-stock { justify-content: space-between; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.shop-stock .note b { color: var(--ui-text, #fff); }

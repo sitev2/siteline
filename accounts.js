@@ -251,6 +251,8 @@ export const tradeAccept = (id) => rpc('trade_accept', { p_id: id | 0 });
 export const tradeClose = (id) => rpc('trade_close', { p_id: id | 0 });
 export const tradeWaiting = () => rpc('trade_waiting');
 // what other players have equipped, by the tickets they show in the room (guests can read it too)
+// today's 3 cases in the shop (the same for everyone; guests can read it too)
+export const caseStock = () => call('/rest/v1/rpc/case_stock', { method: 'POST', body: {}, auth: loggedIn() });
 export const skinLoadouts = (tickets) => call('/rest/v1/rpc/skin_loadouts', { method: 'POST', body: { p_tickets: tickets }, auth: loggedIn() });
 export const adminOverview = () => rpc('admin_overview');
 export const adminPlayers = () => rpc('admin_players');

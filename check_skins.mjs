@@ -62,5 +62,12 @@ ok(/greatest\(25, least\(bonus, 100\)\)/.test(rm), 'report_match pays 25 to 100 
 ok(/interval '2 minutes'/.test(rm), 'report_match keeps the 2-minute limit');
 ok(!/random\(\)/.test(rm), 'report_match pays by performance, not at random');
 
+// the daily stock: 3 cases a day, the same for everyone, and only those can be bought
+const fnBody = (name) => { const a = sql.indexOf(`create or replace function public.${name}(`); return a < 0 ? '' : sql.slice(a, sql.indexOf('end $$;', a)); };
+ok(/limit 3/.test(sql.slice(sql.indexOf('function public.case_stock_ids'), sql.indexOf('function public.case_stock()'))), 'case_stock_ids picks 3 cases');
+ok(/case_stock_ids\(\(now\(\) at time zone 'utc'\)::date\)/.test(fnBody('buy_case')), 'buy_case only sells today\'s cases');
+ok(/case_stock_ids\(\(now\(\) at time zone 'utc'\)::date\)/.test(fnBody('open_case')), 'open_case only buys today\'s cases');
+const tradeSql = sql.slice(sql.indexOf('-- ---------- trading skins and cases'));
+ok(tradeSql.length > 100 && !/update public\.profiles|balance_cents\s*=/.test(tradeSql), 'trading never changes a balance');
 console.log(fails ? `\n${fails} check(s) failed` : `skins: ${Object.keys(SKINS).length} skins in ${Object.keys(CASES).length} cases, skins.js and supabase.sql match`);
 process.exit(fails ? 1 : 0);

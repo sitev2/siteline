@@ -24,6 +24,7 @@ let hooks = { toast: () => {} };
 let inv = null;            // { balance, cases: { id: n }, items: [{ id, skin, seed, at }], loadout: { gun: item id } } — the database's answer
 let tab = 'cases', gunFilter = 'all', busy = false, openCaseId = null, reelCase = null;
 // trading: the database's lists, my friends' names, the trade being put together, offers waiting for me
+let stock = null;          // today's cases in the shop: { day, cases: [ids], next } (the database picks 3 a day, the same for everyone)
 let trades = null, friends = null, draft = null, waiting = 0, lastDone = null, tradesAt = 0;
 
 // ---------- gun pictures (rendered once per skin, off screen) ----------
@@ -104,9 +105,14 @@ function loadoutSkins(l) {
 }
 // Called on start-up and whenever the account changes: what this player owns and has equipped.
 export async function syncSkins() {
-  if (!acct.loggedIn()) { inv = null; trades = friends = draft = lastDone = null; waiting = 0; setMyLoadout({}); setSkinTicket(null); render(); return; }
+  if (!acct.loggedIn()) {
+    inv = null; trades = friends = draft = lastDone = null; waiting = 0; setMyLoadout({}); setSkinTicket(null); render();
+    try { setStock(await acct.caseStock()); } catch { /* the database isn't updated yet: no cases shown */ }
+    render(); return;
+  }
   try {
     const r = await acct.skinsMine();
+    setStock(r.stock);
     inv = { balance: r.balance | 0, cases: r.cases || {}, items: r.items || [], loadout: r.loadout || {} };
     setSkinTicket(r.ticket);
     waiting = r.trades | 0;
@@ -117,6 +123,14 @@ export async function syncSkins() {
     msg(/could not find the function|schema cache|skins aren/i.test(e.raw || e.message) ? 'Skins aren\'t set up in the database yet: the owner needs to run supabase.sql again (see SUPABASE.md).' : e.message);
   }
   render();
+}
+function setStock(st) {
+  if (st && Array.isArray(st.cases)) stock = { day: st.day, cases: st.cases.filter(id => CASES[id]), next: Date.parse(st.next) || 0 };
+}
+const stockOld = () => !stock || (stock.next && Date.now() > stock.next);
+function untilNext() {
+  const s = Math.max(0, ((stock && stock.next) || 0) - Date.now()) / 1000;
+  return s < 60 ? 'under a minute' : s < 3600 ? Math.ceil(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
 }
 function msg(t) { const el = $('shop-msg'); if (el) el.textContent = t || ''; }
 
@@ -146,6 +160,8 @@ export function openShop(which) {
   syncSkins();
   if (tab === 'trades') loadTrades();
 }
+// the stock changes at midnight (UTC): ask again when it is out of date
+setInterval(() => { if (stock && stockOld() && $('shop') && !$('shop').classList.contains('hidden')) syncSkins(); else if (tab === 'cases' && stock) { const el = $('shop-restock'); if (el) el.textContent = untilNext(); } }, 30000);
 
 // ---------- drawing the screen ----------
 function render() {
@@ -166,7 +182,8 @@ function render() {
 
 function renderCases(logged, bal) {
   const out = [];
-  for (const [id, c] of Object.entries(CASES)) {
+  for (const id of (stock ? stock.cases : [])) {
+    const c = CASES[id];
     const have = (inv && inv.cases[id]) | 0;
     const can = logged && inv && !busy;
     const afford = bal >= c.price;
@@ -184,8 +201,9 @@ function renderCases(logged, bal) {
   // what's in a case and the odds of each tier, under the cases (the database rolls with the same numbers)
   const odds = openCaseId && CASES[openCaseId]
     ? `<div class="ui-panel shop-odds-panel"><div class="ui-head"><b>${esc(CASES[openCaseId].name)}: what's inside</b></div>${oddsHTML(openCaseId)}</div>` : '';
-  $('shop-cases').innerHTML = `<p class="note">Buying a case doesn't open it: it waits in your Inventory until you want to open it (or you can trade it with a friend under Trades).</p>
-    <div class="ui-grid shop-case-grid" style="--min: 260px">${out.join('')}</div>${odds}`;
+  const head = stock ? `<div class="ui-head shop-stock"><b>Today's cases</b><span class="note">3 cases a day, the same for everyone. New cases in <b id="shop-restock">${untilNext()}</b></span></div>` : '';
+  $('shop-cases').innerHTML = head + `<p class="note">Buying a case doesn't open it: it waits in your Inventory until you want to open it (or you can trade it with a friend under Trades). Cases you bought on other days stay yours.</p>
+    ${stock ? `<div class="ui-grid shop-case-grid" style="--min: 260px">${out.join('')}</div>` : '<div class="ui-skeleton" style="height: 120px"></div>'}${odds}`;
 }
 function oddsHTML(id) {
   return `<div class="shop-odds">${caseOdds(id).slice().reverse().map(t => `

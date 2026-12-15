@@ -256,6 +256,10 @@ The only folder is `server/` (the optional home game server).
   - supabase.sql "gun skins and cases": tables `skin_rarities`, `skin_cases`, `skin_catalog`, `skin_case_items`, `skin_owned_cases`,
     `skin_items` (one row per skin owned, `seed` 0–999 for patterns later, `source`), `skin_loadout` (user, gun → item), `skin_log`
     (every buy / open), `profiles.skin_ticket`; no browser access to any of them. RPCs: `skins_mine`, `buy_case(case, 1–10)`,
+    `case_stock()` (anyone: `{ day, cases, next }`) = DAILY STOCK (owner's request): every UTC day 3 of the active cases, picked at random
+    but the same for every player (`case_stock_ids(date)`: md5 of id + date, first 3); `buy_case` / `open_case(…, buy)` refuse the
+    others; owned cases from other days still open and trade; `skins_mine` returns `stock`; the Cases tab shows only those 3 with
+    "New cases in …" (shop.js `stock`, re-asked after midnight UTC). With only 3 cases in the catalogue all 3 are always in stock.
     `open_case(case, buy)` (the roll: `skin_rand` from gen_random_uuid; a tier by weight over the tiers the case has, then a skin
     evenly), `equip_skin(item)`, `unequip_skin(gun)`, `skin_loadouts(tickets ≤ 16)` (anyone). 2000 skins an account at most. Old
     cases / skins are marked inactive, never deleted. Room left for gambling / other spending (not built).

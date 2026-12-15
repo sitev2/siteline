@@ -1105,11 +1105,29 @@ begin
                 from public.skin_items where user_id = me),
     'loadout', (select coalesce(json_object_agg(gun, item_id), '{}'::json) from public.skin_loadout where user_id = me),
     'ticket',  public.skin_ticket(),
+    'stock',   public.case_stock(),
     'trades',  (select count(*) from public.skin_trades t where t.to_id = me and t.status = 'open'
                 and t.created_at > now() - interval '7 days'));
 end $$;
 revoke all on function public.skins_mine() from public, anon;
 grant execute on function public.skins_mine() to authenticated;
+
+-- the shop's stock: every day (UTC) 3 of the cases on sale, picked at random but the same for every player (a hash of
+-- the date and the case id). Cases bought on other days stay yours and can be opened or traded any time.
+create or replace function public.case_stock_ids(d date) returns text[]
+language sql security definer set search_path = public stable as $$
+  select coalesce(array_agg(id order by k), '{}') from (
+    select id, md5(id || ':' || d::text) as k from public.skin_cases where active order by k limit 3) x;
+$$;
+revoke all on function public.case_stock_ids(date) from public, anon, authenticated;
+-- { day, cases: [ids], next: when the stock changes } (anyone may ask, guests too)
+create or replace function public.case_stock() returns json
+language sql security definer set search_path = public stable as $$
+  select json_build_object('day', d, 'cases', to_json(public.case_stock_ids(d)), 'next', (d + 1)::timestamp at time zone 'utc')
+  from (select (now() at time zone 'utc')::date as d) x;
+$$;
+revoke all on function public.case_stock() from public;
+grant execute on function public.case_stock() to anon, authenticated;
 
 -- buy 1–10 of a case with the balance: { balance, n (how many of that case you now have) }
 create or replace function public.buy_case(p_case text, p_count integer default 1) returns json
@@ -1124,6 +1142,9 @@ begin
   if cnt < 1 or cnt > 10 then raise exception 'Buy 1 to 10 cases at a time.'; end if;
   select * into c from public.skin_cases where id = p_case and active;
   if not found then raise exception 'That case isn''t in the shop.'; end if;
+  if not (c.id = any (public.case_stock_ids((now() at time zone 'utc')::date))) then
+    raise exception 'That case isn''t in the shop today: the shop has 3 different cases every day.';
+  end if;
   cost := c.price_cents * cnt;
   select balance_cents into bal from public.profiles where id = me for update;   -- (one buy or open at a time per player)
   if bal is null then raise exception 'no profile'; end if;
@@ -1163,6 +1184,9 @@ begin
   if not found then
     if not coalesce(p_buy, false) then raise exception 'You have no % to open.', c.name; end if;
     if not c.active then raise exception 'That case isn''t in the shop any more.'; end if;
+    if not (c.id = any (public.case_stock_ids((now() at time zone 'utc')::date))) then
+      raise exception 'That case isn''t in the shop today.';
+    end if;
     if bal < c.price_cents then raise exception 'Not enough balance: you have $%, a case costs $%.', to_char(bal / 100.0, 'FM999990.00'), to_char(c.price_cents / 100.0, 'FM999990.00'); end if;
     update public.profiles set balance_cents = balance_cents - c.price_cents where id = me returning balance_cents into bal;
     insert into public.skin_log (user_id, kind, case_id, cents, balance_after) values (me, 'buy', c.id, c.price_cents, bal);
