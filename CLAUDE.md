@@ -1565,10 +1565,9 @@ The only folder is `server/` (the optional home game server).
     offers, resign, leaving and coming back, the grace running out, back to the lobby, bot-vs-bot games at every level within the
     time budget, Practice with a friend joining and leaving, Play again). Changes to the rules files, `bghost.js`, `server.js` or
     `config.js` need the home server updated.
-- **Estates** (owner's brief, Dec 2026; built in stages, merge each and stop: stage 1 = the whole rules, the host, bots,
-  lobby + Practice, a bright playable board, every screen, basic sounds, stats, checks (released in v8.9) · stage 2: the toy look, every animation
-  in the brief, the music loop · stage 3: game controller, quick reactions, graphics options + "skip animations" switch, the
-  final real-browser test). A property-trading board game: a faithful copy of the classic game's RULES only, with our OWN names, cards,
+- **Estates** (owner's brief, Dec 2026; stage 1 = the whole rules, the host, bots, lobby + Practice, a bright playable board,
+  every screen, basic sounds, stats, checks (released in v8.9). The planned stage 2 (toy look, more animations, music) and stage 3
+  (game controller, quick reactions, "skip animations" switch) are NO LONGER PLANNED (v9.7: the v8.9 patch note promising them was reworded)). A property-trading board game: a faithful copy of the classic game's RULES only, with our OWN names, cards,
   art and look (never the classic game's name, street names, logo, mascot, card text or art; `check_estates.mjs` greps the board
   for the classic names). Its OWN mode (not in the Board Games picker): **PUBLIC** `ESTATES_OPEN = true` / `ESTATES_TESTERS` (`test123`)
   / `estatesAllowed()` in `main.js` (lobby `data-mode="es"`, Practice `data-pmode="es"`, re-checked in `hideBackrooms()`); the host's
