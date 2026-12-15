@@ -242,7 +242,7 @@ The only folder is `server/` (the optional home game server).
   from). `GUN_FINISH` says per gun which finish is its 'body' (glock poly, ak47 steel…); `FINISH_SLOT` maps the rest. `skinGun(gun, skin)`
   recolours a built gun (view model or world model): `skin = { body: '#hex' | { color, map, metal, rough, emissive }, … }`, `null` puts
   the original back. Keep new gun parts on a `G` finish (never a one-off `mat()`), so they land in a slot.
-- **Skins and cases** (owner's request, Dec 2026; draft PR, NOT released yet: ships with the next big update, 48 skins in 6 cases, our own
+- **Skins and cases** (owner's request, Dec 2026; released in v9.8 with trading and gambling, 48 skins in 6 cases, our own
   designs: each case a theme (Field military, Neon city night, Arctic ice, Ember fire, Dusk evening sky, Vault precious stone and
   metal) and each tier clearly flashier: common plain paint, uncommon a two-colour pattern, rare three colours over body + mag,
   epic pattern + metal finish, legendary glowing accent lines, mythic a glow that MOVES). Patterns are drawn by shader code in
@@ -271,7 +271,7 @@ The only folder is `server/` (the optional home game server).
     case" (left this week / Sold out, time to Monday) above today's 3.
     `open_case(case, buy)` (the roll: `skin_rand` from gen_random_uuid; a tier by weight over the tiers the case has, then a skin
     evenly), `equip_skin(item)`, `unequip_skin(gun)`, `skin_loadouts(tickets ≤ 16)` (anyone). 2000 skins an account at most. Old
-    cases / skins are marked inactive, never deleted. Room left for gambling / other spending (not built).
+    cases / skins are marked inactive, never deleted.
   - TRADING (owner's request): FRIENDS ONLY, skins and unopened cases, NEVER balance (earn-only, can't be passed on). Table
     `skin_trades` (from, to, give_items / give_cases = the offerer's, get_items / get_cases = the friend's, status open / done /
     declined / cancelled / failed / expired; 7 days), RPCs `trade_inventory(name)` (a friend's skins + cases), `trade_offer(to,
@@ -292,7 +292,7 @@ The only folder is `server/` (the optional home game server).
     the winner gets 2×), `duel_cancel(id)`, open duels go back after 10 min (`duel_expire`), `duel_list()` (min, max, open,
     mine, past, history). Tables `gamble_log`, `gamble_duels` (no browser access). accounts.js `gambleCoin` / `gambleDice` /
     `duel*`. `check_skins.mjs` checks the grants, limits and payouts.
-  - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen, tabs Cases / Inventory / Trades): Cases tab (crate pictures drawn on a canvas, Buy / Buy 5 / Open (n),
+  - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen, tabs Cases / Inventory / Trades / Games): Cases tab (crate pictures drawn on a canvas, Buy / Buy 5 / Open (n),
     Contents = each tier's odds and skins). BUYING NEVER OPENS (owner: buy cases, keep them, trade them or open them later): bought
     cases wait in `skin_owned_cases` (a count per case: trading can move them later) and the Inventory tab's "Your cases" opens them
     (`open_case(case, false)`; the database's buy-and-open option is unused). Inventory tab: your cases, then one tile per skin owned
