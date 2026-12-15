@@ -1,0 +1,498 @@
+/* =====================================================================================================
+   SITELINE UI: the shared style system + the new look (UI revamp).
+   Loaded after style.css. Three parts:
+   1. TOKENS (--ui-*): colours, type, sizes, radii, shadows. Defined for both styles; the original style
+      (html[data-ui="classic"]) gets values that match style.css, so shared pieces fit in either style.
+   2. SHARED PIECES (.ui-*): panels, cards, item tiles with rarity, badges, chips, prices, stats, segmented
+      buttons, lists, progress, skeletons, icon buttons. Use these (and the usual .primary / .secondary /
+      .ghost / .danger / .link buttons, .field, .check, .panel, .overlay, .tabs) for new screens: shop, cases,
+      skins, trading and so on. They work in both styles and follow the player's theme colour.
+   3. THE NEW STYLE: everything under :where(html[data-ui="modern"]) re-skins the existing screens, menus and
+      HUD. :where() adds nothing to specificity, so these rules tie with style.css's and win only by coming
+      later: style.css's state rules (hidden, per-mode layouts, phone tweaks) keep working. Only colours,
+      borders, corners, type and spacing change here, never what is shown or how the game plays.
+   The look (owner: "slick like before but updated", not soft and glassy): the original's tactical feel kept and
+   tightened. Sharp 3–8 px corners, flat solid colours, hairline borders, the grid-line backdrop, Chakra Petch
+   in caps for labels and buttons, a clipped corner on the main buttons, underlined tabs, square tick boxes,
+   numbers in fixed-width digits. No blur on panels, no big glows, no gradients on buttons, no pill shapes.
+   The theme colour comes from uitheme.js (inline on <html>): --accent, --accent-rgb ("r, g, b"), --accent-2
+   (hover), --accent-ink (text on an accent background), --glow-2-rgb (the home screen's second, faint tint).
+   ===================================================================================================== */
+
+/* ---------------- 1. tokens ---------------- */
+:root {
+  --accent-rgb: 240, 160, 64;
+  --accent-2: #ffb85c;
+  --accent-ink: #1b1307;
+  --glow-2-rgb: 90, 160, 255;
+
+  --ui-bg: #0f1013;
+  --ui-surface-1: #16171b;                    /* panels */
+  --ui-surface-2: rgba(255, 255, 255, 0.04);  /* cards, rows inside a panel */
+  --ui-surface-3: rgba(255, 255, 255, 0.08);  /* hover, pressed */
+  --ui-inset: rgba(0, 0, 0, 0.3);             /* fields, wells */
+  --ui-hud: rgba(10, 11, 13, 0.66);           /* in-game boxes over the picture (no blur: it costs frames) */
+  --ui-line: rgba(255, 255, 255, 0.1);
+  --ui-line-2: rgba(255, 255, 255, 0.22);
+  --ui-text: #f2efe8;
+  --ui-muted: #a19d95;
+  --ui-faint: #66635d;
+  --ui-good: #7ee08a;
+  --ui-warn: #f5b94a;
+  --ui-bad: #ff5a4a;
+  --ui-money: #8fe39a;
+  --ui-accent-soft: rgba(var(--accent-rgb), 0.12);
+  --ui-accent-line: rgba(var(--accent-rgb), 0.6);
+
+  /* rarity (skins, cases, rewards): our own scale, common → mythic */
+  --ui-r-common: #b7bcc6;
+  --ui-r-uncommon: #6fd48a;
+  --ui-r-rare: #4e9cff;
+  --ui-r-epic: #a07cff;
+  --ui-r-legendary: #f2b440;
+  --ui-r-mythic: #ff4f6d;
+
+  --ui-font-display: 'Chakra Petch', 'Arial Narrow', system-ui, sans-serif;
+  --ui-font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ui-font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --ui-fs-xs: .72rem; --ui-fs-s: .85rem; --ui-fs-m: 1rem; --ui-fs-l: 1.25rem; --ui-fs-xl: 1.8rem; --ui-fs-xxl: 2.6rem;
+
+  --ui-space-1: 4px; --ui-space-2: 8px; --ui-space-3: 12px; --ui-space-4: 16px; --ui-space-5: 24px; --ui-space-6: 32px;
+  --ui-radius-s: 3px; --ui-radius-m: 4px; --ui-radius-l: 6px; --ui-radius-xl: 8px; --ui-radius-pill: 999px;
+  --ui-cut: 10px;                               /* the clipped corner of the main buttons */
+  --ui-shadow-1: none;
+  --ui-shadow-2: 0 18px 40px rgba(0, 0, 0, 0.45);
+  --ui-glow: inset 0 0 0 1px var(--accent);     /* "picked" */
+  --ui-ease: cubic-bezier(.2, .7, .2, 1);
+  --ui-fast: .12s; --ui-med: .2s;
+  --ui-tap: 44px;                               /* smallest touch target */
+  --ui-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%23a19d95' stroke-width='2.4' stroke-linecap='square'/%3E%3C/svg%3E");
+}
+/* the original style: the same tokens with style.css's values */
+html[data-ui="classic"] {
+  --ui-bg: #121316;
+  --ui-surface-1: rgba(22, 23, 27, 0.92);
+  --ui-surface-2: rgba(255, 255, 255, 0.05);
+  --ui-surface-3: rgba(255, 255, 255, 0.1);
+  --ui-inset: rgba(255, 255, 255, 0.06);
+  --ui-hud: rgba(10, 11, 13, 0.6);
+  --ui-line: rgba(255, 255, 255, 0.12);
+  --ui-line-2: rgba(255, 255, 255, 0.3);
+  --ui-muted: #a7a39a;
+  --ui-radius-s: 8px; --ui-radius-m: 10px; --ui-radius-l: 14px; --ui-radius-xl: 18px;
+  --ui-shadow-2: none;
+  --ui-glow: 0 0 0 2px var(--accent);
+}
+/* the new style also re-points style.css's own variables */
+html[data-ui="modern"] {
+  --bg: var(--ui-bg);
+  --panel: var(--ui-surface-1);
+  --line: var(--ui-line);
+  --text: var(--ui-text);
+  --muted: var(--ui-muted);
+}
+
+/* ---------------- 2. shared pieces (both styles) ---------------- */
+.ui-row { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); align-items: center; }
+.ui-stack { display: grid; gap: var(--ui-space-3); }
+.ui-grid { display: grid; gap: var(--ui-space-2); grid-template-columns: repeat(auto-fill, minmax(var(--min, 180px), 1fr)); }
+.ui-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ui-space-3); }
+.ui-head h2 { margin: 0; }
+.ui-divider { height: 1px; background: var(--ui-line); border: 0; margin: var(--ui-space-2) 0; }
+
+.ui-panel { background: var(--ui-surface-1); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-xl); padding: var(--ui-space-5);
+  box-shadow: var(--ui-shadow-2); display: grid; gap: var(--ui-space-4); }
+.ui-card { position: relative; display: grid; gap: 3px; align-content: start; text-align: left; color: var(--ui-text); font-family: var(--ui-font-body);
+  background: var(--ui-surface-2); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-l); padding: var(--ui-space-3) var(--ui-space-4);
+  transition: border-color var(--ui-fast), background var(--ui-fast); }
+.ui-card b { font: 700 1.02rem var(--ui-font-display); }
+.ui-card small { color: var(--ui-muted); font-size: var(--ui-fs-s); }
+button.ui-card:hover:not(:disabled) { background: var(--ui-surface-3); border-color: var(--ui-line-2); }
+.ui-card.selected { border-color: var(--accent); background: var(--ui-accent-soft); box-shadow: var(--ui-glow); }
+.ui-empty { place-items: center; justify-items: center; text-align: center; color: var(--ui-muted); padding: var(--ui-space-5); border-style: dashed; }
+.ui-empty .ico { width: 28px; height: 28px; color: var(--ui-faint); }
+
+.ui-icon-btn { width: var(--ui-tap); height: var(--ui-tap); display: inline-grid; place-items: center; border-radius: var(--ui-radius-m);
+  background: var(--ui-surface-2); border: 1px solid var(--ui-line-2); color: var(--ui-text); padding: 0; }
+.ui-icon-btn:hover:not(:disabled) { background: var(--ui-surface-3); border-color: var(--accent); }
+.ui-icon-btn .ico { width: 50%; height: 50%; }
+
+.ui-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: var(--ui-radius-s); font: 700 var(--ui-fs-xs) var(--ui-font-display);
+  letter-spacing: .1em; text-transform: uppercase; background: var(--ui-surface-3); color: var(--ui-text); white-space: nowrap; }
+.ui-badge.accent { background: var(--accent); color: var(--accent-ink); }
+.ui-badge.good { background: rgba(126, 224, 138, .15); color: var(--ui-good); }
+.ui-badge.warn { background: rgba(245, 185, 74, .15); color: var(--ui-warn); }
+.ui-badge.bad { background: rgba(255, 90, 74, .15); color: var(--ui-bad); }
+.ui-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 5px 11px; border-radius: var(--ui-radius-m); font: 600 var(--ui-fs-s) var(--ui-font-display);
+  background: var(--ui-surface-2); border: 1px solid var(--ui-line); color: var(--ui-muted); }
+.ui-chip.selected { color: var(--ui-text); background: var(--ui-accent-soft); border-color: var(--accent); }
+/* a price or a balance: a small coin, then the number */
+.ui-price { display: inline-flex; align-items: center; gap: 6px; font: 700 var(--ui-fs-m) var(--ui-font-display); color: var(--ui-money); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ui-price::before { content: ''; width: .55em; height: .55em; transform: rotate(45deg); background: #f2c14a; box-shadow: inset -2px -2px 0 rgba(0,0,0,.25); flex: none; }
+.ui-money { color: var(--ui-money); font-variant-numeric: tabular-nums; }
+.ui-stat { padding: 10px 12px; border-radius: var(--ui-radius-m); background: var(--ui-surface-2); border-left: 2px solid var(--ui-line-2); display: grid; gap: 1px; }
+.ui-stat small { color: var(--ui-muted); font: 600 var(--ui-fs-xs) var(--ui-font-display); letter-spacing: .12em; text-transform: uppercase; }
+.ui-stat b { font: 700 var(--ui-fs-l) var(--ui-font-display); font-variant-numeric: tabular-nums; }
+
+/* segmented buttons (a small set of choices, one picked) */
+.ui-seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--ui-line-2); border-radius: var(--ui-radius-m); overflow: hidden; }
+.ui-seg-btn { min-height: 38px; padding: 6px 16px; color: var(--ui-muted); font: 700 .8rem var(--ui-font-display); letter-spacing: .08em; text-transform: uppercase;
+  border-right: 1px solid var(--ui-line); transition: background var(--ui-fast), color var(--ui-fast); }
+.ui-seg-btn:last-child { border-right: 0; }
+.ui-seg-btn:hover:not(:disabled) { color: var(--ui-text); background: var(--ui-surface-2); }
+.ui-seg-btn.selected { color: var(--accent-ink); background: var(--accent); }
+
+.ui-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; border-radius: var(--ui-radius-l); overflow: hidden; border: 1px solid var(--ui-line); }
+.ui-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); flex-wrap: wrap; padding: 10px 12px; background: var(--ui-surface-2); }
+.ui-list > li:nth-child(even) { background: rgba(255, 255, 255, .025); }
+
+.ui-progress { height: 6px; border-radius: 1px; background: var(--ui-surface-3); overflow: hidden; }
+.ui-progress > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width var(--ui-med) var(--ui-ease); }
+.ui-skeleton { border-radius: var(--ui-radius-m); background: linear-gradient(90deg, var(--ui-surface-2) 0%, var(--ui-surface-3) 50%, var(--ui-surface-2) 100%) 0 0 / 200% 100%;
+  animation: ui-shimmer 1.4s linear infinite; }
+@keyframes ui-shimmer { to { background-position: -200% 0; } }
+
+/* an item tile (a skin, a case, a reward): picture, name, rarity, price; data-rarity="common|uncommon|rare|epic|legendary|mythic".
+   The rarity shows as a coloured bar along the bottom and a faint wash behind the picture. */
+.ui-item { --r: var(--ui-r-common); position: relative; display: grid; gap: 1px; text-align: left; padding: 8px 10px 12px; border-radius: var(--ui-radius-l); overflow: hidden;
+  background: var(--ui-surface-2); border: 1px solid var(--ui-line); color: var(--ui-text); transition: border-color var(--ui-fast), background var(--ui-fast); }
+.ui-item::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--r); }
+.ui-item-pic { display: grid; place-items: center; aspect-ratio: 16 / 9; margin: -8px -10px 6px;
+  background: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--r) 18%, transparent)); }
+.ui-item-pic > i[data-icon] { width: 100%; height: 100%; justify-content: center; }
+.ui-item-pic .ico { width: 38%; height: 38%; color: var(--r); }
+.ui-item b { font: 700 .95rem var(--ui-font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-item small { color: var(--r); font: 700 var(--ui-fs-xs) var(--ui-font-display); letter-spacing: .12em; text-transform: uppercase; }
+.ui-item .ui-price { margin-top: 4px; font-size: .9rem; }
+button.ui-item:hover:not(:disabled) { border-color: var(--r); background: var(--ui-surface-3); }
+.ui-item.selected { border-color: var(--r); box-shadow: inset 0 0 0 1px var(--r); }
+[data-rarity="uncommon"] { --r: var(--ui-r-uncommon); }
+[data-rarity="rare"] { --r: var(--ui-r-rare); }
+[data-rarity="epic"] { --r: var(--ui-r-epic); }
+[data-rarity="legendary"] { --r: var(--ui-r-legendary); }
+[data-rarity="mythic"] { --r: var(--ui-r-mythic); }
+
+/* Settings → Appearance (uitheme.js bindAppearance) */
+.ui-appearance { display: grid; gap: 14px; }
+.ui-appearance .field > .ui-seg { justify-self: start; }
+.ui-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 6px; }
+.ui-swatch { --sw: #888; display: flex; align-items: center; gap: 9px; padding: 8px 10px; min-height: var(--ui-tap); border-radius: var(--ui-radius-m); border: 1px solid var(--ui-line);
+  background: var(--ui-surface-2); color: var(--ui-muted); font: 700 .74rem var(--ui-font-display); letter-spacing: .08em; text-transform: uppercase; text-align: left; }
+.ui-swatch::before { content: ''; width: 16px; height: 16px; flex: none; border-radius: 2px; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0,0,0,.3); }
+.ui-swatch.custom::before { background: conic-gradient(#ff5a4a, #f5b94a, #7ee08a, #22d3ee, #4e9cff, #a07cff, #f472b6, #ff5a4a); box-shadow: inset 0 0 0 4px var(--sw), inset 0 0 0 5px rgba(0,0,0,.3); }
+.ui-swatch:hover:not(:disabled) { color: var(--ui-text); border-color: var(--ui-line-2); }
+.ui-swatch.selected { color: var(--ui-text); border-color: var(--sw); box-shadow: inset 0 0 0 1px var(--sw); background: color-mix(in srgb, var(--sw) 12%, transparent); }
+.ui-swatch:disabled { opacity: .35; }
+.ui-custom-row input[type=color]:disabled { opacity: .35; }
+.ui-preview { position: relative; height: 140px; border-radius: var(--ui-radius-l); overflow: hidden; border: 1px solid var(--ui-line); display: grid; justify-items: start; align-content: center; gap: 12px; padding: 0 28px;
+  background:
+    radial-gradient(420px 220px at 100% -20%, rgba(var(--accent-rgb), .2), transparent 65%),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.03) 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 1px, transparent 1px 24px),
+    #0f1013; }
+html[data-ui="classic"] .ui-preview { background: radial-gradient(420px 220px at 75% -10%, rgba(240,160,64,.18), transparent 60%), repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 24px), repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 24px), #121316; }
+.ui-preview .ui-pv-logo { font: 700 2.1rem/0.9 var(--ui-font-display); color: #f2efe8; }
+.ui-preview .ui-pv-logo span { color: var(--accent); }
+.ui-preview .ui-pv-btn { padding: 9px 26px; background: var(--accent); color: var(--accent-ink); font: 700 .78rem var(--ui-font-display); letter-spacing: .08em; text-transform: uppercase;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
+html[data-ui="classic"] .ui-preview .ui-pv-btn { color: #1b1307; border-radius: 8px; clip-path: none; }
+
+/* menu icons and labels added for the new style; the original style shows only the words */
+html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display: none !important; }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-account .ui-ms { display: inline-block !important; max-width: 150px; }
+
+/* ?uikit (developer page) */
+.ui-kit .panel h3 { margin-top: 14px; }
+
+/* =====================================================================================================
+   3. THE NEW STYLE
+   ===================================================================================================== */
+
+/* ---------- base ---------- */
+:where(html[data-ui="modern"]) body { background: var(--ui-bg); -webkit-font-smoothing: antialiased; }
+:where(html[data-ui="modern"]) ::selection { background: rgba(var(--accent-rgb), .4); }
+:where(html[data-ui="modern"]) * { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+:where(html[data-ui="modern"]) ::-webkit-scrollbar { width: 8px; height: 8px; }
+:where(html[data-ui="modern"]) ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); }
+:where(html[data-ui="modern"]) ::-webkit-scrollbar-track { background: transparent; }
+:where(html[data-ui="modern"]) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(html[data-ui="modern"]) kbd { border-radius: 3px; }
+
+/* ---------- buttons: flat, caps; the main ones with a clipped corner ---------- */
+:where(html[data-ui="modern"]) .primary, :where(html[data-ui="modern"]) .secondary, :where(html[data-ui="modern"]) .ghost, :where(html[data-ui="modern"]) .danger {
+  border-radius: var(--ui-radius-m); letter-spacing: .08em; font-size: .95rem; padding: 13px 22px; min-height: var(--ui-tap);
+  transition: transform .08s, background var(--ui-fast), border-color var(--ui-fast), color var(--ui-fast), opacity var(--ui-fast); }
+:where(html[data-ui="modern"]) .primary { background: var(--accent); color: var(--accent-ink); border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--ui-cut)), calc(100% - var(--ui-cut)) 100%, 0 100%); }
+:where(html[data-ui="modern"]) .primary:hover { background: var(--accent-2); }
+:where(html[data-ui="modern"]) .primary:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -5px; }
+:where(html[data-ui="modern"]) .primary.pad-focus { clip-path: none; }   /* the controller's white frame must not be cut off */
+:where(html[data-ui="modern"]) .secondary { background: rgba(255,255,255,.07); border: 1px solid var(--ui-line-2); color: var(--ui-text); }
+:where(html[data-ui="modern"]) .secondary:hover { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.4); }
+:where(html[data-ui="modern"]) .ghost { background: transparent; border: 1px solid var(--ui-line-2); color: var(--ui-muted); }
+:where(html[data-ui="modern"]) .ghost:hover { color: var(--ui-text); border-color: rgba(255,255,255,.4); }
+:where(html[data-ui="modern"]) .danger { background: rgba(255,90,74,.1); color: var(--ui-bad); border: 1px solid rgba(255,90,74,.45); }
+:where(html[data-ui="modern"]) .danger:hover { background: rgba(255,90,74,.18); border-color: var(--ui-bad); }
+:where(html[data-ui="modern"]) .primary.small, :where(html[data-ui="modern"]) .secondary.small, :where(html[data-ui="modern"]) .ghost.small, :where(html[data-ui="modern"]) .danger.small {
+  padding: 8px 13px; min-height: 34px; font-size: .78rem; --ui-cut: 7px; }
+:where(html[data-ui="modern"]) .secondary.small, :where(html[data-ui="modern"]) .ghost.small, :where(html[data-ui="modern"]) .danger.small { border-radius: var(--ui-radius-s); }
+:where(html[data-ui="modern"]) .primary.small { border-radius: 0; }
+:where(html[data-ui="modern"]) .primary:disabled, :where(html[data-ui="modern"]) .secondary:disabled, :where(html[data-ui="modern"]) .ghost:disabled, :where(html[data-ui="modern"]) .danger:disabled { opacity: .35; }
+:where(html[data-ui="modern"]) .link { color: var(--ui-muted); text-decoration-color: rgba(255,255,255,.25); transition: color var(--ui-fast), text-decoration-color var(--ui-fast); }
+:where(html[data-ui="modern"]) .link:hover { color: var(--ui-text); text-decoration-color: var(--accent); }
+/* an icon in a button sits before its words */
+:where(html[data-ui="modern"]) button > .ui-mi { display: inline-flex; margin-right: 9px; }
+:where(html[data-ui="modern"]) button > .ui-mi .ico { width: 1.1em; height: 1.1em; color: currentColor; }
+
+/* ---------- fields ---------- */
+:where(html[data-ui="modern"]) .field > span { letter-spacing: .14em; align-items: baseline; }
+:where(html[data-ui="modern"]) .field > span output { color: var(--ui-text); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+:where(html[data-ui="modern"]) .field input:not([type=range]):not([type=color]):not([type=checkbox]), :where(html[data-ui="modern"]) .field select,
+:where(html[data-ui="modern"]) #code, :where(html[data-ui="modern"]) #friend-name, :where(html[data-ui="modern"]) #fchat-input, :where(html[data-ui="modern"]) #admin-search,
+:where(html[data-ui="modern"]) #practice-map, :where(html[data-ui="modern"]) .xh-share input, :where(html[data-ui="modern"]) #account .field input, :where(html[data-ui="modern"]) .dr-axes select {
+  background-color: var(--ui-inset); border: 1px solid var(--ui-line-2); border-radius: var(--ui-radius-m); min-height: var(--ui-tap);
+  transition: border-color var(--ui-fast), background-color var(--ui-fast); }
+:where(html[data-ui="modern"]) .field input:not([type=range]):hover, :where(html[data-ui="modern"]) .field select:hover, :where(html[data-ui="modern"]) #code:hover { border-color: rgba(255,255,255,.36); }
+:where(html[data-ui="modern"]) .field input:focus, :where(html[data-ui="modern"]) #code:focus, :where(html[data-ui="modern"]) #friend-name:focus,
+:where(html[data-ui="modern"]) #fchat-input:focus, :where(html[data-ui="modern"]) #admin-search:focus, :where(html[data-ui="modern"]) select:focus {
+  border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); outline: none; }
+:where(html[data-ui="modern"]) input::placeholder { color: var(--ui-faint); }
+:where(html[data-ui="modern"]) select { -webkit-appearance: none; appearance: none; cursor: pointer; }
+:where(html[data-ui="modern"]) .field select, :where(html[data-ui="modern"]) .dr-axes select, :where(html[data-ui="modern"]) #practice-map, :where(html[data-ui="modern"]) select {
+  padding-right: 38px; background-image: var(--ui-chevron); background-repeat: no-repeat; background-position: right 12px center; background-size: 15px; }
+:where(html[data-ui="modern"]) select option, :where(html[data-ui="modern"]) select optgroup { background: #1a1b20; color: var(--ui-text); }
+/* sliders: a thin track and a square-ish thumb in the theme colour */
+:where(html[data-ui="modern"]) input[type=range] { -webkit-appearance: none; appearance: none; height: 24px; background: transparent; cursor: pointer; }
+:where(html[data-ui="modern"]) input[type=range]::-webkit-slider-runnable-track { height: 4px; background: rgba(255,255,255,.14); }
+:where(html[data-ui="modern"]) input[type=range]::-moz-range-track { height: 4px; background: rgba(255,255,255,.14); }
+:where(html[data-ui="modern"]) input[type=range]::-moz-range-progress { height: 4px; background: var(--accent); }
+:where(html[data-ui="modern"]) input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 22px; margin-top: -9px; border-radius: 2px; background: var(--accent);
+  box-shadow: 0 0 0 3px var(--ui-bg); }
+:where(html[data-ui="modern"]) input[type=range]::-moz-range-thumb { width: 12px; height: 22px; border: 0; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 3px var(--ui-bg); }
+:where(html[data-ui="modern"]) input[type=range]:hover::-webkit-slider-thumb { background: var(--accent-2); }
+:where(html[data-ui="modern"]) input[type=range]:disabled { opacity: .4; cursor: default; }
+/* tick boxes: square, a tick on the theme colour */
+:where(html[data-ui="modern"]) .check { color: var(--ui-text); min-height: 34px; cursor: pointer; }
+:where(html[data-ui="modern"]) .check input[type=checkbox], :where(html[data-ui="modern"]) .patch-notes .pn-detail input {
+  -webkit-appearance: none; appearance: none; flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; margin: 0; border-radius: 2px; cursor: pointer;
+  background: var(--ui-inset); border: 1px solid rgba(255,255,255,.35); transition: background var(--ui-fast), border-color var(--ui-fast); }
+:where(html[data-ui="modern"]) .check input[type=checkbox]::before, :where(html[data-ui="modern"]) .patch-notes .pn-detail input::before {
+  content: ''; width: 10px; height: 5px; margin-top: -3px; border-left: 2px solid var(--accent-ink); border-bottom: 2px solid var(--accent-ink); transform: rotate(-45deg) scale(0); transition: transform var(--ui-fast); }
+:where(html[data-ui="modern"]) .check input[type=checkbox]:checked, :where(html[data-ui="modern"]) .patch-notes .pn-detail input:checked { background: var(--accent); border-color: var(--accent); }
+:where(html[data-ui="modern"]) .check input[type=checkbox]:checked::before, :where(html[data-ui="modern"]) .patch-notes .pn-detail input:checked::before { transform: rotate(-45deg) scale(1); }
+:where(html[data-ui="modern"]) .check:hover input[type=checkbox]:not(:checked) { border-color: var(--accent); }
+:where(html[data-ui="modern"]) .check input[type=checkbox]:disabled { opacity: .4; }
+:where(html[data-ui="modern"]) input[type=color] { width: 56px; height: 36px; padding: 3px; border-radius: var(--ui-radius-m); border: 1px solid var(--ui-line-2); background: var(--ui-inset); cursor: pointer; }
+:where(html[data-ui="modern"]) .field input[type=color] { border-radius: var(--ui-radius-m); padding: 3px; }
+:where(html[data-ui="modern"]) input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+:where(html[data-ui="modern"]) input[type=color]::-webkit-color-swatch { border: 0; border-radius: 2px; }
+:where(html[data-ui="modern"]) input[type=color]::-moz-color-swatch { border: 0; border-radius: 2px; }
+
+/* ---------- screens: the original grid backdrop, tinted by the theme colour ---------- */
+:where(html[data-ui="modern"]) #screens > .screen {
+  background:
+    radial-gradient(1100px 560px at 80% -12%, rgba(var(--accent-rgb), .17), transparent 60%),
+    radial-gradient(900px 500px at 0% 112%, rgba(var(--glow-2-rgb), .07), transparent 60%),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.028) 0 1px, transparent 1px 48px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.028) 0 1px, transparent 1px 48px),
+    var(--ui-bg); }
+
+/* ---------- panels, overlays, headings ---------- */
+:where(html[data-ui="modern"]) .panel { background: var(--ui-surface-1); border: 1px solid var(--ui-line); border-top: 2px solid var(--accent); border-radius: var(--ui-radius-xl);
+  box-shadow: var(--ui-shadow-2); }
+:where(html[data-ui="modern"]) .panel h3 { color: var(--ui-muted); font-size: .76rem; letter-spacing: .16em; }
+:where(html[data-ui="modern"]) .overlay { background: rgba(8,9,11,.74); }
+:where(html[data-ui="modern"]) .overlay > .panel { animation: ui-in .16s ease-out; }
+@keyframes ui-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* tabs (settings, account, leaderboard): words in caps, the picked one underlined in the theme colour */
+:where(html[data-ui="modern"]) .tabs { gap: 0 2px; border-bottom: 1px solid var(--ui-line); margin: 0 0 6px; }
+:where(html[data-ui="modern"]) .tab { border: 0; border-radius: 0; background: none; padding: 10px 12px 11px; margin-bottom: -1px; color: var(--ui-muted);
+  font: 700 .78rem var(--ui-font-display); letter-spacing: .1em; text-transform: uppercase; border-bottom: 2px solid transparent; transition: color var(--ui-fast), border-color var(--ui-fast); }
+:where(html[data-ui="modern"]) .tab:hover { color: var(--ui-text); border-bottom-color: var(--ui-line-2); }
+:where(html[data-ui="modern"]) .tab.selected { color: var(--ui-text); background: none; border-bottom-color: var(--accent); }
+@media (max-width: 600px) {
+  :where(html[data-ui="modern"]) .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  :where(html[data-ui="modern"]) .tabs::-webkit-scrollbar { display: none; }
+  :where(html[data-ui="modern"]) .tab { flex: none; }
+}
+
+/* ---------- home screen ---------- */
+:where(html[data-ui="modern"]) #menu .menu-inner { gap: 20px; }
+:where(html[data-ui="modern"]) .brand::after { content: ''; display: block; width: 64px; height: 3px; margin-top: 14px; background: var(--accent); }
+:where(html[data-ui="modern"]) .menu-actions { gap: 10px; }
+:where(html[data-ui="modern"]) .menu-actions .primary { padding: 18px; font-size: 1.08rem; --ui-cut: 14px; }
+:where(html[data-ui="modern"]) .menu-actions > button, :where(html[data-ui="modern"]) .join-row button { display: inline-flex; align-items: center; justify-content: center; }
+:where(html[data-ui="modern"]) #code { letter-spacing: .3em; }
+:where(html[data-ui="modern"]) #btn-practice { color: var(--ui-text); }
+/* Laid out like an app (owner: "organize the buttons like it would be on a real app"):
+   - a top bar in the top-right corner: Account (your name, or "Log in"), Friends (icon + a badge with requests and new
+     messages), Settings (gear). position: fixed out of .menu-links, so the original style's order and look are untouched.
+   - the main column: name, Host, Join, Practice, server status;
+   - under it the rest (Connection check, Drone leaderboard, Admin) as a row of equal buttons. */
+:where(html[data-ui="modern"]) #menu .menu-links { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 16px; border-top: 1px solid var(--ui-line); }
+:where(html[data-ui="modern"]) #menu .menu-links .link { flex: 1 1 128px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 46px; padding: 10px 12px;
+  text-decoration: none; border-radius: var(--ui-radius-m); background: rgba(255,255,255,.05); border: 1px solid var(--ui-line-2);
+  font: 700 .76rem var(--ui-font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--ui-text); white-space: nowrap;
+  transition: background var(--ui-fast), border-color var(--ui-fast), color var(--ui-fast); }
+:where(html[data-ui="modern"]) #menu .menu-links .link.hidden { display: none; }
+:where(html[data-ui="modern"]) #menu .menu-links .link:hover { background: rgba(255,255,255,.1); border-color: var(--accent); }
+:where(html[data-ui="modern"]) #menu .menu-links .link:active { transform: translateY(1px); }
+:where(html[data-ui="modern"]) #menu .menu-links .link .ui-mi { margin: 0; }
+:where(html[data-ui="modern"]) #menu .menu-links .link .ui-mi .ico { width: 18px; height: 18px; color: var(--ui-muted); transition: color var(--ui-fast); }
+:where(html[data-ui="modern"]) #menu .menu-links .link:hover .ui-mi .ico { color: var(--accent); }
+/* the top bar */
+:where(html[data-ui="modern"]) #menu .menu-links :is(#btn-account, #btn-friends, #btn-settings) {
+  position: fixed; top: calc(14px + var(--sat)); z-index: 4; flex: none; height: 44px; min-height: 44px; padding: 0; width: 44px;
+  background: rgba(16,17,21,.9); }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-settings { right: calc(14px + var(--sar)); }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-friends { right: calc(66px + var(--sar)); }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-account { right: calc(118px + var(--sar)); width: auto; max-width: 220px; padding: 0 14px 0 12px; }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-account .ui-ms { overflow: hidden; text-overflow: ellipsis; letter-spacing: .06em; }
+/* the long words stay for screen readers and the original style, out of sight here */
+:where(html[data-ui="modern"]) #menu .menu-links :is(#btn-account, #btn-friends, #btn-settings) .ui-ml {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:where(html[data-ui="modern"]) #menu .menu-links :is(#btn-account, #btn-friends, #btn-settings) .ui-mi .ico { width: 20px; height: 20px; color: var(--ui-text); }
+:where(html[data-ui="modern"]) #menu .menu-links :is(#btn-account, #btn-friends, #btn-settings):hover .ui-mi .ico { color: var(--accent); }
+/* the Friends badge: requests + new messages */
+:where(html[data-ui="modern"]) #menu .menu-links #btn-friends[data-n]:not([data-n="0"])::after { content: attr(data-n); position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px;
+  padding: 0 4px; display: grid; place-items: center; border-radius: 2px; background: var(--accent); color: var(--accent-ink); font: 700 .66rem/1 var(--ui-font-display); letter-spacing: 0; }
+:where(html[data-ui="modern"]) #menu .menu-links #btn-friends.has-news { border-color: var(--accent); }
+@media (max-height: 500px) {
+  :where(html[data-ui="modern"]) #menu .menu-links .link { min-height: 42px; padding: 8px 10px; }
+}
+/* narrow phones: Account is an icon too, so the bar never meets the patch notes button */
+@media (max-width: 480px) {
+  :where(html[data-ui="modern"]) #menu .menu-links #btn-account { width: 44px; padding: 0; }
+  :where(html[data-ui="modern"]) #menu .menu-links #btn-account .ui-ms { display: none !important; }
+  :where(html[data-ui="modern"]) #menu .menu-links .link { font-size: .72rem; letter-spacing: .06em; }
+}
+:where(html[data-ui="modern"]) .version { color: rgba(255,255,255,.32); font-family: var(--ui-font-display); letter-spacing: .06em; }
+:where(html[data-ui="modern"]) .invite { border-radius: var(--ui-radius-m); border-left: 3px solid var(--accent); }
+/* game server status: a coloured edge for its state */
+:where(html[data-ui="modern"]) .server-wake { border-radius: var(--ui-radius-m); background: var(--ui-inset); border-color: var(--ui-line); border-left: 3px solid var(--ui-line-2); }
+:where(html[data-ui="modern"]) .server-wake[data-state="awake"] { border-left-color: var(--ui-good); }
+:where(html[data-ui="modern"]) .server-wake[data-state="waking"] { border-left-color: var(--ui-warn); }
+:where(html[data-ui="modern"]) .server-wake[data-state="failed"] { border-left-color: var(--ui-bad); }
+:where(html[data-ui="modern"]) .server-wake .dot { border-radius: 1px; }
+:where(html[data-ui="modern"]) .server-wake .secondary { padding: 8px 14px; min-height: 36px; font-size: .76rem; }
+:where(html[data-ui="modern"]) .net-error { border-radius: var(--ui-radius-m); border-left: 3px solid var(--ui-bad); }
+:where(html[data-ui="modern"]) .nettest-list li, :where(html[data-ui="modern"]) .nettest-verdict, :where(html[data-ui="modern"]) .netlog-list li, :where(html[data-ui="modern"]) .nettest-text { border-radius: var(--ui-radius-m); }
+
+/* ---------- patch notes ---------- */
+:where(html[data-ui="modern"]) .patch-notes { border-radius: var(--ui-radius-l); background: rgba(16,17,21,.94); border-color: var(--ui-line); border-top: 2px solid var(--accent); }
+:where(html[data-ui="modern"]) .patch-notes .pn-head:hover { background: var(--ui-surface-2); }
+:where(html[data-ui="modern"]) .patch-notes .pn-head small { padding: 1px 6px; border-radius: 2px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+:where(html[data-ui="modern"]) .patch-notes .pn-entry { border-bottom-color: var(--ui-line); }
+:where(html[data-ui="modern"]) .patch-notes li::marker { color: var(--accent); }
+:where(html[data-ui="modern"]) .patch-notes .pn-detail { border-radius: var(--ui-radius-m); border-color: var(--ui-line); background: var(--ui-surface-2); }
+
+/* ---------- lobby ---------- */
+:where(html[data-ui="modern"]) .room-code { letter-spacing: .14em; }
+:where(html[data-ui="modern"]) .mode-pick { gap: 8px; }
+:where(html[data-ui="modern"]) .mode-btn { position: relative; border-radius: var(--ui-radius-l); border: 1px solid var(--ui-line); background: var(--ui-surface-1); padding: 12px 14px 12px 16px;
+  transition: border-color var(--ui-fast), background var(--ui-fast); }
+:where(html[data-ui="modern"]) .mode-btn b { font-family: var(--ui-font-display); font-size: 1.02rem; }
+:where(html[data-ui="modern"]) .mode-btn small { color: var(--ui-muted); opacity: 1; line-height: 1.35; }
+:where(html[data-ui="modern"]) .mode-btn:hover:not(:disabled) { border-color: var(--ui-line-2); background: #1c1d22; }
+:where(html[data-ui="modern"]) .mode-btn.selected { border-color: var(--accent); background: linear-gradient(90deg, rgba(var(--accent-rgb), .16), rgba(var(--accent-rgb), .04)), var(--ui-surface-1); }
+:where(html[data-ui="modern"]) .mode-btn.selected::before { content: ''; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 4px; background: var(--accent); }
+:where(html[data-ui="modern"]) .team { border-radius: var(--ui-radius-l); }
+:where(html[data-ui="modern"]) .team li { border-radius: var(--ui-radius-m); align-items: center; }
+:where(html[data-ui="modern"]) .team-join { border-radius: var(--ui-radius-m); min-height: var(--ui-tap); font-family: var(--ui-font-display); letter-spacing: .06em; text-transform: uppercase; font-size: .85rem; }
+:where(html[data-ui="modern"]) .team-join:hover { background: color-mix(in srgb, var(--tc) 8%, transparent); }
+:where(html[data-ui="modern"]) .map-card, :where(html[data-ui="modern"]) .bg-card, :where(html[data-ui="modern"]) .kd-card { border-radius: var(--ui-radius-l); border-width: 1px; border-color: var(--ui-line);
+  transition: border-color var(--ui-fast), background var(--ui-fast); }
+:where(html[data-ui="modern"]) .map-card:hover:not(:disabled), :where(html[data-ui="modern"]) .bg-card:hover:not(:disabled), :where(html[data-ui="modern"]) .kd-card:hover:not(:disabled) { border-color: var(--ui-line-2); }
+:where(html[data-ui="modern"]) .map-card.selected, :where(html[data-ui="modern"]) .bg-card.selected, :where(html[data-ui="modern"]) .kd-card.mine { border-color: var(--accent); background: rgba(var(--accent-rgb), .1); box-shadow: var(--ui-glow); }
+:where(html[data-ui="modern"]) .map-card canvas, :where(html[data-ui="modern"]) .bg-card canvas, :where(html[data-ui="modern"]) .kd-card canvas { border-radius: var(--ui-radius-m); }
+:where(html[data-ui="modern"]) .lobby-row { border-radius: var(--ui-radius-l); }
+:where(html[data-ui="modern"]) .pause-invite { border-radius: var(--ui-radius-m); }
+
+/* ---------- settings ---------- */
+:where(html[data-ui="modern"]) .kb-key { border-radius: var(--ui-radius-m); border-bottom-width: 2px; }
+:where(html[data-ui="modern"]) .kb-key.listening { border-color: var(--accent); background: rgba(var(--accent-rgb), .25); }
+:where(html[data-ui="modern"]) #xh-preview, :where(html[data-ui="modern"]) .dr-preview { border-radius: var(--ui-radius-l); }
+
+/* ---------- account / friends / admin / leaderboard ---------- */
+:where(html[data-ui="modern"]) .stat { border-radius: var(--ui-radius-m); border: 0; border-left: 2px solid var(--ui-line-2); }
+:where(html[data-ui="modern"]) .friend-list > li, :where(html[data-ui="modern"]) .fchat-log, :where(html[data-ui="modern"]) .admin-table-wrap,
+:where(html[data-ui="modern"]) .admin-servers li, :where(html[data-ui="modern"]) .admin-detail, :where(html[data-ui="modern"]) .acct-newpass { border-radius: var(--ui-radius-m); }
+:where(html[data-ui="modern"]) .bubble { border-radius: 8px 8px 8px 2px; }
+:where(html[data-ui="modern"]) .bubble.mine { border-radius: 8px 8px 2px 8px; background: rgba(var(--accent-rgb), .2); border-color: rgba(var(--accent-rgb), .4); }
+:where(html[data-ui="modern"]) .fchat-btn .n { background: var(--accent); color: var(--accent-ink); border-radius: 2px; }
+:where(html[data-ui="modern"]) .acct-newpass { border-color: var(--ui-accent-line); }
+
+/* ---------- pop-ups: toasts, invites, loading ---------- */
+:where(html[data-ui="modern"]) .toast { border-radius: var(--ui-radius-m); background: rgba(18,19,23,.96); border-color: var(--ui-line-2); border-left: 3px solid var(--accent); }
+:where(html[data-ui="modern"]) .invite-pop { border-radius: var(--ui-radius-l); border: 1px solid var(--ui-line-2); border-left: 3px solid var(--accent); }
+:where(html[data-ui="modern"]) .spinner { border-width: 3px; border-color: rgba(255,255,255,.12); border-top-color: var(--accent); }
+:where(html[data-ui="modern"]) .gl-bar { height: 3px; border-radius: 0; }
+:where(html[data-ui="modern"]) .gl-bar i { border-radius: 0; }
+:where(html[data-ui="modern"]) #game-loading:not([data-mode="br"]):not([data-map="pool"]) .gl-bar i { background: var(--accent); }
+@media (orientation: portrait) and (max-width: 820px) {
+  :where(html[data-ui="modern"]) .rot-icon { color: var(--accent); }
+}
+
+/* ---------- pause menu, results ---------- */
+:where(html[data-ui="modern"]) #over-stats td, :where(html[data-ui="modern"]) #over-stats th { font-variant-numeric: tabular-nums; }
+:where(html[data-ui="modern"]) #over-stats tr:nth-child(even) td { background: rgba(255,255,255,.025); }
+
+/* ---------- HUD (2v2, deathmatch, practice): sharper corners, a coloured edge per box, fixed-width digits ---------- */
+:where(html[data-ui="modern"]) .tscore.atk { border-radius: var(--ui-radius-l) 0 0 var(--ui-radius-l); }
+:where(html[data-ui="modern"]) .tscore.def { border-radius: 0 var(--ui-radius-l) var(--ui-radius-l) 0; }
+:where(html[data-ui="modern"]) .tscore b, :where(html[data-ui="modern"]) #timer, :where(html[data-ui="modern"]) #hp b, :where(html[data-ui="modern"]) #armor b,
+:where(html[data-ui="modern"]) #ammo b, :where(html[data-ui="modern"]) #money { font-variant-numeric: tabular-nums; }
+:where(html[data-ui="modern"]) #radar { border-radius: var(--ui-radius-l); }
+:where(html[data-ui="modern"]) .kf { border-radius: var(--ui-radius-s); background: var(--ui-hud); }
+:where(html[data-ui="modern"]) #hp, :where(html[data-ui="modern"]) #armor, :where(html[data-ui="modern"]) #ammo { background: var(--ui-hud); border-radius: var(--ui-radius-l); }
+:where(html[data-ui="modern"]) #hp { box-shadow: inset 3px 0 0 #7ee08a; }
+:where(html[data-ui="modern"]) #armor { box-shadow: inset 3px 0 0 #8fc4ff; }
+:where(html[data-ui="modern"]) #ammo { box-shadow: inset -3px 0 0 rgba(255,255,255,.55); }
+:where(html[data-ui="modern"]) .hpbar, :where(html[data-ui="modern"]) #hp-bar { border-radius: 0; }
+:where(html[data-ui="modern"]) #money, :where(html[data-ui="modern"]) #income div { border-radius: var(--ui-radius-m); background: var(--ui-hud); }
+:where(html[data-ui="modern"]) #bomb-icon, :where(html[data-ui="modern"]) #kit-icon { border-radius: var(--ui-radius-m); }
+:where(html[data-ui="modern"]) #hint, :where(html[data-ui="modern"]) #death, :where(html[data-ui="modern"]) #buy-chip, :where(html[data-ui="modern"]) #spec-name { background: var(--ui-hud); border-radius: var(--ui-radius-m); }
+:where(html[data-ui="modern"]) #spec-bar button { border-radius: var(--ui-radius-m); border-width: 1px; }
+:where(html[data-ui="modern"]) #spec-bar button:active { background: rgba(var(--accent-rgb), .45); }
+:where(html[data-ui="modern"]) #progress .bar, :where(html[data-ui="modern"]) #progress-fill { border-radius: 0; }
+:where(html[data-ui="modern"]) #progress-fill { background: var(--accent); }
+/* chat */
+:where(html[data-ui="modern"]) #chat-box input, :where(html[data-ui="modern"]) #chat-box .chat-mode, :where(html[data-ui="modern"]) #chat-box .chat-send { border-radius: var(--ui-radius-m); }
+/* phone buttons keep their shapes and colours; pressed / on = the theme colour */
+:where(html[data-ui="modern"]) #touch button.down, :where(html[data-ui="modern"]) #touch button.on { background: rgba(var(--accent-rgb), .45); border-color: var(--accent); }
+:where(html[data-ui="modern"]) #btn-use { background: rgba(var(--accent-rgb), .35); border-color: var(--accent); }
+/* the other modes' highlights that were a fixed orange tint follow the theme colour too */
+:where(html[data-ui="modern"]) #dr-spec button:active, :where(html[data-ui="modern"]) .lz-spec-btns button.down, :where(html[data-ui="modern"]) .fpv-btns button.down,
+:where(html[data-ui="modern"]) #kdm.kd-boxing [data-b="boxtool"] { background: rgba(var(--accent-rgb), .45); }
+:where(html[data-ui="modern"]) .fpv-stick i { background: rgba(var(--accent-rgb), .55); }
+:where(html[data-ui="modern"]) #touch #btn-crank { background: rgba(var(--accent-rgb), .22); }
+
+/* ---------- buy menu ---------- */
+:where(html[data-ui="modern"]) .buy-panel { border-radius: var(--ui-radius-xl); border-top: 2px solid var(--accent); box-shadow: var(--ui-shadow-2); }
+:where(html[data-ui="modern"]) .buy-head { padding-bottom: 8px; border-bottom: 1px solid var(--ui-line); margin-bottom: 6px; }
+:where(html[data-ui="modern"]) .buy-head h2 { text-transform: uppercase; letter-spacing: .06em; }
+:where(html[data-ui="modern"]) .buy-money { font-variant-numeric: tabular-nums; }
+:where(html[data-ui="modern"]) .buy-time:empty { padding: 0; background: none; }
+:where(html[data-ui="modern"]) #buy-groups h3 { display: flex; align-items: center; gap: 10px; letter-spacing: .18em; }
+:where(html[data-ui="modern"]) #buy-groups h3::after { content: ''; flex: 1; height: 1px; background: var(--ui-line); }
+:where(html[data-ui="modern"]) .buy-item { border-radius: var(--ui-radius-l); border-width: 1px; transition: border-color var(--ui-fast), background var(--ui-fast); }
+:where(html[data-ui="modern"]) .buy-item.side-atk, :where(html[data-ui="modern"]) .buy-item.side-def { border-left-width: 3px; }
+:where(html[data-ui="modern"]) .buy-item .price { font-variant-numeric: tabular-nums; }
+:where(html[data-ui="modern"]) .buy-item:hover:not(:disabled) { border-color: var(--accent); background: rgba(var(--accent-rgb), .08); }
+:where(html[data-ui="modern"]) .buy-item.side-atk:hover:not(:disabled) { border-left-color: var(--atk); }
+:where(html[data-ui="modern"]) .buy-item.side-def:hover:not(:disabled) { border-left-color: var(--def); }
+:where(html[data-ui="modern"]) .buy-item .badge { border-radius: 2px; }
+
+/* ---------- scoreboard ---------- */
+:where(html[data-ui="modern"]) #scoreboard { border-radius: var(--ui-radius-xl); background: rgba(16,17,21,.94); }
+:where(html[data-ui="modern"]) .sb-team h3 { padding-bottom: 6px; border-bottom: 2px solid var(--tc); margin-bottom: 4px; }
+:where(html[data-ui="modern"]) .sb-team h3 span { font-variant-numeric: tabular-nums; }
+:where(html[data-ui="modern"]) .sb-team th { font-family: var(--ui-font-display); letter-spacing: .14em; }
+:where(html[data-ui="modern"]) .sb-team td { font-variant-numeric: tabular-nums; }
+:where(html[data-ui="modern"]) .sb-team tr.me td { background: rgba(var(--accent-rgb), .1); }
+
+@media (prefers-reduced-motion: reduce) {
+  :where(html[data-ui="modern"]) .overlay > .panel { animation: none; }
+  .ui-skeleton { animation: none; }
+}

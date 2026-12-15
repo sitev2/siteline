@@ -103,8 +103,10 @@ function updateBadge() {
   if (requests) bits.push(`${requests} request${requests > 1 ? 's' : ''}`);
   if (msgs) bits.push(`${msgs} new message${msgs > 1 ? 's' : ''}`);
   if (!bits.length && online) bits.push(`${online} online`);
-  b.textContent = bits.length ? `Friends (${bits.join(', ')})` : 'Friends';
+  (b.querySelector('.ui-ml') || b).textContent = bits.length ? `Friends (${bits.join(', ')})` : 'Friends';   // (.ui-ml: the words next to its menu icon)
   b.classList.toggle('has-news', !!(requests || msgs));
+  b.dataset.n = requests + msgs > 99 ? '99+' : String(requests + msgs);   // the new style's top-bar badge
+  b.title = bits.length ? `Friends (${bits.join(', ')})` : 'Friends';
   const lb = $('btn-invite-friends');
   if (lb) lb.classList.toggle('hidden', !acct.loggedIn());
 }

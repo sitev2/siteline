@@ -22,7 +22,7 @@
     // New .js files: add them to this list (libraries stay unversioned).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var files = ['accounts', 'admin', 'anim', 'audio', 'bgc4', 'bgcheck', 'bgchess', 'bggame', 'bghost', 'bgpics', 'bgships', 'bgview', 'bots', 'c4rules', 'checkrules', 'chessrules', 'shiprules', 'spraywall', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'esgame', 'eshost', 'esmodels', 'estatesrules', 'esview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'kdbot', 'kdbuild', 'kdgame', 'kdhost', 'kdmap', 'kdmodels', 'kdunits', 'kdview', 'kdwar', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchdetails', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'vbmaps', 'volley', 'weapons', 'world'];
+      var files = ['accounts', 'admin', 'anim', 'audio', 'bgc4', 'bgcheck', 'bgchess', 'bggame', 'bghost', 'bgpics', 'bgships', 'bgview', 'bots', 'c4rules', 'checkrules', 'chessrules', 'shiprules', 'spraywall', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'esgame', 'eshost', 'esmodels', 'estatesrules', 'esview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'kdbot', 'kdbuild', 'kdgame', 'kdhost', 'kdmap', 'kdmodels', 'kdunits', 'kdview', 'kdwar', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchdetails', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'textures', 'touchlayout', 'uitheme', 'vbmaps', 'volley', 'weapons', 'world'];
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
@@ -32,7 +32,13 @@
         var el = document.getElementById('version'), d = new Date(v);
         if (el && !isNaN(d)) el.textContent = 'Version ' + NUMBER + ' · ' + d.toISOString().slice(0, 10).replace(/-/g, '.');
       });
-      document.write('<link rel="stylesheet" href="style.css?v=' + v + '">' +
+      // the menus' look (uitheme.js keeps 'siteline-ui' up to date): the new style with the player's colour, or the original
+      // style. Put on <html> before anything is drawn, so the page never flashes the wrong one.
+      var root = document.documentElement, ui = null;
+      try { ui = JSON.parse(localStorage.getItem('siteline-ui') || 'null'); } catch (e) { ui = null; }
+      root.setAttribute('data-ui', ui && ui.style === 'classic' ? 'classic' : 'modern');
+      if (ui && ui.style !== 'classic' && ui.vars) for (var k in ui.vars) if (/^--[a-z0-9-]+$/.test(k)) root.style.setProperty(k, String(ui.vars[k]));
+      document.write('<link rel="stylesheet" href="style.css?v=' + v + '">' + '<link rel="stylesheet" href="ui.css?v=' + v + '">' +
         '<script type="importmap">' + JSON.stringify({ imports: imports }) + '<\/script>');
     })();
   </script>
@@ -225,13 +231,13 @@
           <input id="name" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="Player">
         </label>
         <div class="menu-actions">
-          <button id="btn-rejoin" class="primary hidden">Rejoin your last game</button>
-          <button id="btn-host" class="primary">Host a game</button>
+          <button id="btn-rejoin" class="primary hidden"><i data-icon="enter" class="ui-mi"></i><span class="ui-ml">Rejoin your last game</span></button>
+          <button id="btn-host" class="primary"><i data-icon="play" class="ui-mi"></i>Host a game</button>
           <div class="join-row">
             <input id="code" maxlength="8" placeholder="ROOM CODE" autocomplete="off" spellcheck="false" autocapitalize="characters">
             <button id="btn-join" class="secondary">Join</button>
           </div>
-          <button id="btn-practice" class="ghost">Practice &amp; bots</button>
+          <button id="btn-practice" class="ghost"><i data-icon="target" class="ui-mi"></i>Practice &amp; bots</button>
         </div>
         <div id="server-wake" class="server-wake hidden" data-state="idle">
           <span class="dot" aria-hidden="true"></span>
@@ -247,12 +253,12 @@
           </div>
         </div>
         <div class="menu-links">
-          <button id="btn-friends" class="link">Friends</button>
-          <button id="btn-account" class="link">Account</button>
-          <button id="btn-settings" class="link">Settings</button>
-          <button id="btn-nettest" class="link">Connection check</button>
-          <button id="btn-dboard" class="link">Drone leaderboard</button>
-          <button id="btn-admin" class="link hidden">Admin</button>
+          <button id="btn-friends" class="link"><i data-icon="team" class="ui-mi"></i><span class="ui-ml">Friends</span></button>
+          <button id="btn-account" class="link"><i data-icon="user" class="ui-mi"></i><span class="ui-ml">Account</span><span class="ui-ms">Log in</span></button>
+          <button id="btn-settings" class="link"><i data-icon="gear" class="ui-mi"></i><span class="ui-ml">Settings</span></button>
+          <button id="btn-nettest" class="link"><i data-icon="signal" class="ui-mi"></i><span class="ui-ml">Connection check</span></button>
+          <button id="btn-dboard" class="link"><i data-icon="trophy" class="ui-mi"></i><span class="ui-ml">Drone leaderboard</span></button>
+          <button id="btn-admin" class="link hidden"><i data-icon="shield" class="ui-mi"></i><span class="ui-ml">Admin</span></button>
         </div>
         <div id="version" class="version"></div>
       </div>
@@ -409,6 +415,7 @@
         <h2>Settings</h2>
         <div class="tabs" role="tablist">
           <button class="tab selected" data-tab="general">General</button>
+          <button class="tab" data-tab="look">Appearance</button>
           <button class="tab" data-tab="controls">Controls</button>
           <button class="tab" data-tab="crosshair">Crosshair</button>
           <button class="tab" data-tab="layout">Phone layout</button>
@@ -429,6 +436,16 @@
           </label>
           <label class="check"><input type="checkbox" id="set-invert"> Invert look up/down</label>
           <label class="check"><input type="checkbox" id="set-chat" checked> Show chat</label>
+        </div>
+
+        <!-- the menus' look (uitheme.js bindAppearance): new or original style, the theme colour; kept per player -->
+        <div class="tab-page hidden ui-appearance" data-page="look" id="ui-appearance">
+          <div class="field"><span>Style</span><div class="ui-seg" data-ui-styles role="radiogroup" aria-label="Style"></div></div>
+          <div class="field"><span>Theme colour</span><div class="ui-swatches" data-ui-swatches role="radiogroup" aria-label="Theme colour"></div></div>
+          <label class="field inline ui-custom-row"><span>Your own colour</span><input type="color" data-ui-custom aria-label="Your own colour"></label>
+          <div class="ui-preview" aria-hidden="true"><div class="ui-pv-logo">SITE<span>LINE</span></div><div class="ui-pv-btn">Host a game</div></div>
+          <p class="note" data-ui-note></p>
+          <button type="button" class="ghost small" data-ui-reset style="justify-self: start">Back to the default look</button>
         </div>
 
         <div class="tab-page hidden" data-page="controls">
