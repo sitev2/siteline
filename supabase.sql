@@ -14,7 +14,7 @@ create table if not exists public.profiles (
   rounds_won     integer not null default 0,
   dm_wins        integer not null default 0,
   weapon_kills   jsonb   not null default '{}'::jsonb,   -- kills per gun, for "favourite weapon"
-  balance_cents  integer not null default 0,             -- 10–80 cents per match win (does nothing yet)
+  balance_cents  integer not null default 0,             -- 25–100 cents per reported match; buys cases (earn-only)
   settings       jsonb   not null default '{}'::jsonb,   -- keybinds, crosshair, phone layout, graphics
   last_report    timestamptz,
   created_at     timestamptz not null default now()
@@ -51,7 +51,12 @@ grant execute on function public.username_available(text) to anon, authenticated
 
 -- ---------- add a finished match to your stats ----------
 -- Limits: one report per 2 minutes, numbers capped to what one match can produce,
--- headshots can't exceed kills, only known gun names count. A win adds 10–80 cents.
+-- headshots can't exceed kills, only known gun names count.
+-- Every reported match pays 25 cents to $1.00 into the balance, worked out here from the capped numbers
+-- (never sent by the game): 25 for playing, + 25 for a win, + 2 a kill (up to 10 kills = 20),
+-- + 1 per 100 damage (up to 1500 = 15), + 2 a headshot (up to 3 = 6), + 1 a round won (up to 9 = 9; deathmatch has
+-- no rounds, so there kills 11–19 count 1 each instead), at most 100. The balance is earn-only: it buys cases
+-- (see "gun skins and cases" at the end), is never bought with real money and is never cashed out.
 create or replace function public.report_match(
   p_mode text, p_won boolean, p_kills int, p_deaths int, p_headshots int, p_damage int, p_rounds_won int, p_weapon_kills jsonb
 ) returns json
@@ -59,7 +64,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   me uuid := auth.uid();
   prof public.profiles%rowtype;
-  k int; d int; hs int; dmg int; rw int; bonus int := 0;
+  k int; d int; hs int; dmg int; rw int; bonus int := 0; bal int;
   wk jsonb := '{}'::jsonb; key text; val int; total int := 0;
   guns text[] := array['glock','usp','tec9','deagle','mac10','mp9','mag7','xm1014','galil','ak47','m4a4','m4a1s','ssg08','awp'];
 begin
@@ -87,7 +92,14 @@ begin
     end if;
   end loop;
 
-  if coalesce(p_won, false) then bonus := 10 + floor(random() * 71)::int; end if;
+  -- the payout (cents): see the note above
+  bonus := 25
+    + case when coalesce(p_won, false) then 25 else 0 end
+    + least(k, 10) * 2
+    + least(dmg / 100, 15)
+    + least(hs, 3) * 2
+    + case when p_mode = 'wingman' then least(rw, 9) else least(greatest(k - 10, 0), 9) end;
+  bonus := greatest(25, least(bonus, 100));
 
   update public.profiles set
     kills = kills + k, deaths = deaths + d, headshots = headshots + hs, damage = damage + dmg,
@@ -102,9 +114,10 @@ begin
     ),
     balance_cents = balance_cents + bonus,
     last_report = now()
-  where id = me;
+  where id = me
+  returning balance_cents into bal;
 
-  return json_build_object('bonus_cents', bonus);
+  return json_build_object('bonus_cents', bonus, 'balance_cents', bal);
 end $$;
 revoke all on function public.report_match(text, boolean, int, int, int, int, int, jsonb) from public, anon;
 grant execute on function public.report_match(text, boolean, int, int, int, int, int, jsonb) to authenticated;
@@ -899,3 +912,323 @@ begin
 end $$;
 revoke all on function public.es_report(boolean, integer) from public, anon;
 grant execute on function public.es_report(boolean, integer) to authenticated;
+
+-- ---------- gun skins and cases ----------
+-- The money is the balance players already have (profiles.balance_cents, from report_match above): earn-only, never
+-- bought with real money and never cashed out. Running this file again leaves every balance exactly as it is.
+-- Every case costs its price_cents of that balance (50 = $0.50). Buying, opening (the roll) and equipping all happen
+-- in the functions below, never in the browser: players can't write any of these tables directly.
+-- The catalogue here is a copy of skins.js in the game (ids, guns, names, rarities, odds, prices, what is in each
+-- case): change both together (node check_skins.mjs compares them). The skins are placeholders for now.
+-- Room for later (not built yet): trading = moving a skin_items row to another user_id (the trigger below then
+-- takes it out of the old owner's loadout); gambling would spend the same balance through new functions like these.
+
+-- rarity tiers: weight = chance out of the case's total (a case without a tier shares its chance out over the rest)
+create table if not exists public.skin_rarities (
+  id     text primary key,
+  rank   integer not null,
+  weight integer not null check (weight >= 0)
+);
+create table if not exists public.skin_cases (
+  id          text primary key,
+  name        text not null,
+  price_cents integer not null check (price_cents > 0),
+  active      boolean not null default true          -- false = no longer sold (owned ones can still be opened)
+);
+create table if not exists public.skin_catalog (
+  id     text primary key,
+  gun    text not null,
+  name   text not null,
+  rarity text not null references public.skin_rarities(id),
+  active boolean not null default true               -- false = no longer in any case (owned ones stay)
+);
+create table if not exists public.skin_case_items (
+  case_id text not null references public.skin_cases(id) on delete cascade,
+  skin_id text not null references public.skin_catalog(id) on delete cascade,
+  primary key (case_id, skin_id)
+);
+
+-- what each player owns: unopened cases (a count per case), skins (one row each), and the skin equipped on each gun
+create table if not exists public.skin_owned_cases (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  case_id text not null references public.skin_cases(id),
+  n       integer not null default 0 check (n >= 0),
+  primary key (user_id, case_id)
+);
+create table if not exists public.skin_items (
+  id         bigserial primary key,
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  skin_id    text not null references public.skin_catalog(id),
+  seed       integer not null default 0,             -- 0–999, rolled with the skin: for patterns in the real designs
+  source     text not null default 'case',           -- 'case:<id>' (later perhaps 'trade')
+  created_at timestamptz not null default now()
+);
+create index if not exists skin_items_user on public.skin_items (user_id, id);
+create table if not exists public.skin_loadout (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  gun     text not null,
+  item_id bigint not null references public.skin_items(id) on delete cascade,
+  primary key (user_id, gun)
+);
+-- every buy and every case opened, with the balance after it (for checking problems, and for trading later)
+create table if not exists public.skin_log (
+  id            bigserial primary key,
+  user_id       uuid not null references public.profiles(id) on delete cascade,
+  kind          text not null check (kind in ('buy', 'open')),
+  case_id       text,
+  cents         integer not null default 0,           -- balance spent
+  item_id       bigint,                                -- the skin a case gave
+  balance_after integer,
+  created_at    timestamptz not null default now()
+);
+create index if not exists skin_log_user on public.skin_log (user_id, id);
+-- the ticket a player shows in game rooms, so others' screens can look up what they have equipped (skin_loadouts)
+alter table public.profiles add column if not exists skin_ticket text unique;
+
+alter table public.skin_rarities enable row level security;
+alter table public.skin_cases enable row level security;
+alter table public.skin_catalog enable row level security;
+alter table public.skin_case_items enable row level security;
+alter table public.skin_owned_cases enable row level security;
+alter table public.skin_items enable row level security;
+alter table public.skin_loadout enable row level security;
+alter table public.skin_log enable row level security;
+revoke all on public.skin_rarities, public.skin_cases, public.skin_catalog, public.skin_case_items,
+  public.skin_owned_cases, public.skin_items, public.skin_loadout, public.skin_log from anon, authenticated;
+
+-- a skin that changes owner (trading, later) comes off the old owner's guns
+create or replace function public.skin_item_moved() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.user_id <> old.user_id then delete from public.skin_loadout where item_id = new.id and user_id <> new.user_id; end if;
+  return new;
+end $$;
+revoke all on function public.skin_item_moved() from public, anon, authenticated;
+drop trigger if exists skin_item_moved on public.skin_items;
+create trigger skin_item_moved after update of user_id on public.skin_items for each row execute function public.skin_item_moved();
+
+-- the catalogue (a copy of skins.js; safe to run again: nothing anyone owns is removed)
+insert into public.skin_rarities (id, rank, weight) values
+  ('common', 0, 550),
+  ('uncommon', 1, 270),
+  ('rare', 2, 120),
+  ('epic', 3, 45),
+  ('legendary', 4, 12),
+  ('mythic', 5, 3)
+on conflict (id) do update set rank = excluded.rank, weight = excluded.weight;
+
+insert into public.skin_cases (id, name, price_cents, active) values
+  ('field', 'Field Case', 50, true),
+  ('neon', 'Neon Case', 50, true),
+  ('arctic', 'Arctic Case', 50, true)
+on conflict (id) do update set name = excluded.name, price_cents = excluded.price_cents, active = true;
+update public.skin_cases set active = false where id not in ('field', 'neon', 'arctic');
+
+insert into public.skin_catalog (id, gun, name, rarity, active) values
+  ('glock_sand', 'glock', 'Sand', 'common', true),
+  ('mp9_olive', 'mp9', 'Olive', 'common', true),
+  ('galil_moss', 'galil', 'Moss', 'uncommon', true),
+  ('mag7_rust', 'mag7', 'Rust', 'uncommon', true),
+  ('usp_slate', 'usp', 'Slate', 'rare', true),
+  ('m4a4_forest', 'm4a4', 'Forest', 'epic', true),
+  ('ak47_copper', 'ak47', 'Copper', 'legendary', true),
+  ('awp_gold', 'awp', 'Gold', 'mythic', true),
+  ('tec9_lime', 'tec9', 'Lime', 'common', true),
+  ('mac10_cyan', 'mac10', 'Cyan', 'common', true),
+  ('xm1014_violet', 'xm1014', 'Violet', 'uncommon', true),
+  ('glock_pink', 'glock', 'Pink', 'uncommon', true),
+  ('ssg08_teal', 'ssg08', 'Teal', 'rare', true),
+  ('deagle_magenta', 'deagle', 'Magenta', 'epic', true),
+  ('m4a1s_ultra', 'm4a1s', 'Ultraviolet', 'legendary', true),
+  ('ak47_neon', 'ak47', 'Neon', 'mythic', true),
+  ('usp_frost', 'usp', 'Frost', 'common', true),
+  ('mag7_ice', 'mag7', 'Ice', 'common', true),
+  ('mp9_glacier', 'mp9', 'Glacier', 'uncommon', true),
+  ('tec9_storm', 'tec9', 'Storm', 'uncommon', true),
+  ('galil_white', 'galil', 'Whiteout', 'rare', true),
+  ('awp_polar', 'awp', 'Polar', 'epic', true),
+  ('deagle_chrome', 'deagle', 'Mirror', 'legendary', true),
+  ('m4a4_aurora', 'm4a4', 'Aurora', 'mythic', true)
+on conflict (id) do update set gun = excluded.gun, name = excluded.name, rarity = excluded.rarity, active = true;
+update public.skin_catalog set active = false where id not in (
+  'glock_sand', 'mp9_olive', 'galil_moss', 'mag7_rust', 'usp_slate', 'm4a4_forest', 'ak47_copper', 'awp_gold',
+  'tec9_lime', 'mac10_cyan', 'xm1014_violet', 'glock_pink', 'ssg08_teal', 'deagle_magenta', 'm4a1s_ultra', 'ak47_neon',
+  'usp_frost', 'mag7_ice', 'mp9_glacier', 'tec9_storm', 'galil_white', 'awp_polar', 'deagle_chrome', 'm4a4_aurora');
+
+with want (case_id, skin_id) as (values
+  ('field', 'glock_sand'), ('field', 'mp9_olive'), ('field', 'galil_moss'), ('field', 'mag7_rust'),
+  ('field', 'usp_slate'), ('field', 'm4a4_forest'), ('field', 'ak47_copper'), ('field', 'awp_gold'),
+  ('neon', 'tec9_lime'), ('neon', 'mac10_cyan'), ('neon', 'xm1014_violet'), ('neon', 'glock_pink'),
+  ('neon', 'ssg08_teal'), ('neon', 'deagle_magenta'), ('neon', 'm4a1s_ultra'), ('neon', 'ak47_neon'),
+  ('arctic', 'usp_frost'), ('arctic', 'mag7_ice'), ('arctic', 'mp9_glacier'), ('arctic', 'tec9_storm'),
+  ('arctic', 'galil_white'), ('arctic', 'awp_polar'), ('arctic', 'deagle_chrome'), ('arctic', 'm4a4_aurora')),
+gone as (delete from public.skin_case_items i where not exists (select 1 from want w where w.case_id = i.case_id and w.skin_id = i.skin_id))
+insert into public.skin_case_items (case_id, skin_id) select case_id, skin_id from want on conflict do nothing;
+
+-- a random whole number 0 … n-1 from the database's strong random generator (gen_random_uuid: 122 random bits)
+create or replace function public.skin_rand(n integer) returns integer
+language sql volatile set search_path = public as $$
+  select ((('x' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8))::bit(32)::bigint) % greatest(n, 1))::integer;
+$$;
+revoke all on function public.skin_rand(integer) from public, anon, authenticated;
+
+-- the caller's ticket for game rooms (made the first time)
+create or replace function public.skin_ticket() returns text
+language plpgsql security definer set search_path = public as $$
+declare t text;
+begin
+  if auth.uid() is null then raise exception 'not logged in'; end if;
+  select skin_ticket into t from public.profiles where id = auth.uid();
+  if t is null then
+    t := substr(replace(gen_random_uuid()::text, '-', ''), 1, 16);
+    update public.profiles set skin_ticket = t where id = auth.uid();
+  end if;
+  return t;
+end $$;
+revoke all on function public.skin_ticket() from public, anon;
+grant execute on function public.skin_ticket() to authenticated;
+
+-- everything the caller owns: { balance, cases: {case: n}, items: [{id, skin, seed, at}], loadout: {gun: item id}, ticket }
+create or replace function public.skins_mine() returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  return json_build_object(
+    'balance', (select balance_cents from public.profiles where id = me),
+    'cases',   (select coalesce(json_object_agg(case_id, n), '{}'::json) from public.skin_owned_cases where user_id = me and n > 0),
+    'items',   (select coalesce(json_agg(json_build_object('id', id, 'skin', skin_id, 'seed', seed, 'at', created_at) order by id desc), '[]'::json)
+                from public.skin_items where user_id = me),
+    'loadout', (select coalesce(json_object_agg(gun, item_id), '{}'::json) from public.skin_loadout where user_id = me),
+    'ticket',  public.skin_ticket());
+end $$;
+revoke all on function public.skins_mine() from public, anon;
+grant execute on function public.skins_mine() to authenticated;
+
+-- buy 1–10 of a case with the balance: { balance, n (how many of that case you now have) }
+create or replace function public.buy_case(p_case text, p_count integer default 1) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  c public.skin_cases%rowtype;
+  cnt integer := coalesce(p_count, 1);
+  cost integer; bal integer; have integer;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  if cnt < 1 or cnt > 10 then raise exception 'Buy 1 to 10 cases at a time.'; end if;
+  select * into c from public.skin_cases where id = p_case and active;
+  if not found then raise exception 'That case isn''t in the shop.'; end if;
+  cost := c.price_cents * cnt;
+  select balance_cents into bal from public.profiles where id = me for update;   -- (one buy or open at a time per player)
+  if bal is null then raise exception 'no profile'; end if;
+  if bal < cost then raise exception 'Not enough balance: you have $%, this costs $%.', to_char(bal / 100.0, 'FM999990.00'), to_char(cost / 100.0, 'FM999990.00'); end if;
+  update public.profiles set balance_cents = balance_cents - cost where id = me returning balance_cents into bal;
+  insert into public.skin_owned_cases (user_id, case_id, n) values (me, c.id, cnt)
+    on conflict (user_id, case_id) do update set n = skin_owned_cases.n + cnt
+    returning n into have;
+  insert into public.skin_log (user_id, kind, case_id, cents, balance_after) values (me, 'buy', c.id, cost, bal);
+  return json_build_object('balance', bal, 'n', have);
+end $$;
+revoke all on function public.buy_case(text, integer) from public, anon;
+grant execute on function public.buy_case(text, integer) to authenticated;
+
+-- open one of your cases (p_buy: if you have none, buy one first, in the same step). The roll happens here:
+-- a rarity by the weights of the tiers the case has, then one of its skins of that rarity, evenly.
+-- Returns { item: {id, skin, seed, rarity, at}, balance, n (that case left) }.
+create or replace function public.open_case(p_case text, p_buy boolean default false) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  c public.skin_cases%rowtype;
+  bal integer; have integer; total integer; r integer; pick text; tier text; cnt integer; item public.skin_items%rowtype;
+  t record;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  select * into c from public.skin_cases where id = p_case;
+  if not found then raise exception 'There is no such case.'; end if;
+  select balance_cents into bal from public.profiles where id = me for update;   -- (one buy or open at a time per player)
+  if bal is null then raise exception 'no profile'; end if;
+  if (select count(*) from public.skin_items where user_id = me) >= 2000 then
+    raise exception 'Your inventory is full (2000 skins).';
+  end if;
+
+  -- take one of your cases, or buy one
+  update public.skin_owned_cases set n = n - 1 where user_id = me and case_id = c.id and n > 0 returning n into have;
+  if not found then
+    if not coalesce(p_buy, false) then raise exception 'You have no % to open.', c.name; end if;
+    if not c.active then raise exception 'That case isn''t in the shop any more.'; end if;
+    if bal < c.price_cents then raise exception 'Not enough balance: you have $%, a case costs $%.', to_char(bal / 100.0, 'FM999990.00'), to_char(c.price_cents / 100.0, 'FM999990.00'); end if;
+    update public.profiles set balance_cents = balance_cents - c.price_cents where id = me returning balance_cents into bal;
+    insert into public.skin_log (user_id, kind, case_id, cents, balance_after) values (me, 'buy', c.id, c.price_cents, bal);
+    have := coalesce((select n from public.skin_owned_cases where user_id = me and case_id = c.id), 0);
+  end if;
+
+  -- the roll: a rarity tier, then a skin
+  select coalesce(sum(weight), 0) into total from public.skin_rarities ra
+    where exists (select 1 from public.skin_case_items i join public.skin_catalog s on s.id = i.skin_id
+                  where i.case_id = c.id and s.active and s.rarity = ra.id);
+  if total <= 0 then raise exception 'That case is empty.'; end if;
+  r := public.skin_rand(total);
+  for t in select ra.id, ra.weight from public.skin_rarities ra
+      where exists (select 1 from public.skin_case_items i join public.skin_catalog s on s.id = i.skin_id
+                    where i.case_id = c.id and s.active and s.rarity = ra.id)
+      order by ra.rank loop
+    if r < t.weight then tier := t.id; exit; end if;
+    r := r - t.weight;
+  end loop;
+  select count(*) into cnt from public.skin_case_items i join public.skin_catalog s on s.id = i.skin_id
+    where i.case_id = c.id and s.active and s.rarity = tier;
+  select s.id into pick from public.skin_case_items i join public.skin_catalog s on s.id = i.skin_id
+    where i.case_id = c.id and s.active and s.rarity = tier
+    order by s.id offset public.skin_rand(cnt) limit 1;
+
+  insert into public.skin_items (user_id, skin_id, seed, source) values (me, pick, public.skin_rand(1000), 'case:' || c.id)
+    returning * into item;
+  insert into public.skin_log (user_id, kind, case_id, item_id, balance_after) values (me, 'open', c.id, item.id, bal);
+  return json_build_object(
+    'item', json_build_object('id', item.id, 'skin', item.skin_id, 'seed', item.seed, 'rarity', tier, 'at', item.created_at),
+    'balance', bal, 'n', have);
+end $$;
+revoke all on function public.open_case(text, boolean) from public, anon;
+grant execute on function public.open_case(text, boolean) to authenticated;
+
+-- put one of your skins on its gun (replacing the one there) / take a gun's skin off. Both return { gun: item id }.
+create or replace function public.equip_skin(p_item bigint) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); g text;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  select s.gun into g from public.skin_items i join public.skin_catalog s on s.id = i.skin_id where i.id = p_item and i.user_id = me;
+  if g is null then raise exception 'That skin isn''t yours.'; end if;
+  insert into public.skin_loadout (user_id, gun, item_id) values (me, g, p_item)
+    on conflict (user_id, gun) do update set item_id = excluded.item_id;
+  return (select coalesce(json_object_agg(gun, item_id), '{}'::json) from public.skin_loadout where user_id = me);
+end $$;
+revoke all on function public.equip_skin(bigint) from public, anon;
+grant execute on function public.equip_skin(bigint) to authenticated;
+
+create or replace function public.unequip_skin(p_gun text) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  delete from public.skin_loadout where user_id = me and gun = p_gun;
+  return (select coalesce(json_object_agg(gun, item_id), '{}'::json) from public.skin_loadout where user_id = me);
+end $$;
+revoke all on function public.unequip_skin(text) from public, anon;
+grant execute on function public.unequip_skin(text) to authenticated;
+
+-- what the players in a game room have equipped, by the tickets they show there (up to 16):
+-- { ticket: { gun: skin id } }. Anyone may ask (guests see others' skins too); it shows nothing else about them.
+create or replace function public.skin_loadouts(p_tickets text[]) returns json
+language sql security definer set search_path = public stable as $$
+  select coalesce(json_object_agg(x.skin_ticket, x.guns), '{}'::json) from (
+    select p.skin_ticket, json_object_agg(l.gun, i.skin_id) as guns
+    from public.profiles p
+    join public.skin_loadout l on l.user_id = p.id
+    join public.skin_items i on i.id = l.item_id and i.user_id = p.id
+    where p.skin_ticket = any ((coalesce(p_tickets, '{}'::text[]))[1:16])
+    group by p.skin_ticket) x;
+$$;
+revoke all on function public.skin_loadouts(text[]) from public;
+grant execute on function public.skin_loadouts(text[]) to anon, authenticated;
