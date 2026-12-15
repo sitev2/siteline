@@ -3,6 +3,7 @@
 // side profiles (extruded 2D outlines) with separate moving parts (magazine, slide,
 // bolt, pump) and "anchor" points that tell the hands where to hold them.
 import * as THREE from 'three';
+import { paintPattern, tickSkins } from './skinfx.js';
 import { labelTexture } from './textures.js';
 
 export const TEAM_COLORS = {
@@ -318,7 +319,7 @@ function tagSlots(g, weapon, u) {
   if (u.silencer) tag(u.silencer, 'suppressor');
 }
 // Paint a gun (the one in a view model, a player's hands or on the floor): skin = { slot: '#rrggbb' |
-// { color, map, metal, rough, emissive } }; slots it leaves out keep the gun's own look. skinGun(gun, null)
+// { color, map, metal, rough, emissive, pat… (skinfx.js) } }; slots it leaves out keep the gun's own look. skinGun(gun, null)
 // puts the original look back. Each painted mesh gets its own material (the gun materials are shared).
 // A map is a texture laid along the part's own UVs (side profiles: metres along the gun and up).
 export function skinGun(gun, skin) {
@@ -337,6 +338,7 @@ export function skinGun(gun, skin) {
     if (d.metal != null && 'metalness' in m) m.metalness = d.metal;
     if (d.rough != null && 'roughness' in m) m.roughness = d.rough;
     if (d.emissive) m.emissive.set(d.emissive);
+    if (d.pat) { paintPattern(m, d); if (d.anim) o.onBeforeRender = tickSkins; }
     o.material = ud.skinMat = m;
   });
 }

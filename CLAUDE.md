@@ -242,8 +242,13 @@ The only folder is `server/` (the optional home game server).
   from). `GUN_FINISH` says per gun which finish is its 'body' (glock poly, ak47 steel…); `FINISH_SLOT` maps the rest. `skinGun(gun, skin)`
   recolours a built gun (view model or world model): `skin = { body: '#hex' | { color, map, metal, rough, emissive }, … }`, `null` puts
   the original back. Keep new gun parts on a `G` finish (never a one-off `mat()`), so they land in a slot.
-- **Skins and cases** (owner's request, Dec 2026; draft PR, NOT released yet: ships with the next big update, the final skin designs
-  come later with the owner; the 24 skins now are PLACEHOLDER recolours). Money = the account's existing `profiles.balance_cents`
+- **Skins and cases** (owner's request, Dec 2026; draft PR, NOT released yet: ships with the next big update, 48 skins in 6 cases, our own
+  designs: each case a theme (Field military, Neon city night, Arctic ice, Ember fire, Dusk evening sky, Vault precious stone and
+  metal) and each tier clearly flashier: common plain paint, uncommon a two-colour pattern, rare three colours over body + mag,
+  epic pattern + metal finish, legendary glowing accent lines, mythic a glow that MOVES). Patterns are drawn by shader code in
+  `skinfx.js` (`paintPattern`, kinds camo / digital / stripes / tiger / hex / marble / carbon / wave / damascus / circuit / flame /
+  crystal / splatter / aurora; laid out in the gun's own space, no textures; works on Lambert / Low too); a slot's look may hold
+  `{ pat, a, b, c, scale, glow, anim }`. Skin ids never change (players own them); names live in skins.js AND supabase.sql. Money = the account's existing `profiles.balance_cents`
   (players' saved balances were kept as they were). Earn-only: never bought with real money, never cashed out (say so wherever it
   shows). `report_match` pays EVERY reported match 25 to 100 cents by performance (25 + 25 a win + 2 a kill (≤ 10) + 1 per 100
   damage (≤ 15) + 2 a headshot (≤ 3) + 1 a round won in 2v2 (or a kill past 10 in deathmatch, ≤ 9)), from the numbers it already

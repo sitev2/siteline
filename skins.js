@@ -7,9 +7,8 @@
 // supabase.sql holds a copy of CASES / SKINS / RARITIES (ids, guns, rarities, odds, prices); check_skins.mjs makes
 // sure the two never drift apart. Change both together.
 //
-// The skins below are PLACEHOLDERS (plain recolours) to test the flow; the real designs come later.
 // A look paints the gun's skin slots (models.js GUN_SKIN_SLOTS: body, furniture, mag, metal, detail, optic,
-// suppressor, rubber); a slot is '#rrggbb' or { color, metal, rough, emissive }. Slots left out keep the gun's own look.
+// suppressor, rubber); a slot is '#rrggbb' or { color, metal, rough, emissive, pat… } (pat = a pattern, skinfx.js). Slots left out keep the gun's own look.
 
 // rarity tiers, commonest first. weight = chance out of 1000 that a case gives this tier (spread evenly over the case's
 // skins of that tier; a case with no skin of a tier shares its chance out over the tiers it has). Colours: ui.css --ui-r-*.
@@ -31,62 +30,146 @@ export const MAX_ITEMS = 2000;         // skins one account can hold (the databa
 
 // skin id → { gun, name, rarity, look }
 export const SKINS = {
-  // ---- Field Case: earthy colours ----
+  // How the tiers step up (every case follows it, so a rarer skin always looks more special):
+  //   common    plain field paint in the case's colours, matte
+  //   uncommon  a two-colour pattern on the body
+  //   rare      a three-colour pattern over the body and magazine, a coloured detail
+  //   epic      a pattern with a metal finish (shines in the light) and matching steel parts
+  //   legendary a polished pattern whose accent lines glow
+  //   mythic    a glowing pattern that MOVES (it ripples or rises), and every part of the gun themed
+  // Patterns are drawn in code (skinfx.js): pat, a / b / c colours, scale, glow, anim.
+
+  // ---- Field Case: soldier's kit, woodland, workshop metal ----
   glock_sand: { gun: 'glock', name: 'Sand', rarity: 'common', look: { body: '#b59a6a', furniture: '#8a7350' } },
-  mp9_olive: { gun: 'mp9', name: 'Olive', rarity: 'common', look: { body: '#5d6b3e', furniture: '#4a5532' } },
-  galil_moss: { gun: 'galil', name: 'Moss', rarity: 'uncommon', look: { body: '#4f6a3a', furniture: '#3c5030', mag: '#2f3d26' } },
-  mag7_rust: { gun: 'mag7', name: 'Rust', rarity: 'uncommon', look: { body: '#8a4a2a', furniture: '#5a3020', metal: '#6a3a24' } },
-  usp_slate: { gun: 'usp', name: 'Slate', rarity: 'rare', look: { body: '#56606e', furniture: '#3e4652', suppressor: '#56606e' } },
-  m4a4_forest: { gun: 'm4a4', name: 'Forest', rarity: 'epic', look: { body: '#2f5a34', furniture: '#24442a', mag: '#1c3420', optic: '#2f5a34' } },
-  ak47_copper: { gun: 'ak47', name: 'Copper', rarity: 'legendary', look: { body: { color: '#b8743a', metal: 0.85, rough: 0.3 }, furniture: '#4a2a18', mag: { color: '#9a5e2e', metal: 0.8, rough: 0.35 } } },
-  awp_gold: { gun: 'awp', name: 'Gold', rarity: 'mythic', look: { body: { color: '#d8ae48', metal: 0.95, rough: 0.22 }, furniture: '#2a2418', optic: { color: '#d8ae48', metal: 0.95, rough: 0.22 }, metal: { color: '#c89c3c', metal: 0.9, rough: 0.25 } } },
+  mp9_olive: { gun: 'mp9', name: 'Olive Drab', rarity: 'common', look: { body: '#5d6b3e', furniture: '#4a5532', mag: '#3e472a' } },
+  galil_moss: { gun: 'galil', name: 'Moss', rarity: 'uncommon', look: { body: { pat: 'camo', a: '#56693c', b: '#3a4a2a', c: '#3a4a2a' }, furniture: '#2f3a22' } },
+  mag7_rust: { gun: 'mag7', name: 'Rust Bucket', rarity: 'uncommon', look: { body: { pat: 'splatter', a: '#6e5a48', b: '#8a4a2a', c: '#a8642e' }, furniture: '#4a3424' } },
+  usp_slate: { gun: 'usp', name: 'Slate Digital', rarity: 'rare', look: {
+    body: { pat: 'digital', a: '#5e6672', b: '#3e4550', c: '#8a929c' }, suppressor: { pat: 'digital', a: '#5e6672', b: '#3e4550', c: '#8a929c' },
+    furniture: '#30363e', detail: '#c8a050' } },
+  m4a4_forest: { gun: 'm4a4', name: 'Deep Woods', rarity: 'epic', look: {
+    body: { pat: 'camo', a: '#3a5a32', b: '#24402a', c: '#6a6a40', metal: 0.55, rough: 0.35, scale: 22 },
+    mag: { pat: 'camo', a: '#3a5a32', b: '#24402a', c: '#6a6a40', metal: 0.55, rough: 0.35, scale: 22 },
+    furniture: '#2a3324', metal: { color: '#4a4e44', metal: 0.9, rough: 0.25 }, optic: { color: '#2a3a28', metal: 0.7, rough: 0.3 } } },
+  ak47_copper: { gun: 'ak47', name: 'Copper Forge', rarity: 'legendary', look: {
+    body: { pat: 'damascus', a: '#9a5a2a', b: '#d08a48', c: '#ffcf8a', metal: 0.9, rough: 0.25, glow: '#ff8a2a' },
+    mag: { pat: 'damascus', a: '#9a5a2a', b: '#d08a48', c: '#ffcf8a', metal: 0.9, rough: 0.25, glow: '#ff8a2a' },
+    furniture: { color: '#4a2a18', rough: 0.5 }, metal: { color: '#6a3a1e', metal: 0.95, rough: 0.2 } } },
+  awp_gold: { gun: 'awp', name: 'Golden Harvest', rarity: 'mythic', look: {
+    body: { pat: 'tiger', a: '#c89a3a', b: '#6a4a18', c: '#ffe8a0', metal: 0.95, rough: 0.2, glow: '#ffc040', anim: 1 },
+    optic: { pat: 'tiger', a: '#c89a3a', b: '#6a4a18', c: '#ffe8a0', metal: 0.95, rough: 0.2, glow: '#ffc040', anim: 1 },
+    furniture: { pat: 'tiger', a: '#c89a3a', b: '#6a4a18', c: '#ffe8a0', metal: 0.95, rough: 0.2, glow: '#ffc040', anim: 1 }, metal: { color: '#d8ae48', metal: 1, rough: 0.15 }, rubber: '#2a1e10', detail: { color: '#ffd870', emissive: '#8a5a10' } } },
 
-  // ---- Neon Case: bright colours ----
-  tec9_lime: { gun: 'tec9', name: 'Lime', rarity: 'common', look: { body: '#7cc63a', mag: '#4c8a22' } },
-  mac10_cyan: { gun: 'mac10', name: 'Cyan', rarity: 'common', look: { body: '#2fb6c8', mag: '#1e7c8a' } },
-  xm1014_violet: { gun: 'xm1014', name: 'Violet', rarity: 'uncommon', look: { body: '#6a3fb0', furniture: '#4a2a80' } },
-  glock_pink: { gun: 'glock', name: 'Pink', rarity: 'uncommon', look: { body: '#e0609a', furniture: '#a83a6e' } },
-  ssg08_teal: { gun: 'ssg08', name: 'Teal', rarity: 'rare', look: { body: '#1f8a86', furniture: '#16605e', optic: '#1f8a86' } },
-  deagle_magenta: { gun: 'deagle', name: 'Magenta', rarity: 'epic', look: { body: { color: '#c0309a', metal: 0.7, rough: 0.3 }, furniture: '#3a1030' } },
-  m4a1s_ultra: { gun: 'm4a1s', name: 'Ultraviolet', rarity: 'legendary', look: { body: '#5a2ad0', furniture: '#2a1470', mag: '#3a1a90', suppressor: '#5a2ad0', detail: { color: '#8a5aff', emissive: '#2a0a60' } } },
-  ak47_neon: { gun: 'ak47', name: 'Neon', rarity: 'mythic', look: { body: { color: '#1a1a22', emissive: '#00c8ff' }, furniture: '#101016', mag: { color: '#1a1a22', emissive: '#ff2a90' }, detail: { color: '#202028', emissive: '#00c8ff' } } },
+  // ---- Neon Case: city nights, paint and light ----
+  tec9_lime: { gun: 'tec9', name: 'Lime', rarity: 'common', look: { body: '#7cb83a', mag: '#4c7a22' } },
+  mac10_cyan: { gun: 'mac10', name: 'Cyan', rarity: 'common', look: { body: '#2fa6b8', mag: '#1e6c7a' } },
+  xm1014_violet: { gun: 'xm1014', name: 'Violet Stripe', rarity: 'uncommon', look: { body: { pat: 'stripes', a: '#5a3aa0', b: '#2a1e48', c: '#2a1e48' }, furniture: { pat: 'stripes', a: '#5a3aa0', b: '#2a1e48', c: '#2a1e48' } } },
+  glock_pink: { gun: 'glock', name: 'Paint Splat', rarity: 'uncommon', look: { body: { pat: 'splatter', a: '#2a2a30', b: '#e0609a', c: '#e0609a' }, furniture: '#1a1a20' } },
+  ssg08_teal: { gun: 'ssg08', name: 'Teal Grid', rarity: 'rare', look: {
+    body: { pat: 'hex', a: '#1a5a5a', b: '#3ae0d0', c: '#12403e' }, optic: { pat: 'hex', a: '#1a5a5a', b: '#3ae0d0', c: '#12403e' },
+    furniture: { pat: 'hex', a: '#1a5a5a', b: '#3ae0d0', c: '#12403e' }, detail: '#3ae0d0' } },
+  deagle_magenta: { gun: 'deagle', name: 'Magenta Weave', rarity: 'epic', look: {
+    body: { pat: 'carbon', a: '#2a0e24', b: '#c0309a', c: '#ff8ad0', metal: 0.75, rough: 0.28 },
+    furniture: '#1a0a16', metal: { color: '#c0309a', metal: 0.9, rough: 0.2 } } },
+  m4a1s_ultra: { gun: 'm4a1s', name: 'Ultraviolet Circuit', rarity: 'legendary', look: {
+    body: { pat: 'circuit', a: '#1a1030', b: '#9a6aff', c: '#2a1a50', metal: 0.5, rough: 0.3, glow: '#7a3aff' },
+    mag: { pat: 'circuit', a: '#1a1030', b: '#9a6aff', c: '#2a1a50', metal: 0.5, rough: 0.3, glow: '#7a3aff' },
+    suppressor: { pat: 'circuit', a: '#1a1030', b: '#9a6aff', c: '#2a1a50', metal: 0.5, rough: 0.3, glow: '#7a3aff' },
+    furniture: '#120a22', detail: { color: '#9a6aff', emissive: '#3a1a8a' } } },
+  ak47_neon: { gun: 'ak47', name: 'Neon Rider', rarity: 'mythic', look: {
+    body: { pat: 'stripes', a: '#14141c', b: '#1c1030', c: '#00d8ff', scale: 30, glow: '#00c8ff', anim: 1.2 },
+    mag: { pat: 'circuit', a: '#14141c', b: '#ff2a90', c: '#20142a', glow: '#ff2a90', anim: 1.2 },
+    furniture: { pat: 'stripes', a: '#101016', b: '#16101e', c: '#ff2a90', scale: 30, glow: '#ff2a90', anim: 1.2 },
+    metal: { color: '#1a1a22', metal: 0.9, rough: 0.2 }, detail: { color: '#00d8ff', emissive: '#00a0c8' } } },
 
-  // ---- Arctic Case: cold colours ----
+  // ---- Arctic Case: snow, ice and polar light ----
   usp_frost: { gun: 'usp', name: 'Frost', rarity: 'common', look: { body: '#c8d4de', furniture: '#9aa8b4', suppressor: '#c8d4de' } },
   mag7_ice: { gun: 'mag7', name: 'Ice', rarity: 'common', look: { body: '#9cc4e0', furniture: '#6a92b0' } },
-  mp9_glacier: { gun: 'mp9', name: 'Glacier', rarity: 'uncommon', look: { body: '#5c8eb8', furniture: '#3e6a90', mag: '#2e5070' } },
-  tec9_storm: { gun: 'tec9', name: 'Storm', rarity: 'uncommon', look: { body: '#46525e', mag: '#2e3640', metal: '#6a7684' } },
-  galil_white: { gun: 'galil', name: 'Whiteout', rarity: 'rare', look: { body: '#e4e8ec', furniture: '#c4cad0', mag: '#a8b0b8' } },
-  awp_polar: { gun: 'awp', name: 'Polar', rarity: 'epic', look: { body: '#eef2f6', furniture: '#2a3440', optic: '#eef2f6', rubber: '#2a3440' } },
-  deagle_chrome: { gun: 'deagle', name: 'Mirror', rarity: 'legendary', look: { body: { color: '#e6eaee', metal: 1, rough: 0.08 }, furniture: '#1a1c20', metal: { color: '#d8dce0', metal: 1, rough: 0.1 } } },
-  m4a4_aurora: { gun: 'm4a4', name: 'Aurora', rarity: 'mythic', look: { body: { color: '#103a3a', emissive: '#18c890' }, furniture: '#0c1c24', mag: { color: '#14203a', emissive: '#7a40e0' }, optic: { color: '#103a3a', emissive: '#18c890' } } },
-  // ---- Ember Case: warm reds and oranges ----
+  mp9_glacier: { gun: 'mp9', name: 'Snow Digital', rarity: 'uncommon', look: { body: { pat: 'digital', a: '#dfe6ec', b: '#8aa0b4', c: '#8aa0b4' }, furniture: '#5a6e80' } },
+  tec9_storm: { gun: 'tec9', name: 'Storm Marble', rarity: 'uncommon', look: { body: { pat: 'marble', a: '#4a5562', b: '#c8d0d8', c: '#323a44' }, mag: '#2e3640' } },
+  galil_white: { gun: 'galil', name: 'Whiteout', rarity: 'rare', look: {
+    body: { pat: 'camo', a: '#e4e8ec', b: '#a8b4c0', c: '#5e6a78' }, mag: { pat: 'camo', a: '#e4e8ec', b: '#a8b4c0', c: '#5e6a78' },
+    furniture: '#c4cad0', detail: '#4a8ac8' } },
+  awp_polar: { gun: 'awp', name: 'Pack Ice', rarity: 'epic', look: {
+    body: { pat: 'crystal', a: '#c8dcea', b: '#f4faff', c: '#7aa4c4', metal: 0.6, rough: 0.2 },
+    optic: { pat: 'crystal', a: '#c8dcea', b: '#f4faff', c: '#7aa4c4', metal: 0.6, rough: 0.2 },
+    furniture: { pat: 'crystal', a: '#c8dcea', b: '#f4faff', c: '#7aa4c4', metal: 0.6, rough: 0.2 }, rubber: '#2a3440', metal: { color: '#d8e4ee', metal: 1, rough: 0.12 } } },
+  deagle_chrome: { gun: 'deagle', name: 'Mirror Frost', rarity: 'legendary', look: {
+    body: { pat: 'crystal', a: '#d8dee4', b: '#bfefff', c: '#a8b4c0', metal: 1, rough: 0.1, glow: '#4ac8ff' },
+    furniture: '#1a1c20', metal: { color: '#e6eaee', metal: 1, rough: 0.08 }, detail: { color: '#bfefff', emissive: '#1a6a9a' } } },
+  m4a4_aurora: { gun: 'm4a4', name: 'Aurora', rarity: 'mythic', look: {
+    body: { pat: 'aurora', a: '#0c1c2a', b: '#18e0a0', c: '#7a40e0', glow: '#18d890', anim: 1 },
+    mag: { pat: 'aurora', a: '#0c1c2a', b: '#18e0a0', c: '#7a40e0', glow: '#18d890', anim: 1 },
+    optic: { pat: 'aurora', a: '#0c1c2a', b: '#18e0a0', c: '#7a40e0', glow: '#18d890', anim: 1 },
+    furniture: '#0a141c', metal: { color: '#1a2a34', metal: 0.9, rough: 0.2 }, detail: { color: '#7af0c8', emissive: '#18a070' } } },
+
+  // ---- Ember Case: fire, forge and cooling lava ----
   mac10_brick: { gun: 'mac10', name: 'Brick', rarity: 'common', look: { body: '#9a4a3a', mag: '#6a3026' } },
   glock_clay: { gun: 'glock', name: 'Clay', rarity: 'common', look: { body: '#b0705a', furniture: '#7a4a3a' } },
-  ssg08_ember: { gun: 'ssg08', name: 'Ember', rarity: 'uncommon', look: { body: '#a8502e', furniture: '#5a2a1a', optic: '#a8502e' } },
-  mp9_rustred: { gun: 'mp9', name: 'Rust Red', rarity: 'uncommon', look: { body: '#8a3a2e', furniture: '#5a2620', mag: '#4a1e18' } },
-  m4a1s_sunset: { gun: 'm4a1s', name: 'Sunset', rarity: 'rare', look: { body: '#c8743a', furniture: '#7a3a2a', suppressor: '#c8743a' } },
-  xm1014_lava: { gun: 'xm1014', name: 'Lava', rarity: 'epic', look: { body: { color: '#2a1a16', emissive: '#c84a1a' }, furniture: '#1a1210' } },
-  awp_cinder: { gun: 'awp', name: 'Cinder', rarity: 'legendary', look: { body: { color: '#3a2a26', metal: 0.6, rough: 0.4 }, furniture: '#1a1412', optic: { color: '#c8602a', metal: 0.8, rough: 0.3 } } },
-  deagle_inferno: { gun: 'deagle', name: 'Inferno', rarity: 'mythic', look: { body: { color: '#2a1410', emissive: '#ff6a1a' }, furniture: '#140a08', metal: { color: '#3a1e16', emissive: '#ffa040' } } },
-  // ---- Dusk Case: evening blues and purples ----
+  ssg08_ember: { gun: 'ssg08', name: 'Ember Tiger', rarity: 'uncommon', look: { body: { pat: 'tiger', a: '#b8602e', b: '#2a1a14', c: '#2a1a14' }, furniture: { pat: 'tiger', a: '#b8602e', b: '#2a1a14', c: '#2a1a14' } } },
+  mp9_rustred: { gun: 'mp9', name: 'Scorched', rarity: 'uncommon', look: { body: { pat: 'splatter', a: '#8a3a2e', b: '#2a1a16', c: '#c8642e' }, furniture: '#4a1e18' } },
+  m4a1s_sunset: { gun: 'm4a1s', name: 'Sunset', rarity: 'rare', look: {
+    body: { pat: 'wave', a: '#5a2a4a', b: '#f0a040', c: '#d0503a' }, suppressor: { pat: 'wave', a: '#5a2a4a', b: '#f0a040', c: '#d0503a' },
+    mag: { pat: 'wave', a: '#5a2a4a', b: '#f0a040', c: '#d0503a' }, furniture: '#3a1a22', detail: '#f0a040' } },
+  xm1014_lava: { gun: 'xm1014', name: 'Cooled Lava', rarity: 'epic', look: {
+    body: { pat: 'marble', a: '#2a1a16', b: '#e0602a', c: '#140c0a', metal: 0.6, rough: 0.3 },
+    furniture: { pat: 'marble', a: '#2a1a16', b: '#e0602a', c: '#140c0a', metal: 0.6, rough: 0.3 }, metal: { color: '#3a2420', metal: 0.9, rough: 0.25 } } },
+  awp_cinder: { gun: 'awp', name: 'Cinder Crack', rarity: 'legendary', look: {
+    body: { pat: 'crystal', a: '#2a2220', b: '#ff7a2a', c: '#141010', metal: 0.5, rough: 0.35, glow: '#ff5a10' },
+    optic: { pat: 'crystal', a: '#2a2220', b: '#ff7a2a', c: '#141010', metal: 0.5, rough: 0.35, glow: '#ff5a10' },
+    furniture: { pat: 'crystal', a: '#2a2220', b: '#ff7a2a', c: '#141010', metal: 0.5, rough: 0.35, glow: '#ff5a10' }, metal: { color: '#c8602a', metal: 0.9, rough: 0.25 } } },
+  deagle_inferno: { gun: 'deagle', name: 'Inferno', rarity: 'mythic', look: {
+    body: { pat: 'flame', a: '#1a0e0c', b: '#e0401a', c: '#ffd060', scale: 30, glow: '#ff6a1a', anim: 1 },
+    furniture: { color: '#140a08', rough: 0.5 }, metal: { color: '#3a1e16', metal: 0.9, rough: 0.2 }, detail: { color: '#ffa040', emissive: '#c84a10' } } },
+
+  // ---- Dusk Case: evening sky, ink and stars ----
   xm1014_navy: { gun: 'xm1014', name: 'Navy', rarity: 'common', look: { body: '#2e3a5a', furniture: '#1e2740' } },
   deagle_plum: { gun: 'deagle', name: 'Plum', rarity: 'common', look: { body: '#5e3a5e', furniture: '#3e2640' } },
-  galil_twilight: { gun: 'galil', name: 'Twilight', rarity: 'uncommon', look: { body: '#4a4a7a', furniture: '#2e2e50', mag: '#26264a' } },
-  usp_ink: { gun: 'usp', name: 'Ink', rarity: 'uncommon', look: { body: '#22283a', furniture: '#161a26', suppressor: '#2e3650' } },
-  ak47_indigo: { gun: 'ak47', name: 'Indigo', rarity: 'rare', look: { body: '#3a3a8a', furniture: '#24244e', mag: '#2a2a66' } },
-  mac10_starlit: { gun: 'mac10', name: 'Starlit', rarity: 'epic', look: { body: { color: '#1a1c34', emissive: '#4a5ac8' }, mag: '#12142a' } },
-  ssg08_midnight: { gun: 'ssg08', name: 'Midnight', rarity: 'legendary', look: { body: { color: '#141a2e', metal: 0.8, rough: 0.25 }, furniture: '#0c0e18', optic: { color: '#6a7ad8', metal: 0.9, rough: 0.2 } } },
-  glock_nebula: { gun: 'glock', name: 'Nebula', rarity: 'mythic', look: { body: { color: '#1a1030', emissive: '#a040e0' }, furniture: '#100a1e', metal: { color: '#20163a', emissive: '#40a0ff' } } },
-  // ---- Vault Case (the rare weekly case): rare skins and up only ----
-  glock_gilded: { gun: 'glock', name: 'Gilded', rarity: 'rare', look: { body: { color: '#b89a52', metal: 0.85, rough: 0.3 }, furniture: '#2a241a' } },
-  mp9_pearl: { gun: 'mp9', name: 'Pearl', rarity: 'rare', look: { body: { color: '#e8e2d6', metal: 0.3, rough: 0.2 }, furniture: '#b8b0a2', mag: '#cfc8ba' } },
-  mag7_onyx: { gun: 'mag7', name: 'Onyx', rarity: 'rare', look: { body: { color: '#18181c', metal: 0.6, rough: 0.2 }, furniture: '#0e0e10', metal: { color: '#b89a52', metal: 0.9, rough: 0.25 } } },
-  m4a1s_regal: { gun: 'm4a1s', name: 'Regal', rarity: 'epic', look: { body: '#3a2a5a', furniture: '#241a3a', mag: '#2e2048', suppressor: { color: '#b89a52', metal: 0.9, rough: 0.25 } } },
-  galil_jade: { gun: 'galil', name: 'Jade', rarity: 'epic', look: { body: { color: '#3a8a6a', metal: 0.4, rough: 0.25 }, furniture: '#1e4a3a', mag: '#2a6a50' } },
-  usp_royal: { gun: 'usp', name: 'Royal', rarity: 'legendary', look: { body: { color: '#1e2a5a', metal: 0.5, rough: 0.3 }, furniture: '#121a3a', suppressor: { color: '#c8a850', metal: 0.95, rough: 0.2 }, detail: { color: '#c8a850', metal: 0.95, rough: 0.2 } } },
-  ak47_obsidian: { gun: 'ak47', name: 'Obsidian', rarity: 'legendary', look: { body: { color: '#141418', metal: 0.9, rough: 0.12 }, furniture: '#0a0a0c', mag: { color: '#141418', emissive: '#6a1020' } } },
-  awp_crown: { gun: 'awp', name: 'Crown', rarity: 'mythic', look: { body: { color: '#e8c860', metal: 1, rough: 0.15 }, furniture: '#1a1510', optic: { color: '#f4f0e6', metal: 0.6, rough: 0.2 }, metal: { color: '#e8c860', metal: 1, rough: 0.15 }, detail: { color: '#e8c860', emissive: '#6a4a10' } } },
+  galil_twilight: { gun: 'galil', name: 'Twilight Stripe', rarity: 'uncommon', look: { body: { pat: 'stripes', a: '#4a4a7a', b: '#2a2a4a', c: '#2a2a4a' }, furniture: '#26264a' } },
+  usp_ink: { gun: 'usp', name: 'Ink Blot', rarity: 'uncommon', look: { body: { pat: 'splatter', a: '#5a6480', b: '#161a26', c: '#161a26' }, furniture: '#161a26', suppressor: '#22283a' } },
+  ak47_indigo: { gun: 'ak47', name: 'Indigo Hive', rarity: 'rare', look: {
+    body: { pat: 'hex', a: '#2e2e6a', b: '#8a8ae0', c: '#1e1e44' }, mag: { pat: 'hex', a: '#2e2e6a', b: '#8a8ae0', c: '#1e1e44' },
+    furniture: '#24244e', detail: '#b0b0ff' } },
+  mac10_starlit: { gun: 'mac10', name: 'Starlit', rarity: 'epic', look: {
+    body: { pat: 'splatter', a: '#1a1c34', b: '#2a2050', c: '#f4f0ff', metal: 0.6, rough: 0.25 },
+    mag: { pat: 'splatter', a: '#1a1c34', b: '#2a2050', c: '#f4f0ff', metal: 0.6, rough: 0.25 }, metal: { color: '#3a3e6a', metal: 0.95, rough: 0.2 } } },
+  ssg08_midnight: { gun: 'ssg08', name: 'Midnight Steel', rarity: 'legendary', look: {
+    body: { pat: 'damascus', a: '#141a2e', b: '#2a3458', c: '#8a9aff', metal: 0.85, rough: 0.2, glow: '#4a6aff' },
+    optic: { pat: 'damascus', a: '#141a2e', b: '#2a3458', c: '#8a9aff', metal: 0.85, rough: 0.2, glow: '#4a6aff' },
+    furniture: { pat: 'damascus', a: '#141a2e', b: '#2a3458', c: '#8a9aff', metal: 0.85, rough: 0.2, glow: '#4a6aff' }, metal: { color: '#6a7ad8', metal: 0.95, rough: 0.15 } } },
+  glock_nebula: { gun: 'glock', name: 'Nebula', rarity: 'mythic', look: {
+    body: { pat: 'aurora', a: '#140c28', b: '#c050ff', c: '#3a80ff', scale: 35, glow: '#a040e0', anim: 1.2 },
+    furniture: { pat: 'aurora', a: '#0c0818', b: '#7a30c0', c: '#2a60d0', scale: 35, glow: '#6a30c0', anim: 1.2 },
+    metal: { color: '#20163a', metal: 0.9, rough: 0.2 }, detail: { color: '#80b0ff', emissive: '#4060e0' } } },
+
+  // ---- Vault Case (the rare weekly case): precious stone and metal, rare skins and up only ----
+  glock_gilded: { gun: 'glock', name: 'Gilded Weave', rarity: 'rare', look: {
+    body: { pat: 'carbon', a: '#1a1814', b: '#b89a52', c: '#f0d890' }, furniture: '#2a241a', detail: '#d8b860' } },
+  mp9_pearl: { gun: 'mp9', name: 'Pearl', rarity: 'rare', look: {
+    body: { pat: 'marble', a: '#ece6da', b: '#b8a8c8', c: '#d8e4e8', rough: 0.3 }, mag: { pat: 'marble', a: '#ece6da', b: '#b8a8c8', c: '#d8e4e8', rough: 0.3 },
+    furniture: '#b8b0a2', detail: '#d8b860' } },
+  mag7_onyx: { gun: 'mag7', name: 'Onyx Vein', rarity: 'rare', look: {
+    body: { pat: 'marble', a: '#18181c', b: '#c8a850', c: '#2a2a30' }, furniture: '#0e0e10', metal: '#b89a52' } },
+  m4a1s_regal: { gun: 'm4a1s', name: 'Regal Damask', rarity: 'epic', look: {
+    body: { pat: 'damascus', a: '#3a2a5a', b: '#5a4280', c: '#d8b860', metal: 0.7, rough: 0.25 },
+    mag: { pat: 'damascus', a: '#3a2a5a', b: '#5a4280', c: '#d8b860', metal: 0.7, rough: 0.25 },
+    furniture: '#241a3a', suppressor: { color: '#c8a850', metal: 0.95, rough: 0.2 } } },
+  galil_jade: { gun: 'galil', name: 'Imperial Jade', rarity: 'epic', look: {
+    body: { pat: 'marble', a: '#2a7a5a', b: '#bfeedd', c: '#1a4a3a', metal: 0.45, rough: 0.18 },
+    mag: { pat: 'marble', a: '#2a7a5a', b: '#bfeedd', c: '#1a4a3a', metal: 0.45, rough: 0.18 },
+    furniture: '#1e4a3a', metal: { color: '#c8a850', metal: 0.95, rough: 0.2 } } },
+  usp_royal: { gun: 'usp', name: 'Royal Seal', rarity: 'legendary', look: {
+    body: { pat: 'hex', a: '#1e2a5a', b: '#e8c860', c: '#16204a', metal: 0.6, rough: 0.25, glow: '#e8b840' },
+    furniture: '#121a3a', suppressor: { color: '#c8a850', metal: 0.95, rough: 0.2 }, detail: { color: '#e8c860', emissive: '#6a4a10' } } },
+  ak47_obsidian: { gun: 'ak47', name: 'Obsidian Rift', rarity: 'legendary', look: {
+    body: { pat: 'crystal', a: '#141418', b: '#ff2a40', c: '#0a0a0e', metal: 0.9, rough: 0.12, glow: '#e01030' },
+    mag: { pat: 'crystal', a: '#141418', b: '#ff2a40', c: '#0a0a0e', metal: 0.9, rough: 0.12, glow: '#e01030' },
+    furniture: '#0a0a0c', metal: { color: '#18181c', metal: 1, rough: 0.1 } } },
+  awp_crown: { gun: 'awp', name: 'Crown Jewel', rarity: 'mythic', look: {
+    body: { pat: 'damascus', a: '#c8a040', b: '#f0d070', c: '#ffffff', metal: 1, rough: 0.15, glow: '#ffd060', anim: 1 },
+    optic: { pat: 'hex', a: '#f4f0e6', b: '#e8c860', c: '#e0dcd0', metal: 0.6, rough: 0.2, glow: '#ffd060', anim: 1 },
+    furniture: { pat: 'marble', a: '#1a1520', b: '#d8b860', c: '#2a2030', rough: 0.3 },
+    metal: { color: '#e8c860', metal: 1, rough: 0.15 }, rubber: '#1a1510', detail: { color: '#ffe8a0', emissive: '#a07a20' } } },
 };
 
 // case id → { name, price (cents), color (its picture), skins }
