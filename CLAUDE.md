@@ -1654,7 +1654,16 @@ The only folder is `server/` (the optional home game server).
 ## Home server (`server/`)
 Node + `ws`. `server/server.mjs` imports the root `server.js` and `config.js`, so changes
 to the rules, maps or weapons also need the home server updated: the owner re-downloads
-the repo ZIP and restarts `server/start.bat`. On Linux (`server/LINUX.txt`, `server/install-linux.sh`: systemd service +
+the repo ZIP and restarts `server/start.bat`. On Windows (`server/README.txt`; owner's request) `start.bat` runs `server/windows-run.ps1` in a restart loop: at start and every 30 min
+(`UPDATE_CHECK_SECONDS`) it asks the GitHub API for the newest commit of `sitev2/siteline` **main** (repo + branch are hard-coded in the script, no setting),
+downloads that exact commit's ZIP from codeload (no Git needed) into `server/_update`, checks it holds the key files, then waits until the status page says
+`Rooms: 0` and `Players online: 0` (twice, 5 s apart; a server that doesn't answer for 2 min counts as idle), stops node, copies the files over (nothing is deleted;
+`node_modules` / `.git` skipped), runs `npm install`, writes the commit to `server/installed-version.txt` and exits so `start.bat` starts it again. At start the
+same happens with no waiting. An empty `server/auto-update-off.txt` switches it off; log in `server/update.log`; the owner's own settings go in
+`server/my-settings.bat` (read by `start.bat`, never overwritten, because `start.bat` itself is). Keep `windows-run.ps1` working in Windows PowerShell 5.1 (ASCII only,
+no `?.` / `??` / `&&`) and keep `start.bat`'s loop as ONE parenthesised block with nothing after it (an update replaces `start.bat` while `cmd` is running it).
+Switching over from the old ZIP setup is a one-time ZIP download copied over the old folder (steps in `README.txt`). Don't use it on the Linux / ZimaOS setups.
+On Linux (`server/LINUX.txt`, `server/install-linux.sh`: systemd service +
 Tailscale Funnel) it updates itself: every (re)start runs `git pull`, and a timer restarts it nightly at 04:30.
 On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zimaos-compose.yml`: `node:22` container running
 `server/docker-run.sh` (clones the repo, checks GitHub every 30 min, restarts for an update only when "Players online: 0") + a
