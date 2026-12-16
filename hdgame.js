@@ -847,6 +847,7 @@ export class HideGame {
         const pid = reveal.get(F.f), me = pid === this.myId;
         const sp = this.setLabel(F.f, this.nameOf(pid), me ? '#ffd36a' : '#9dffb5');
         sp.position.set(F.pos.x, F.pos.y + 2.2 * (m.o ? m.o.tall : 1), F.pos.z);
+        sp.visible = this.watchKey !== `f${F.f}`;   // (the one you watch: their name is in the bar below)
         this.labels.get(F.f).used = true;
       }
       // footsteps of the nearest walkers
@@ -885,7 +886,7 @@ export class HideGame {
       const dm = Math.hypot(this.hpos.x - this.me.runner.p[0], this.hpos.z - this.me.runner.p[2]);
       if (dm < 7) { this.heartT = (this.heartT || 0) - dt; if (this.heartT <= 0) { this.heartT = 0.45 + dm * 0.08; sfx.playHeart(Math.min(1, (7 - dm) / 5)); } }
     }
-    if (part === 'spec' || ph === 'end') { const sp = this.setLabel('hunter', `${this.nameOf(this.st.hunter)} (hunter)`, '#ff8a6a'); sp.position.set(this.hpos.x, this.hpos.y + 2.3, this.hpos.z); }
+    if (part === 'spec' || ph === 'end') { const sp = this.setLabel('hunter', `${this.nameOf(this.st.hunter)} (hunter)`, '#ff8a6a'); sp.position.set(this.hpos.x, this.hpos.y + 2.3, this.hpos.z); sp.visible = this.watchKey !== 'hunter'; }
     else this.dropLabel('hunter');
   }
 
@@ -893,6 +894,7 @@ export class HideGame {
   updateCamera(dt, now) {
     const cam = this.camera, part = this.part, R = this.me.runner;
     let fov = this.settings.fov || 75;
+    this.watchKey = null;
     if (part === 'menu') {
       // a slow look round the town (behind the pick screen)
       const W = this.map.W, D = this.map.D, a = now * 0.045, r = Math.max(W, D) * 0.5;
@@ -930,6 +932,7 @@ export class HideGame {
         if (c) { cam.position.set(c.x + Math.sin(this.specYaw) * (2.6 + k), c.y + 1.8 + k, c.z + Math.cos(this.specYaw) * (2.6 + k)); cam.lookAt(c.x, c.y, c.z); }
       } else {
         const T = this.specTarget();
+        this.watchKey = T ? T.key : null;
         if (T) {
           const p = T.pos, yaw = this.specYaw;
           const tx = p.x, ty = p.y + 1.45, tz = p.z;
@@ -1108,7 +1111,7 @@ export class HideGame {
     this.hudT = 0.1;
     document.body.classList.toggle('hd-hide', part === 'hide');
     document.body.classList.toggle('hd-hunt', part === 'hunt');
-    document.body.classList.toggle('hd-spec', part === 'spec');
+    document.body.classList.toggle('hd-watching', part === 'spec');
     document.body.classList.toggle('hd-menu', part === 'menu');
     // the top: time, round, who you are
     E.top.classList.toggle('hidden', ph === 'pick' || ph === 'wait');
@@ -1296,7 +1299,7 @@ export class HideGame {
     for (const [k, b] of Object.entries(this.tb)) if (b && this.tbWas[k]) { b.innerHTML = this.tbWas[k].html; b.classList.toggle('hidden', this.tbWas[k].hidden); b.classList.remove('cool', 'pick'); }
     this.root.classList.add('hidden');
     this.root.innerHTML = '';
-    document.body.classList.remove('hd-mode', 'hd-hide', 'hd-hunt', 'hd-spec', 'hd-menu', 'hd-me-hunt');
+    document.body.classList.remove('hd-mode', 'hd-hide', 'hd-hunt', 'hd-watching', 'hd-menu', 'hd-me-hunt');
     if (this.rags) this.rags.clear();
     this.clearFigs();
     if (this.hunterModel) disposePerson(this.hunterModel);

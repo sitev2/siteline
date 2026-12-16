@@ -9,11 +9,12 @@ import { loadHdMap, HD_MAP_IDS, isHdMap } from './hdmaps.js';
 const BOT_NAMES = ['Mara', 'Jonah', 'Tess', 'Ilya', 'Noor', 'Bram', 'Odile', 'Kit'];
 // how good the bots are. Hunting: sense = how fast a hunch about a real hider grows (per s, watching them), shoot =
 // how sure it must be, aim = its aim's error (rad), react = s before it shoots at a new target, noise = how easily
-// an innocent looks odd to it. Hiding: sprint = how often it runs (a give-away), smoke = how well it uses its smoke.
+// an innocent looks odd to it, still = how fast it grows about someone frozen on the spot far longer than any
+// townsperson ever stands. Hiding: sprint = how often it runs (a give-away), smoke = how well it uses its smoke.
 const BOT_LEVEL = {
-  easy: { sense: 0.06, shoot: 1.3, aim: 0.03, react: 1.0, noise: 0.035, sprint: 0.45, smoke: 0.35 },
-  normal: { sense: 0.09, shoot: 1.05, aim: 0.016, react: 0.7, noise: 0.03, sprint: 0.22, smoke: 0.65 },
-  hard: { sense: 0.12, shoot: 0.9, aim: 0.008, react: 0.45, noise: 0.018, sprint: 0.08, smoke: 0.9 },
+  easy: { sense: 0.035, shoot: 1.3, aim: 0.03, react: 1.0, noise: 0.03, sprint: 0.45, smoke: 0.35, still: 0.15 },
+  normal: { sense: 0.065, shoot: 1.0, aim: 0.016, react: 0.7, noise: 0.022, sprint: 0.22, smoke: 0.65, still: 0.25 },
+  hard: { sense: 0.08, shoot: 0.9, aim: 0.008, react: 0.45, noise: 0.012, sprint: 0.08, smoke: 0.9, still: 0.4 },
 };
 const r2 = (v) => Math.round(v * 100) / 100;
 const fin = Number.isFinite;
@@ -255,7 +256,11 @@ export class HideHost {
       this.stepCrowd(dt);
       if (this.ph === 'play' || this.ph === 'intro') this.stepBots(dt);
     }
-    for (const f of this.figs) { const [bx, bz] = this.body(f); f.hist.push([this.clock, bx, f.y, bz, f.anim, f.arg]); if (f.hist.length > HIST) f.hist.shift(); }
+    for (const f of this.figs) {
+      const [bx, bz] = this.body(f); f.hist.push([this.clock, bx, f.y, bz, f.anim, f.arg]); if (f.hist.length > HIST) f.hist.shift();
+      // (how long it has stood on the spot doing nothing: a townsperson never stands about for long)
+      f.stillT = f.spd < 0.15 && (f.anim === A.stand || f.anim === A.emote) ? (f.stillT || 0) + dt : 0;
+    }
     this.snapT += dt;
     if (this.snapT >= 0.04) { this.snapT = 0; this.snapshot(); }
     this.stateT += dt;
@@ -837,6 +842,9 @@ export class HideHost {
     if (b.think <= 0) {
       const T = 0.25 - b.think; b.think = 0.25;
       // hunches: running, jumping, stuck in a trap, and slowly a feeling about real hiders it watches
+      // (like a person: anything eye-catching is noticed anywhere in view, but only the few people nearest are
+      // really studied, and a feeling about someone only builds up close)
+      const seen = [];
       for (const f of this.figs) {
         if (!f.alive) continue;
         let s = (b.sus.get(f.f) || 0) * Math.exp(-0.05 * T);
@@ -845,10 +853,18 @@ export class HideHost {
           if (f.spd > 2.3) s += 1.1 * T / 0.25;
           if (f.y > 0.3) s += 1.2 * T / 0.25;
           if (f.anim === A.stuck) s += 4;
-          if (f.pid) s += L.sense * T * (1 + Math.max(0, 14 - d) / 10);
-          else s += this.rnd() * L.noise * T * 4;
+          if (d < 18) seen.push([d, f]);
         }
         if (s > 0.01) b.sus.set(f.f, s); else b.sus.delete(f.f);
+      }
+      seen.sort((u, v) => u[0] - v[0]);
+      for (let k = 0; k < Math.min(4, seen.length); k++) {
+        const [d, f] = seen[k], focus = Math.min(1.4, (18 - d) / 10);
+        let s = b.sus.get(f.f) || 0;
+        if (f.stillT > 12) s += L.still * T;
+        if (f.pid) s += L.sense * T * focus * (f.anim === A.task ? 0.6 : 1);
+        else s += this.rnd() * L.noise * T * 4 * focus;
+        if (s > 0.01) b.sus.set(f.f, s);
       }
       // the most suspicious figure in sight (and close enough)
       let best = null, bs = 0;
@@ -887,7 +903,7 @@ export class HideHost {
     p.pitch = Math.atan2(tgt.y + 1.15 - (p.y + EYE), dist);
     p.aim = 1;
     b.aimT += dt;
-    if (b.aimT >= L.react && Math.abs(dy) < 0.08 && this.canShoot(p) && this.sees(p, tgt, 1.4, 24)) {
+    if (b.aimT >= L.react && Math.abs(dy) < 0.08 && this.canShoot(p) && this.sees(p, tgt, 1.4, 24) && this.lineClear(p, tgt)) {
       const e = L.aim * (1 + dist / 12);
       const yaw = want + (this.rnd() - 0.5) * 2 * e, pitch = Math.atan2(tgt.y + 1.1 + (this.rnd() - 0.5) * 0.6 - (p.y + EYE), dist) + (this.rnd() - 0.5) * 2 * e;
       const d = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
@@ -895,6 +911,17 @@ export class HideHost {
       b.sus.delete(tgt.f); b.target = null; b.aimT = 0;
       if (hit && !hit.pid) b.shy *= 1.25;      // (an innocent: more careful from now on)
     }
+  }
+  // nobody else walking across the line to the target just now (the bot waits for a clear shot)
+  lineClear(p, tgt) {
+    const o = [p.x, p.y + EYE, p.z], tx = tgt.x - p.x, ty = tgt.y + 1.1 - o[1], tz = tgt.z - p.z, l = Math.hypot(tx, ty, tz);
+    const d = [tx / l, ty / l, tz / l];
+    for (const f of this.figs) {
+      if (f === tgt || !f.alive || Math.hypot(f.x - p.x, f.z - p.z) > l + 1) continue;
+      const [bx, bz] = this.body(f);
+      if (rayPerson(o, d, bx, f.y, bz, 0.12, lowPose(f.anim, f.arg)) < l) return false;
+    }
+    return true;
   }
   botXray(p, list) {
     const b = this.brains.get(p.id);

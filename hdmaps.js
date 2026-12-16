@@ -167,11 +167,10 @@ function buildHarbour(b) {
   b.building(59, 7, 64, Q, 10, { face: 'w', style: 'town', col: '#c9d4d8', shop: { name: 'HARBOUR OFFICE', col: '#2a3a5a' } });
   // the sea, with three piers out into it (the third ends round a little lighthouse)
   const piers = [[10, 14, 47], [30, 34, 48], [50, 54, 44]];
-  let x = 0;
-  for (const [a, c] of piers) { b.pool(x, Q, a, D); x = c; }
-  b.pool(x, Q, W, D);
+  // (the water between the piers; the lighthouse pier widens to 48.5–55.5 round the lighthouse, z 41–47.5)
+  b.pool(0, Q, 10, D); b.pool(14, Q, 30, D); b.pool(34, Q, 48.5, D); b.pool(55.5, Q, W, D);
   b.pool(10, 47, 14, D); b.pool(30, 48, 34, D);
-  b.pool(50, 47.5, 54, D);
+  b.pool(48.5, 47.5, 55.5, D);
   b.water.push({ x0: -200, z0: Q, x1: 264, z1: 260, sea: true });
   for (const [a, c, e] of piers) b.props.push({ k: 'pier', x0: a, x1: c, z0: Q - 0.2, z1: e });
   b.props.push({ k: 'pier', x0: 48.5, x1: 55.5, z0: 41, z1: 47.5 });
@@ -326,7 +325,9 @@ export function loadHdMap(id) {
   // task spots nobody can reach are left out (checked by check_hide.mjs: there should be none)
   // (a spot may stand right against its prop, closer than the walking grid's margin: it counts when a walkable
   // cell is within 1.1 m, the way in)
+  const all = map.stations.length;
   map.stations = map.stations.filter(s => map.nav.nearest(s.x, s.z, 1.1) >= 0).map((s, i) => ({ ...s, i }));
+  map.dropped = all - map.stations.length;
   map.kinds = [...new Set(map.stations.map(s => s.kind))];
   // where gems can appear: open spots on the main walking area, 3.5 m apart, clear of task spots
   const r = rng(id.length * 977 + def.W * 31 + def.D);
