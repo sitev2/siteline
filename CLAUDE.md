@@ -1276,8 +1276,7 @@ The only folder is `server/` (the optional home game server).
     the next round, late joiners, leaving, 3 / 5 / 8 rounds and the results, online needs 2, fpvOk, switching game both ways), and a
     whole Practice match against bots on every difficulty (they hit, never fly into anything, stay in the arena, Play again).
     Changes to these files or `server.js` / `config.js` need the home server updated.
-- **Carts vs Drones** (owner's request, Dec 2026; NOT RELEASED YET: it ships with a later big update, so no version bump / patch
-  notes for it until then; `settings.mode = 'cd'`, its own lobby + Practice button "Carts vs Drones", shown wherever FPV drones are
+- **Carts vs Drones** (owner's request, Dec 2026; released in v9.9 with Blend In and the Kingdoms boats fix; `settings.mode = 'cd'`, its own lobby + Practice button "Carts vs Drones", shown wherever FPV drones are
   (`dronesAllowed()`, the same `fpvOk`)). Two teams (lobby teams Orange 'atk' = A drives first, Blue 'def' = B flies first): one
   team drives golf carts in third person down a long winding road to the finish, the other flies kamikaze drones that blow up on
   contact. The sides swap at half time. Runs on the FPV drone engine: server `this.fpv` + `this.cd`, phase 'fpv', start message mode
@@ -1782,8 +1781,8 @@ The only folder is `server/` (the optional home game server).
     running out, timed games, the turn timer, a whole online game, Practice with a friend joining and leaving, Play again). Changes to
     `estatesrules.js`, `eshost.js`, `server.js` or `config.js` need the home server updated.
 - **Blend In** (owner's brief, Dec 2026: a hide-among-the-NPCs mode in the spirit of Roblox's Dingus, our own game, nothing
-  copied; merged Dec 2026 on the owner's word, open to everyone (`HIDE_OPEN`), after the boats fix and Carts vs Drones, all three with
-  no version bump / patch notes yet (owner's instruction): the next update's number and notes should cover all three). `settings.mode = 'hd'`, server phase `'hd'`, `this.hd`, `this.hdHost` (`startHide(cfg)`,
+  copied; released in v9.9, open to everyone (`HIDE_OPEN`), together with Carts vs Drones, the Kingdoms boats fix and
+  Kingdoms controller support). `settings.mode = 'hd'`, server phase `'hd'`, `this.hd`, `this.hdHost` (`startHide(cfg)`,
   `hdEnd`, `hdOver`). `HIDE_OPEN = true` / `HIDE_TESTERS` (`test123`) / `hideAllowed()` in `main.js` (lobby `data-mode="hd"`,
   Practice `data-pmode="hd"`, re-checked in `hideBackrooms()`); the host's game tells its room `{t:'settings', hdOk}` and `Server` only
   takes mode 'hd' with `settings.hdOk` (Practice: always). Lobby: `#lobby-hdmode` (Task mode / Gem grab), `#lobby-hdmap` (a map or a
