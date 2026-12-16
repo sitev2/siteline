@@ -1589,6 +1589,7 @@ body.es-mode #hud, body.es-mode #touch { display: none !important; }
 body.hd-mode #hud { display: none !important; }
 body.hd-mode #touch button { display: none; }
 body.hd-mode #touch #btn-chat, body.hd-mode #touch #btn-score, body.hd-mode #touch #btn-menu { display: grid; }
+body.hd-mode.hd-watching #joy-hint, body.hd-mode.hd-menu #joy-hint, body.hd-mode.hd-watching #joy, body.hd-mode.hd-menu #joy { display: none; }   /* (watching / the powers screen: no walking stick) */
 body.hd-mode.hd-hide #touch #btn-jump, body.hd-mode.hd-hide #touch #btn-inspect, body.hd-mode.hd-hide #touch #btn-alt, body.hd-mode.hd-hide #touch #btn-emote,
 body.hd-mode.hd-hunt #touch #btn-fire, body.hd-mode.hd-hunt #touch #btn-jump, body.hd-mode.hd-hunt #touch #btn-inspect, body.hd-mode.hd-hunt #touch #btn-alt { display: grid !important; }
 body.hd-mode.hd-hide #touch #btn-use:not(.hidden) { display: grid; }
@@ -1730,4 +1731,17 @@ body.touch .hd-spec { bottom: calc(110px + var(--sab)); }
   .hd-side { width: 196px; padding: 8px 10px; }
   .hd-job { font-size: .82rem; padding: 2px 0; }
 }
-@media (max-height: 520px) { .hd-board { top: 8%; } .hd-bigwrap { top: 16%; } }
+@media (max-height: 520px) {
+  .hd-board { top: 8%; } .hd-bigwrap { top: 16%; }
+  /* (a phone on its side: the powers screen fits without scrolling, the icon beside the name) */
+  .hd-pick { padding: 8px; }
+  .hd-pick-panel { gap: 6px; padding: 10px 12px; }
+  .hd-pick-head b { font-size: 1.15rem; }
+  .hd-pick-label { font-size: .72rem; }
+  .hd-card { display: grid; grid-template-columns: 26px 1fr; column-gap: 8px; align-items: start; text-align: left; padding: 6px 8px; }
+  .hd-card-ico { grid-row: span 2; margin: 0; }
+  .hd-card b { font-size: .9rem; }
+  .hd-card small { font-size: .68rem; line-height: 1.25; }
+  .hd-pick-foot .hd-ready { padding-top: 8px; padding-bottom: 8px; }
+}
+@media (max-height: 520px) and (pointer: coarse) { .hd-spec, body.touch .hd-spec { bottom: calc(14px + var(--sab)); } }
