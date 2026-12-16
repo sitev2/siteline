@@ -133,6 +133,7 @@ The only folder is `server/` (the optional home game server).
 - `cymap.js`, `cyphoto.js`, `cyview.js` — the Courtyard; `figure.js` (its figure's brain, host) + `figmodel.js` (its look) (see **The Courtyard** below;
   `check_courtyard.mjs`, `check_cy_order.mjs`, `check_figure.mjs`, `check_cy_run.mjs`)
 - `drone.js`, `dronehost.js`, `dronemaps.js`, `dronephys.js`, `droneview.js` — FPV drones (public since v5.0; see **FPV drones** below)
+- `cdphys.js`, `cdhost.js`, `cdclient.js` — Carts vs Drones (see **Carts vs Drones** below; `check_cartdrones.mjs`)
 - `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.2; see **Laser drones** below; `check_laser.mjs`)
 - `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
 - `kdbot.js`, `kdbuild.js`, `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdmodels.js`, `kdunits.js`, `kdview.js`, `kdwar.js` — Kingdoms, the medieval strategy mode (public; see **Kingdoms** below; `check_kingdoms.mjs`)
@@ -1275,6 +1276,45 @@ The only folder is `server/` (the optional home game server).
     the next round, late joiners, leaving, 3 / 5 / 8 rounds and the results, online needs 2, fpvOk, switching game both ways), and a
     whole Practice match against bots on every difficulty (they hit, never fly into anything, stay in the arena, Play again).
     Changes to these files or `server.js` / `config.js` need the home server updated.
+- **Carts vs Drones** (owner's request, Dec 2026; NOT RELEASED YET: it ships with a later big update, so no version bump / patch
+  notes for it until then; `settings.mode = 'cd'`, its own lobby + Practice button "Carts vs Drones", shown wherever FPV drones are
+  (`dronesAllowed()`, the same `fpvOk`)). Two teams (lobby teams Orange 'atk' = A drives first, Blue 'def' = B flies first): one
+  team drives golf carts in third person down a long winding road to the finish, the other flies kamikaze drones that blow up on
+  contact. The sides swap at half time. Runs on the FPV drone engine: server `this.fpv` + `this.cd`, phase 'fpv', start message mode
+  'fpv' on map `cartrun` (`CD_MAP`); `droneHost` is a `CartHost` (cdhost.js); on screens `DroneGame` with `this.cd` and `this.cdc` =
+  `CartClient` (cdclient.js), flight mode 'kami' (`FLIGHT.kami` in dronephys.js, shown as Casual). Online 2–8, at most 4 a team
+  (`RULES.cd`), both teams need someone; Practice with bots ('cdb#', `#p-cdsize` 1–4 a team, `#p-cdside` your first side, `#p-cdhalf`).
+  - `cdphys.js` (no three.js; host, screens, checks): `CD_CART` (road 15 m/s, grass 9.5, boost 24 / 13 on grass, reverse 5, a boost
+    meter that empties in 4 s and fills in ~12 s, 100 health), `cartStep(c, {thr, steer, boost, lock}, dt, col, road)` (bicycle
+    steering, follows the ground, stopped by the map's collider), the road (`buildRoad` / `indexRoad` / `roadNear` / `roadAt`: distance
+    along it `s`), `BLAST` + `blastDamage` (within 1.2 m = wrecked at once; 1.2–6.5 m falls from 75 to 8), `cartDist` (a drone within
+    0.45 m of a cart's body has hit it).
+  - `cdhost.js` `CartHost` (`CD`: `halves` 1 / 2 / 3 rounds a side (`settings.cdHalf`, lobby `#lobby-cdhalf`), wait 12 s, count 5 s,
+    a round 2:30, end 6 s, half time 8 s, a wreck burns 4 s then the cart is back at its last checkpoint (every 140 m), a new drone 3 s
+    after a blast at the pad nearest the carts (`cdPads`), a drone's battery 45 s). A round: the carts win when the first one
+    crosses the finish; the drones win at time up (or when every driver left). The match: most rounds, then the furthest a cart
+    team got (`prog`); it ends early once it is decided. Messages: client → 'ds' (drones), 'cs' [x y z yaw v steer flags ms] (the
+    driver's own cart, checked against `speedCap`), 'boom' {x y z} (checked: a live drone, within `near` 8 m of where it was),
+    'reset'; host → 'fpv' {s: state(), incl. `place[id]` = [x y z yaw air seq] to put a player somewhere}, 'csnap' (carts), 'fpvfx'
+    'boom' {hits, kills} / 'round'. Bots: `CD_BOT` easy / normal / hard (drivers keep to the road and boost, dodge drones; pilots lead
+    the carts). `over { mode: 'fpv', cd: 1, standings, score, winner 'A'|'B'|null, online }` → `showCdOver` in main.js.
+  - `cdclient.js` `CartClient`: driving (fixed 1/120 s steps, W / S or the right stick = pedal, A / D or the left stick = steer,
+    Space / Shift / the cyan boost button `#fpv-boost` = boost, C = near / far camera, R = back to the last checkpoint), the chase camera
+    (pulls in before walls), drone kamikaze (touching a cart, the ground or a wall, or the red button `#fpv-fire` / click = blow up
+    on purpose), explosions, wrecks, the HUD on `#fpv-osd` (round, clock, score, a progress strip, health / boost / speed, a DRONE
+    warning arrow, battery bar, target boxes, "NEW DRONE IN n"), a spectator camera while waiting, others' carts drawn 0.1 s behind
+    by the driver's clock. Cart model = `makeCartModel` from ghcartview.js. `body`/`#fpv` classes `cd`, `cd-cart`, `cd-drone`.
+  - Ridgeway (`cartrun` in dronemaps.js, kind 'cart': never offered for free flight / races / laser): a ~1.4 km country road through
+    green hills (tunnels, a covered bridge, farms, woods), start / finish arches, checkpoint posts; drawn in droneview.js (`addRoad`,
+    `cdarch`, `cdpost`; Low graphics = a plain road).
+  - Money: online matches only (never Practice / bots): `acct.reportMatch` with mode 'cd' → `report_match` in supabase.sql pays the
+    usual 25–100 cents (kills = carts blown up, rounds won = the team's score, no headshots) and counts `cd_played`, `cd_won`,
+    `cd_wrecked`, `cd_lost` (shown in the account's stats). The owner has to re-run `supabase.sql`.
+  - `node check_cartdrones.mjs` (~2 s, seeded): the map (road, pads, start / finish, the autopilot reaches the finish), the blast
+    maths, and on the real `server.js` with pretend players: the mode lock, teams and the cap, wait / countdown, driving checks,
+    blasts (used-up drones, far-away blasts refused), wrecks and checkpoints, time up, the finish, half time and the swap, late
+    joiners, leaving, the results, and Practice bot matches on every difficulty (with a friend joining). Changes to `cdhost.js`,
+    `cdphys.js`, `dronemaps.js`, `dronephys.js`, `server.js` or `config.js` need the home server updated.
 - **Deathrun** (owner's brief, Dec 2026; `settings.mode = 'dr'`, server phase `'dr'`, `this.dr`, `this.drHost`): **PUBLIC since v5.9**
   (owner: "release it"; built in stages: v5.7 Steelworks + the Killer, rounds, points; v5.8 the other two courses): `DEATHRUN_OPEN = true`
   in `main.js`. Setting it to false hides the lobby + Practice buttons (named just "Deathrun", no subtitle) from everyone but
@@ -1734,8 +1774,8 @@ The only folder is `server/` (the optional home game server).
     running out, timed games, the turn timer, a whole online game, Practice with a friend joining and leaving, Play again). Changes to
     `estatesrules.js`, `eshost.js`, `server.js` or `config.js` need the home server updated.
 - **Blend In** (owner's brief, Dec 2026: a hide-among-the-NPCs mode in the spirit of Roblox's Dingus, our own game, nothing
-  copied; NOT YET RELEASED: draft PR, to ship in one update with the boats fix and Carts vs Drones; the version number and patch
-  notes are left for that update). `settings.mode = 'hd'`, server phase `'hd'`, `this.hd`, `this.hdHost` (`startHide(cfg)`,
+  copied; merged Dec 2026 on the owner's word, open to everyone (`HIDE_OPEN`), after the boats fix and Carts vs Drones, all three with
+  no version bump / patch notes yet (owner's instruction): the next update's number and notes should cover all three). `settings.mode = 'hd'`, server phase `'hd'`, `this.hd`, `this.hdHost` (`startHide(cfg)`,
   `hdEnd`, `hdOver`). `HIDE_OPEN = true` / `HIDE_TESTERS` (`test123`) / `hideAllowed()` in `main.js` (lobby `data-mode="hd"`,
   Practice `data-pmode="hd"`, re-checked in `hideBackrooms()`); the host's game tells its room `{t:'settings', hdOk}` and `Server` only
   takes mode 'hd' with `settings.hdOk` (Practice: always). Lobby: `#lobby-hdmode` (Task mode / Gem grab), `#lobby-hdmap` (a map or a
@@ -1863,7 +1903,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, Estates' `eshost.js`, `estatesrules.js`, Blend In's `hdhost.js`, `hdlogic.js`, `hdmaps.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Carts vs Drones' `cdhost.js`, `cdphys.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, Estates' `eshost.js`, `estatesrules.js`, Blend In's `hdhost.js`, `hdlogic.js`, `hdmaps.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

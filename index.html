@@ -22,7 +22,7 @@
     // New .js files: add them to this list (libraries stay unversioned).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var files = ['accounts', 'admin', 'anim', 'audio', 'bgc4', 'bgcheck', 'bgchess', 'bggame', 'bghost', 'bgpics', 'bgships', 'bgview', 'bots', 'c4rules', 'checkrules', 'chessrules', 'shiprules', 'spraywall', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'envmap', 'esgame', 'eshost', 'esmodels', 'estatesrules', 'esview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'hdgame', 'hdhost', 'hdlogic', 'hdmaps', 'hdmodel', 'hdview', 'houses', 'hud', 'icons', 'input', 'kdbot', 'kdbuild', 'kdgame', 'kdhost', 'kdmap', 'kdmodels', 'kdunits', 'kdview', 'kdwar', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchdetails', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'shop', 'skins', 'skinfx', 'textures', 'touchlayout', 'uitheme', 'vbmaps', 'volley', 'weapons', 'world'];
+      var files = ['accounts', 'admin', 'anim', 'audio', 'bgc4', 'bgcheck', 'bgchess', 'bggame', 'bghost', 'bgpics', 'bgships', 'bgview', 'bots', 'c4rules', 'checkrules', 'chessrules', 'shiprules', 'spraywall', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'cdclient', 'cdhost', 'cdphys', 'hdgame', 'hdhost', 'hdlogic', 'hdmaps', 'hdmodel', 'hdview', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'envmap', 'esgame', 'eshost', 'esmodels', 'estatesrules', 'esview', 'figmodel', 'figure', 'filter', 'flashshadow', 'friends', 'game', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'hud', 'icons', 'input', 'kdbot', 'kdbuild', 'kdgame', 'kdhost', 'kdmap', 'kdmodels', 'kdunits', 'kdview', 'kdwar', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'mghost', 'mgmap', 'mgplay', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchdetails', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'shop', 'skins', 'skinfx', 'textures', 'touchlayout', 'uitheme', 'vbmaps', 'volley', 'weapons', 'world'];
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
@@ -148,6 +148,7 @@
       </div>
       <!-- Laser drones (dronelaser.js): fire; while out of a round: the next pilot, the waiting room / back to watching -->
       <button data-fpv="fire" id="fpv-fire" class="lz-btn" aria-label="Fire"></button>
+      <button data-fpv="boost" id="fpv-boost" class="cd-btn" aria-label="Boost"></button>
       <div class="lz-spec-btns">
         <button data-fpv="next" id="fpv-next" class="lz-btn" aria-label="Next pilot"></button>
         <button data-fpv="room" id="fpv-room" class="lz-btn" aria-label="Fly in the waiting room"></button>
@@ -289,6 +290,7 @@
           <button class="mode-btn" data-mode="mg"><b>Minigames</b><small>2–6 players: party games with the floaties, no guns</small></button>
           <button class="mode-btn" data-mode="vb"><b>Volleyball</b><small>2–6 players in two teams, three maps</small></button>
           <button class="mode-btn hidden" data-mode="fpv"><b>FPV Drones</b><small>1–6 pilots: free flight or races through gates</small></button>
+          <button class="mode-btn hidden" data-mode="cd"><b>Carts vs Drones</b><small>2–8 players in two teams: drive golf carts to the finish, or blow them up with kamikaze drones</small></button>
           <button class="mode-btn hidden" data-mode="lz"><b>Laser Drones</b><small>2–6 pilots: shoot lasers, the last drone flying wins the round</small></button>
           <button class="mode-btn hidden" data-mode="dr"><b>Deathrun</b></button>
           <button class="mode-btn hidden" data-mode="hd"><b>Blend In</b><small>2–8 players: hide in the crowd, one of you hunts</small></button>
@@ -318,6 +320,7 @@
             <label class="field mg-opt mg-single"><span>Rounds</span><select id="lobby-mgrounds"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
             <label class="check mg-opt"><input type="checkbox" id="lobby-mgteams"> Dodgeball in two teams (with 4 or 6 players)</label>
             <label class="field fpv-opt"><span>Laps</span><select id="lobby-fpvlaps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="3">3 laps</option><option value="5">5 laps</option></select></label>
+            <label class="field cd-opt"><span>Rounds</span><select id="lobby-cdhalf"><option value="1">2 rounds (1 each side)</option><option value="2">4 rounds (2 each side)</option><option value="3">6 rounds (3 each side)</option></select></label>
             <label class="field lz-opt"><span>Rounds</span><select id="lobby-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
             <label class="field hd-opt"><span>Play</span><select id="lobby-hdmode"><option value="task">Task mode: do your jobs</option><option value="gem">Gem grab: collect gems</option></select></label>
             <label class="field hd-opt"><span>Map</span><select id="lobby-hdmap" class="hd-maps"></select></label>
@@ -350,6 +353,7 @@
           <button class="pmode-btn mode-btn" data-pmode="mg"><b>Minigames</b><small>Party games with the floaties, against bots</small></button>
           <button class="pmode-btn mode-btn" data-pmode="vb"><b>Volleyball</b><small>Two teams, with bots</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="fpv"><b>FPV Drones</b><small>Free flight or a time trial</small></button>
+          <button class="pmode-btn mode-btn hidden" data-pmode="cd"><b>Carts vs Drones</b><small>Drive or fly against bots</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="lz"><b>Laser Drones</b><small>Shoot it out with bot drones</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="dr"><b>Deathrun</b></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="hd"><b>Blend In</b><small>Hide in the crowd, or hunt the bots</small></button>
@@ -373,6 +377,10 @@
         <p class="note p-lz">Laser drones on the Laser Arena: shoot the bot drones with your laser (once every 3 s). Blown up = out until the round ends; the last drone flying wins the round. Easier, slower flying, made for aiming. Friends can join from the pause menu (they take a bot's place).</p>
         <label class="field p-lz"><span>Bot drones</span><select id="p-lzbots"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
         <label class="field p-lz"><span>Rounds</span><select id="p-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
+        <p class="note p-cd">Ridgeway: one team drives golf carts down a long winding road to the finish line (hold boost for speed), the other flies kamikaze drones that blow up on contact (a new drone a few seconds later). The sides swap at half time. Bots fill both teams; friends can join from the pause menu (they take a bot's place).</p>
+        <label class="field p-cd"><span>Players a team</span><select id="p-cdsize"><option value="1">1 (just you against one bot)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+        <label class="field p-cd"><span>You start as</span><select id="p-cdside"><option value="carts">Driving a cart</option><option value="drones">Flying a drone</option></select></label>
+        <label class="field p-cd"><span>Rounds</span><select id="p-cdhalf"><option value="1">2 rounds (1 each side)</option><option value="2">4 rounds (2 each side)</option><option value="3">6 rounds (3 each side)</option></select></label>
         <div id="p-bgpick" class="bg-pick p-bg"></div>
         <p class="note p-bg">A game at a cosy 3D table against a bot. Drag to turn the camera, pinch or scroll to zoom, tap a piece and then where it goes. Friends can join from the pause menu (they take the bot's seat).</p>
         <label class="field p-bg"><span>Bot difficulty</span><select id="p-bglevel"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>

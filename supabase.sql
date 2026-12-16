@@ -58,6 +58,12 @@ grant execute on function public.username_available(text) to anon, authenticated
 -- no rounds, so there kills 11–19 count 1 each instead), at most 100. Blend In ('hd') pays the same way: a catch as the hunter
 -- counts as a kill, a round survived as a round won; it has no damage or headshots and leaves the shooter stats alone. The balance is earn-only: it buys cases
 -- (see "gun skins and cases" at the end), is never bought with real money and is never cashed out.
+-- Carts vs Drones ('cd') pays the same way (kills = carts blown up, damage = blast damage, rounds = rounds won, up to 6;
+-- no headshots) but only adds to its own counters below, never to the shooter stats.
+alter table public.profiles add column if not exists cd_played  integer not null default 0;
+alter table public.profiles add column if not exists cd_won     integer not null default 0;
+alter table public.profiles add column if not exists cd_wrecked integer not null default 0;
+alter table public.profiles add column if not exists cd_lost    integer not null default 0;
 create or replace function public.report_match(
   p_mode text, p_won boolean, p_kills int, p_deaths int, p_headshots int, p_damage int, p_rounds_won int, p_weapon_kills jsonb
 ) returns json
@@ -75,13 +81,14 @@ begin
   if prof.last_report is not null and prof.last_report > now() - interval '2 minutes' then
     raise exception 'Too soon: one match report every 2 minutes';
   end if;
-  if p_mode not in ('wingman', 'dm', 'hd') then raise exception 'unknown mode'; end if;
+  if p_mode not in ('wingman', 'dm', 'cd', 'hd') then raise exception 'unknown mode'; end if;
 
   k   := greatest(0, least(coalesce(p_kills, 0), 60));
   d   := greatest(0, least(coalesce(p_deaths, 0), 60));
-  hs  := greatest(0, least(coalesce(p_headshots, 0), k));
+  hs  := case when p_mode = 'cd' then 0 else greatest(0, least(coalesce(p_headshots, 0), k)) end;
   dmg := greatest(0, least(coalesce(p_damage, 0), 9000));
-  rw  := case when p_mode in ('wingman', 'hd') then greatest(0, least(coalesce(p_rounds_won, 0), 9)) else 0 end;
+  rw  := case when p_mode in ('wingman', 'hd') then greatest(0, least(coalesce(p_rounds_won, 0), 9))
+              when p_mode = 'cd' then greatest(0, least(coalesce(p_rounds_won, 0), 6)) else 0 end;
 
   -- Blend In: only the payout (25 + 25 a win + 2 a catch (≤ 10) + 1 a round survived (≤ 9)); the shooter stats stay as they are
   if p_mode = 'hd' then
@@ -92,7 +99,7 @@ begin
     return json_build_object('bonus_cents', bonus, 'balance_cents', bal);
   end if;
 
-  for key, val in select * from jsonb_each_text(coalesce(p_weapon_kills, '{}'::jsonb)) loop
+  for key, val in select * from jsonb_each_text(case when p_mode = 'cd' then '{}'::jsonb else coalesce(p_weapon_kills, '{}'::jsonb) end) loop
     if key = any(guns) then
       val := greatest(0, least(val::int, k - total));
       if val > 0 then
@@ -108,8 +115,19 @@ begin
     + least(k, 10) * 2
     + least(dmg / 100, 15)
     + least(hs, 3) * 2
-    + case when p_mode = 'wingman' then least(rw, 9) else least(greatest(k - 10, 0), 9) end;
+    + case when p_mode in ('wingman', 'cd') then least(rw, 9) else least(greatest(k - 10, 0), 9) end;
   bonus := greatest(25, least(bonus, 100));
+
+  -- Carts vs Drones: its own counters and the payout, nothing else
+  if p_mode = 'cd' then
+    update public.profiles set
+      cd_played = cd_played + 1, cd_won = cd_won + (case when p_won then 1 else 0 end),
+      cd_wrecked = cd_wrecked + k, cd_lost = cd_lost + d,
+      balance_cents = balance_cents + bonus, last_report = now()
+    where id = me
+    returning balance_cents into bal;
+    return json_build_object('bonus_cents', bonus, 'balance_cents', bal);
+  end if;
 
   update public.profiles set
     kills = kills + k, deaths = deaths + d, headshots = headshots + hs, damage = damage + dmg,

@@ -81,6 +81,9 @@ export const RULES = {
   fpv: { minPlayers: 1, maxPlayers: 6 },
   // Laser drones online: 2–6 pilots (alone, from Practice against bots). Its round rules are LZ in laserhost.js
   lz: { minPlayers: 2, maxPlayers: 6 },
+  // Carts vs Drones online: 2–8 players in two teams of up to 4 (alone, from Practice against a bot team). Its round
+  // rules (2:30 rounds, half time, blasts) are CD in cdhost.js
+  cd: { minPlayers: 2, maxPlayers: 8, teamSize: 4 },
   // Deathrun online: 2–6 players, one of them the Killer each round (alone, from Practice against the bot Killer).
   // The round rules (2:30 rounds, the countdown, points) are DR in drhost.js; the traps' timings are in drtraps.js
   dr: { minPlayers: 2, maxPlayers: 7 },
