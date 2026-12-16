@@ -159,6 +159,7 @@
   <!-- ================= TOUCH CONTROLS ================= -->
   <!-- Deathrun: its own HUD (drgame.js) -->
   <div id="kdm" class="hidden"></div>
+  <div id="hdm" class="hidden"></div>
   <div id="bgm" class="hidden"></div>
   <div id="esm" class="hidden"></div>
   <div id="drun" class="hidden">
@@ -195,6 +196,7 @@
     <button data-act="buy" id="btn-buy" class="hidden" aria-label="Buy menu"><i data-icon="cart"></i></button>
     <button data-act="slide" id="btn-slide" class="hidden" aria-label="Slide"><i data-icon="slide"></i></button>
     <button data-act="use" id="btn-trigger" class="hidden" aria-label="Fire the trap"><i data-icon="trigger"></i></button>
+    <button data-act="hdEmote" id="btn-emote" class="hidden" aria-label="Gestures"><i data-icon="wave"></i></button>
     <button data-act="score" id="btn-score" aria-label="Scoreboard"><i data-icon="list"></i></button>
     <button data-act="menu" id="btn-menu" aria-label="Menu"><i data-icon="pause"></i></button>
   </div>
@@ -289,6 +291,7 @@
           <button class="mode-btn hidden" data-mode="fpv"><b>FPV Drones</b><small>1–6 pilots: free flight or races through gates</small></button>
           <button class="mode-btn hidden" data-mode="lz"><b>Laser Drones</b><small>2–6 pilots: shoot lasers, the last drone flying wins the round</small></button>
           <button class="mode-btn hidden" data-mode="dr"><b>Deathrun</b></button>
+          <button class="mode-btn hidden" data-mode="hd"><b>Blend In</b><small>2–8 players: hide in the crowd, one of you hunts</small></button>
           <button class="mode-btn hidden" data-mode="bg"><b>Board Games</b><small>2–6 people: chess, checkers, Connect 4 at a 3D table (2 play, the rest watch)</small></button>
           <button class="mode-btn hidden" data-mode="es"><b>Estates</b><small>2–6 players: buy streets, build houses, trade, and be the last one with money</small></button>
           <button class="mode-btn hidden" data-mode="kd"><b>Kingdoms</b><small>2–8 players build medieval kingdoms, last castle standing wins</small></button>
@@ -316,6 +319,9 @@
             <label class="check mg-opt"><input type="checkbox" id="lobby-mgteams"> Dodgeball in two teams (with 4 or 6 players)</label>
             <label class="field fpv-opt"><span>Laps</span><select id="lobby-fpvlaps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="3">3 laps</option><option value="5">5 laps</option></select></label>
             <label class="field lz-opt"><span>Rounds</span><select id="lobby-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
+            <label class="field hd-opt"><span>Play</span><select id="lobby-hdmode"><option value="task">Task mode: do your jobs</option><option value="gem">Gem grab: collect gems</option></select></label>
+            <label class="field hd-opt"><span>Map</span><select id="lobby-hdmap" class="hd-maps"></select></label>
+            <label class="field hd-opt"><span>Rounds</span><select id="lobby-hdrounds"><option value="5">5</option><option value="8">8</option><option value="12">12</option></select></label>
             <label class="field dr-opt"><span>Rounds</span><select id="lobby-drrounds"><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="15">15</option><option value="20">20</option></select></label>
             <label class="field bg-opt bg-clock"><span>Clock</span><select id="lobby-bgclock"><option value="0">No clock</option><option value="300">5 minutes each</option><option value="600">10 minutes each</option></select></label>
             <label class="field bg-opt bg-move"><span>Time per move</span><select id="lobby-bgmove"><option value="0">No limit</option><option value="20">20 seconds</option></select></label>
@@ -346,6 +352,7 @@
           <button class="pmode-btn mode-btn hidden" data-pmode="fpv"><b>FPV Drones</b><small>Free flight or a time trial</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="lz"><b>Laser Drones</b><small>Shoot it out with bot drones</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="dr"><b>Deathrun</b></button>
+          <button class="pmode-btn mode-btn hidden" data-pmode="hd"><b>Blend In</b><small>Hide in the crowd, or hunt the bots</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="bg"><b>Board Games</b><small>Chess, checkers, Connect 4 against a bot</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="es"><b>Estates</b><small>Buy, build and trade against 1–5 bots</small></button>
           <button class="pmode-btn mode-btn hidden" data-pmode="kd"><b>Kingdoms</b><small>Build your medieval kingdom</small></button>
@@ -387,6 +394,11 @@
         <label class="field p-dr p-drlearnonly"><span>Course</span><select id="p-drmap"></select></label>
         <label class="field p-dr p-drfull"><span>Bot runners</span><select id="p-drbots"><option value="0">None</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
         <label class="field p-dr p-drfull"><span>Rounds</span><select id="p-drrounds"><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="15">15</option><option value="20">20</option></select></label>
+        <p class="note p-hd">Everyone looks like a passer-by. Each round one of you hunts with a pistol and 3 tries; the others blend in with the crowd while doing jobs or grabbing gems. Everyone takes turns hunting. Friends can join from the pause menu (they take a bot's place).</p>
+        <label class="field p-hd"><span>Play</span><select id="p-hdmode"><option value="task">Task mode: do your jobs</option><option value="gem">Gem grab: collect gems</option></select></label>
+        <label class="field p-hd"><span>Map</span><select id="p-hdmap" class="hd-maps"></select></label>
+        <label class="field p-hd"><span>Bots</span><select id="p-hdbots"><option value="1">1 bot</option><option value="2">2 bots</option><option value="3">3 bots</option><option value="4">4 bots</option><option value="5">5 bots</option></select></label>
+        <label class="field p-hd"><span>Rounds</span><select id="p-hdrounds"><option value="5">5</option><option value="8">8</option><option value="12">12</option></select></label>
         <label class="field p-vb"><span>Match</span><select id="p-vbsets"><option value="1">One set</option><option value="3">Best of 3 sets</option><option value="5">Best of 5 sets</option></select></label>
         <label class="check p-range"><input type="checkbox" id="p-sprayguide"> Spray wall: show the gun's ideal pattern</label>
         <label class="check p-range"><input type="checkbox" id="p-bots"> Bots on the range</label>

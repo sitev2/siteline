@@ -410,6 +410,8 @@ export class HideGame {
       else if (this.part === 'hide') { this.big('The hunter is looking', '', 1.6, '#fff'); this.controlsHint(); }
     }
     if (ph === 'end' && wph !== 'end') this.roundOver(s);
+    // (out of the powers screen on a PC: the "Ready?" menu, so the click on Play takes the mouse)
+    if (wph === 'pick' && ph !== 'pick' && !this.settings.touch && !document.pointerLockElement && !(this.input && this.input.lockUnavailable) && this.onPause && !this.paused) this.onPause(true);
     if (ph === 'pick' && wph !== 'pick') { this.pickSel = { row: 0, col: Math.max(0, HIDE_POWERS.indexOf(this.me.pk.hide)) }; if (this.input) this.input.releaseForMenu(); }
     this.renderPick();
   }

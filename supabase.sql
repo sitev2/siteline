@@ -55,7 +55,8 @@ grant execute on function public.username_available(text) to anon, authenticated
 -- Every reported match pays 25 cents to $1.00 into the balance, worked out here from the capped numbers
 -- (never sent by the game): 25 for playing, + 25 for a win, + 2 a kill (up to 10 kills = 20),
 -- + 1 per 100 damage (up to 1500 = 15), + 2 a headshot (up to 3 = 6), + 1 a round won (up to 9 = 9; deathmatch has
--- no rounds, so there kills 11–19 count 1 each instead), at most 100. The balance is earn-only: it buys cases
+-- no rounds, so there kills 11–19 count 1 each instead), at most 100. Blend In ('hd') pays the same way: a catch as the hunter
+-- counts as a kill, a round survived as a round won; it has no damage or headshots and leaves the shooter stats alone. The balance is earn-only: it buys cases
 -- (see "gun skins and cases" at the end), is never bought with real money and is never cashed out.
 create or replace function public.report_match(
   p_mode text, p_won boolean, p_kills int, p_deaths int, p_headshots int, p_damage int, p_rounds_won int, p_weapon_kills jsonb
@@ -74,13 +75,22 @@ begin
   if prof.last_report is not null and prof.last_report > now() - interval '2 minutes' then
     raise exception 'Too soon: one match report every 2 minutes';
   end if;
-  if p_mode not in ('wingman', 'dm') then raise exception 'unknown mode'; end if;
+  if p_mode not in ('wingman', 'dm', 'hd') then raise exception 'unknown mode'; end if;
 
   k   := greatest(0, least(coalesce(p_kills, 0), 60));
   d   := greatest(0, least(coalesce(p_deaths, 0), 60));
   hs  := greatest(0, least(coalesce(p_headshots, 0), k));
   dmg := greatest(0, least(coalesce(p_damage, 0), 9000));
-  rw  := case when p_mode = 'wingman' then greatest(0, least(coalesce(p_rounds_won, 0), 9)) else 0 end;
+  rw  := case when p_mode in ('wingman', 'hd') then greatest(0, least(coalesce(p_rounds_won, 0), 9)) else 0 end;
+
+  -- Blend In: only the payout (25 + 25 a win + 2 a catch (≤ 10) + 1 a round survived (≤ 9)); the shooter stats stay as they are
+  if p_mode = 'hd' then
+    bonus := 25 + case when coalesce(p_won, false) then 25 else 0 end + least(k, 10) * 2 + least(rw, 9);
+    bonus := greatest(25, least(bonus, 100));
+    update public.profiles set balance_cents = balance_cents + bonus, last_report = now()
+    where id = me returning balance_cents into bal;
+    return json_build_object('bonus_cents', bonus, 'balance_cents', bal);
+  end if;
 
   for key, val in select * from jsonb_each_text(coalesce(p_weapon_kills, '{}'::jsonb)) loop
     if key = any(guns) then
