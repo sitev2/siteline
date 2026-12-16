@@ -466,6 +466,8 @@ html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display
 :where(html[data-ui="modern"]) #dr-spec button:active, :where(html[data-ui="modern"]) .lz-spec-btns button.down, :where(html[data-ui="modern"]) .fpv-btns button.down,
 :where(html[data-ui="modern"]) #kdm.kd-boxing [data-b="boxtool"] { background: rgba(var(--accent-rgb), .45); }
 :where(html[data-ui="modern"]) .fpv-stick i { background: rgba(var(--accent-rgb), .55); }
+/* Carts vs Drones: the boost button squared off like the other new-style buttons (its colour stays: boost is cyan everywhere) */
+:where(html[data-ui="modern"]) #fpv-boost { border-radius: var(--ui-radius-l, 8px); box-shadow: none; }
 :where(html[data-ui="modern"]) #touch #btn-crank { background: rgba(var(--accent-rgb), .22); }
 
 /* ---------- buy menu ---------- */

@@ -6,6 +6,7 @@ import { hash2 } from './world.js';
 import { fbm } from './dronemaps.js';
 import { rotorBlades } from './dronephys.js';
 import { addTrees, addDetails, carGeometry, trainCars, turbineBlade } from './dronemodels.js';
+import { roadNear } from './cdphys.js';
 
 // ---------- textures (canvas, cached) ----------
 const texCache = new Map();
@@ -48,6 +49,14 @@ const corrugated = (base, r) => canvasTex(`corr${base}`, 128, (g, s) => {
 const asphaltTex = (r) => canvasTex('asphalt', 256, (g, s) => {
   g.fillStyle = '#4a4c50'; g.fillRect(0, 0, s, s);
   for (let i = 0; i < 12000; i++) { const v = 55 + R(i) * 50 | 0; g.fillStyle = `rgb(${v},${v},${v + 2})`; g.fillRect(R(i + 7e3) * s, R(i + 9e3) * s, 1.5, 1.5); }
+}, r);
+// Ridgeway's road: asphalt, white edge lines, a dashed yellow middle (u across the road, v along it, 12 m a tile)
+const cdRoadTex = (r) => canvasTex('cdroad', 256, (g, s) => {
+  g.fillStyle = '#4b4d51'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 9000; i++) { const v = 58 + R(i) * 46 | 0; g.fillStyle = `rgb(${v},${v},${v + 2})`; g.fillRect(R(i + 7e3) * s, R(i + 9e3) * s, 1.5, 1.5); }
+  g.fillStyle = 'rgba(236,236,230,.85)'; g.fillRect(s * 0.035, 0, s * 0.025, s); g.fillRect(s * 0.94, 0, s * 0.025, s);
+  g.fillStyle = 'rgba(232,192,60,.9)'; g.fillRect(s * 0.49, 0, s * 0.02, s * 0.5);
+  for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(30,30,32,${0.15 + R(i + 77) * 0.2})`; g.fillRect(R(i + 31) * s, R(i + 41) * s, 4 + R(i + 51) * 22, 2 + R(i + 61) * 8); }
 }, r);
 const rockTex = (r) => canvasTex('rock', 256, (g, s) => {
   g.fillStyle = '#9a9286'; g.fillRect(0, 0, s, s);
@@ -265,6 +274,14 @@ const GROUND = {
     if (lx < 0.45 || lz < 0.45) return c.lerp(C('#e4e6e8'), 0.75);
     return c;
   },
+  // Ridgeway (Carts vs Drones): meadow grass, a worn dirt shoulder along the road, darker under the woods
+  cart: (x, z, h, sl, m) => {
+    let c = C('#5d8a38').lerp(C('#7d9c46'), fbm(x / 34, z / 34, 3, 11)).lerp(C('#4c7330'), Math.max(0, fbm(x / 60, z / 60, 3, 17) - 0.47) * 1.6);
+    if (sl > 0.65) c.lerp(C('#857f74'), Math.min(1, (sl - 0.65) * 2));
+    const n = m.road && roadNear(m.road, x, z);
+    if (n) { const e = Math.abs(n.d) - m.road.w / 2; if (e < 3.2) c.lerp(C('#8c7a58'), e < 0 ? 0.9 : 0.75 * (1 - e / 3.2)); }
+    return c;
+  },
   desert: (x, z, h, sl) => {
     // rock bands in the walls, pale sand on the floor
     const band = Math.sin(h * 0.9 + fbm(x / 60, z / 60, 2, 2) * 3) * 0.5 + 0.5;
@@ -388,6 +405,7 @@ export function buildDroneScene(md, renderer, G) {
     group.add(g);
   }
   if (m.indoor) addHangarShell(group, m, mat, renderer, shadows, lowTex);
+  if (m.road) addRoad(group, m, renderer, shadows, lowTex);
 
   // water
   for (const w of m.waters || []) {
@@ -458,6 +476,43 @@ export function buildDroneScene(md, renderer, G) {
   };
   void rotorBlades;
   return { group, fog, far, sun, sky, gateViews, update, indoor: !!L.indoor };
+}
+
+// a banner's face: the word in big letters on a dark strip (Ridgeway's arches)
+function bannerMat(text, col) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1b1e23'; g.fillRect(0, 0, 512, 96);
+  for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#f2f2f2' : '#15171a'; g.fillRect(i * 32, 0, 32, 10); g.fillRect(i * 32 + 16, 86, 32, 10); }
+  g.font = 'bold 60px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = col; g.fillText(text, 256, 50);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map: t });
+}
+// Ridgeway's road: one ribbon along the road's points, lying just on the ground (the ground under it is flat across)
+function addRoad(group, m, renderer, shadows, lowTex) {
+  const rd = m.road, n = rd.pts.length, hw = rd.w / 2;
+  const pos = new Float32Array(n * 2 * 3), uv = new Float32Array(n * 2 * 2), idx = [];
+  const gy = (x, z) => { const g = m.ground; if (!g) return 0; const fx = x / g.res, fz = z / g.res, i = Math.max(0, Math.min(g.nx - 2, Math.floor(fx))), k = Math.max(0, Math.min(g.nz - 2, Math.floor(fz))), u = fx - i, v = fz - k, h = (a, b) => g.h[b * g.nx + a]; return (h(i, k) * (1 - u) + h(i + 1, k) * u) * (1 - v) + (h(i, k + 1) * (1 - u) + h(i + 1, k + 1) * u) * v; };
+  for (let i = 0; i < n; i++) {
+    const [x, z] = rd.pts[i], [dx, dz] = rd.dir[i];
+    for (let sd = 0; sd < 2; sd++) {
+      const d = sd ? hw : -hw, px = x - dz * d, pz = z + dx * d, j = i * 2 + sd;
+      pos[j * 3] = px; pos[j * 3 + 1] = Math.max(gy(px, pz), gy(x, z)) + 0.07; pos[j * 3 + 2] = pz;
+      uv[j * 2] = sd; uv[j * 2 + 1] = rd.s[i] / 12;
+    }
+    if (i < n - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  // (the ribbon must face up: turn the triangles over if they came out facing down)
+  { const P = (k) => [pos[idx[k] * 3], pos[idx[k] * 3 + 2]], [x0, z0] = P(0), [x1, z1] = P(1), [x2, z2] = P(2); if ((z1 - z0) * (x2 - x0) - (x1 - x0) * (z2 - z0) < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } }
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const t = lowTex ? null : cdRoadTex(renderer);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: t, color: lowTex ? '#55575b' : '#ffffff', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  mesh.receiveShadow = shadows;
+  group.add(mesh);
 }
 
 // a block of rock (a box solid): split into ~1.5 m pieces and pushed in and out by up to 0.4 m, so it reads as broken
@@ -594,6 +649,23 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
       const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: corrugated('#7d7468', renderer), side: THREE.DoubleSide }));
       mesh.castShadow = shadows; mesh.receiveShadow = shadows; group.add(mesh);
     } else if (d.kind === 'rail') mg.add('steel', capsuleGeo(d.a, d.b, 0.04, 5));
+    else if (d.kind === 'cdarch') {
+      // Ridgeway's start / finish: two posts, a banner across the road with the word on both faces, a chequered strip
+      const c = Math.cos(d.yaw), sn = Math.sin(d.yaw), hw = d.w / 2;
+      const at = (lx, y, lz) => [d.x + lx * c + lz * sn, y, d.z - lx * sn + lz * c];
+      for (const sg of [-1, 1]) mg.add('frame', capsuleGeo(at(sg * hw, d.y - 0.5, 0), at(sg * hw, d.y + 7.2, 0), 0.32, 8));
+      const ban = new THREE.Mesh(new THREE.BoxGeometry(d.w + 0.6, 1.5, 0.25), [basic('#24272c'), basic('#24272c'), basic('#24272c'), basic('#24272c'),
+        bannerMat(d.label, d.c), bannerMat(d.label, d.c)]);
+      ban.position.set(...at(0, d.y + 6.6, 0)); ban.rotation.y = d.yaw; ban.castShadow = shadows; group.add(ban);
+      const chk = canvasTex('cdcheck', 64, (g, s2) => { for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) { g.fillStyle = (a + b) % 2 ? '#111' : '#f4f4f4'; g.fillRect(a * 8, b * 8, 8, 8); } }, renderer);
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(d.w - 3, 1.2).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: lowTex ? null : chk, color: lowTex ? '#d8d8d8' : '#ffffff', polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+      if (!lowTex) { line.material.map = chk.clone(); line.material.map.needsUpdate = true; line.material.map.repeat.set((d.w - 3) / 1.2, 1); }
+      line.position.set(d.x, d.y + 0.1, d.z); line.rotation.y = d.yaw; group.add(line);
+    } else if (d.kind === 'cdpost') {
+      // a checkpoint marker: a white post with a red-and-white band and a reflector
+      mg.add('white', capsuleGeo([d.x, d.y - 0.2, d.z], [d.x, d.y + 1.5, d.z], 0.09, 6));
+      mg.add('cdband', new THREE.CylinderGeometry(0.11, 0.11, 0.35, 8).translate(d.x, d.y + 1.2, d.z));
+    }
     else if (d.kind === 'wires') {
       for (let k = 0; k < d.pts.length - 1; k++) {
         const a = d.pts[k], b = d.pts[k + 1], pts = [];
@@ -747,7 +819,7 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
   }
   neon.build((key, geo) => group.add(new THREE.Mesh(geo, key.startsWith('halo') ? haloMat(key.slice(4)) : neonMat(key))));
   mg.build((key, geo) => {
-    const mm = key === 'crate' ? new THREE.MeshLambertMaterial({ map: makeTexture('crate', '#9c7a50', renderer, 4) }) : key === 'tentTable' ? basic('#d8d2c4') : mat(key);
+    const mm = key === 'crate' ? new THREE.MeshLambertMaterial({ map: makeTexture('crate', '#9c7a50', renderer, 4) }) : key === 'tentTable' ? basic('#d8d2c4') : key === 'cdband' ? basic('#e0402e') : mat(key);
     const mesh = new THREE.Mesh(geo, mm);
     mesh.castShadow = shadows; mesh.receiveShadow = shadows;
     group.add(mesh);

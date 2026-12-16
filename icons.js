@@ -91,6 +91,7 @@ const PATHS = {
   swap: `<path ${S} d="M4 8h15l-3.5-3.5M20 16H5l3.5 3.5"/>`,
   reload: `<path ${S} d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4"/><path ${S} d="M18 2.5V7h-4.5"/>`,
   scope: `<circle ${S} cx="12" cy="12" r="7"/><path ${S} d="M12 2v6M12 16v6M2 12h6M16 12h6"/>`,
+  boost: `<path ${S} d="M4 6l6 6-6 6M12 6l6 6-6 6"/>`,
   burst: `<circle ${F} cx="5" cy="12" r="2.2"/><circle ${F} cx="12" cy="12" r="2.2"/><circle ${F} cx="19" cy="12" r="2.2"/>`,
   drop: `<path ${S} d="M12 3.5V15M7 10l5 5 5-5M5 20h14"/>`,
   jump: `<path ${S} d="M12 21V9M7 14l5-5 5 5M5 4h14"/>`,

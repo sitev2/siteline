@@ -44,9 +44,11 @@ export const FLIGHT = {
   // Laser drones (laserhost.js / dronelaser.js, owner's request): Casual made easier and slower so you can aim — about
   // 40 % of Casual's speed, gentler turning and tilting, and walls never break it (noCrash: it only bounces)
   laser: { level: true, tilt: 0.45, yaw: 1.7, yawLag: 0.16, snap: 6, climb: 3.5, speed: 8, side: 6, brake: 2.2, noCrash: true },
+  // Carts vs Drones (cdhost.js / cdclient.js): Casual made faster for chasing carts down a road (~28 m/s flat out, a quick climb)
+  kami: { level: true, tilt: 0.98, yaw: 2.5, yawLag: 0.1, snap: 8.5, climb: 9, speed: 30, side: 15, brake: 1.7 },
 };
 // ('easy' is shown as "Casual", Bodycam's name for its self-levelling mode; the settings keep the key 'easy')
-export const FLIGHT_NAMES = { easy: 'Casual', angle: 'Angle', acro: 'Acro', laser: 'Laser' };
+export const FLIGHT_NAMES = { easy: 'Casual', angle: 'Angle', acro: 'Acro', laser: 'Laser', kami: 'Casual' };
 
 // ---------- quaternion helpers ([x, y, z, w]) ----------
 export function qmul(a, b) {
