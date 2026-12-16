@@ -1680,7 +1680,7 @@ body.touch.hd-hide .hd-side { top: calc(104px + var(--sat)); }
 .hd-board tr.me td { color: var(--accent); }
 .hd-board td .ico { margin-right: 5px; color: #ff9a7a; }
 .hd-board .dead { color: #ff6a5a; margin-right: 5px; }
-.hd-blind { inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(14,10,10,.94) 0%, rgba(3,3,4,.99) 75%); pointer-events: auto; }
+.hd-blind { inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, #120d0d 0%, #030304 75%); pointer-events: auto; }
 .hd-blind > div { display: grid; justify-items: center; gap: 6px; text-align: center; }
 .hd-blind .ico { width: 46px; height: 46px; opacity: .6; }
 .hd-blind b { font-size: 1.6rem; letter-spacing: .06em; }

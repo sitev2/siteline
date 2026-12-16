@@ -1194,9 +1194,12 @@ export class HideGame {
       <p>One for when you hide and one for when you hunt (everyone takes turns hunting). Each comes back ${HD.cooldown} s after you use it.</p>
       <div class="hd-pick-row"><div class="hd-pick-label">${icon('mask')} When you hide</div><div class="hd-cards">${HIDE_POWERS.map((p, i) => card(p, 0, i)).join('')}</div></div>
       <div class="hd-pick-row"><div class="hd-pick-label">${icon('pistol')} When you hunt</div><div class="hd-cards">${HUNT_POWERS.map((p, i) => card(p, 1, i)).join('')}</div></div>
-      <div class="hd-pick-foot"><button class="primary hd-ready${sel.row === 2 ? ' focus' : ''}" ${ready ? 'disabled' : ''}>${ready ? 'Ready ✓' : 'Ready'}</button><span class="hd-pick-time">Starts in ${Math.ceil(this.timeLeft())} s · ${readyN} of ${Math.max(n, readyN)} ready</span></div>
+      <div class="hd-pick-foot"><button class="primary hd-ready${sel.row === 2 ? ' focus' : ''}" ${ready ? 'disabled' : ''}>${ready ? 'Ready ✓' : 'Ready'}</button><span class="hd-pick-time"></span></div>
     </div>`;
+    // (the cards are only rebuilt when something on them changes: rebuilt under the pointer, a click could be lost)
     if (this.pickHtml !== html) { this.pickHtml = html; this.el.pick.innerHTML = html; }
+    const time = `Starts in ${Math.ceil(this.timeLeft())} s · ${readyN} of ${Math.max(n, readyN)} ready`, te = this.el.pick.querySelector('.hd-pick-time');
+    if (te && te.textContent !== time) te.textContent = time;
   }
   pickClick(e) {
     const b = e.target.closest('button');
