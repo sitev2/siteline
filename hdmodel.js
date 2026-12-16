@@ -95,7 +95,7 @@ function heldThings(hand, mats, theme) {
 
 // ---------- a person in a random outfit ----------
 // o: an outfit from hdlogic.js outfit(); theme: 'sunny' | 'winter' | 'station'
-export function makePerson(o, theme = 'sunny', lite = false) {
+export function makePerson(o, theme = 'sunny', lite = false, bakeIt = true) {
   const mats = personMaterials(lite);
   const root = new THREE.Group();
   const rag = {};
@@ -280,13 +280,67 @@ export function makePerson(o, theme = 'sunny', lite = false) {
   }
   const held = heldThings(hands[1], mats, theme);
   root.scale.setScalar(o.tall);
-  return { root, hips, spine, neck, head, thighs, shins, arms, elbows, hands, held, rag, phase: Math.random() * 6, j: null, o, lite };
+  const m = { root, hips, spine, neck, head, thighs, shins, arms, elbows, hands, held, rag, phase: Math.random() * 6, j: null, o, lite };
+  if (bakeIt) bake(m);
+  return m;
 }
+
+// Each segment's parts are drawn as ONE skinned mesh for the whole person (each vertex moves with its segment), so a
+// crowd of 36 is 36 draw calls, not 400. The segment meshes stay (hidden) for ragdoll.js, which copies them: show
+// the copies with showRagdoll().
+function bake(m) {
+  const root = m.root;
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), mm = new THREE.Matrix4(), nm = new THREE.Matrix3();
+  const bones = [], pos = [], nor = [], col = [], si = [], sw = [];
+  for (const name of Object.keys(m.rag)) {
+    const seg = m.rag[name].seg, bi = bones.length;
+    bones.push(seg);
+    seg.traverse(o => {
+      if (!o.isMesh) return;
+      mm.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(mm);
+      const P = o.geometry.attributes.position, N = o.geometry.attributes.normal, Cc = o.geometry.attributes.color;
+      for (let i = 0; i < P.count; i++) {
+        _p.fromBufferAttribute(P, i).applyMatrix4(mm); pos.push(_p.x, _p.y, _p.z);
+        _p.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nor.push(_p.x, _p.y, _p.z);
+        col.push(Cc.getX(i), Cc.getY(i), Cc.getZ(i));
+        si.push(bi, 0, 0, 0); sw.push(1, 0, 0, 0);
+      }
+      o.visible = false;
+    });
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  const mesh = new THREE.SkinnedMesh(g, personMaterials(m.lite).body);
+  mesh.castShadow = true;
+  root.add(mesh);
+  root.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(bones), mesh.matrixWorld);
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.35);
+  m.body = mesh;
+}
+// a copy of a baked person's body with another material (the hunter's see-through-walls outline)
+export function overlay(m, material) {
+  const o = new THREE.SkinnedMesh(m.body.geometry, material);
+  o.bind(m.body.skeleton, m.body.bindMatrix);
+  o.boundingSphere = m.body.boundingSphere;
+  o.renderOrder = 5;
+  m.root.add(o);
+  return o;
+}
+// ragdoll.js copies the (hidden) segment meshes: show them
+export function showRagdoll(group) { if (group) group.traverse(o => { o.visible = true; }); }
+// free a person's own geometry (materials are shared)
+export function disposePerson(m) { if (m.body) m.body.geometry.dispose(); m.root.traverse(o => { if (o.isMesh && o !== m.body && o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); }); }
 
 // ---------- the hunter (one look: a long charcoal coat, a hat, a red armband, a pistol) ----------
 export function makeHunter(lite = false) {
   const o = { seed: 1, skin: '#d9a57f', hair: 0, hairCol: '#2e211a', hat: 3, hatCol: '#26272b', top: 5, topCol: '#2f3136', top2: '#cfc8b8', pattern: 0, legs: 1, legCol: '#1e1f22', shoes: '#141210', acc: 2, accCol: '#8a2f2f', tall: 1.03, girth: 1.06 };
-  const m = makePerson(o, 'station', lite);
+  const m = makePerson(o, 'station', lite, false);
   m.hunter = true;
   const mats = personMaterials(lite);
   // the armband and a badge
@@ -305,6 +359,7 @@ export function makeHunter(lite = false) {
   gun.position.set(0, 0, 0.02);
   m.hands[1].add(gun);
   m.gun = gun;
+  bake(m);
   return m;
 }
 

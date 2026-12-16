@@ -212,6 +212,8 @@ function buildPark(b) {
   b.pool(9, pz0 + 1, 21, pz1 - 1, { round: true }); b.pool(10.5, pz0, 19.5, pz1);
   b.pool(24, pz0 + 1, 33, pz1 - 1, { round: true }); b.pool(25.5, pz0, 31.5, pz1);
   b.water.push({ x0: 20.5, z0: pz0 + 3, x1: 24.5, z1: pz1 - 3, under: true });
+  // the ponds' outlines (drawn rounded off by hdview.js)
+  for (const [a, c] of [[9, 21], [24, 33]]) b.props.push({ k: 'pond', pts: [[a, pz0 + 1], [a + 1.5, pz0 + 1], [a + 1.5, pz0], [c - 1.5, pz0], [c - 1.5, pz0 + 1], [c, pz0 + 1], [c, pz1 - 1], [c - 1.5, pz1 - 1], [c - 1.5, pz1], [a + 1.5, pz1], [a + 1.5, pz1 - 1], [a, pz1 - 1]] });
   b.solid(20.9, pz0 + 2.2, 21.1, pz1 - 2.2, 1.0, null); b.solid(23.9, pz0 + 2.2, 24.1, pz1 - 2.2, 1.0, null);
   b.props.push({ k: 'bridge', x0: 21, x1: 24, z0: pz0 + 2.2, z1: pz1 - 2.2 });
   for (const [x, z, yaw] of [[8.2, 26, -Math.PI / 2], [15, 18.2, Math.PI], [15, 33.8, 0], [28.5, 18.2, Math.PI], [33.8, 26, Math.PI / 2], [28.5, 33.8, 0]]) b.station('ducks', x, z, yaw);
