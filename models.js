@@ -725,7 +725,8 @@ const BUILD = {
     D(g, cylZ(L(30), L(30), L(3), 16), G.blued, 0, hy, X(631));
     // ---- upper receiver with the carry handle on top (the rear sight in its back), charging handle, port, forward assist ----
     P(g, profile('m4supper', pp([[634, 98], [634, 135], [838, 135], [841, 128], [841, 101], [836, 97]]), 0.046, 0.004), G.dark);
-    P(g, profile('m4shandle', pp([[634, 99], [634, 68], [638, 61], [645, 57], [786, 43], [794, 45], [819, 81], [828, 93], [828, 99]]), 0.024, 0.004,
+    P(g, profile('m4shbase', pp([[634, 103], [634, 87], [643, 86], [652, 92], [781, 92], [787, 84], [821, 84], [828, 93], [828, 103]]), 0.036, 0.002), G.dark);   // the handle's wide base, seated in the receiver
+    P(g, profile('m4shandle', pp([[634, 103], [634, 68], [638, 61], [645, 57], [786, 43], [794, 45], [819, 81], [828, 93], [828, 103]]), 0.024, 0.004,
       [pp([[643, 70], [646, 66], [652, 64], [778, 61], [783, 64], [783, 88], [779, 92], [650, 92], [644, 88]])]), G.dark);
     D(g, rbox(0.004, L(8), L(26), 0.0012), G.blued, 0, Yp(70), X(800), 0.32, 0, 0);   // rear sight aperture plate
     D(g, cylZ(L(5), L(5), 0.032, 12), G.blued, 0, Yp(57), X(791), 0, Math.PI / 2, 0); // windage drum
@@ -754,8 +755,8 @@ const BUILD = {
     D(g, cylZ(L(6), L(6), 0.0048, 10), G.blued, -0.0225, Yp(152), X(791), 0, Math.PI / 2, 0);
     if (HI()) for (const [x, y] of [[641, 141], [832, 143], [748, 158], [770, 158]]) P(g, cylZ(L(3.5), L(3.5), 0.047, 8), G.steel, 0, Yp(y), X(x), 0, Math.PI / 2, 0);   // pins
     // ---- A2 pistol grip with its finger nub, a ribbed back strap ----
-    P(g, profile('m4sgrip', pp([[779, 172], [783, 200], [788, 222], [784, 229], [791, 237], [800, 254], [809, 271], [818, 287], [866, 277],
-      [857, 250], [843, 214], [833, 190], [827, 172]]), 0.03, 0.006), G.poly);
+    P(g, profile('m4sgrip', pp([[779, 165], [783, 200], [788, 222], [784, 229], [791, 237], [800, 254], [809, 271], [818, 287], [866, 277],
+      [857, 250], [843, 214], [833, 190], [827, 165]]), 0.03, 0.006), G.poly);
     D(g, rbox(0.0316, L(62), L(24), 0.003), G.poly, 0, Yp(234), X(823), -0.38, 0, 0);   // the chequered side panels
     // ---- buffer tube with its end plate and castle nut, the collapsible stock ----
     D(g, cylZ(L(20), L(20), X(866) - X(840), 14), G.blued, 0, Yp(119), zc(840, 866));
