@@ -6,6 +6,17 @@ const F = 'fill="currentColor" stroke="none"';
 const L = (w) => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`;
 
 const PATHS = {
+  // Blend In (hdgame.js): a mask (the mode), the hiders' powers (smoke, a shirt = change outfit, a mine), the hunter's
+  // (an eye = see through walls; 'target' = hint, 'heart' = extra try), a gem, a waving hand (emotes), a pistol, a tick list
+  mask: `<path ${S} d="M3 7c3-1.6 6-1.6 9 0 3-1.6 6-1.6 9 0 0 6-2.6 10-6 10-1.6 0-2.4-1.4-3-3-.6 1.6-1.4 3-3 3-3.4 0-6-4-6-10z"/><path ${S} d="M6.2 10.2c.9-.8 2.3-.8 3.2 0M14.6 10.2c.9-.8 2.3-.8 3.2 0"/>`,
+  smoke: `<path ${S} d="M6.5 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 16.6 8.4 4.3 4.3 0 0 1 17.5 18z"/><path ${S} d="M8 21h8M10.5 14.5c.8-.8 2.2-.8 3 0"/>`,
+  shirt: `<path ${S} d="M8.5 3.5L3.5 6.5l2 4 2-1V20.5h9V9.5l2 1 2-4-5-3c-.5 1.6-1.9 2.6-3.5 2.6S9 5.1 8.5 3.5z"/>`,
+  mine: `<ellipse ${S} cx="12" cy="15" rx="8" ry="3.5"/><path ${S} d="M4 15v1.5c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5V15M10 11.6V9.5h4v2.1M12 9.5V7M9.5 4.5l1 1.5M14.5 4.5l-1 1.5M12 3.5V5"/>`,
+  eye: `<path ${S} d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle ${S} cx="12" cy="12" r="3.2"/><circle ${F} cx="12" cy="12" r="1.2"/>`,
+  gem: `<path ${S} d="M6.5 4h11l3.5 5-9 11L3 9zM3 9h18M9.5 4L8 9l4 11 4-11-1.5-5"/>`,
+  wave: `<path ${S} d="M8 13.5V6a1.5 1.5 0 0 1 3 0v5.5M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V5.5a1.5 1.5 0 0 1 3 0V13M17 9a1.5 1.5 0 0 1 3 0v5c0 4-2.7 7-6.5 7-2.7 0-4.3-1.2-5.7-3.2L4.6 14c-.7-1-.4-2.2.6-2.6.8-.4 1.7-.1 2.3.6L8 13.5"/><path ${S} d="M3.5 6.5c.3-1.3 1-2.4 2-3.1"/>`,
+  pistol: `<path ${S} d="M3 6.5h17.5V10H11l-1 2.2V19H5.2l1.6-8.8H3z"/><path ${S} d="M10 12.2h2.6c.5 0 .9-.4.9-.9V10M17 6.5V5"/>`,
+  checks: `<path ${S} d="M3.5 6.5l1.6 1.6L8 5M3.5 12.5l1.6 1.6L8 11M3.5 18.5l1.6 1.6L8 17M11 6.5h9.5M11 12.5h9.5M11 18.5h9.5"/>`,
   // Board Games (bggame.js): a chess knight (the mode), board / top view, centre the view, a handshake (draw offer),
   // a white flag (resign), a list of moves, the promotion pieces (queen, rook, bishop, knight), dice, a target (fire)
   boards: `<rect ${S} x="3.5" y="3.5" width="17" height="17" rx="1"/><path ${F} d="M3.5 3.5h4.25v4.25H3.5zM12 3.5h4.25v4.25H12zM7.75 7.75H12V12H7.75zM16.25 7.75h4.25V12h-4.25zM3.5 12h4.25v4.25H3.5zM12 12h4.25v4.25H12zM7.75 16.25H12v4.25H7.75zM16.25 16.25h4.25v4.25h-4.25z"/>`,

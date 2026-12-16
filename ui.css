@@ -567,3 +567,26 @@ html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display
 .shop-gline { gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.08); }
 .shop-gline > span:first-child { flex: 1; }
 #shop-games h3 { margin: 14px 0 4px; font-size: 1em; }
+
+/* ---------- Blend In (hdgame.js, #hdm): the new style's sharp corners, hairlines and caps labels ---------- */
+:where(html[data-ui="modern"]) .hd-side, :where(html[data-ui="modern"]) .hd-power, :where(html[data-ui="modern"]) .hd-hint,
+:where(html[data-ui="modern"]) .hd-feed > div, :where(html[data-ui="modern"]) .hd-spec span { background: var(--ui-hud); border-radius: var(--ui-radius-m); }
+:where(html[data-ui="modern"]) .hd-side { border-left-width: 2px; }
+:where(html[data-ui="modern"]) .hd-power { border-color: var(--ui-line); }
+:where(html[data-ui="modern"]) .hd-power.ready { border-color: var(--accent); }
+:where(html[data-ui="modern"]) .hd-power.ready .hd-pw-ico, :where(html[data-ui="modern"]) .hd-card.selected .hd-card-ico { color: var(--accent-ink, #111); }
+:where(html[data-ui="modern"]) .hd-pw-ico, :where(html[data-ui="modern"]) .hd-card-ico, :where(html[data-ui="modern"]) .hd-tries b, :where(html[data-ui="modern"]) .hd-pw-key { border-radius: var(--ui-radius-s); }
+:where(html[data-ui="modern"]) .hd-job i { border-radius: 0; border-width: 1.5px; }
+:where(html[data-ui="modern"]) .hd-job.done i { background: var(--ui-good); border-color: var(--ui-good); }
+:where(html[data-ui="modern"]) .hd-head, :where(html[data-ui="modern"]) .hd-board-head, :where(html[data-ui="modern"]) .hd-pick-label { font-family: var(--ui-font-display); letter-spacing: .12em; }
+:where(html[data-ui="modern"]) .hd-round, :where(html[data-ui="modern"]) .hd-role { text-transform: uppercase; letter-spacing: .08em; font-size: var(--ui-fs-xs); }
+:where(html[data-ui="modern"]) .hd-board { background: var(--ui-hud); border-color: var(--ui-line); border-radius: var(--ui-radius-l); border-top: 2px solid var(--accent); }
+:where(html[data-ui="modern"]) .hd-emotes button, :where(html[data-ui="modern"]) .hd-spec button { border-radius: var(--ui-radius-m); border-width: 1px; background: var(--ui-hud); }
+:where(html[data-ui="modern"]) .hd-pick { background: rgba(8, 9, 11, .55); }
+:where(html[data-ui="modern"]) .hd-pick-panel { background: var(--ui-surface-1); border-color: var(--ui-line); border-radius: var(--ui-radius-xl); border-top: 2px solid var(--accent); box-shadow: var(--ui-shadow-2); }
+:where(html[data-ui="modern"]) .hd-pick-head b { text-transform: uppercase; letter-spacing: .05em; }
+:where(html[data-ui="modern"]) .hd-card { border-width: 1px; border-color: var(--ui-line); border-radius: var(--ui-radius-l); background: var(--ui-surface-2); }
+:where(html[data-ui="modern"]) .hd-card:hover:not(:disabled) { border-color: var(--ui-line-2); }
+:where(html[data-ui="modern"]) .hd-card.selected { border-color: var(--accent); background: var(--ui-accent-soft); box-shadow: var(--ui-glow); }
+:where(html[data-ui="modern"]) .hd-task .ui-progress { border-radius: 0; }
+:where(html[data-ui="modern"]) .hd-blind b { text-transform: uppercase; letter-spacing: .14em; }

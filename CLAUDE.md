@@ -137,6 +137,7 @@ The only folder is `server/` (the optional home game server).
 - `laserhost.js` (host) + `dronelaser.js` (screen) — Laser drones (v6.2; see **Laser drones** below; `check_laser.mjs`)
 - `drgame.js`, `drhost.js`, `drmaps.js`, `drmodel.js`, `drphys.js`, `drtraps.js`, `drview.js` — Deathrun (public since v5.9; see **Deathrun** below; `check_deathrun.mjs`)
 - `kdbot.js`, `kdbuild.js`, `kdgame.js`, `kdhost.js`, `kdmap.js`, `kdmodels.js`, `kdunits.js`, `kdview.js`, `kdwar.js` — Kingdoms, the medieval strategy mode (public; see **Kingdoms** below; `check_kingdoms.mjs`)
+- `hdlogic.js`, `hdmaps.js`, `hdhost.js`, `hdmodel.js`, `hdview.js`, `hdgame.js` — Blend In, the hide-in-the-crowd mode (see **Blend In** below; `check_hide.mjs`)
 - `bots.js` — bots for practice games only (range / bot match / bot deathmatch): `NavGrid` walking grid + `BotBrain`.
   Runs on the host; `Server.startBotGame(cfg)` starts them. Friends who join take a bot's place. Never add bots to normal matches.
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
@@ -1772,6 +1773,79 @@ The only folder is `server/` (the optional home game server).
     player refused, watchers, quick messages, the intent limit, auctions and offers on the clock, leaving and coming back, the grace
     running out, timed games, the turn timer, a whole online game, Practice with a friend joining and leaving, Play again). Changes to
     `estatesrules.js`, `eshost.js`, `server.js` or `config.js` need the home server updated.
+- **Blend In** (owner's brief, Dec 2026: a hide-among-the-NPCs mode in the spirit of Roblox's Dingus, our own game, nothing
+  copied; merged Dec 2026 on the owner's word, open to everyone (`HIDE_OPEN`), after the boats fix and Carts vs Drones, all three with
+  no version bump / patch notes yet (owner's instruction): the next update's number and notes should cover all three). `settings.mode = 'hd'`, server phase `'hd'`, `this.hd`, `this.hdHost` (`startHide(cfg)`,
+  `hdEnd`, `hdOver`). `HIDE_OPEN = true` / `HIDE_TESTERS` (`test123`) / `hideAllowed()` in `main.js` (lobby `data-mode="hd"`,
+  Practice `data-pmode="hd"`, re-checked in `hideBackrooms()`); the host's game tells its room `{t:'settings', hdOk}` and `Server` only
+  takes mode 'hd' with `settings.hdOk` (Practice: always). Lobby: `#lobby-hdmode` (Task mode / Gem grab), `#lobby-hdmap` (a map or a
+  different one each round), `#lobby-hdrounds` 5 / 8 / 12 (`settings.hdMode` / `hdMap` / `hdRounds`). Online 2–8 humans
+  (`RULES.hd`, `roomMax()` 8), NO bots online; Practice alone with 1–5 bots (`#p-hdmode`, `#p-hdmap`, `#p-hdbots`, `#p-hdrounds`,
+  difficulty `#p-level`; bots hunt, hide and the townspeople fill the rest). Its own client like Deathrun: `main.js startGame` makes a
+  `HideGame` (hdgame.js, `hdMode`) for `msg.mode === 'hd'`; HUD in `#hdm` (hd-* classes in style.css + modern rules in ui.css),
+  `body.hd-mode` + `hd-hide` / `hd-hunt` / `hd-watching` / `hd-menu` (NOT `hd-spec`: `.hd-spec` is the spectator bar's class, and
+  on the body it shrank the page to a strip).
+  - The game: each round ONE hunter (first person, a pistol, `HD.tries` 3 tries a round), everyone else hides as one of the crowd
+    (third person, over the shoulder). Free-for-all points: catching a hider 3 (+2 for the last one), a job on your list 1 (+1 for
+    the whole list, then a new list), a gem 1 / gold gem 3 (carried; paid only if you survive, spilled on the ground when caught),
+    surviving the round 3, your trap mine catching someone 1 (`HD.points`). Most points after the last round wins (`over` →
+    `showHdOver`). A round ends at the time (Task mode 180 s, Gem grab 150 s) or when every hider is caught. A shot on a
+    townsperson uses a try; out of tries = no more shots and the round is cut to 20 s. Caught hiders watch (over the shoulder of
+    the hunter or anyone still hiding: click / arrows / `#spec-bar`-like `.hd-spec` bar) until the next round.
+  - Who hunts: a shuffled queue (bots too in Practice), never the same one twice running, a newcomer slotted into what is left of
+    the queue (`nextHunter`). Joining mid-round = watching (role 'w') until the next round; leaving keeps your points by name
+    online (`gone`); the hunter leaving ends the round ('left'); online with fewer than 2 humans the match ends. A hider who leaves:
+    their figure walks on as a townsperson.
+  - ANONYMITY: everyone in the crowd is a "figure" with a number shuffled every round (`crowd()`); screens are told positions and
+    looks only (`hds` snapshots: figure number, x y z yaw anim arg speed; `hd` state: figures' outfit seeds). Who is who is never
+    sent while it matters: your own figure comes in your private `hdMe` (`meFor`), caught players and watchers get `reveal`, the end
+    of a round reveals everyone. The hunter is blind in the intro (`HD.intro` 7 s: their snapshots are empty, `.hd-blind`).
+  - Looks: no fixed characters. `outfit(seed, theme)` (hdlogic.js) picks hair, hat (cap, beanie, trilby, bucket hat, beret,
+    headphones), top (t-shirt, hoodie, open jacket, jumper, shirt, long coat, waistcoat), trousers / jeans / shorts / skirt, shoes,
+    colours, patterns, glasses / sunglasses / scarf / backpack / bag / tie, height and build, weighted by the map's theme (scarves and
+    hats in the snow). `hdmodel.js` builds a person from it (one mesh per body segment with vertex colours: one material for the whole
+    crowd; same segment names as models.js, so ragdoll.js drops them) + `animatePerson` (walk, the job poses `POSES`: use, sit,
+    crouch, read, sweep, water, drink, warm, scope, reach, fish, call; gestures `EMOTES` phone / wave / stretch / look; pick up; stuck;
+    jump) + `makeHunter` (long dark coat, hat).
+  - Jobs (Task mode): `TASKS` in hdlogic.js (name, pose, seconds), task spots ('stations') on each map; townspeople walk between them
+    and do them too, so doing your list blends in. E / the hand button / B starts the one in reach (`hdTask`, host checks reach 1.3 m
+    and that nobody is using it), moving off stops it. Gems (Gem grab): appear on `gemSpots`, fade after 18–34 s, townspeople pick
+    some up too; E grabs (`hdGemTake`, 1.6 m).
+  - Abilities (the owner's word; `POWERS` / `hdPower` in the code): picked on the abilities screen before the first round (one for
+    hiding, one for hunting), work from `HD.powerDelay` 10 s into a round, `HD.cooldown` 45 s. Hiders: smoke screen (9 s cloud,
+    `HD.smoke`; shots stop in it: `raySmoke`), change outfit (new seed for everyone to see, with a puff), trap mine (at your feet,
+    armed after 1.2 s, only its owner sees it, at most 3; another hider stepping on it is stuck `HD.stuck` 3.5 s and in Gem grab drops
+    `HD.mineDrop` 3 gems; never the owner or the hunter). Hunter: see through walls (4.5 s, hiders behind walls outlined; `hdX` to the
+    hunter only), hint (a ring of 13 m within 8 m of one hider for 12 s; that hider is warned), extra life (one more try, once a
+    round). Q / right mouse / RB / LT / the touch ability button (`#btn-alt`).
+  - Shots (`hdShot {o, d, f}`): the host believes the hunter's screen's claimed figure if it was on the line in the last 0.75 s
+    (positions kept per figure, 0.14 m slack) with no wall or smoke first, else whoever the line meets now; 0.85 s between shots.
+  - Bots (`BOT_LEVEL` in hdhost.js, easy / normal / hard): hunters notice running, jumping, someone stuck in a mine or frozen on the
+    spot far longer than any townsperson (`stillT` > 12 s), and build a slower hunch about real hiders, only for the 4 nearest
+    people in view within 18 m (less while they do a job); they shoot past nobody (`lineClear`) and get more careful after an
+    innocent. Bot hiders do their list / chase gems, sometimes sprint (a give-away), and use their abilities sensibly.
+  - Maps (`hdmaps.js`, our own designs, ~60 × 50 m; only the Grand Station has a roof): **Market Square** (stalls, café, fountain,
+    noticeboard), **Harbour** (quay, three piers, a lighthouse pier, boats, crane, fish stalls), **City Park** (paths, pond with ducks,
+    trees, playground, ice-cream van, picnic tables, statue), **Winter Fair** (log cabins, a big tree, fire pit, snowmen, hot chocolate;
+    it snows), **Grand Station** (indoors: platforms with a train, ticket hall, departures board, kiosk, coffee, luggage). Built from
+    `b.building` / `b.prop` / `b.station` / `b.pool` (water nobody walks into); `loadHdMap(id)` adds the walking grid `HdNav` (0.5 m
+    cells, A*), drops task spots nobody can reach (`dropped`, must be 0), and picks gem spots. `hdview.js` draws them (merged meshes
+    with vertex colours, a handful of draw calls; moving things: pigeons, ducks, boats, the fountain, fire, snow, the clock) and the
+    round's things (gems, smoke, hint ring, mines).
+  - Controls: PC W A S D, mouse, E job / gem, Shift run (hiders: it gives you away), 1–4 gestures, Q ability, wheel zooms (the
+    wheel and the D-pad both send 'prev' / 'next': `Input.lastWheel` tells them apart), click shoots. Touch: the move stick, the
+    hand button, run (`#btn-inspect`), the gesture button `#btn-emote` (data-act `hdEmote`, a bar of four), ability (`#btn-alt`),
+    fire. Controller: sticks, A jump, B job / gem, LB run, D-pad gestures, Y zoom, RB / LT ability, RT shoot; the abilities screen
+    with the D-pad and A. Sounds `playHide(kind)` in audio.js (+ ambiences hdmarket / hdharbour / hdpark / hdwinter / hdstation).
+  - Account: online matches pay through `report_match` with p_mode 'hd' (balance only, never the shooter stats: 25 + 25 a win
+    + 2 a catch (≤ 10) + 1 a round survived (≤ 9), 25–100 cents; `reportToAccount` in main.js). Practice never reports. The owner
+    has to re-run `supabase.sql`.
+  - `node check_hide.mjs [seed]` (~20 s): the maps (one indoors, sizes, every task / gem spot reachable, the hunter's spot free, one
+    walking area), every rule above on the real `server.js` with pretend players (mode lock, room 2–8, loading / abilities / ready,
+    turns fair and never twice running, the hunter blind and still in the intro, points, tries, walls and smoke stopping shots,
+    jobs, gems, every ability and its cooldown, mines, nobody given away, joining, leaving), and whole Practice matches against bots
+    (both modes, every difficulty; tick time, bytes a screen). Changes to the hd files, `server.js` or `config.js` need the home
+    server updated.
 - `check_map.mjs` — `node check_map.mjs outpost` / `node check_map.mjs quarry large` checks every area and spawn is reachable
 - `check_br.mjs` — `node check_br.mjs 300` (or `node check_br.mjs 300 0 hard` for one level; `node check_br.mjs 1 <seed>` prints a map) checks
   Level 0 layouts on the real floor: start, key, levers and exit reachable with every ordinary door shut; every room reachable; each gate the
@@ -1829,7 +1903,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Carts vs Drones' `cdhost.js`, `cdphys.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, Estates' `eshost.js`, `estatesrules.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Carts vs Drones' `cdhost.js`, `cdphys.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, Estates' `eshost.js`, `estatesrules.js`, Blend In's `hdhost.js`, `hdlogic.js`, `hdmaps.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

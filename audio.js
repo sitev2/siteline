@@ -1244,6 +1244,33 @@ export function playRun(kind, pos = null, gain = 1) {
   if (!cache.has(key)) cache.set(key, RUNS[kind]());
   play(cache.get(key), { pos, gain, ref: pos ? 4 : 1, roll: 1, air: 70, wet: pos ? 0.4 : 0.1, important: kind !== 'slide' && kind !== 'whoosh', rate: kind === 'crash' || kind === 'slam' ? 0.92 + Math.random() * 0.16 : 1 });
 }
+// Blend In (hdgame.js): a gem picked up (a gold one rings richer), a task done, a whole list done, the powers (smoke, new
+// clothes, a mine set down and one going off, seeing through walls, the hint's ping, an extra life), the hunter catching
+// a hider (a stinger) and shooting an innocent (a sour drop), and a soft tick for the last seconds
+const HDS = {
+  gem: () => buf(0.7, (x, sr) => { [1568, 2093, 2637].forEach((f, k) => partials(x, sr, k * 0.045, [[f, 0.4, 0.12], [f * 2.01, 0.1, 0.06]], 1)); sweepNoise(x, sr, 0, 0.25, 4000, 9000, 1, 0.08, 0.1); normalize(x, 0.45); }),
+  gold: () => buf(1.1, (x, sr) => { [1319, 1661, 1976, 2637].forEach((f, k) => partials(x, sr, k * 0.06, [[f, 0.42, 0.25], [f * 2.01, 0.12, 0.12], [f * 3.02, 0.05, 0.08]], 1)); sweepNoise(x, sr, 0, 0.5, 3000, 10000, 1, 0.1, 0.2); normalize(x, 0.55); }),
+  task: () => buf(0.8, (x, sr) => { partials(x, sr, 0, [[988, 0.45, 0.25], [1976, 0.08, 0.12]], 1); partials(x, sr, 0.11, [[1480, 0.45, 0.35], [2960, 0.08, 0.15]], 1); normalize(x, 0.4); }),
+  list: () => buf(1.5, (x, sr) => { [784, 988, 1175, 1568].forEach((f, k) => partials(x, sr, k * 0.09, [[f, 0.45, k === 3 ? 0.6 : 0.25], [f * 2, 0.1, 0.15]], 1)); normalize(x, 0.5); }),
+  smoke: () => buf(2.2, (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 900, 0.7, 0.25, 0.9, 0.01); sweepNoise(x, sr, 0, 2.0, 5200, 700, 0.6, 0.8, 0.7); thump(x, sr, 0, 120, 60, 0.12, 0.5); normalize(x, 0.6); }),
+  outfit: () => buf(0.9, (x, sr) => { sweepNoise(x, sr, 0, 0.45, 900, 5200, 0.9, 0.7, 0.2); for (let k = 0; k < 9; k++) partials(x, sr, 0.15 + k * 0.035, [[2400 + Math.random() * 2600, 0.12, 0.06]], 1); normalize(x, 0.45); }),
+  mine: () => buf(0.5, (x, sr) => { click(x, sr, 0, 1500, 4, 0.8, 0.02); thump(x, sr, 0, 300, 160, 0.04, 0.5); partials(x, sr, 0.14, [[2200, 0.25, 0.05]], 1); partials(x, sr, 0.26, [[2200, 0.25, 0.05]], 1); normalize(x, 0.45); }),
+  trap: () => buf(1.0, (x, sr) => { click(x, sr, 0, 2600, 3, 1, 0.015); thump(x, sr, 0, 260, 90, 0.08, 1, 2); for (let i = 0; i < 0.7 * sr; i++) { const t = i / sr; x[i] += Math.sin(2 * Math.PI * (260 + 140 * Math.sin(t * 34) * Math.exp(-t * 6)) * t) * Math.exp(-t * 5) * 0.4; } noiseHit(x, sr, 0, 'highpass', 2500, 0.7, 0.03, 0.4); normalize(x, 0.7); }),
+  xray: () => buf(1.6, (x, sr) => { for (let i = 0; i < 1.5 * sr; i++) { const t = i / sr, e = Math.min(1, t / 0.08) * Math.exp(-t * 2.2); x[i] += (Math.sin(2 * Math.PI * 70 * t) * 0.7 + Math.sin(2 * Math.PI * 140.5 * t) * 0.25) * e; } sweepNoise(x, sr, 0, 1.2, 7000, 2500, 3, 0.25, 0.5); partials(x, sr, 0.02, [[1760, 0.18, 0.4], [2637, 0.1, 0.3]], 1); normalize(x, 0.6); }),
+  hint: () => buf(1.4, (x, sr) => { partials(x, sr, 0, [[1175, 0.5, 0.35], [2350, 0.08, 0.2]], 1); partials(x, sr, 0.32, [[1175, 0.22, 0.4]], 1); partials(x, sr, 0.64, [[1175, 0.1, 0.4]], 1); normalize(x, 0.45); }),
+  life: () => buf(1.2, (x, sr) => { [659, 880, 1319].forEach((f, k) => partials(x, sr, k * 0.1, [[f, 0.45, 0.3], [f * 2, 0.1, 0.18]], 1)); normalize(x, 0.45); }),
+  caught: () => buf(1.8, (x, sr) => { thump(x, sr, 0, 150, 55, 0.25, 1, 2); [[220, 0], [262, 0.02], [330, 0.04], [440, 0.06]].forEach(([f, t]) => partials(x, sr, t, [[f, 0.35, 0.9], [f * 2, 0.12, 0.5], [f * 3, 0.05, 0.3]], 1)); sweepNoise(x, sr, 0, 0.6, 3000, 800, 0.7, 0.25, 0.3); normalize(x, 0.7); }),
+  innocent: () => buf(1.3, (x, sr) => { for (let i = 0; i < 1.2 * sr; i++) { const t = i / sr, e = Math.min(1, t / 0.01) * Math.exp(-t * 2.4); x[i] += (Math.sin(2 * Math.PI * (311 - 90 * t) * t) + Math.sin(2 * Math.PI * (330 - 96 * t) * t)) * 0.3 * e; } thump(x, sr, 0, 110, 50, 0.2, 0.5); normalize(x, 0.55); }),
+  ready: () => buf(0.5, (x, sr) => { partials(x, sr, 0, [[1047, 0.4, 0.12]], 1); partials(x, sr, 0.07, [[1568, 0.4, 0.2]], 1); normalize(x, 0.35); }),
+  tick: () => buf(0.12, (x, sr) => { click(x, sr, 0, 2400, 6, 0.8, 0.01); normalize(x, 0.25); }),
+  pick: () => buf(0.3, (x, sr) => { click(x, sr, 0, 1800, 4, 0.5, 0.02); partials(x, sr, 0.02, [[1320, 0.2, 0.06]], 1); normalize(x, 0.3); }),
+};
+export function playHide(kind, pos = null, gain = 1) {
+  if (!ctx || !HDS[kind]) return;
+  const key = `hd:${kind}`;
+  if (!cache.has(key)) cache.set(key, HDS[kind]());
+  play(cache.get(key), { pos, gain, ref: pos ? 4 : 1, roll: 0.9, air: 60, wet: pos ? 0.4 : 0.12, important: kind !== 'tick' && kind !== 'pick', rate: kind === 'gem' ? 0.97 + Math.random() * 0.06 : 1 });
+}
 // Kingdoms: battle sounds (all made here): swords clashing, a bow's twang, a stone landing, a building falling down, someone
 // falling, a war horn (your kingdom is under attack), a ship's hull creaking
 const KDS = {
@@ -1515,6 +1542,11 @@ const AMB = {
   courtyard: { wind: 0.22, windTone: 260, hum: 0.1, events: ['creak', 'thud', 'creak', 'drip', 'clank'] },      // the Courtyard at dusk: air moving under the roof, the building settling
   poolout: { wind: 0.4, windTone: 520, events: ['bird', 'bird', 'bird', 'gust'] },   // out through the hatch: soft wind and birds
   greenhills: { wind: 0.42, windTone: 360, events: ['gust', 'gust', 'gust'] },
+  hdmarket: { wind: 0.22, windTone: 380, murmur: 1, water: 0.15, events: ['bird', 'bell', 'bird', 'bird', 'gust'] },     // Blend In: a busy square (the fountain)
+  hdharbour: { wind: 0.35, windTone: 380, water: 0.6, lap: 0.6, murmur: 0.75, events: ['gull', 'gull', 'horn', 'gull'] },
+  hdpark: { wind: 0.32, windTone: 420, murmur: 0.6, water: 0.12, events: ['bird', 'bird', 'bird', 'gust', 'bird'] },
+  hdwinter: { wind: 0.45, windTone: 600, murmur: 0.8, events: ['bell', 'gust', 'creak', 'gust'] },
+  hdstation: { hum: 0.25, murmur: 1.25, events: ['horn', 'clank', 'thud', 'clank'] },
   temple: { wind: 0.3, windTone: 300, events: ['drip', 'thud', 'gust', 'drip'] },      // Deathrun's temple: air in the halls, water dripping, stone settling      // Green Hills by day: only a soft wind over the grass (nothing alive: no birds)
 };
 function ambienceBed(a, night) {
@@ -1543,6 +1575,32 @@ function ambienceBed(a, night) {
         const swell = 0.75 + 0.25 * Math.sin(t * 0.21 + p) + 0.08 * Math.sin(t * 2.9 + ch);
         x[i] += (v * 0.05 + hiss[i] * 0.06) * swell * a.buzz;
       }
+    }
+    // a crowd far off (Blend In): voices as breathy formant noise in syllables and phrases, too far to make out
+    if (a.murmur) {
+      const out = new Float32Array(n);
+      for (let v = 0; v < 7; v++) {
+        const w = new Float32Array(n);
+        for (let i = 0; i < n; i++) w[i] = rnd();
+        const lowV = Math.random() < 0.5;
+        biquad(w, 'bandpass', (lowV ? 520 : 720) + Math.random() * 260, 2.2, sr);
+        const w2 = new Float32Array(n);
+        for (let i = 0; i < n; i++) w2[i] = rnd();
+        biquad(w2, 'bandpass', (lowV ? 1150 : 1550) + Math.random() * 500, 3, sr);
+        // syllables (0.1–0.28 s) grouped into phrases with pauses between
+        let t = Math.random() * 1.5;
+        while (t < secs) {
+          const phrase = 0.8 + Math.random() * 2.2, end = t + phrase, loud = 0.5 + Math.random() * 0.5;
+          while (t < end && t < secs) {
+            const len = 0.1 + Math.random() * 0.18, i0 = Math.floor(t * sr), m = Math.floor(len * sr), g = loud * (0.6 + Math.random() * 0.4), mix = Math.random();
+            for (let i = 0; i < m && i0 + i < n; i++) { const e = Math.sin(Math.PI * i / m); out[i0 + i] += (w[i0 + i] * (1 - mix * 0.6) + w2[i0 + i] * mix * 0.8) * e * e * g; }
+            t += len + Math.random() * 0.06;
+          }
+          t += 0.4 + Math.random() * 1.6;
+        }
+      }
+      biquad(out, 'lowpass', 1800, 0.7, sr);
+      for (let i = 0; i < n; i++) x[i] += out[i] * a.murmur * 0.22;
     }
     if (a.hum) for (let i = 0; i < n; i++) { const t = i / sr; x[i] += (Math.sin(6.283 * 60 * t) * 0.5 + Math.sin(6.283 * 120 * t) * 0.3 + Math.sin(6.283 * 180 * t + ch) * 0.12) * a.hum * 0.08; }
     if (a.water) {

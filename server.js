@@ -28,6 +28,9 @@ import { KingdomHost, tallyVotes } from './kdhost.js';
 import { kdReady } from './kdmap.js';
 import { BoardHost, BG_GAMES, BG } from './bghost.js';
 import { EstatesHost, EH } from './eshost.js';
+import { HideHost } from './hdhost.js';
+import { HD, HD_MODES } from './hdlogic.js';
+import { isHdMap } from './hdmaps.js';
 
 const BR_LIVES = 3;            // Backrooms: lives each player has (a caught player comes back in the start room)
 import {
@@ -64,7 +67,7 @@ export class Server {
     this.ownerId = ownerId;
     this.localId = localId;
     this.players = new Map();
-    this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbSets: 3, fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, lzRounds: 5, cdHalf: 2, drRounds: 10, drOk: false, kdOk: false, bgOk: false, bgGame: 'chess', bgClock: 0, bgMove: 0, bgTurn: 0, bgColor: 'random', esOk: false, esTime: 0, esShort: false, esPark: false, esTurn: 0 };   // es: Estates (eshost.js): esOk = the host's game says this host may play it; a timed game (minutes), the short game (properties dealt at the start), taxes into the Picnic Park pot, a turn timer (s)   // bg: Board Games (bghost.js): the game, its options, bgOk = the host's game says this host may play them   // kd: Kingdoms (kdhost.js; test account only: kdOk; the map is voted for: p.kdVote)   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
+    this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbSets: 3, fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, lzRounds: 5, cdHalf: 2, drRounds: 10, drOk: false, kdOk: false, bgOk: false, bgGame: 'chess', bgClock: 0, bgMove: 0, bgTurn: 0, bgColor: 'random', esOk: false, esTime: 0, esShort: false, esPark: false, esTurn: 0, hdOk: false, hdRounds: 8, hdMode: 'task', hdMap: 'random' };   // hd: Blend In (hdhost.js): hdOk = the host's game says this host may play it; rounds (5 / 8 / 12), Task mode or Gem grab, the map (or a random one each round)   // es: Estates (eshost.js): esOk = the host's game says this host may play it; a timed game (minutes), the short game (properties dealt at the start), taxes into the Picnic Park pot, a turn timer (s)   // bg: Board Games (bghost.js): the game, its options, bgOk = the host's game says this host may play them   // kd: Kingdoms (kdhost.js; test account only: kdOk; the map is voted for: p.kdVote)   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
       // fpv: FPV drones (dronehost.js): fpvMap, fpvLaps; fpvOk = the host's game says this host may play it (public since v5.0)   // level: Backrooms difficulty   // mode: 'wingman' (2v2 bomb), 'dm' (deathmatch), 'br' (Backrooms) or 'mg' (Minigames: mgRun 'party' | 'single', mgGame, mgRounds 1–5, mgTeams: Dodgeball in two teams)
     this.dm = false;               // true while a deathmatch is being played
     this.br = false;               // true while a Backrooms escape is being played
@@ -72,6 +75,7 @@ export class Server {
     this.fpv = false;              // true while FPV drones are flying (dronehost.js: this.droneHost)
     this.cd = false;               // Carts vs Drones (cdhost.js; runs on the drones' engine: fpv is true too)
     this.dr = false;               // true while Deathrun is being played (drhost.js: this.drHost)
+    this.hd = false;               // true while Blend In is being played (hdhost.js: this.hdHost)
     this.bg = false;               // true while Board Games are being played (bghost.js: this.bgHost)
     this.kd = false;               // true while Kingdoms is being played (kdhost.js: this.kdHost)
     this.es = false;               // true while Estates is being played (eshost.js: this.esHost)
@@ -134,6 +138,7 @@ export class Server {
     if (this.cd || this.settings.mode === 'cd') return RULES.cd.maxPlayers;
     if (this.fpv || this.settings.mode === 'fpv' || this.settings.mode === 'lz') return RULES.fpv.maxPlayers;
     if (this.dr || this.settings.mode === 'dr') return RULES.dr.maxPlayers;
+    if (this.hd || this.settings.mode === 'hd') return RULES.hd.maxPlayers;
     if (this.kd || this.settings.mode === 'kd') return RULES.kd.maxPlayers;
     if (this.bg || this.settings.mode === 'bg') return RULES.bg.maxPlayers;
     if (this.es || this.settings.mode === 'es') return RULES.es.maxPlayers;
@@ -165,8 +170,8 @@ export class Server {
     };
     p.spoon = hasSpoon(p.name);    // the secret spoon: only for the player with that name
     this.players.set(id, p);
-    const back = this.phase !== 'lobby' && this.phase !== 'over' && !this.fpv && !this.dr && !this.kd && !this.bg && !this.es ? this.restoreLeaver(p) : false;
-    if (this.botCfg && this.phase !== 'lobby' && !this.br && !this.mg && !this.fpv && !this.dr && !this.kd && !this.bg && !this.es) this.replaceBotWith(p);
+    const back = this.phase !== 'lobby' && this.phase !== 'over' && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es ? this.restoreLeaver(p) : false;
+    if (this.botCfg && this.phase !== 'lobby' && !this.br && !this.mg && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es) this.replaceBotWith(p);
     this.send(id, { t: 'welcome', id, settings: this.settings, phase: this.phase, roster: this.roster(), practice: this.practice });
     if (this.practice && this.phase === 'practice') {
       // practice range: start shooting straight away
@@ -191,6 +196,12 @@ export class Server {
       const how = this.kdHost.join(p);
       this.send(id, this.startMsg());
       this.later(0.5, () => this.send(id, { t: 'toast', text: how === 'back' ? 'Welcome back: your kingdom is yours again' : how === 'play' ? 'Your castle is ready: move it now if you like' : 'The match is on: you watch this one' }));
+    } else if (this.hd && this.phase === 'hd') {
+      // Blend In: a friend who joins watches until the next round (someone coming back gets their points back)
+      Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, money: 0, alive: false });
+      const again = this.hdHost.join(p);
+      this.send(id, this.startMsg());
+      this.later(0.5, () => this.send(id, { t: 'toast', text: again ? 'Welcome back: your points are kept. You play from the next round' : 'A round is on: you play from the next one' }));
     } else if (this.dr && this.phase === 'dr') {
       // Deathrun: a friend who joins watches until the next round (someone coming back gets their points back)
       Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, money: 0, alive: false });
@@ -260,7 +271,7 @@ export class Server {
   // Someone who leaves a running match is remembered by name, so if they rejoin they get their
   // team, score and money back.
   rememberLeaver(p) {
-    if (p.bot || p.dummy || this.practice || this.br || this.mg || this.fpv || this.dr || this.kd || this.bg || this.es || this.phase === 'lobby' || this.phase === 'over') return;
+    if (p.bot || p.dummy || this.practice || this.br || this.mg || this.fpv || this.dr || this.hd || this.kd || this.bg || this.es || this.phase === 'lobby' || this.phase === 'over') return;
     if (!this.gone) this.gone = new Map();
     this.gone.set(p.name.toLowerCase(), {
       dm: this.dm, squad: p.squad, kills: p.kills, deaths: p.deaths, hs: p.hs, dmg: p.dmg, money: p.money, dmLoadout: p.dmLoadout,
@@ -291,7 +302,7 @@ export class Server {
     if (this.mg && this.mgHost) this.mgHost.leave(p);
     this.bots.delete(id);
     // a friend left a practice game: a bot takes their place again
-    if (this.botCfg && !this.fpv && !this.dr && !this.kd && !this.bg && !this.es && !p.bot && id !== this.localId && this.phase !== 'lobby' && this.phase !== 'over') {
+    if (this.botCfg && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es && !p.bot && id !== this.localId && this.phase !== 'lobby' && this.phase !== 'over') {
       this.later(0.1, () => this.refillBot(p.team));
     }
     if (this.bomb.carrier === id && this.bomb.state === 'carried') this.dropBomb(p);
@@ -304,6 +315,7 @@ export class Server {
     this.players.delete(id);
     if (this.fpv && this.droneHost) this.droneHost.leave(p);
     if (this.dr && this.drHost && this.phase === 'dr') this.drHost.leave(p);
+    if (this.hd && this.hdHost && this.phase === 'hd') this.hdHost.leave(p);
     if (this.kd && this.kdHost && this.phase === 'kd') this.kdHost.leave(p);
     if (this.bg && this.bgHost && (this.phase === 'bg' || this.phase === 'over')) this.bgHost.leave(p);
     if (this.es && this.esHost && (this.phase === 'es' || this.phase === 'over')) this.esHost.leave(p);
@@ -353,6 +365,11 @@ export class Server {
     // Estates: intents go to eshost.js; nothing of the shooter applies
     if (this.es) {
       if (typeof msg.t === 'string' && msg.t.startsWith('es')) { if (this.phase === 'es' && this.esHost) this.esHost.msg(p, msg); return; }
+      if (msg.t !== 'chat' && msg.t !== 'pong' && msg.t !== 'restart' && msg.t !== 'toLobby' && msg.t !== 'playAgain') return;
+    }
+    // Blend In: positions, tasks, gems, shots and powers go to hdhost.js; nothing of the shooter applies
+    if (this.hd) {
+      if (typeof msg.t === 'string' && msg.t.startsWith('hd')) { if (this.phase === 'hd' && this.hdHost) this.hdHost.msg(p, msg); return; }
       if (msg.t !== 'chat' && msg.t !== 'pong' && msg.t !== 'restart' && msg.t !== 'toLobby' && msg.t !== 'playAgain') return;
     }
     if (this.kd) {
@@ -464,6 +481,11 @@ export class Server {
         if (typeof msg.fpvOk === 'boolean') { this.settings.fpvOk = msg.fpvOk; if (!msg.fpvOk && this.settings.mode === 'fpv') this.settings.mode = 'wingman'; }
         // Deathrun: the same, while it is being tested (settings.drOk)
         if (typeof msg.drOk === 'boolean') { this.settings.drOk = msg.drOk; if (!msg.drOk && this.settings.mode === 'dr') this.settings.mode = 'wingman'; }
+        // Blend In: the same lock (settings.hdOk), its rounds, Task mode / Gem grab, the map
+        if (typeof msg.hdOk === 'boolean') { this.settings.hdOk = msg.hdOk; if (!msg.hdOk && this.settings.mode === 'hd') this.settings.mode = 'wingman'; }
+        if (HD.rounds.includes(msg.hdRounds)) this.settings.hdRounds = msg.hdRounds;
+        if (HD_MODES[msg.hdMode]) this.settings.hdMode = msg.hdMode;
+        if (msg.hdMap === 'random' || isHdMap(msg.hdMap)) this.settings.hdMap = msg.hdMap;
         // Kingdoms: the same lock (settings.kdOk); its map is voted for by everyone (kdVote)
         if (typeof msg.kdOk === 'boolean') { this.settings.kdOk = msg.kdOk; if (!msg.kdOk && this.settings.mode === 'kd') this.settings.mode = 'wingman'; }
         // Board Games: the same lock (settings.bgOk), the game and its options
@@ -482,7 +504,7 @@ export class Server {
         if (typeof msg.fpvOk === 'boolean' && !msg.fpvOk && (this.settings.mode === 'lz' || this.settings.mode === 'cd')) this.settings.mode = 'wingman';
         // Carts vs Drones (cdhost.js): rides on the drones' lock (fpvOk); rounds each side before half time
         if (CD.halves.includes(msg.cdHalf)) this.settings.cdHalf = msg.cdHalf;
-        if (msg.mode === 'wingman' || msg.mode === 'dm' || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || ((msg.mode === 'fpv' || msg.mode === 'lz' || msg.mode === 'cd') && this.settings.fpvOk) || (msg.mode === 'dr' && this.settings.drOk) || (msg.mode === 'kd' && this.settings.kdOk) || (msg.mode === 'bg' && this.settings.bgOk) || (msg.mode === 'es' && this.settings.esOk)) this.settings.mode = msg.mode;
+        if (msg.mode === 'wingman' || msg.mode === 'dm' || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || ((msg.mode === 'fpv' || msg.mode === 'lz' || msg.mode === 'cd') && this.settings.fpvOk) || (msg.mode === 'dr' && this.settings.drOk) || (msg.mode === 'hd' && this.settings.hdOk) || (msg.mode === 'kd' && this.settings.kdOk) || (msg.mode === 'bg' && this.settings.bgOk) || (msg.mode === 'es' && this.settings.esOk)) this.settings.mode = msg.mode;
         if (LZ.rounds.includes(msg.lzRounds)) this.settings.lzRounds = msg.lzRounds;
         if (DR.rounds.includes(msg.drRounds)) this.settings.drRounds = msg.drRounds;
         if (isDroneMapId(msg.fpvMap) && droneKind(msg.fpvMap) !== 'laser' && droneKind(msg.fpvMap) !== 'cart') this.settings.fpvMap = msg.fpvMap;
@@ -558,7 +580,7 @@ export class Server {
   }
 
   // a 2v2 round is being played (the round's extra money only counts then)
-  inRound() { return !this.br && !this.dm && !this.mg && !this.fpv && !this.dr && ['freeze', 'live', 'planted'].includes(this.phase); }
+  inRound() { return !this.br && !this.dm && !this.mg && !this.fpv && !this.dr && !this.hd && ['freeze', 'live', 'planted'].includes(this.phase); }
 
   addMoney(p, amount, label, items) {
     if (this.practice || this.dm || p.dummy) return;
@@ -1086,12 +1108,13 @@ export class Server {
   // (id: who it is for. Board Games send each player their own view: startBoardGames / addPlayer pass it)
   startMsg(id = null) {
     return {
-      t: 'start', map: this.es ? 'estates' : this.bg ? 'table' : this.fpv ? this.fpvMap : this.dr && this.drHost ? this.drHost.mapId : this.kd && this.kdHost ? this.kdHost.mapId : this.settings.map, settings: this.settings, roster: this.roster(), practice: this.practice, phase: this.phase,
-      mode: this.es ? 'es' : this.bg ? 'bg' : this.fpv ? 'fpv' : this.dr ? 'dr' : this.kd ? 'kd' : this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', variant: this.variant,
+      t: 'start', map: this.es ? 'estates' : this.bg ? 'table' : this.fpv ? this.fpvMap : this.dr && this.drHost ? this.drHost.mapId : this.hd && this.hdHost ? this.hdHost.mapId : this.kd && this.kdHost ? this.kdHost.mapId : this.settings.map, settings: this.settings, roster: this.roster(), practice: this.practice, phase: this.phase,
+      mode: this.es ? 'es' : this.bg ? 'bg' : this.fpv ? 'fpv' : this.dr ? 'dr' : this.hd ? 'hd' : this.kd ? 'kd' : this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', variant: this.variant,
       es: this.es && this.esHost ? this.esHost.stateFor(id) : undefined,          // Estates: the board, the seats (me = this player's seat), the timers
       bg: this.bg && this.bgHost ? this.bgHost.stateFor(id) : undefined,          // Board Games: this player's own view (seats, the board, clocks)
       kd: this.kd && this.kdHost ? this.kdHost.state(true) : undefined,           // Kingdoms: the phase, the clock, every castle and troop
       dr: this.dr && this.drHost ? this.drHost.state() : undefined,               // Deathrun: the round, who is the Killer, the traps
+      hd: this.hd && this.hdHost ? this.hdHost.state() : undefined,               // Blend In: the round, the hunter, the crowd's looks, gems, points
       fpv: this.fpv && this.droneHost ? this.droneHost.state() : undefined,       // FPV drones: the race so far, everyone's pad
       doors: (this.br || this.dm) && this.world && this.world.doors.length ? this.world.doors.map(d => (d.broken ? 2 : d.open ? 1 : 0)) : undefined,     // 2 = kicked in
       notes: this.br ? this.notes : undefined,
@@ -1110,6 +1133,7 @@ export class Server {
   fixMap() {
     if (this.settings.mode === 'fpv' || this.settings.mode === 'lz' || this.settings.mode === 'cd') return;          // (drones keep their own map choice: fpvMap; Laser drones: the Laser Arena)
     if (this.settings.mode === 'dr') return;           // (Deathrun: a random course every round)
+    if (this.settings.mode === 'hd') return;           // (Blend In: its own maps: hdMap)
     if (this.settings.mode === 'bg') return;           // (Board Games: the table, no map)
     if (this.settings.mode === 'es') return;           // (Estates: its own board, no map)
     if (this.settings.mode === 'kd') return;           // (Kingdoms: its own maps, voted for: kdVote)
@@ -1135,9 +1159,13 @@ export class Server {
     p.chatTimes.push(now);
     const team = !!m.team && !this.dm;
     const out = { t: 'chat', id: p.id, name: p.name, team: p.team, text, toTeam: team, dead: !p.alive && this.phase !== 'lobby' };
+    // (Blend In: while a round is on, someone caught talks only to the others who are out)
+    const H = this.hd && this.phase === 'hd' && this.hdHost && (this.hdHost.ph === 'play' || this.hdHost.ph === 'intro') ? this.hdHost : null;
+    const outOnly = H && ['caught', 'w'].includes(H.role.get(p.id));
     for (const q of this.players.values()) {
       if (q.dummy || q.bot) continue;
       if (team && q.team !== p.team) continue;
+      if (outOnly && !['caught', 'w'].includes(H.role.get(q.id))) continue;
       this.send(q.id, out);
     }
   }
@@ -1181,6 +1209,7 @@ export class Server {
     if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
+    if (this.hd) this.hdEnd();
     if (this.kd) this.kdEnd();
     if (this.bg) this.bgEnd();
     if (this.es) this.esEnd();
@@ -1201,6 +1230,12 @@ export class Server {
       // Kingdoms in Practice: build alone on an empty map (sandbox), or against cfg.bots bot kingdoms (cfg.level)
       this.settings.mode = 'kd';
       this.startKingdoms(cfg);
+      return;
+    }
+    if (cfg.kind === 'hd') {
+      // Blend In in Practice: you and cfg.bots bots (1–5) take turns hunting; the bots hide and hunt too
+      this.settings.mode = 'hd';
+      this.startHide(cfg);
       return;
     }
     if (cfg.kind === 'dr') {
@@ -1924,6 +1959,49 @@ export class Server {
     this.broadcast({ t: 'over', mode: 'dr', standings, rounds });
   }
 
+  // ---------- Blend In (hdhost.js) ----------
+  // cfg (Practice only): { mode, map, rounds, bots, level }. Online: 2–8 players, settings.hdRounds / hdMode / hdMap.
+  startHide(cfg = null) {
+    const n = this.humans().length, R = RULES.hd;
+    if (!cfg && (n < R.minPlayers || n > R.maxPlayers || !this.settings.hdOk)) {
+      this.send(this.ownerId, { t: 'toast', text: !this.settings.hdOk ? 'Blend In is not available in this room.' : n < R.minPlayers ? 'Blend In needs at least 2 players online. Alone, play it from Practice against bots.' : `Blend In takes ${R.maxPlayers} players at most.` });
+      return;
+    }
+    if (this.br) this.brEnd();
+    if (this.mg) this.mgEnd();
+    if (this.fpv) this.fpvEnd();
+    if (this.dr) this.drEnd();
+    if (this.hd) this.hdEnd();
+    if (this.kd) this.kdEnd();
+    if (this.bg) this.bgEnd();
+    if (this.es) this.esEnd();
+    for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
+    this.dm = false; this.hd = true;
+    this.world = null; this.variant = null;
+    this.bomb = this.freshBomb();
+    this.drops.clear();
+    for (const p of this.players.values()) {
+      if (p.dummy) continue;
+      if (this.phase === 'lobby') p.lobbyTeam = p.team;
+      Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, ammo: {}, armor: 0, helmet: false, kit: false, money: 0, alive: false, kills: 0, deaths: 0, hs: 0, dmg: 0, hdReady: false });
+    }
+    this.hdHost = new HideHost(this, cfg ? { ...cfg, practice: true } : { rounds: this.settings.hdRounds, mode: this.settings.hdMode, map: this.settings.hdMap, practice: false });
+    this.phase = 'hd';
+    this.broadcast(this.startMsg());
+    this.broadcastRoster();
+    for (const p of this.humans()) this.hdHost.sendMe(p);
+  }
+  hdEnd() {
+    for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
+    for (const p of this.humans()) { p.team = p.lobbyTeam === 'def' ? 'def' : 'atk'; p.w = STARTER_PISTOL[p.team]; p.inv = { primary: null, secondary: STARTER_PISTOL[p.team] }; p.alive = false; }
+    this.hd = false; this.hdHost = null;
+  }
+  // the last round is over: everyone's points, best first (also those who left)
+  hdOver(standings, rounds) {
+    this.phase = 'over';
+    this.broadcast({ t: 'over', mode: 'hd', standings, rounds, hdMode: this.hdHost ? this.hdHost.mode : this.settings.hdMode, online: !this.practice && !this.botCfg ? 1 : 0 });
+  }
+
   // ---------- Board Games (bghost.js) ----------
   // cfg (Practice only): { game, level, bots, clock, move, turn }. Online: 2–6 in the room, the first ones in join order sit down.
   startBoardGames(cfg = null) {
@@ -1936,6 +2014,7 @@ export class Server {
     if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
+    if (this.hd) this.hdEnd();
     if (this.kd) this.kdEnd();
     if (this.bg) this.bgEnd();
     if (this.es) this.esEnd();
@@ -1980,6 +2059,7 @@ export class Server {
     if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
+    if (this.hd) this.hdEnd();
     if (this.kd) this.kdEnd();
     if (this.bg) this.bgEnd();
     if (this.es) this.esEnd();
@@ -2025,6 +2105,7 @@ export class Server {
     if (this.bg) this.bgEnd();
     if (this.es) this.esEnd();
     if (this.dr) this.drEnd();
+    if (this.hd) this.hdEnd();
     for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
     this.dm = false; this.kd = true;
     this.world = null; this.variant = null;
@@ -2062,6 +2143,7 @@ export class Server {
     if (this.br) this.brEnd();
     if (this.mg) this.mgEnd();
     if (this.dr) this.drEnd();
+    if (this.hd) this.hdEnd();
     if (this.kd) this.kdEnd();
     if (this.bg) this.bgEnd();
     if (this.es) this.esEnd();
@@ -2757,6 +2839,7 @@ export class Server {
     if (this.settings.mode === 'dm' && !this.practice) return this.startDeathmatch();
     if ((this.settings.mode === 'fpv' || this.settings.mode === 'lz' || this.settings.mode === 'cd') && !this.practice) return this.startDrones();
     if (this.settings.mode === 'dr' && !this.practice) return this.startDeathrun();
+    if (this.settings.mode === 'hd' && !this.practice) return this.startHide();
     if (this.settings.mode === 'kd' && !this.practice) return this.startKingdoms();
     if (this.settings.mode === 'bg' && !this.practice) return this.startBoardGames();
     if (this.settings.mode === 'es' && !this.practice) return this.startEstates();
@@ -2990,6 +3073,7 @@ export class Server {
     this.phase = 'lobby';
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
+    if (this.hd) this.hdEnd();
     if (this.kd) this.kdEnd();
     if (this.bg) this.bgEnd();
     if (this.es) this.esEnd();
@@ -3027,6 +3111,8 @@ export class Server {
     if (this.fpv) { if (this.phase === 'fpv' && this.droneHost) this.droneHost.tick(dt); return; }
     // Deathrun: rounds, traps, the bots (drhost.js); nothing else runs
     if (this.dr) { if (this.phase === 'dr' && this.drHost) this.drHost.tick(dt); return; }
+    // Blend In: rounds, the crowd, the bots (hdhost.js); nothing else runs
+    if (this.hd) { if (this.phase === 'hd' && this.hdHost) this.hdHost.tick(dt); return; }
     // Board Games: turns, clocks, bots (bghost.js); the results screen waits for it too
     if (this.bg) { if ((this.phase === 'bg') && this.bgHost) this.bgHost.tick(); return; }
     // Estates: turns, timers, bots (eshost.js)

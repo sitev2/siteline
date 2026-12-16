@@ -28,6 +28,9 @@ import { FLIGHT_NAMES } from './dronephys.js';
 import { DeathrunGame } from './drgame.js';
 import { DR_MAPS, DR_MAP_IDS, DR_TEST_MAP_IDS, drMapName } from './drmaps.js';
 import { DR } from './drhost.js';
+import { HideGame } from './hdgame.js';
+import { HD_MAPS, HD_MAP_IDS, hdMapName } from './hdmaps.js';
+import { HD, HD_MODES } from './hdlogic.js';
 import { KingdomsGame } from './kdgame.js';
 import { BoardGame, BG_NAMES, BG_SETTINGS_DEFAULTS } from './bggame.js';
 import { EstatesGame } from './esgame.js';
@@ -177,6 +180,15 @@ function boardgamesAllowed() {
   const p = acct.loggedIn() && acct.currentProfile();
   return !!(p && BOARDGAMES_TESTERS.includes(String(p.username || '').toLowerCase()));
 }
+// Blend In (hide among the townspeople; hdgame.js / hdhost.js / hdlogic.js / hdmaps.js): open to everyone. Set HIDE_OPEN to
+// false to limit it to HIDE_TESTERS (friends who join their room play along: the host's game tells its room, settings.hdOk).
+const HIDE_OPEN = true;
+const HIDE_TESTERS = ['test123'];
+function hideAllowed() {
+  if (HIDE_OPEN) return true;
+  const p = acct.loggedIn() && acct.currentProfile();
+  return !!(p && HIDE_TESTERS.includes(String(p.username || '').toLowerCase()));
+}
 const DEATHRUN_OPEN = true;
 const DEATHRUN_TESTERS = ['test123'];
 function deathrunAllowed() {
@@ -212,7 +224,7 @@ const defaults = {
   name: '', sens: 1, fov: 75, volume: 0.7, ambience: 0.6, camShake: 0.5, headBob: 0.5, mapColor: 0, quality: 'auto', touchMode: 'auto', invert: false, showChat: true,
   keys: {}, crosshair: { ...DEFAULT_CROSSHAIR }, touchLayout: {}, graphics: { preset: 'auto', custom: {} },
   // last practice choices
-  practice: { kind: 'range', map: 'outpost', bots: true, sprayGuide: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, cdSize: 2, cdSide: 'carts', cdHalf: 2, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown', kdBots: 3, kdLevel: 'normal', bgGame: 'chess', bgLevel: 'normal', bgClock: 0, bgMove: 0 },
+  practice: { kind: 'range', map: 'outpost', bots: true, sprayGuide: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, mgCount: 3, mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbMap: 'sandbar', vbSets: 3, vbCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, cdSize: 2, cdSide: 'carts', cdHalf: 2, hdMode: 'task', hdMap: 'random', hdBots: 3, hdRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown', kdBots: 3, kdLevel: 'normal', bgGame: 'chess', bgLevel: 'normal', bgClock: 0, bgMove: 0 },
   drone: { ...DRONE_DEFAULTS },
   bgs: { ...BG_SETTINGS_DEFAULTS },
   ui: { ...UI_DEFAULTS },     // the menus' look: new / original style and the theme colour (uitheme.js)
@@ -776,6 +788,10 @@ function hideBackrooms() {
   // Deathrun: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="dr"], [data-pmode="dr"]')) el.classList.toggle('hidden', !dr);
   if (!dr && settings.practice.kind === 'dr') settings.practice.kind = 'range';
+  // Blend In: open to everyone (HIDE_OPEN)
+  const hdOk = hideAllowed();
+  for (const el of document.querySelectorAll('[data-mode="hd"], [data-pmode="hd"]')) el.classList.toggle('hidden', !hdOk);
+  if (!hdOk && settings.practice.kind === 'hd') settings.practice.kind = 'range';
   // Kingdoms: open to everyone (KINGDOMS_OPEN)
   const kd = kingdomsAllowed();
   for (const el of document.querySelectorAll('[data-mode="kd"], [data-pmode="kd"]')) el.classList.toggle('hidden', !kd);
@@ -823,10 +839,17 @@ function practiceMaps(kind, count) {
   return kind === 'dm' ? mapsFor('dm', 1 + count) : kind === 'vb' ? mapsFor('vb') : Object.keys(MAPS).filter(id => !isDmMap(id) && !isVbMap(id));
 }
 
+// Blend In's map choice: a new random map each round, or one of the five
+function fillHdMaps(sel) {
+  if (sel.options.length === HD_MAP_IDS.length + 1) return;
+  sel.textContent = '';
+  for (const [v, t] of [['random', 'A different map each round'], ...HD_MAP_IDS.map(id => [id, `${HD_MAPS[id].name}${HD_MAPS[id].indoor ? ' (indoors)' : ''}`])]) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); }
+}
+
 function renderPracticeMenu() {
   const P = settings.practice;
   const el = $('practice');
-  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz', 'm-cd', 'm-kd', 'm-bg', 'm-es');
+  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz', 'm-cd', 'm-kd', 'm-bg', 'm-es', 'm-hd');
   // Estates: how many bots, how good, the game's length, the short game, the Picnic Park house rule
   if (P.kind === 'es' && !estatesAllowed()) P.kind = 'range';
   $('p-esbots').value = String(Math.max(1, Math.min(5, P.esBots || 3)));
@@ -858,6 +881,13 @@ function renderPracticeMenu() {
   // Laser drones: how many bot drones, how many rounds
   $('p-lzbots').value = String(Math.max(1, Math.min(5, P.lzBots || 3)));
   $('p-lzrounds').value = String([3, 5, 8].includes(P.lzRounds) ? P.lzRounds : 5);
+  // Blend In: Task mode or Gem grab, the map (or a new random one each round), how many bots, rounds
+  if (P.kind === 'hd' && !hideAllowed()) P.kind = 'range';
+  fillHdMaps($('p-hdmap'));
+  $('p-hdmode').value = HD_MODES[P.hdMode] ? P.hdMode : 'task';
+  $('p-hdmap').value = P.hdMap === 'random' || HD_MAPS[P.hdMap] ? P.hdMap : 'random';
+  $('p-hdbots').value = String(Math.max(1, Math.min(5, P.hdBots || 3)));
+  $('p-hdrounds').value = String(HD.rounds.includes(P.hdRounds) ? P.hdRounds : 5);
   if (P.kind === 'dr' && !deathrunAllowed()) P.kind = 'range';
   // Deathrun: learn a course (which one), or run against the bot Killer (bot runners, rounds)
   el.classList.toggle('dr-learn', !!P.drLearn);
@@ -947,6 +977,10 @@ function bindPracticeMenu() {
   $('p-count').addEventListener('input', e => { if (P().kind === 'dm') P().dmCount = Number(e.target.value); else if (P().kind === 'mg') P().mgCount = Number(e.target.value); else if (P().kind === 'vb') P().vbCount = Number(e.target.value); else P().count = Number(e.target.value); save(); });
   $('p-vbsets').addEventListener('change', e => { P().vbSets = Number(e.target.value) || 3; save(); });
   $('p-fpvmap').addEventListener('change', e => { P().fpvMap = e.target.value; save(); });
+  $('p-hdmode').addEventListener('change', e => { P().hdMode = e.target.value; save(); });
+  $('p-hdmap').addEventListener('change', e => { P().hdMap = e.target.value; save(); });
+  $('p-hdbots').addEventListener('change', e => { P().hdBots = Number(e.target.value) || 3; save(); });
+  $('p-hdrounds').addEventListener('change', e => { P().hdRounds = Number(e.target.value) || 5; save(); });
   $('p-drlearn').addEventListener('change', e => { P().drLearn = e.target.checked; save(); });
   $('p-drmap').addEventListener('change', e => { P().drMap = e.target.value; save(); });
   $('p-drbots').addEventListener('change', e => { P().drBots = Number(e.target.value) || 0; save(); });
@@ -1010,6 +1044,11 @@ function bindPracticeMenu() {
     if (p.kind === 'fpv') {
       if (!dronesAllowed()) return;
       practice({ kind: 'fpv', map: $('p-fpvmap').value || 'meadow', laps: p.fpvLaps || 3 });
+      return;
+    }
+    if (p.kind === 'hd') {
+      if (!hideAllowed()) return;
+      practice({ kind: 'hd', mode: HD_MODES[p.hdMode] ? p.hdMode : 'task', map: HD_MAPS[p.hdMap] ? p.hdMap : 'random', bots: Math.max(1, Math.min(5, p.hdBots || 3)), rounds: HD.rounds.includes(p.hdRounds) ? p.hdRounds : 5, level: p.level });
       return;
     }
     if (p.kind === 'dr') {
@@ -1106,6 +1145,7 @@ function activityText() {
   if (app.game && app.game.cd) return 'Playing Carts vs Drones';
   if (app.game && app.game.fpvMode) return 'Flying FPV drones';
   if (app.game && app.game.drMode) return 'Playing Deathrun';
+  if (app.game && app.game.hdMode) return 'Playing Blend In';
   if (app.game && app.game.kdMode) return 'Playing Kingdoms';
   if (app.game && app.game.esMode) return 'Playing Estates';
   if (app.game && app.game.bgMode) return `Playing ${(BG_NAMES[app.game.game] || 'a board game').replace(/^(Chess|Checkers|Battleship)$/, m => m.toLowerCase())}`;
@@ -1244,6 +1284,17 @@ function renderLobby() {
   $('lobby').classList.toggle('lz', lz);
   $('lobby-lzrounds').value = String(app.lobby.lzRounds || 5);
   $('lobby-lzrounds').disabled = !isLeader();
+  // Blend In: the host's game tells the room whether this host may play it; the leader picks Task mode / Gem grab, the map, rounds
+  const hd = app.lobby.mode === 'hd';
+  if (isLeader() && !!app.lobby.hdOk !== hideAllowed()) sendToServer({ t: 'settings', hdOk: hideAllowed() });
+  $('lobby').classList.toggle('hd', hd);
+  if (hd) {
+    fillHdMaps($('lobby-hdmap'));
+    $('lobby-hdmode').value = HD_MODES[app.lobby.hdMode] ? app.lobby.hdMode : 'task';
+    $('lobby-hdmap').value = app.lobby.hdMap === 'random' || HD_MAPS[app.lobby.hdMap] ? app.lobby.hdMap : 'random';
+    $('lobby-hdrounds').value = String(HD.rounds.includes(app.lobby.hdRounds) ? app.lobby.hdRounds : 8);
+    for (const id of ['lobby-hdmode', 'lobby-hdmap', 'lobby-hdrounds']) $(id).disabled = !isLeader();
+  }
   // Deathrun: the host's game tells the room whether this host may play it (test account only, for now)
   if (isLeader() && !!app.lobby.drOk !== deathrunAllowed()) sendToServer({ t: 'settings', drOk: deathrunAllowed() });
   $('lobby').classList.toggle('dr', dr);
@@ -1362,6 +1413,8 @@ function renderLobby() {
     ? `<b>Carts vs Drones</b> · ${RULES.cd.minPlayers}–${RULES.cd.maxPlayers} players in two teams on Ridgeway · ${([1, 2, 3].includes(app.lobby.cdHalf) ? app.lobby.cdHalf : 2) * 2} rounds of 2:30 · one team drives golf carts to the finish line, the other flies kamikaze drones that blow up on contact · the sides swap at half time · most rounds won wins`
     : lz
     ? `<b>Laser drones</b> · ${RULES.lz.minPlayers}–${RULES.fpv.maxPlayers} pilots on the Laser Arena · ${app.lobby.lzRounds || 5} rounds of 2:30 · a laser every 3 s, one hit blows a drone up · out until the round ends (watch, or fly in the waiting room) · the last drone flying wins the round`
+    : hd
+    ? `<b>Blend In</b> · ${RULES.hd.minPlayers}–${RULES.hd.maxPlayers} players, everyone for themselves · ${HD.rounds.includes(app.lobby.hdRounds) ? app.lobby.hdRounds : 8} rounds of ${app.lobby.hdMode === 'gem' ? 'Gem grab' : 'Task mode'} · each round one of you hunts (everyone takes turns) and the rest hide in the crowd · ${HD.points.catch} points a catch · ${app.lobby.hdMode === 'gem' ? 'a point a gem' : 'a point a job'} · +${HD.points.survive} for surviving the round`
     : dr
     ? `<b>Deathrun</b> · ${RULES.dr.minPlayers}–${RULES.dr.maxPlayers} players · ${app.lobby.drRounds || 10} rounds · each round one of you is the Killer (everyone takes turns) and the rest run a random course · 1st to the finish 3 points, 2nd 2, 3rd 1 · the Killer 1 a kill`
     : fpv
@@ -1409,6 +1462,12 @@ function renderLobby() {
     note = !isLeader() ? (n < Z.minPlayers ? 'Laser drones need at least 2 pilots. Waiting for one more…' : 'Waiting for the host to start…')
       : n < Z.minPlayers ? 'Laser drones need at least 2 pilots online. Share the room code or invite link (alone, play it from Practice against bot drones).'
         : n > RULES.fpv.maxPlayers ? `Laser drones take ${RULES.fpv.maxPlayers} pilots at most.` : `${n} pilots ready. Friends who join later wait in the waiting room for the next round.`;
+  } else if (hd) {
+    const D = RULES.hd;
+    ready = n >= D.minPlayers && n <= D.maxPlayers && !!app.lobby.hdOk;
+    note = !isLeader() ? (n < D.minPlayers ? `Blend In needs ${D.minPlayers} to ${D.maxPlayers} players. Waiting for one more…` : 'Waiting for the host to start…')
+      : n < D.minPlayers ? `Blend In needs ${D.minPlayers} to ${D.maxPlayers} players online. Share the room code or invite link (alone, play it from Practice against bots).`
+        : n > D.maxPlayers ? `Blend In takes ${D.maxPlayers} players at most.` : `${n} players ready. Friends who join later watch until the next round.`;
   } else if (dr) {
     const D = RULES.dr;
     ready = n >= D.minPlayers && n <= D.maxPlayers && !!app.lobby.drOk;
@@ -1481,7 +1540,7 @@ async function shareInvite() {
 // ---------- game ----------
 // The loading screen: building a map (and baking the Backrooms' lighting) can take a moment, so the
 // screen says what is loading and the bar moves on as each step is done.
-const MODE_NAMES = { es: 'Estates', bg: 'Board Games', kd: 'Kingdoms', wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones', cd: 'Carts vs Drones' };
+const MODE_NAMES = { es: 'Estates', bg: 'Board Games', kd: 'Kingdoms', wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones', cd: 'Carts vs Drones', hd: 'Blend In' };
 const nextPaint = () => new Promise(r => {
   let done = false;
   const go = () => { if (!done) { done = true; setTimeout(r, 0); } };
@@ -1497,7 +1556,7 @@ function gameLoading(step, frac, msg = null) {
     return;
   }
   if (msg) {
-    const def = msg.mode === 'es' ? { name: 'Estates' } : msg.mode === 'bg' ? { name: BG_NAMES[msg.bg && msg.bg.g] || 'Board Games' } : msg.mode === 'kd' ? { name: kdMapName(msg.map) } : msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
+    const def = msg.mode === 'es' ? { name: 'Estates' } : msg.mode === 'bg' ? { name: BG_NAMES[msg.bg && msg.bg.g] || 'Board Games' } : msg.mode === 'kd' ? { name: kdMapName(msg.map) } : msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'hd' ? { name: hdMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
     const lv = msg.mode === 'br' && typeof msg.variant === 'string' ? msg.variant.split(':').pop() : '';
     $('gl-title').textContent = def ? def.name : 'Loading';
     $('gl-sub').textContent = [msg.practice ? 'Practice' : '', MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : droneKind(msg.map) === 'cart' ? 'cd' : 'fpv') : isVbMap(msg.map) ? 'vb' : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : droneKind(msg.map) === 'cart' ? `${(msg.fpv && msg.fpv.rounds) || 4} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
@@ -1560,6 +1619,14 @@ function startGame(msg) {
     activityChanged();
     return;
   }
+  if (msg.mode === 'hd') {
+    // Blend In: its own game (hdgame.js); it opens on the abilities screen (no "Ready?" menu until that is done)
+    app.game = new HideGame({ transport: { send: sendToServer }, myId: app.myId, roster: msg.roster, map: msg.map, practice: !!msg.practice, settings, quality: resolvedQuality(), isHost: app.mode !== 'client', onPause: showPause, hd: msg.hd });
+    if (window.__debug) window.__game = app.game;
+    if (!settings.touch && !(msg.hd && (msg.hd.ph === 'wait' || msg.hd.ph === 'pick'))) showPause(true);
+    activityChanged();
+    return;
+  }
   if (msg.mode === 'dr') {
     // Deathrun: its own game (drgame.js)
     app.game = new DeathrunGame({ transport: { send: sendToServer }, myId: app.myId, showSpeed: drTestAllowed(), roster: msg.roster, map: msg.map, practice: !!msg.practice, settings, quality: resolvedQuality(), isHost: app.mode !== 'client', onPause: showPause, dr: msg.dr });
@@ -1617,7 +1684,7 @@ function endGame() {
 function showPause(first = false) {
   if (!app.game) return;
   app.game.paused = true;
-  const titles = { cd: 'Carts vs Drones', bg: 'Board Games', kd: 'Kingdoms', range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones', cd: 'Carts vs Drones' };
+  const titles = { cd: 'Carts vs Drones', hd: 'Blend In', bg: 'Board Games', kd: 'Kingdoms', range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones', cd: 'Carts vs Drones' };
   const drm = !!app.game.drMode, kn = (a) => keyLabel(keyMap(settings.keys)[a]);
   const fpv = !!app.game.fpvMode;
   // FPV drones: the leader can end free flight online; the flight mode can be changed right here
@@ -1642,6 +1709,9 @@ function showPause(first = false) {
   $('pause-sub').textContent = esm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap a square for its card. The big buttons roll, buy and end your turn; My properties builds, sells and mortgages; Trade makes an offer.' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Click a square for its card. Space rolls / ends your turn, B buys, N sends it to auction, P your properties, T trade, G quick messages, Enter chat.')
     : bgm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap a piece, then where it goes (Connect 4: tap a column; Battleship: tap a ship, then your sea, then fire at theirs).' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Click a piece, then where it goes (Connect 4: click a column; Battleship: click a ship, then your sea, R turns it, then fire at theirs). G quick messages, Enter chat, M the move list.')
     : app.game.kdMode ? (settings.touch ? 'The match keeps going while you\'re in this menu. One finger moves the map, two fingers zoom and turn. Tap a troop to select it (the box button selects several, the swords button your army), then tap the ground to send them, an enemy to attack it, a tree, rock or building to put workers to work, or your boat to board it. The hammer builds, the flask researches.' : 'The match keeps going while you\'re in this menu. Left click selects (drag a box, double click for every one of a kind, F for your army); right click sends them, attacks an enemy, puts workers to work, boards your boat (or, with a boat selected, lands its troops). B builds (R turns, Shift keeps building), U researches, right drag or W A S D moves the map, wheel zooms, Q / E turn, Space goes home, C your castle, X stop, V home, G quick messages, Enter chat.')
+    : app.game.hdMode ? (first === true ? (settings.touch ? 'Left side of the screen: move. Right side: look. Hiding: the hand button does a job or grabs a gem, the run button runs (it gives you away), the wave button gestures, the ability button uses your ability. Hunting: the fire button shoots.'
+        : `Click Play. Move with ${kn('moveF')} ${kn('moveL')} ${kn('moveB')} ${kn('moveR')}. Hiding: ${kn('use')} does a job or grabs a gem, hold ${kn('walk')} to run (it gives you away), 1–4 gesture, ${kn('alt')} uses your ability, the mouse wheel zooms. Hunting: click shoots, ${kn('alt')} uses your ability. Esc for this menu.`)
+      : 'The round keeps going while you\'re in this menu.')
     : drm ? (first === true ? (settings.touch ? 'Left side of the screen: move. Right side: look. Jump and slide buttons on the right.' : `Click Play. Move with ${kn('moveF')} ${kn('moveL')} ${kn('moveB')} ${kn('moveR')}, jump with ${kn('jump')}, slide with ${kn('slide')} (change them in Settings). Press Esc any time for this menu.`) : 'The round keeps going while you\'re in this menu.')
     : cdm ? (first === true ? (settings.touch ? 'Tap Play. Driving: left stick steers, right stick is gas / brake, hold the boost button for speed. Flying: your drone blows up when it touches a cart (the red button sets it off). The sides swap at half time.' : 'Click Play. Driving: W / S gas and brake, A / D steer, Space boost, R back to the checkpoint. Flying: fly into a cart to blow it up (click sets it off). The sides swap at half time. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
     : lz ? (first === true ? (settings.touch ? 'Tap Play, then fly. The red button fires your laser (once every 3 s). One hit blows a drone up; the last drone flying wins the round.' : 'Click Play, then fly. Click fires your laser (once every 3 s); the mouse turns and aims. One hit blows a drone up; the last drone flying wins the round. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
@@ -1673,6 +1743,7 @@ function showOver(msg) {
   if (msg.mode === 'mg') return showMgOver(msg);
   if (msg.mode === 'fpv') return showFpvOver(msg);
   if (msg.mode === 'dr') return showDrOver(msg);
+  if (msg.mode === 'hd') return showHdOver(msg);
   if (msg.mode === 'kd') return showKdOver(msg);
   if (msg.mode === 'bg') return showBgOver(msg);
   if (msg.mode === 'es') return showEsOver(msg);
@@ -1925,6 +1996,31 @@ function showDrOver(msg) {
     table.appendChild(tr);
   });
   $('over-stats').replaceChildren(table);
+  finishOver();
+}
+
+// Blend In: points, catches as the hunter, jobs or gems, rounds survived, best first
+function showHdOver(msg) {
+  const list = msg.standings || [], top = list[0];
+  const winners = top ? list.filter(e => e.pts === top.pts) : [];
+  const mine = winners.some(e => e.id === app.myId);
+  const gem = msg.hdMode === 'gem';
+  $('over-title').textContent = !top ? 'Blend In over' : winners.length > 1 ? (mine ? `A shared win! ${winners.length} of you on ${top.pts} points` : `A shared win on ${top.pts} points`) : mine ? 'You win Blend In!' : `${top.name} wins Blend In`;
+  $('over-title').style.color = mine ? 'var(--accent)' : 'var(--text)';
+  $('over-score').innerHTML = top ? `<span>${top.pts} point${top.pts === 1 ? '' : 's'}</span>` : '';
+  const table = document.createElement('table');
+  table.innerHTML = `<tr><th></th><th>Player</th><th>Points</th><th>Caught as the hunter</th><th>${gem ? 'Gems' : 'Jobs'}</th><th>Rounds survived</th><th>Times caught</th></tr>`;
+  let place = 0, last = null;
+  list.forEach((e, k) => {
+    if (e.pts !== last) { place = k + 1; last = e.pts; }
+    const tr = document.createElement('tr');
+    for (const v of [place, e.name + (e.left ? ' (left)' : ''), e.pts, e.catches, gem ? e.gems : e.tasks, e.surv, e.caught]) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
+    if (e.id === app.myId) tr.style.color = 'var(--accent)';
+    table.appendChild(tr);
+  });
+  const note = document.createElement('p'); note.className = 'note';
+  note.textContent = `${msg.rounds || 0} round${msg.rounds === 1 ? '' : 's'} of ${gem ? 'Gem grab' : 'Task mode'}.`;
+  $('over-stats').replaceChildren(table, note);
   finishOver();
 }
 
@@ -2356,6 +2452,17 @@ function onLogin() {
 
 // After a real online match, add it to the account (practice and bot games never count).
 async function reportToAccount(msg) {
+  // Blend In: online matches only; pays like a match (catches as kills, rounds survived as rounds won), no shooter stats
+  if (msg.mode === 'hd') {
+    if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !msg.online) return;
+    const list = msg.standings || [], me = list.find(e => e.id === app.myId);
+    if (!me) return;
+    try {
+      const r = await acct.reportMatch({ mode: 'hd', won: !!list[0] && me.pts === list[0].pts, kills: me.catches, deaths: me.caught, headshots: 0, damage: 0, roundsWon: me.surv, weaponKills: {} });
+      if (r && r.bonus_cents) toast(`[[coin]] +$${(r.bonus_cents / 100).toFixed(2)} added to your balance (spend it on cases under Skins)`, 5000);
+    } catch (e) { toast(`Couldn't save the match: ${e.message}`); }
+    return;
+  }
   if (msg.mode === 'fpv' && msg.cd) return reportCd(msg);
   if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !app.game || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || msg.mode === 'fpv' || msg.mode === 'dr' || msg.mode === 'kd' || msg.mode === 'bg' || msg.mode === 'es') return;
   const me = msg.stats.find(s => s.id === app.myId);
@@ -2494,7 +2601,10 @@ function init() {
   $('btn-leave-lobby').addEventListener('click', leaveToMenu);
   for (const b of document.querySelectorAll('.team-join')) b.addEventListener('click', () => sendToServer({ t: 'team', team: b.dataset.team }));
   $('btn-shuffle').addEventListener('click', () => sendToServer({ t: 'shuffle' }));
-  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' || b.dataset.mode === 'cd' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : b.dataset.mode === 'kd' ? { t: 'settings', kdOk: kingdomsAllowed(), mode: 'kd' } : b.dataset.mode === 'bg' ? { t: 'settings', bgOk: boardgamesAllowed(), mode: 'bg' } : b.dataset.mode === 'es' ? { t: 'settings', esOk: estatesAllowed(), mode: 'es' } : { t: 'settings', mode: b.dataset.mode }));
+  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' || b.dataset.mode === 'cd' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : b.dataset.mode === 'hd' ? { t: 'settings', hdOk: hideAllowed(), mode: 'hd' } : b.dataset.mode === 'kd' ? { t: 'settings', kdOk: kingdomsAllowed(), mode: 'kd' } : b.dataset.mode === 'bg' ? { t: 'settings', bgOk: boardgamesAllowed(), mode: 'bg' } : b.dataset.mode === 'es' ? { t: 'settings', esOk: estatesAllowed(), mode: 'es' } : { t: 'settings', mode: b.dataset.mode }));
+  $('lobby-hdmode').addEventListener('change', e => sendToServer({ t: 'settings', hdMode: e.target.value }));
+  $('lobby-hdmap').addEventListener('change', e => sendToServer({ t: 'settings', hdMap: e.target.value }));
+  $('lobby-hdrounds').addEventListener('change', e => sendToServer({ t: 'settings', hdRounds: Number(e.target.value) || 8 }));
   $('lobby-drrounds').addEventListener('change', e => sendToServer({ t: 'settings', drRounds: Number(e.target.value) || 10 }));
   $('lobby-fpvlaps').addEventListener('change', e => sendToServer({ t: 'settings', fpvLaps: Number(e.target.value) || 3 }));
   $('lobby-lzrounds').addEventListener('change', e => sendToServer({ t: 'settings', lzRounds: Number(e.target.value) || 5 }));
