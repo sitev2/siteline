@@ -183,6 +183,24 @@ export const CASES = {
   vault: { name: 'Vault Case', price: CASE_PRICE, color: '#857d68', weekly: 1, skins: ['glock_gilded', 'mp9_pearl', 'mag7_onyx', 'm4a1s_regal', 'galil_jade', 'usp_royal', 'ak47_obsidian', 'awp_crown'] },
 };
 
+// Trade-ups (supabase.sql trade_up): TRADE_UP skins of one rarity → 1 of the next. The database picks one of the 10 at
+// random, then evenly a skin of the next rarity from a case that skin comes from (any skin of that rarity if none).
+// tradeUpOdds(skin ids) = [{ skin, chance }] with the same numbers, for the screen.
+export const TRADE_UP = 10;
+export const nextRarity = (r) => { const i = RARITIES.findIndex(x => x.id === r); return i >= 0 && i < RARITIES.length - 1 ? RARITIES[i + 1].id : null; };
+export function tradeUpOdds(skinIds) {
+  const out = new Map(), ids = skinIds.filter(id => SKINS[id]);
+  if (!ids.length) return [];
+  const nxt = nextRarity(SKINS[ids[0]].rarity);
+  if (!nxt) return [];
+  const all = Object.keys(SKINS).filter(id => SKINS[id].rarity === nxt).sort();
+  for (const id of ids) {
+    const pool = [...new Set(Object.values(CASES).filter(c => c.skins.includes(id)).flatMap(c => c.skins))].filter(s => SKINS[s] && SKINS[s].rarity === nxt);
+    const use = pool.length ? pool : all;
+    for (const s of use) out.set(s, (out.get(s) || 0) + 1 / ids.length / use.length);
+  }
+  return [...out].map(([skin, chance]) => ({ skin, chance })).sort((a, b) => b.chance - a.chance || a.skin.localeCompare(b.skin));
+}
 export const skinLook = (id) => (SKINS[id] && SKINS[id].look) || null;
 export const rarityOf = (id) => (SKINS[id] && SKINS[id].rarity) || 'common';
 

@@ -71,6 +71,10 @@ The only folder is `server/` (the optional home game server).
   closes, is ICE-'disconnected' 4 s (host: 6 s), or nothing arrives within 3 s of the page showing after ≥ 4 s hidden; the host
   replays from `got` (`{t:'resumed'}` first, `{t:'noresume'}` = refused). Leaving on purpose sends `{t:'bye'}`: no seat kept.
   Held seats count toward the room size. `node check_p2p.mjs` (pretend PeerJS + clock).
+  No doubles (v10.5, owner: "multiple of the same player after they leave and rejoin"): `ServerNet.destroy` now sends `{t:'bye'}`
+  too (server.mjs drops the seat at once; before, leaving on purpose held it 35 s and rejoining added a second copy), and a join
+  whose name (`cleanName`, exported from server.js, any capitals) matches a HELD seat drops that seat first (server.mjs `joinRoom`,
+  keeping the room open; `HostNet` hello via `seat.name`). Only held seats: a live player is never replaced by a namesake.
 - Game servers: `CONFIG.servers` = [{ name, url }] best first (owner's plan: home PC first, Render as backup); `?server=wss://…` uses only
   that one. Host picks the first that answers (4 s check), else waits up to 90 s for one to wake (free Render sleeps), else makes a
   direct P2P room. Server room codes are 6 chars with the server's list position in front ("1ABCDE" = first server, `roomRoute()` in
@@ -147,7 +151,7 @@ The only folder is `server/` (the optional home game server).
   (empty = guest only). Username + password only, no real email (owner's choice): `loginEmail()` turns a username into
   `name@players.siteline.invalid` (Supabase "Confirm email" must be OFF; input with '@' = an older email account). No email resets:
   "Forgot password?" tells players to ask the owner, who runs `select public.owner_reset_password('Name', 'temp')` in the SQL Editor
-  (revoked from everyone else); players then use Change password (`setNewPassword`). Admin accounts get NO powers, stats only. Stats only change through the `report_match` SQL function; practice / bot games never report.
+  (revoked from everyone else); players then use Change password (`setNewPassword`). Admin accounts get NO powers, stats only. Stats only change through the `report_match` SQL function; practice / bot games never report (since v10.5 they still pay money through `earn_play`, never stats).
 - `friends.js` — Friends screen (logged-in only): add by username + accept, online dot + activity (`activityText()` in `main.js`), friends'
   stats, Invite button (sends `app.code`) → friend gets the `#invite-pop` "Join" pop-up. `heartbeat(activity, room)` also saves your room
   code (`profiles.room`, only shown to friends via `friend_list`) → friends see a Join button and can join mid-match (joining in buy time
@@ -255,6 +259,18 @@ The only folder is `server/` (the optional home game server).
   shows). `report_match` pays EVERY reported match 25 to 100 cents by performance (25 + 25 a win + 2 a kill (≤ 10) + 1 per 100
   damage (≤ 15) + 2 a headshot (≤ 3) + 1 a round won in 2v2 (or a kill past 10 in deathmatch, ≤ 9)), from the numbers it already
   caps; the 2-minute limit is unchanged.
+  - MONEY FOR EVERY MODE (owner's request, v10.5: "money from every gamemode even when playing against bots in practice"):
+    whatever `report_match` doesn't cover (Practice / bot games of any mode, the Backrooms, Minigames, Volleyball, drone races /
+    free flight, Laser Drones, Deathrun, Kingdoms, Board Games, Estates, Practice Blend In / Carts vs Drones) calls the RPC
+    `earn_play(mode, won, points)` when the game ends: 25 + 25 a win + points (≤ 25) = 25–75 cents, its own 2-minute limit
+    (`profiles.last_earn`), money only, no stats. main.js `reportToAccount` → `earnForPlay` / `playReward(msg)` (the mode's points:
+    kills, place, pts…); games shorter than 45 s (`app.playStart`, set in `startGame`) pay nothing. accounts.js `earnPlay`.
+  - TRADE-UPS (owner's request, v10.5): Skins → "Trade up" tab (`#shop-up`, shop.js `renderUp` / `doTradeUp`): pick `TRADE_UP` 10
+    skins of one rarity (or "Pick 10 for me": unequipped and most-copied first) → RPC `trade_up(items[])`: own skins, exactly 10, one
+    rarity, not mythic; one of the 10 at random, then evenly a skin of the NEXT rarity (common → uncommon → … → mythic) from a case
+    that skin is in (any of that rarity if none); the 10 are deleted (their loadout rows go with them), `skin_log` kind 'tradeup',
+    source 'tradeup'. skins.js `nextRarity` / `tradeUpOdds` show the same odds; the result plays on the case reel (`showReel(null,
+    item, title, filler)`).
   - `skins.js` (no three.js): `RARITIES` (common 550, uncommon 270, rare 120, epic 45, legendary 12, mythic 3 out of 1000; colours
     `--ui-r-*`), `SKINS` (id → gun, name, rarity, `look` = slots for `skinGun`), `CASES` (field / neon / arctic / ember / dusk + the rare weekly `vault` (rare skins and up only), $0.50 each, 8 skins; case colours stay MILD, muted greyish tones: owner's request),
     `caseOdds`, `fakeRoll` (ONLY for the reel's filler), my loadout (`setMyLoadout` / `mySkin(gun)`), my ticket (`skinTicket`), and
@@ -293,8 +309,12 @@ The only folder is `server/` (the optional home game server).
     one must be a friend; the bet is taken at once), `duel_accept(id)` (both profiles locked in id order, same bet in, a coin,
     the winner gets 2×), `duel_cancel(id)`, open duels go back after 10 min (`duel_expire`), `duel_list()` (min, max, open,
     mine, past, history). Tables `gamble_log`, `gamble_duels` (no browser access). accounts.js `gambleCoin` / `gambleDice` /
-    `duel*`. `check_skins.mjs` checks the grants, limits and payouts.
-  - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen, tabs Cases / Inventory / Trades / Games): Cases tab (crate pictures drawn on a canvas, Buy / Buy 5 / Open (n),
+    `duel*`. v10.5 (owner: "add 3 more games"): `gamble_roulette(bet, pick)` (0–36, one green 0; red / black / even / odd / low /
+    high pay 1.95×, a number '0'–'36' pays 35×), `gamble_rocket(bet, target)` (target in hundredths 110–5000; crash point
+    = max(100, 95000000 ÷ (rand(1e6) + 1)) hundredths, so P(reaching x) = 0.95 ÷ x; win = bet × target), `gamble_slots(bet)`
+    (`slot_reel()` weights 8/6/3/2/1 of 20 for coin / bell / gem / star / trophy — icons, not emojis; three of a kind 5 / 10 / 30 /
+    80 / 250×, two gems 1×, two stars 2×, two trophies 4×: 94.2 %); accounts.js `gambleRoulette` / `gambleRocket` / `gambleSlots`. `check_skins.mjs` checks the grants, limits and payouts.
+  - `shop.js`: Menu → "Skins" (`#btn-shop`, `#shop` screen, tabs Cases / Inventory / Trade up / Trades / Games): Cases tab (crate pictures drawn on a canvas, Buy / Buy 5 / Open (n),
     Contents = each tier's odds and skins). BUYING NEVER OPENS (owner: buy cases, keep them, trade them or open them later): bought
     cases wait in `skin_owned_cases` (a count per case: trading can move them later) and the Inventory tab's "Your cases" opens them
     (`open_case(case, false)`; the database's buy-and-open option is unused). Inventory tab: your cases, then one tile per skin owned
@@ -1816,8 +1836,9 @@ The only folder is `server/` (the optional home game server).
     jump) + `makeHunter` (long dark coat, hat).
   - Jobs (Task mode): `TASKS` in hdlogic.js (name, pose, seconds), task spots ('stations') on each map; townspeople walk between them
     and do them too, so doing your list blends in. E / the hand button / B starts the one in reach (`hdTask`, host checks reach 1.3 m
-    and that nobody is using it), moving off stops it. Gems (Gem grab): appear on `gemSpots`, fade after 18–34 s, townspeople pick
-    some up too; E grabs (`hdGemTake`, 1.6 m).
+    and that nobody is using it), moving off stops it. Gems (Gem grab): appear on `gemSpots`, fade after 18–34 s; townspeople NEVER
+    take them (owner's rule, v10.5: `choose` no longer sends them to gems, `takeGem` refuses a figure with no player), only players
+    and Practice bot hiders; E grabs (`hdGemTake`, 1.6 m).
   - Abilities (the owner's word; `POWERS` / `hdPower` in the code): picked on the abilities screen before the first round (one for
     hiding, one for hunting), work from `HD.powerDelay` 10 s into a round, `HD.cooldown` 45 s. Hiders: smoke screen (9 s cloud,
     `HD.smoke`; shots stop in it: `raySmoke`), change outfit (new seed for everyone to see, with a puff), trap mine (at your feet,
@@ -1845,7 +1866,7 @@ The only folder is `server/` (the optional home game server).
     fire. Controller: sticks, A jump, B job / gem, LB run, D-pad gestures, Y zoom, RB / LT ability, RT shoot; the abilities screen
     with the D-pad and A. Sounds `playHide(kind)` in audio.js (+ ambiences hdmarket / hdharbour / hdpark / hdwinter / hdstation).
   - Account: online matches pay through `report_match` with p_mode 'hd' (balance only, never the shooter stats: 25 + 25 a win
-    + 2 a catch (≤ 10) + 1 a round survived (≤ 9), 25–100 cents; `reportToAccount` in main.js). Practice never reports. The owner
+    + 2 a catch (≤ 10) + 1 a round survived (≤ 9), 25–100 cents; `reportToAccount` in main.js). Practice never reports (it pays through `earn_play` instead, v10.5). The owner
     has to re-run `supabase.sql`.
   - `node check_hide.mjs [seed]` (~20 s): the maps (one indoors, sizes, every task / gem spot reachable, the hunter's spot free, one
     walking area), every rule above on the real `server.js` with pretend players (mode lock, room 2–8, loading / abilities / ready,

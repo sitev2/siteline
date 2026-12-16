@@ -567,6 +567,16 @@ html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display
 .shop-gline { gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.08); }
 .shop-gline > span:first-child { flex: 1; }
 #shop-games h3 { margin: 14px 0 4px; font-size: 1em; }
+/* Roulette, Rocket, Slots (v10.5) */
+.shop-roul { display: grid; grid-template-columns: repeat(3, 1fr); }
+.shop-gnum { flex: 1; min-width: 7em; margin: 0; }
+.shop-games-grid .ui-card > .ui-row { gap: 8px; align-items: center; flex-wrap: wrap; }
+.shop-games-grid .ui-card > .ui-row .ui-seg-btn { flex: 0 0 auto; }
+.shop-reels { display: flex; gap: 8px; justify-content: center; }
+.shop-reel { width: 56px; height: 56px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,0.18); border-radius: 6px; background: rgba(0,0,0,0.3); }
+.shop-reel .ico { width: 32px; height: 32px; }
+.shop-reels.spin .shop-reel { opacity: 0.75; }
+.shop-slot-ico { margin: 0 1px 0 4px; }
 
 /* ---------- Blend In (hdgame.js, #hdm): the new style's sharp corners, hairlines and caps labels ---------- */
 :where(html[data-ui="modern"]) .hd-side, :where(html[data-ui="modern"]) .hd-power, :where(html[data-ui="modern"]) .hd-hint,

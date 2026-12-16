@@ -361,10 +361,7 @@ export class HideHost {
     const bot = f.brain === 'bot' ? this.s.players.get(f.pid) : null;
     if (bot && this.ph === 'play' && this.botHiderChoose(f, bot)) return;
     const r = this.rnd();
-    if (this.mode === 'gem' && this.ph === 'play' && r < 0.2) {
-      const g = this.nearGem(f, 22, true);
-      if (g && this.goTo(f, g.x, g.z)) { g.tgt = f.f; f.goal = { k: 'gem', id: g.id }; return; }
-    }
+    // (townspeople never go for gems: only players, and the Practice bot hiders above, may take them — owner's rule, v10.5)
     if (r < 0.66) { if (this.goStation(f)) return; }
     if (r < 0.9) {
       const [x, z] = this.wanderSpot(f);
@@ -407,7 +404,7 @@ export class HideHost {
       }
     } else if (g && g.k === 'gem') {
       const gem = this.gems.find(q => q.id === g.id);
-      if (gem && Math.hypot(gem.x - f.x, gem.z - f.z) < 0.9) {
+      if (gem && f.brain !== 'npc' && Math.hypot(gem.x - f.x, gem.z - f.z) < 0.9) {
         this.takeGem(f, gem);
         f.state = 'pick'; f.until = this.clock + 0.9; f.anim = A.pick;
         return;
@@ -488,6 +485,7 @@ export class HideHost {
     return best;
   }
   takeGem(f, g) {
+    if (!f.pid) return;    // a townsperson never takes one
     this.gems.splice(this.gems.indexOf(g), 1);
     const p = f.pid ? this.s.players.get(f.pid) : null;
     if (p && this.role.get(p.id) === 'hide' && this.ph === 'play') {

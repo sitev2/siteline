@@ -86,6 +86,19 @@ const toPlay = (srv) => { const H = Hof(srv); if (H.ph === 'intro') tick(srv, HD
 // a hider says where their figure is (s: x y z yaw pitch anim arg speed)
 const place = (srv, id, x, z, anim = A.stand) => srv.receive(id, { t: 'hds', s: [x, 0, z, 0, 0, anim, 0, 0] });
 // the hunter stands at (x, z) and shoots at figure f (claiming it); returns what the host made of it
+function spotFor(H, f) {
+  const m = H.map, [bx, bz] = H.body(f);
+  let spot = null;
+  for (let k = 0; k < 24 && !spot; k++) {
+    const a = k * Math.PI / 12, x = bx + Math.sin(a) * 4, z = bz + Math.cos(a) * 4;
+    if (!m.nav.reachable(x, z)) continue;
+    const o = [x, 1.6, z], d = [bx - x, f.y + 1.2 - 1.6, bz - z], l = Math.hypot(...d);
+    if (rayBoxes(m.boxes, o, d.map(v => v / l), l + 1) < l) continue;
+    if (H.figs.some(q => q !== f && q.alive && Math.hypot(q.x - (x + bx) / 2, q.z - (z + bz) / 2) < 2.2)) continue;
+    spot = [x, z];
+  }
+  return spot;
+}
 function shootAt(srv, f, { claim = true, from = null } = {}) {
   const H = Hof(srv), h = H.hunter, m = H.map;
   const [bx, bz] = H.body(f);
@@ -110,7 +123,8 @@ function shootAt(srv, f, { claim = true, from = null } = {}) {
 }
 // a townsperson who stands still (so a check can aim at them)
 const still = (H, f) => { if (f.task) H.stopTask(f, false); f.state = 'idle'; f.until = 1e9; f.path = null; f.anim = A.stand; f.goal = null; };
-const npcOf = (H) => H.figs.find(f => !f.pid && f.alive && !f.task);
+// (one with a clear shot at it from somewhere, if there is one)
+const npcOf = (H) => { const all = H.figs.filter(f => !f.pid && f.alive && !f.task); return all.find(f => spotFor(H, f)) || all[0]; };
 const hiderIds = (H) => H.hidersLeft();
 
 // the mode lock and room sizes
@@ -404,12 +418,12 @@ for (const [n, rounds] of [[4, 12], [5, 12], [3, 8], [2, 5], [8, 8]]) {
   // gems come back by themselves
   tick(srv, 40);
   ok(H.gems.length >= 5, 'gems keep turning up');
-  // townspeople pick gems up too (so picking one up isn't a give-away)
+  // townspeople never pick gems up (owner's rule, v10.5): only players and bot hiders
   let npcTook = false;
   const n1 = sent.length;
   tick(srv, 30);
   for (const [, m] of sent.slice(n1)) if (m.t === 'hdGem' && m.a === 'take' && !H.figs.some(q => q.f === m.f && q.pid)) npcTook = true;
-  ok(npcTook, 'townspeople pick gems up too');
+  ok(!npcTook, 'townspeople never pick gems up');
   // the end: carried gems are paid to the survivors
   const before = H.st.get(a).pts;
   H.endRound('time');

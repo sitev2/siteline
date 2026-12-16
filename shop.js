@@ -10,7 +10,7 @@ import * as acct from './accounts.js';
 import { WEAPONS } from './weapons.js';
 import { makeGunModel, skinGun } from './models.js';
 import { skyEnv } from './envmap.js';
-import { RARITIES, RARITY, SKINS, CASES, SKIN_GUNS, caseOdds, fakeRoll, skinLook, setMyLoadout, setSkinTicket, setLoadoutFetcher } from './skins.js';
+import { RARITIES, RARITY, SKINS, CASES, SKIN_GUNS, caseOdds, fakeRoll, skinLook, setMyLoadout, setSkinTicket, setLoadoutFetcher, TRADE_UP, nextRarity, tradeUpOdds } from './skins.js';
 import { fillIcons } from './icons.js';
 import { playCase, initAudio } from './audio.js';
 
@@ -26,7 +26,12 @@ let tab = 'cases', gunFilter = 'all', busy = false, openCaseId = null, reelCase 
 // trading: the database's lists, my friends' names, the trade being put together, offers waiting for me
 let stock = null;          // today's cases in the shop: { day, cases: [ids], next } (the database picks 3 a day, the same for everyone)
 let games = null, gamesAt = 0, gBet = 25, gSide = 'heads', gChance = 50, gLast = null, gTo = '';
+let gRoul = 'red', gNum = 7, gTarget = 200, gReels = [4, 4, 4], gSpin = null;   // Roulette pick, its number, Rocket's cash-out (hundredths), the slot reels
+const SLOT_ICONS = ['coin', 'bell', 'gem', 'star', 'trophy'];
+const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+const GAME_NAMES = { coin: 'Coin flip', dice: 'Dice', duel: 'Duel', roulette: 'Roulette', rocket: 'Rocket', slots: 'Slots' };
 let trades = null, friends = null, draft = null, waiting = 0, lastDone = null, tradesAt = 0;
+let upRar = 'common', upSel = new Set();     // the trade-up: the rarity being traded up and the skins picked (item ids)
 
 // ---------- gun pictures (rendered once per skin, off screen) ----------
 let R = null, scene = null, cam = null;
@@ -150,6 +155,7 @@ export function initShop(h = {}) {
   $('shop-cases').addEventListener('click', onCasesClick);
   $('shop-inv').addEventListener('click', onInvClick);
   $('shop-trades').addEventListener('click', onTradesClick);
+  $('shop-up').addEventListener('click', onUpClick);
   setInterval(checkTrades, 60000);
   $('co-skip').addEventListener('click', () => { if (reel) reel.skip = true; });
   $('co-done').addEventListener('click', closeOpening);
@@ -183,11 +189,12 @@ function render() {
   $('shop-cases').classList.toggle('hidden', tab !== 'cases');
   $('shop-inv').classList.toggle('hidden', tab !== 'inv');
   $('shop-trades').classList.toggle('hidden', tab !== 'trades');
+  $('shop-up').classList.toggle('hidden', tab !== 'up');
   $('shop-games').classList.toggle('hidden', tab !== 'games');
   const tb = document.querySelector('#shop-tabs [data-tab="trades"]');
   if (tb) tb.innerHTML = `Trades${waiting ? ` <span class="ui-badge accent">${waiting}</span>` : ''}`;
   $('shop-login').classList.toggle('hidden', logged);
-  if (tab === 'cases') renderCases(logged, bal); else if (tab === 'trades') renderTrades(logged); else if (tab === 'games') renderGames(logged, bal); else renderInv(logged);
+  if (tab === 'cases') renderCases(logged, bal); else if (tab === 'up') renderUp(logged); else if (tab === 'trades') renderTrades(logged); else if (tab === 'games') renderGames(logged, bal); else renderInv(logged);
   fillIcons($('shop'));
 }
 
@@ -334,14 +341,14 @@ async function openOne(id) {
   showReel(id, item);
 }
 
-function showReel(caseId, item) {
-  $('co-title').textContent = CASES[caseId].name;
+function showReel(caseId, item, title = null, filler = null) {
+  $('co-title').textContent = title || CASES[caseId].name;
   $('co-result').classList.add('hidden');
   $('co-skip').classList.remove('hidden');
   $('case-open').classList.remove('hidden');
   const strip = $('co-reel');
   const skins = [];
-  for (let i = 0; i < REEL_N; i++) skins.push(i === WIN_AT ? item.skin : fakeRoll(caseId));
+  for (let i = 0; i < REEL_N; i++) skins.push(i === WIN_AT ? item.skin : filler ? filler() : fakeRoll(caseId));
   strip.innerHTML = skins.map(s => tileHTML(s)).join('');
   strip.style.transform = 'translateX(0px)';
   requestAnimationFrame(() => {
@@ -389,6 +396,81 @@ function closeOpening() {
 }
 export const openingShown = () => !$('case-open').classList.contains('hidden');
 export { closeOpening };
+
+// ---------- trade-ups: 10 skins of one rarity → 1 of the next (the database rolls it: supabase.sql trade_up) ----------
+function renderUp(logged) {
+  const el = $('shop-up');
+  if (!logged || !inv) { el.innerHTML = '<p class="ui-empty">Log in to trade skins up.</p>'; return; }
+  const on = new Set(Object.values(inv.loadout || {}));
+  const items = inv.items.filter(it => SKINS[it.skin]);
+  for (const id of [...upSel]) { const it = items.find(i => i.id === id); if (!it || SKINS[it.skin].rarity !== upRar) upSel.delete(id); }
+  const count = (r) => items.filter(it => SKINS[it.skin].rarity === r).length;
+  const tiers = RARITIES.slice(0, -1).map(r => r.id);
+  const list = items.filter(it => SKINS[it.skin].rarity === upRar)
+    .sort((a, b) => SKIN_GUNS.indexOf(SKINS[a.skin].gun) - SKIN_GUNS.indexOf(SKINS[b.skin].gun) || a.skin.localeCompare(b.skin) || a.id - b.id);
+  const nxt = nextRarity(upRar), n = upSel.size;
+  const picked = items.filter(it => upSel.has(it.id)).map(it => it.skin);
+  const odds = n ? tradeUpOdds(picked) : [];
+  const eqPicked = items.some(it => upSel.has(it.id) && on.has(it.id));
+  el.innerHTML = `<p class="note">Trade ${TRADE_UP} skins of the same rarity for 1 skin of the next rarity up (Common → Uncommon → Rare → Epic → Legendary → Mythic). The ${TRADE_UP} skins are gone afterwards. The new skin comes from the cases your skins came from.</p>
+    <div class="ui-row shop-filter">${tiers.map(r => `<button class="ui-chip ${r === upRar ? 'selected' : ''}" data-rar="${r}" style="color: var(--ui-r-${r})">${rarName(r)} (${count(r)})</button>`).join('')}</div>
+    <div class="ui-panel shop-up-panel">
+      <div class="ui-head"><b>${n} of ${TRADE_UP} picked</b><span class="note">${rarName(upRar)} → <b style="color: var(--ui-r-${nxt})">${rarName(nxt)}</b></span></div>
+      <div class="ui-progress"><i style="width: ${n / TRADE_UP * 100}%"></i></div>
+      <div class="ui-row shop-up-btns">
+        <button class="secondary small" data-act="fill" ${busy || list.length < TRADE_UP ? 'disabled' : ''}>Pick ${TRADE_UP} for me</button>
+        <button class="ghost small" data-act="clear" ${busy || !n ? 'disabled' : ''}>Clear</button>
+        <button class="primary" data-act="up" ${busy || n !== TRADE_UP ? 'disabled' : ''}>Trade up</button>
+      </div>
+      ${eqPicked ? '<p class="note">Some of these are on your guns: trading them up takes them off.</p>' : ''}
+      ${odds.length ? `<p class="note">You could get:</p><div class="ui-grid" style="--min: 120px">${odds.map(o => tileHTML(o.skin, `<span class="ui-row shop-tile-tags"><span class="ui-badge">${(o.chance * 100).toFixed(o.chance < 0.1 ? 1 : 0)}%</span></span>`)).join('')}</div>` : ''}
+    </div>
+    ${list.length < TRADE_UP ? `<p class="note">You have ${list.length} ${rarName(upRar).toLowerCase()} skin${list.length === 1 ? '' : 's'}: you need ${TRADE_UP} to trade up.</p>` : ''}
+    ${list.length ? `<p class="note">Tap skins to pick them (tap again to put one back).</p><div class="ui-grid" style="--min: 130px">${list.map(it => tileHTML(it.skin,
+      `<span class="ui-row shop-tile-tags">${upSel.has(it.id) ? '<span class="ui-badge accent">Picked</span>' : ''}${on.has(it.id) ? '<span class="ui-badge good">Equipped</span>' : ''}</span>`,
+      'button', `data-item="${it.id}" aria-pressed="${upSel.has(it.id)}" ${busy ? 'disabled' : ''}`)).join('')}</div>` : ''}`;
+}
+function onUpClick(e) {
+  if (busy || !inv) return;
+  const r = e.target.closest('[data-rar]');
+  if (r) { upRar = r.dataset.rar; upSel.clear(); render(); return; }
+  const t = e.target.closest('[data-item]');
+  if (t) { const id = +t.dataset.item; if (upSel.has(id)) upSel.delete(id); else if (upSel.size < TRADE_UP) upSel.add(id); render(); return; }
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  if (b.dataset.act === 'clear') { upSel.clear(); render(); }
+  if (b.dataset.act === 'fill') {
+    // skins not on a gun first, and the ones you have most copies of
+    const on = new Set(Object.values(inv.loadout || {}));
+    const copies = new Map();
+    for (const it of inv.items) copies.set(it.skin, (copies.get(it.skin) || 0) + 1);
+    const pool = inv.items.filter(it => SKINS[it.skin] && SKINS[it.skin].rarity === upRar && !upSel.has(it.id))
+      .sort((a, b) => (on.has(a.id) - on.has(b.id)) || (copies.get(b.skin) - copies.get(a.skin)) || a.id - b.id);
+    for (const it of pool) { if (upSel.size >= TRADE_UP) break; upSel.add(it.id); }
+    render();
+  }
+  if (b.dataset.act === 'up') doTradeUp();
+}
+async function doTradeUp() {
+  if (upSel.size !== TRADE_UP || busy) return;
+  const ids = [...upSel], picked = inv.items.filter(it => upSel.has(it.id)).map(it => it.skin);
+  const pool = tradeUpOdds(picked);
+  busy = true; render();
+  initAudio();
+  let r;
+  try { r = await acct.tradeUp(ids); } catch (e) { hooks.toast(e.message, 4000); busy = false; render(); return; }
+  const used = new Set((r.used || ids).map(Number));
+  inv.items = inv.items.filter(it => !used.has(it.id));
+  inv.items.unshift({ id: r.item.id, skin: r.item.skin, seed: r.item.seed, at: r.item.at });
+  if (r.loadout) { inv.loadout = r.loadout; setMyLoadout(loadoutSkins(inv.loadout)); }
+  upSel.clear();
+  lastWon = r.item; reelCase = null;
+  busy = false; render();
+  playCase('open');
+  // the reel shows what this trade-up could have given, landing on what the database rolled
+  const pick = () => { let x = Math.random(); for (const o of pool) { x -= o.chance; if (x <= 0) return o.skin; } return pool.length ? pool[0].skin : r.item.skin; };
+  showReel(null, r.item, 'Trade up', pick);
+}
 
 // ---------- trading with friends (skins and unopened cases; never balance) ----------
 const STATUS = { done: 'Done', declined: 'Declined', cancelled: 'Cancelled', failed: 'Didn\'t go through', expired: 'Ran out' };
@@ -583,7 +665,7 @@ function renderGames(logged, bal) {
   const duels = games ? games.open.map(d => `<div class="ui-row shop-gline"><span>${esc(d.from)}${d.private ? ' <span class="ui-badge accent">to you</span>' : ''}</span><span class="ui-price">${money(d.bet)}</span><span class="note">${ago(d.at)}</span><button class="primary small" data-act="dtake" data-id="${d.id}" ${off} ${d.bet > bal ? 'disabled' : ''}>Take it</button></div>`).join('') : '';
   const mine = games ? games.mine.map(d => `<div class="ui-row shop-gline"><span>${d.to ? 'To ' + esc(d.to) : 'Open to anyone'}</span><span class="ui-price">${money(d.bet)}</span><span class="note">${ago(d.at)}</span><button class="secondary small" data-act="dcancel" data-id="${d.id}" ${off}>Cancel</button></div>`).join('') : '';
   const past = games ? games.past.map(d => `<div class="ui-row shop-gline"><span>vs ${esc(d.other || '?')}</span><span class="ui-price">${money(d.bet)}</span><span class="ui-badge ${d.won ? 'good' : 'bad'}">${d.won ? 'Won ' + money(d.bet * 2) : 'Lost'}</span></div>`).join('') : '';
-  const hist = games ? games.history.map(h => `<div class="ui-row shop-gline"><span>${h.game === 'coin' ? 'Coin flip' : h.game === 'dice' ? 'Dice' : 'Duel'}</span><span class="ui-price">${money(h.bet)}</span><span class="ui-badge ${h.payout > 0 ? 'good' : 'bad'}">${h.payout > 0 ? '+' + money(h.payout) : 'Lost'}</span><span class="note">${ago(h.at)}</span></div>`).join('') : '';
+  const hist = games ? games.history.map(h => `<div class="ui-row shop-gline"><span>${GAME_NAMES[h.game] || h.game}</span><span class="ui-price">${money(h.bet)}</span><span class="ui-badge ${h.payout > 0 ? 'good' : 'bad'}">${h.payout > 0 ? '+' + money(h.payout) : 'Lost'}</span><span class="note">${ago(h.at)}</span></div>`).join('') : '';
   const fr = (friends || []).map(n => `<option value="${esc(n)}" ${n === gTo ? 'selected' : ''}>${esc(n)}</option>`).join('');
   el.innerHTML = `
     <p class="note">Bet the balance you earned by playing: ${money(min)} to ${money(max)} a bet. The game's server decides every result. It's earn-only money: it can't be bought or cashed out.</p>
@@ -602,6 +684,19 @@ function renderGames(logged, bal) {
         <input id="g-chance" type="range" min="5" max="90" step="1" value="${gChance}" ${off}>
         <p class="note">Win ${money(Math.floor(gBet * 95 / gChance))} (${mult.toFixed(2)}×) if the roll is under ${gChance}.</p>
         <button class="primary" data-act="dice" ${off} ${short}>Roll for ${money(gBet)}</button></div>
+      <div class="ui-card"><div class="ui-head"><b>Roulette</b><span class="ui-badge">${/^\d+$/.test(gRoul) ? 'pays 35×' : 'pays 1.95×'}</span></div>
+        <div class="ui-seg shop-roul">${[['red', 'Red'], ['black', 'Black'], ['even', 'Even'], ['odd', 'Odd'], ['low', '1–18'], ['high', '19–36']].map(([v, t]) => `<button class="ui-seg-btn ${gRoul === v ? 'selected' : ''}" data-act="roul" data-v="${v}">${t}</button>`).join('')}</div>
+        <div class="ui-row"><button class="ui-seg-btn ${/^\d+$/.test(gRoul) ? 'selected' : ''}" data-act="roul" data-v="num">One number</button><label class="field shop-gnum"><select id="g-num" ${off}>${Array.from({ length: 37 }, (_, k) => `<option value="${k}" ${k === gNum ? 'selected' : ''}>${k} ${k === 0 ? 'green' : RED.has(k) ? 'red' : 'black'}</option>`).join('')}</select></label></div>
+        <p class="note">0 is green: only a bet on 0 itself wins there.</p>
+        <button class="primary" data-act="roulette" ${off} ${short}>Spin for ${money(gBet)}</button></div>
+      <div class="ui-card"><div class="ui-head"><b>Rocket</b><span class="ui-badge">cash out at ${(gTarget / 100).toFixed(2)}×</span></div>
+        <input id="g-target" type="range" min="0" max="100" step="1" value="${targetToSlider(gTarget)}" ${off}>
+        <p class="note">The rocket climbs and blows up at a random point. If it gets to ${(gTarget / 100).toFixed(2)}× you win ${money(Math.floor(gBet * gTarget / 100))}. Higher = bigger win, less likely (${(95 / gTarget * 100).toFixed(1)} % chance).</p>
+        <button class="primary" data-act="rocket" ${off} ${short}>Launch for ${money(gBet)}</button></div>
+      <div class="ui-card"><div class="ui-head"><b>Slots</b><span class="ui-badge">up to 250×</span></div>
+        <div class="shop-reels ${gSpin ? 'spin' : ''}">${gReels.map(r => `<span class="shop-reel"><i data-icon="${SLOT_ICONS[r]}"></i></span>`).join('')}</div>
+        <p class="note">Three the same: ${SLOT_ICONS.map((ic, k) => `<i data-icon="${ic}" class="shop-slot-ico"></i>${[5, 10, 30, 80, 250][k]}×`).join(' ')}. Two <i data-icon="gem" class="shop-slot-ico"></i> 1× (money back), two <i data-icon="star" class="shop-slot-ico"></i> 2×, two <i data-icon="trophy" class="shop-slot-ico"></i> 4×.</p>
+        <button class="primary" data-act="slots" ${off} ${short}>Spin for ${money(gBet)}</button></div>
       <div class="ui-card"><div class="ui-head"><b>Duel</b><span class="ui-badge">winner takes both</span></div>
         <p class="note">Put ${money(gBet)} up. Whoever takes it puts the same in and a coin decides. Not taken in 10 minutes: your bet comes back.</p>
         <label class="field"><span>Who can take it</span><select id="g-to" ${off}><option value="">Anyone</option>${fr}</select></label>
@@ -613,7 +708,12 @@ function renderGames(logged, bal) {
     ${hist ? `<h3>Your last bets</h3>${hist}` : ''}`;
 }
 
+// Rocket's slider: 0…100 → 1.10× … 50× on a curve (small cash-outs get most of the slider)
+function sliderToTarget(v) { return Math.round(110 * Math.pow(5000 / 110, Math.max(0, Math.min(100, v)) / 100)); }
+function targetToSlider(t) { return Math.round(100 * Math.log(t / 110) / Math.log(5000 / 110)); }
 function onGamesInput(e) {
+  if (e.target.id === 'g-target') { gTarget = sliderToTarget(+e.target.value); render(); return; }
+  if (e.target.id === 'g-num') { gNum = Math.max(0, Math.min(36, Math.round(+e.target.value) || 0)); gRoul = String(gNum); render(); return; }
   if (e.target.id === 'g-bet') { gBet = +e.target.value; const p = e.target.parentNode.querySelector('.ui-price'); if (p) p.textContent = money(gBet); }
   if (e.target.id === 'g-chance') { gChance = +e.target.value; render(); }
   if (e.target.id === 'g-to') gTo = e.target.value;
@@ -625,6 +725,7 @@ async function onGamesClick(e) {
   const act = b.dataset.act;
   if (act === 'bet') { gBet = clampBet(gBet + +b.dataset.d); render(); return; }
   if (act === 'side') { gSide = b.dataset.v; render(); return; }
+  if (act === 'roul') { gRoul = b.dataset.v === 'num' ? String(gNum) : b.dataset.v; render(); return; }
   busy = true; msg(''); render();
   try {
     initAudio();
@@ -634,6 +735,18 @@ async function onGamesClick(e) {
     } else if (act === 'dice') {
       const r = await acct.gambleDice(gBet, gChance);
       gLast = { win: r.win, text: `Rolled ${(r.roll / 100).toFixed(2)}: ${r.win ? 'you won ' + money(r.payout) : 'you lost ' + money(gBet)}` };
+    } else if (act === 'roulette') {
+      const r = await acct.gambleRoulette(gBet, gRoul);
+      const col = r.number === 0 ? 'green' : RED.has(r.number) ? 'red' : 'black';
+      gLast = { win: r.win, text: `The ball landed on ${r.number} (${col}): ${r.win ? 'you won ' + money(r.payout) : 'you lost ' + money(gBet)}` };
+    } else if (act === 'rocket') {
+      const r = await acct.gambleRocket(gBet, gTarget);
+      const at = (r.crash / 100).toFixed(2) + '×';
+      gLast = { win: r.win, text: r.win ? `It flew to ${at}: you cashed out at ${(gTarget / 100).toFixed(2)}× and won ${money(r.payout)}` : `It blew up at ${at}, before ${(gTarget / 100).toFixed(2)}×: you lost ${money(gBet)}` };
+    } else if (act === 'slots') {
+      const r = await acct.gambleSlots(gBet);
+      await spinReels(r.reels);
+      gLast = { win: r.win, text: r.mult > 1 ? `${r.mult}×: you won ${money(r.payout)}` : r.mult === 1 ? 'A pair of gems: your bet back' : `No luck: you lost ${money(gBet)}` };
     } else if (act === 'duel') {
       await acct.duelCreate(gBet, gTo || null);
       gLast = null; hooks.toast(gTo ? `Duel sent to ${gTo}` : 'Duel started: waiting for someone to take it');
@@ -648,4 +761,21 @@ async function onGamesClick(e) {
     games = await acct.duelList().catch(() => games); gamesAt = Date.now();
   } catch (err) { msg(err.message || 'That did not work'); }
   busy = false; render();
+}
+
+// the slot reels: the database has ALREADY decided; this only shows random symbols for a moment, then stops each reel in turn
+function spinReels(final) {
+  return new Promise((done) => {
+    const t0 = performance.now();
+    gSpin = true;
+    const step = () => {
+      const t = performance.now() - t0;
+      gReels = gReels.map((r, k) => t > 500 + k * 300 ? final[k] : Math.floor(Math.random() * 5));
+      render();
+      if (t > 500 + 2 * 300) { gSpin = null; gReels = final.slice(); render(); done(); return; }
+      playCase('tick', 0.4);
+      setTimeout(step, 90);
+    };
+    step();
+  });
 }

@@ -10,7 +10,7 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import { Server } from '../server.js';
+import { Server, cleanName } from '../server.js';
 import { CONFIG, RULES } from '../config.js';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -81,6 +81,13 @@ function closeRoom(room) {
 }
 
 function joinRoom(ws, room, name) {
+  // the same player back on a new connection (left without a goodbye, reloaded) while their old seat is still
+  // held: that old seat goes first (the room stays open for them), or the room would show them twice
+  const nm = cleanName(name).toLowerCase();
+  for (const hid of [...room.held.keys()]) {
+    const old = room.game.players.get(hid);
+    if (old && old.name.toLowerCase() === nm) dropPlayer(room, hid, 'came back on a new connection', true);
+  }
   const max = room.game.roomMax ? room.game.roomMax() : CONFIG.maxPlayers;   // 4 for 2v2, 6 for deathmatch and the Backrooms
   if (room.game.humans().length >= max) {      // real people only (the Backrooms monster doesn't count)
     send(ws, { t: 'error', text: `That room is full (${max} players max).` });
@@ -91,7 +98,7 @@ function joinRoom(ws, room, name) {
   ws.player = { id, room };
   room.sockets.set(id, ws);
   room.keys.set(id, key);
-  if (!room.game.ownerId) room.game.ownerId = id;
+  if (!room.game.ownerId || !room.game.players.has(room.game.ownerId)) room.game.ownerId = id;
   send(ws, { t: 'room', code: room.code, id, key });
   room.game.addPlayer(id, name);
   log(`${id} (${String(name).slice(0, 16)}) joined ${room.code} — ${room.game.humans().length} in room`);
@@ -118,7 +125,7 @@ function leave(ws) {
   log(`${id} lost connection to ${room.code}, keeping the seat ${RESUME_GRACE} s`);
 }
 
-function dropPlayer(room, id, why = 'left') {
+function dropPlayer(room, id, why = 'left', keepOpen = false) {
   const hold = room.held.get(id);
   if (hold) { clearTimeout(hold.timer); room.held.delete(id); }
   room.keys.delete(id);
@@ -127,7 +134,7 @@ function dropPlayer(room, id, why = 'left') {
   try { room.game.removePlayer(id); } catch (e) { gameError(room, 'leave', e); }
   if (!rooms.has(room.code)) return;
   log(`${id} ${why} (${room.code})`);
-  if (room.sockets.size === 0 && room.held.size === 0) closeRoom(room);
+  if (!keepOpen && room.sockets.size === 0 && room.held.size === 0) closeRoom(room);
 }
 
 // what the game sends a player whose connection is down waits here
@@ -196,6 +203,8 @@ wss.on('connection', (ws, req) => {
       return;
     }
     const room = ws.player.room;
+    // left on purpose: no seat kept (rejoining meanwhile used to show the player twice)
+    if (msg.t === 'bye') { const id = ws.player.id; ws.player = null; dropPlayer(room, id, 'left'); return; }
     try { room.game.receive(ws.player.id, msg); }
     catch (e) { gameError(room, `message '${String(msg.t).slice(0, 20)}' from ${ws.player && ws.player.id}`, e); }
   });

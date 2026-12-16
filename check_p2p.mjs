@@ -232,6 +232,21 @@ dee.net.destroy();
 play(room, 500);
 ok(room.leaves.length === 2, 'the game hears at once');
 
+// 8b back on a new page (reloaded, no goodbye) while the old seat is still kept: the old seat goes first, never two of her
+console.log('back on a new page');
+const gil = makePlayer('Gil');
+await join(room, gil, code2);
+const gOld = room.joins[room.joins.length - 1][0];
+gil.net.stop(); linkOf(gil).close();
+play(room, 500);
+const leaves0 = room.leaves.length;
+const gil2 = makePlayer('gil');
+await join(room, gil2, code2);
+play(room, 300);
+ok(room.leaves.length === leaves0 + 1 && room.leaves.includes(gOld), 'her old seat goes when she joins again (same name, any capitals)');
+ok(room.n.size === [...room.n.keys()].filter(k => k !== gOld).length && !room.n.has(gOld), 'only one of her in the game');
+gil2.net.destroy(); play(room, 300);
+
 // 9 the page was hidden (screen locked) and its link died meanwhile
 console.log('a locked screen');
 const eve = makePlayer('Eve');
