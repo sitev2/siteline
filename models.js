@@ -145,6 +145,7 @@ function cylZ(rRear, rFront, len, seg = 14) {
   });
 }
 const cylY = (r1, r2, len, seg = 12) => cached(`cy|${f4(r1)}|${f4(r2)}|${f4(len)}|${seg}`, () => new THREE.CylinderGeometry(r1, r2, len, HI() ? seg : Math.min(seg, 8)));
+const bx = (w, h, d) => cached(`bx|${f4(w)}|${f4(h)}|${f4(d)}`, () => new THREE.BoxGeometry(w, h, d));   // plain box (small ribs, rail teeth)
 const capsule = (r, len, seg = 10) => cached(`cap|${f4(r)}|${f4(len)}`, () => new THREE.CapsuleGeometry(r, len, HI() ? 4 : 2, HI() ? seg : 6));
 const sphere = (r, a0 = 0, a1 = Math.PI) => cached(`sp|${f4(r)}|${f4(a0)}|${f4(a1)}`, () => new THREE.SphereGeometry(r, HI() ? 18 : 10, HI() ? 12 : 7, 0, Math.PI * 2, a0, a1 - a0));
 
@@ -650,19 +651,104 @@ const BUILD = {
     u.muzzleAt = V(0, by, X(1157));
   },
   m4a4(g, u) {
-    arBody(g, u, 'm4a4');
-    // quad-rail handguard + front sight post
-    P(g, rbox(0.06, 0.06, 0.24, 0.008), G.dark, 0, 0.015, -0.322);
-    if (HI()) for (const [sx, sy] of [[0, 0.048], [0.034, 0.015], [-0.034, 0.015], [0, -0.018]]) {
-      for (let i = 0; i < 9; i++) P(g, rbox(sx ? 0.006 : 0.03, sx ? 0.03 : 0.006, 0.01, 0.0015), G.dark, sx, sy, -0.23 - i * 0.024);
+    // M4A4, drawn from the owner's two M4A4 reference pictures (Dec 2026; the shape only, no skin or markings): every
+    // outline is traced in the side picture's pixels and turned into model units by X() / Yp(), like the AK-47. Flat-top
+    // upper with a full-length rail and a small detachable rear sight, quad-rail handguard (bare rails top and bottom,
+    // ribbed covers on the sides) with the ribbed barrel nut behind it, the A-frame front sight with its bayonet lug and
+    // sling swivel, birdcage flash hider, the tall lower with its flared magazine well, trigger guard, A2 pistol grip with
+    // its finger swell, buffer tube, a collapsible stock with its slot, latch and rubber butt pad, and the slightly curved
+    // 30-round magazine with its ribs. Skin slots as before: dark = body (receivers, handguard, rails, sights, buffer
+    // tube), blued / steel = metal (barrel, pins, small controls, trigger), poly = furniture (grip, stock), rubber = the
+    // butt pad, the magazine group = mag. Small bits are detail-only (D, and the rail teeth / ribs need High), so Low
+    // stays light. The grip anchor sits in the middle of the new grip, so the right hand holds it where the picture has it.
+    const S = 0.00093, by = 0.02;                                                       // model units per photo pixel; bore height
+    const X = x => 0.06 + (x - 726) * S, Yp = y => by - (y - 436) * S, L = px => px * S;
+    const pp = a => a.map(([x, y]) => [X(x), Yp(y)]);
+    const mid = (x0, x1) => (X(x0) + X(x1)) / 2;
+    // upper receiver and its full-length rail
+    P(g, profile('m44upper', pp([[497, 406], [746, 406], [750, 411], [750, 452], [744, 457], [506, 457], [497, 449]]), 0.046, 0.004), G.dark);
+    m4Rail(g, X(498), X(745), by, Yp(406) - by);
+    // right side: ejection port cover, brass deflector, forward assist
+    D(g, rbox(0.003, L(24), L(96), 0.001), G.blued, 0.0235, Yp(432), X(652));
+    D(g, rbox(0.008, L(20), L(16), 0.003), G.dark, 0.0245, Yp(424), X(712));
+    D(g, cylZ(0.0072, 0.0072, L(32), 10), G.dark, 0.0255, Yp(428), X(733), 0, 0.3, 0);
+    D(g, cylZ(0.0082, 0.0082, 0.006, 10), G.dark, 0.0305, Yp(428), X(750), 0, 0.3, 0);
+    // charging handle (moves when racking): T-handle behind the rail, the shaft under it
+    chargingHandle(g, u, 0, Yp(402), X(749), 0.05, h => {
+      P(h, rbox(0.04, 0.007, 0.012, 0.0025), G.dark, 0, 0, 0.006);
+      P(h, rbox(0.012, 0.006, 0.05, 0.002), G.dark, 0, -0.001, -0.02);
+      D(h, rbox(0.008, 0.004, 0.01, 0.0015), G.dark, -0.017, 0.003, 0.004);            // latch
+    });
+    // detachable rear sight on the rail: clamp base, windage knob, the upright with its aperture
+    P(g, rbox(0.026, L(8), L(52), 0.002), G.dark, 0, Yp(395), X(678));
+    P(g, profile('m44rs', pp([[682, 392], [682, 362], [686, 354], [696, 352], [701, 358], [702, 392]]), 0.012, 0.002,
+      [pp([[688, 362], [688, 371], [696, 371], [696, 362]])]), G.dark);
+    D(g, cylZ(0.0055, 0.0055, 0.03, 10), G.dark, 0, Yp(386), X(692), 0, Math.PI / 2, 0);
+    // barrel nut (the ribbed ring between the receiver and the handguard)
+    P(g, cylZ(0.031, 0.031, L(36), 18), G.dark, 0, by, mid(462, 498));
+    if (HI()) for (const x of [466, 480, 494]) P(g, cylZ(0.0326, 0.0326, L(4), 18), G.dark, 0, by, X(x));
+    // quad-rail handguard: square body, bare rails top and bottom, ribbed rail covers on both sides, a front cap
+    const hl = X(462) - X(212), hz = mid(212, 462);
+    P(g, rbox(0.05, 0.05, hl, 0.006), G.dark, 0, by, hz);
+    m4Rail(g, X(214), X(460), by, 0.024);
+    m4Rail(g, X(214), X(460), by, 0.024, Math.PI);
+    for (const sd of [-1, 1]) {
+      P(g, rbox(0.006, 0.042, hl - 0.012, 0.003), G.dark, sd * 0.0275, by, hz);
+      if (HI()) for (let i = 0; i < 14; i++) P(g, bx(0.003, 0.038, 0.0065), G.dark, sd * 0.031, by, X(224) + i * (X(450) - X(224)) / 13);
     }
-    P(g, cylZ(0.011, 0.011, 0.17), G.blued, 0, 0.02, -0.535);
-    D(g, profile('m4fsp', [[-0.43, 0.02], [-0.44, 0.08], [-0.455, 0.08], [-0.47, 0.02]], 0.014, 0.002), G.dark);
-    P(g, cylZ(0.014, 0.014, 0.05), G.dark, 0, 0.02, -0.64);                        // flash hider
-    D(g, rbox(0.024, 0.03, 0.03, 0.004), G.dark, 0, 0.075, 0.03);                  // rear sight
-    straightMag(g, u, 'm4', 0.175);
-    u.fore = V(0, -0.025, -0.3);
-    u.muzzleAt = V(0, 0.02, -0.665);
+    D(g, rbox(0.058, 0.058, L(5), 0.006), G.dark, 0, by, X(213));
+    // barrel, the shoulder in front of the sight, birdcage flash hider
+    P(g, cylZ(0.0088, 0.0088, X(470) - X(98), 14), G.blued, 0, by, mid(98, 470));
+    D(g, cylZ(0.0102, 0.0102, L(9), 14), G.blued, 0, by, X(105));
+    P(g, cylZ(0.0106, 0.0112, L(46), 14), G.dark, 0, by, mid(53, 99));
+    if (HI()) for (const x of [55, 97]) P(g, cylZ(0.0116, 0.0116, L(4), 14), G.dark, 0, by, X(x));
+    if (HI()) for (let i = 0; i < 4; i++) P(g, bx(0.0008, 0.004, L(26)), G.rubber, 0, by, mid(62, 88), 0, 0, i * Math.PI / 2).translateY(0.0108);
+    // A-frame front sight: the frame (with its window), two ears round the post, the base round the barrel,
+    // bayonet lug and sling swivel underneath
+    P(g, profile('m44fs', pp([[152, 427], [152, 372], [186, 372], [208, 404], [211, 427]]), 0.012, 0.002,
+      [pp([[162, 379], [180, 379], [200, 409], [162, 409]])]), G.dark);
+    for (const sd of [-1, 1]) P(g, profile('m44ear', pp([[152, 373], [152, 365], [158, 356], [178, 356], [186, 363], [186, 373]]), 0.003, 0.001), G.dark).position.x = sd * 0.0065;
+    P(g, rbox(0.004, L(16), 0.004, 0.001), G.dark, 0, Yp(367), X(169));
+    P(g, rbox(0.026, L(26), L(58), 0.004), G.dark, 0, Yp(437), X(181));
+    D(g, rbox(0.01, L(10), L(12), 0.002), G.dark, 0, Yp(453), X(161));
+    D(g, rbox(0.008, L(8), L(12), 0.002), G.blued, 0, Yp(452), X(178));
+    D(g, new THREE.TorusGeometry(0.0085, 0.0016, 6, 12), G.blued, 0, Yp(463), X(178), 0, Math.PI / 2, 0);
+    // lower receiver: magazine well, the rear tower the buffer tube screws into, the flared well mouth
+    P(g, profile('m44lower', pp([[500, 457], [741, 457], [744, 421], [757, 419], [759, 468], [755, 522], [676, 522], [676, 512], [601, 512], [601, 553], [500, 541]]), 0.042, 0.004), G.dark);
+    D(g, profile('m44well', pp([[499, 528], [602, 537], [602, 554], [499, 542]]), 0.046, 0.002), G.dark);
+    // trigger guard, trigger
+    P(g, profile('m44guard', pp([[601, 506], [601, 555], [607, 561], [672, 561], [680, 555], [680, 506]]), 0.014, 0.002,
+      [pp([[607, 513], [607, 551], [612, 555], [669, 555], [674, 551], [674, 513]])]), G.dark);
+    P(g, profile('m44trig', pp([[644, 511], [651, 511], [656, 528], [653, 545], [648, 547], [650, 530]]), 0.005, 0.0015), G.steel);
+    // pins and controls: pivot and takedown pins, trigger and hammer pins; selector lever and bolt catch on the left,
+    // magazine release on the right
+    if (HI()) {
+      const pin = (x, y, r = 0.0032) => P(g, cylZ(r, r, 0.046, 8), G.blued, 0, Yp(y), X(x), 0, Math.PI / 2, 0);
+      for (const [x, y] of [[508, 464], [743, 468], [641, 497], [667, 497]]) pin(x, y);
+      P(g, rbox(0.004, L(9), L(30), 0.0015), G.blued, -0.0225, Yp(479), X(714), 0.5, 0, 0);
+      P(g, cylZ(0.006, 0.006, 0.004, 10), G.blued, -0.0225, Yp(479), X(706), 0, Math.PI / 2, 0);
+      P(g, rbox(0.004, L(30), L(12), 0.0015), G.blued, -0.0225, Yp(478), X(612));
+      P(g, cylZ(0.0055, 0.0055, 0.006, 10), G.blued, 0.0225, Yp(487), X(608), 0, Math.PI / 2, 0);
+    }
+    // A2 pistol grip with the finger swell
+    P(g, profile('m44grip', pp([[676, 520], [679, 550], [684, 572], [692, 585], [697, 594], [704, 600], [712, 607], [723, 630], [733, 653], [728, 664],
+      [735, 668], [803, 649], [797, 638], [770, 580], [752, 535], [746, 520]]), 0.031, 0.006), G.poly);
+    // buffer tube with its castle nut
+    P(g, cylZ(0.0165, 0.0165, X(865) - X(757), 16), G.dark, 0, Yp(437), mid(757, 865));
+    D(g, cylZ(0.0195, 0.0195, L(9), 16), G.dark, 0, Yp(437), X(765));
+    // collapsible stock: body with its slot and the hole in the web, cheek grooves, the latch underneath, rubber butt pad
+    const ring = (cx, cy, r, n = 8) => Array.from({ length: n }, (_, i) => [cx + r * Math.cos(i / n * Math.PI * 2), cy + r * Math.sin(i / n * Math.PI * 2)]);
+    P(g, profile('m44stock', pp([[857, 417], [1102, 417], [1102, 608], [1094, 605], [962, 507], [893, 507], [861, 428]]), 0.046, 0.003,
+      [pp([[1007, 492], [1087, 492], [1087, 508], [1007, 508]]), pp(ring(1059, 545, 11))]), G.poly);
+    if (HI()) for (const sd of [-1, 1]) for (const y of [461, 469, 477]) for (const x of [906, 948, 990, 1032, 1074]) P(g, bx(0.0015, L(4), L(36)), G.rubber, sd * 0.023, Yp(y), X(x));
+    D(g, rbox(0.012, L(14), L(16), 0.003), G.dark, 0, Yp(514), X(931));
+    P(g, profile('m44pad', pp([[1100, 419], [1117, 417], [1126, 424], [1129, 600], [1121, 610], [1100, 608]]), 0.05, 0.005), G.rubber);
+    m4Mag(g, u, S, X(551), Yp(547));
+    u.grip = V(0, Yp(574), X(726)); u.gripTilt = 0.42;
+    u.fore = V(0, -0.025, X(337)); u.foreKind = 'under';
+    u.charge = V(0, Yp(401), X(756));
+    u.boltCatch = V(-0.026, Yp(478), X(612));
+    u.muzzleAt = V(0, by, X(53));
   },
   m4a1s(g, u) {
     // M4A1-S, drawn from the owner's two side-on pictures (Dec 2026): every outline below is traced in the first picture's
@@ -979,6 +1065,36 @@ function straightMag(g, u, key, h) {
   P(grp, profile(key + 'smag', pts, 0.028, 0.003), G.grey);
   P(grp, rbox(0.034, 0.012, 0.07, 0.004), G.dark, 0, -h - 0.004, 0.0);
   topRound(grp, 0.05, 0.005, 0.0, -0.002);
+  u.mag = grp;
+}
+
+// M4A4 rail: a base strip and its cross teeth, running from z0 to z1 at d0 from the bore (by); rz turns it round
+// the bore (0 = on top, PI = underneath). The teeth need High detail.
+function m4Rail(g, z0, z1, by, d0, rz = 0, w = 0.022) {
+  const len = z1 - z0, s = Math.sin(rz), c = Math.cos(rz);
+  const at = d => [-s * d, by + c * d];
+  let [x, y] = at(d0 + 0.0025);
+  P(g, rbox(w, 0.005, len, 0.0015), G.dark, x, y, (z0 + z1) / 2, 0, 0, rz);
+  if (!HI()) return;
+  const step = 0.0105, n = Math.floor((len - 0.004) / step), z = z0 + (len - (n - 1) * step) / 2;
+  [x, y] = at(d0 + 0.0065);
+  for (let i = 0; i < n; i++) P(g, bx(w + 0.004, 0.004, 0.0055), G.dark, x, y, z + i * step, 0, 0, rz);
+}
+// M4A4 magazine, traced in the same picture (pixels, scale S): slightly curved, three ribs down each side, the floor
+// plate square to its slanted bottom. Pivot = the middle of the magazine well's mouth (zp, yp); the top reaches up
+// into the well, so the whole magazine shows when it comes out.
+function m4Mag(g, u, S, zp, yp) {
+  const ox = 551, oy = 547, rel = a => a.map(([x, y]) => [(x - ox) * S, -(y - oy) * S]);
+  const grp = magGroup(g, 0, yp, zp, 0);
+  P(grp, profile('m44mag', rel([[503, 515], [503, 547], [499, 575], [493, 605], [487, 640], [481, 672], [484, 677], [567, 698], [571, 694],
+    [577, 670], [586, 635], [593, 600], [597, 570], [598, 547], [598, 515]]), 0.026, 0.003), G.grey);
+  if (HI()) for (const f of [0.27, 0.5, 0.73]) {
+    const tx = 503 + f * 95, bx0 = 484 + f * 83, byy = 677 + f * 21 - 8;
+    P(grp, profile('m44rib' + f, rel([[tx - 3, 551], [tx + 3, 551], [bx0 + 3, byy], [bx0 - 3, byy]]), 0.029, 0.001), G.grey);
+  }
+  const [fz, fy] = rel([[525.5, 690]])[0];
+  P(grp, rbox(0.031, 9 * S, 88 * S, 0.003), G.dark, 0, fy, fz, Math.atan2(21, 83), 0, 0);   // floor plate
+  topRound(grp, 0.05, 0.005, 0.0, (oy - 515) * S - 0.004);
   u.mag = grp;
 }
 
