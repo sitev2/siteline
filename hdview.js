@@ -648,6 +648,8 @@ export function buildHdScene(map, renderer, G, envTex = null) {
   const detail = G.modelDetail !== 'low';
   const group = new THREE.Group();
   const disposables = [];
+  let boardTex = null, boardCtx = null, boardRows = null;
+  const PLACES = ['Rivermouth', 'Ashby Cross', 'Northgate', 'Elmsworth', 'Kingsferry', 'Harrowmere', 'Lowdale', 'Saltwick', 'Brightmoor', 'Fenhollow', 'Oakbridge', 'Thornby'];
   const STD = (o) => lite ? new THREE.MeshLambertMaterial((({ roughness, metalness, envMap, envMapIntensity, normalMap, normalScale, ...rest }) => rest)(o)) : new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, ...o });
   const env = lite ? null : envTex;
   // the buckets (one mesh each)
@@ -1041,8 +1043,6 @@ export function buildHdScene(map, renderer, G, envTex = null) {
     }
   }
   // the departure board (the times change now and then)
-  let boardTex = null, boardCtx = null, boardRows = null;
-  const PLACES = ['Rivermouth', 'Ashby Cross', 'Northgate', 'Elmsworth', 'Kingsferry', 'Harrowmere', 'Lowdale', 'Saltwick', 'Brightmoor', 'Fenhollow', 'Oakbridge', 'Thornby'];
   function drawBoard(t) {
     if (!boardCtx) return;
     const g = boardCtx, S = boardCtx.canvas.width, H = boardCtx.canvas.height;
