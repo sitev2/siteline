@@ -203,7 +203,8 @@ export class Input {
     this.on(this.canvas, 'wheel', (e) => {
       if (!this.mouseLook || !this.enabled) return;
       e.preventDefault();
-      this.press(e.deltaY > 0 ? 'next' : 'prev');
+      this.lastWheel = e.deltaY > 0 ? 'next' : 'prev';     // (Blend In tells the wheel from the controller's D-pad by this)
+      this.press(this.lastWheel);
     }, { passive: false });
     this.on(window, 'mouseup', (e) => {
       if (e.button === 0) this.fire = false;

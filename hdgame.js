@@ -1,8 +1,8 @@
 // Blend In: the game on your screen. The town's crowd (townspeople and hiders alike, all just "figures") is drawn
 // from the host's updates a tenth of a second behind, smoothly. As a hider you move here, over the shoulder, as one
-// of the crowd: walk, do the jobs on your list or grab gems, use your power. As the hunter you walk in first person
+// of the crowd: walk, do the jobs on your list or grab gems, use your ability. As the hunter you walk in first person
 // with a pistol: three tries a round (shooting a townsperson uses one). Caught hiders (and friends who joined
-// mid-round) watch and see who is who. Before the first round everyone picks their two powers.
+// mid-round) watch and see who is who. Before the first round everyone picks their two abilities (called powers in the code).
 import * as THREE from 'three';
 import * as CANNON from './cannon-es.js';
 import { Input } from './input.js';
@@ -108,7 +108,7 @@ export class HideGame {
     this.root.classList.remove('hidden');
     document.body.classList.add('hd-mode');
     document.body.classList.toggle('touch', !!settings.touch);
-    // the touch buttons this mode uses: power (btn-alt), run (btn-inspect), the hand (btn-use), emotes (btn-emote)
+    // the touch buttons this mode uses: ability (btn-alt), run (btn-inspect), the hand (btn-use), emotes (btn-emote)
     const $ = (id) => document.getElementById(id);
     this.tb = { alt: $('btn-alt'), run: $('btn-inspect'), use: $('btn-use'), emote: $('btn-emote'), fire: $('btn-fire') };
     this.tbWas = {};
@@ -410,7 +410,7 @@ export class HideGame {
       else if (this.part === 'hide') { this.big('The hunter is looking', '', 1.6, '#fff'); this.controlsHint(); }
     }
     if (ph === 'end' && wph !== 'end') this.roundOver(s);
-    // (out of the powers screen on a PC: the "Ready?" menu, so the click on Play takes the mouse)
+    // (out of the abilities screen on a PC: the "Ready?" menu, so the click on Play takes the mouse)
     if (wph === 'pick' && ph !== 'pick' && !this.settings.touch && !document.pointerLockElement && !(this.input && this.input.lockUnavailable) && this.onPause && !this.paused) this.onPause(true);
     if (ph === 'pick' && wph !== 'pick') { this.pickSel = { row: 0, col: Math.max(0, HIDE_POWERS.indexOf(this.me.pk.hide)) }; if (this.input) this.input.releaseForMenu(); }
     this.renderPick();
@@ -554,19 +554,20 @@ export class HideGame {
     if (this.paused) { for (const a of all) I.consume(a); return; }
     if (I.consume('chatAll') || I.consume('chatTeam')) this.openChat();
     const part = this.part, ph = this.st.ph;
+    const wheel = I.lastWheel; I.lastWheel = null;
     if (ph === 'pick') { this.pickPad(dt); return; }
     if (part === 'spec') {
       if (I.consume('click') || I.consume('next') || I.consume('jump')) this.cycleSpec(1);
       if (I.consume('prev')) this.cycleSpec(-1);
     }
     if (part === 'hide') {
-      // controller D-pad / touch bar: gestures
+      // the mouse wheel zooms (the controller's Y steps out, then back in); the D-pad / touch bar: gestures
+      if (wheel === 'prev' && I.consume('prev')) this.camDist = clamp(this.camDist - 0.5, 1.8, 5.5);
+      if (I.consume('next')) this.camDist = wheel === 'next' || this.camDist < 5.4 ? clamp(this.camDist + (wheel === 'next' ? 0.5 : 1.2), 1.8, 5.5) : 1.8;
       const pad = { buy: 0, prev: 1, drop: 2, map: 3 };
       for (const [a, k] of Object.entries(pad)) if (I.consume(a)) this.emoteKey(k);
       if (I.consume('hdEmote')) this.toggleEmotes();
       if (I.consume('use')) this.useKey(now);
-      if (I.consume('next')) this.camDist = clamp(this.camDist + 0.5, 1.8, 5.5);
-      if (I.consume('prev')) this.camDist = clamp(this.camDist - 0.5, 1.8, 5.5);
       I.consume('click');
     }
     if (part === 'hunt' && I.consume('click')) this.shoot(now);
@@ -633,7 +634,7 @@ export class HideGame {
   }
   powerKey(now) {
     const pw = this.me.pw;
-    if (!pw || this.st.ph !== 'play') { if (this.st.ph === 'intro') this.toastHint(`Powers work ${HD.powerDelay} s into the round`, 2); sfx.playDeny(); return; }
+    if (!pw || this.st.ph !== 'play') { if (this.st.ph === 'intro') this.toastHint(`Abilities work ${HD.powerDelay} s into the round`, 2); sfx.playDeny(); return; }
     const left = this.me.cdUntil - now;
     if (left > 0.1) { sfx.playDeny(); this.toastHint(`${POWERS[pw].name}: ready in ${Math.ceil(left)} s`, 1.8); return; }
     if (pw === 'life' && this.me.life) { sfx.playDeny(); this.toastHint('Only one extra life a round', 2); return; }
@@ -1179,7 +1180,7 @@ export class HideGame {
     }
   }
 
-  // ---------- picking powers (before the first round) ----------
+  // ---------- picking abilities (powers in the code; before the first round) ----------
   renderPick() {
     if (!this.el) return;
     const s = this.st, on = s.ph === 'pick';
@@ -1193,7 +1194,7 @@ export class HideGame {
     const n = (s.score || []).filter(r => this.roster.some(p => p.id === r[0])).length || this.roster.length;
     const readyN = (s.ready || []).length;
     const html = `<div class="hd-pick-panel">
-      <div class="hd-pick-head"><b>Choose your powers</b><span>${esc(hdMapName(s.map))} · ${esc(HD_MODES[s.mode] ? HD_MODES[s.mode].name : '')} · ${s.rounds} rounds</span></div>
+      <div class="hd-pick-head"><b>Choose your abilities</b><span>${esc(hdMapName(s.map))} · ${esc(HD_MODES[s.mode] ? HD_MODES[s.mode].name : '')} · ${s.rounds} rounds</span></div>
       <p>One for when you hide and one for when you hunt (everyone takes turns hunting). Each comes back ${HD.cooldown} s after you use it.</p>
       <div class="hd-pick-row"><div class="hd-pick-label">${icon('mask')} When you hide</div><div class="hd-cards">${HIDE_POWERS.map((p, i) => card(p, 0, i)).join('')}</div></div>
       <div class="hd-pick-row"><div class="hd-pick-label">${icon('pistol')} When you hunt</div><div class="hd-cards">${HUNT_POWERS.map((p, i) => card(p, 1, i)).join('')}</div></div>
