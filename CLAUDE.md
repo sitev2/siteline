@@ -1592,6 +1592,14 @@ The only folder is `server/` (the optional home game server).
     moves under the top-right buttons, no line under it, the list folds while a card is open (`kd-has-sel`), card tips hidden. How to
     play (`toggleHelp`, `.kd-help`, icon `help`): goal, resources, getting started, controls for touch or PC; opens by itself the first
     game on a device (localStorage `siteline-kd-help`). Castle name labels sit under every panel (`.kd-labels` z-index −1).
+  - Controller (`pollPad` in kdgame.js, same conventions as the board games): left stick moves the map, right stick turns (x) and
+    zooms (y), LT / RT zoom; a ring in the middle of the screen (`.kd-reticle`, `padAim`; a mouse move / touch hides it) is the
+    pointer: A = left click there (select, twice = all of a kind; places a building, walls start / end), X = right click (send /
+    attack / work), B = stop placing / clear, Y = army (setup: Ready), LB build menu, RB research (turns while placing), L3 castle,
+    View the kingdoms list, Start pause (padnav). D-pad = the on-screen buttons (`padUI`): `get buyOpen()` (padUI or a panel open:
+    build, research, help, quick messages — those carry role="dialog" so the highlight stays inside) makes padnav.js drive them;
+    its B is an untrusted Escape sent to window AND document (only the first within 60 ms counts, `synEsc`), which with no
+    panel open leaves the buttons. How to play lists the controller once one is seen (`padSeen`).
   - `kdview.js` (screens): `buildKdWorld(map, G)` = the ground (one flat-shaded mesh, colour per grid point so coasts blend,
     each triangle a touch lighter / darker), a sea floor plane the colour of deep water, a see-through sea, trees (2 kinds) and rocks
     as InstancedMeshes (`clearTrees([{x, z, r}])` hides the ones under castles); `makeCastle(colour)` (one merged mesh: plinth, curtain
