@@ -1594,6 +1594,7 @@ async function beginGame(msg) {
 
 function startGame(msg) {
   endGame();
+  app.playStart = performance.now();     // (how long a game lasted: very short ones earn nothing, playReward)
   hideScreens();
   $('over').classList.add('hidden');
   settings.touch = resolvedTouch();
@@ -2450,8 +2451,15 @@ function onLogin() {
   } else saveSettings();   // first login: upload this device's settings
 }
 
-// After a real online match, add it to the account (practice and bot games never count).
+// After a real online match, add it to the account (practice and bot games never count for the stats).
+// Every other game that ends (any mode, Practice and bot games too: owner's request, v10.5) still pays money into
+// the balance through earn_play (playReward below), without touching any stats.
 async function reportToAccount(msg) {
+  if (!acct.loggedIn()) return;
+  const real = !app.botGame && app.mode !== 'practice';
+  const full = real && (msg.mode === 'hd' ? !!msg.online : msg.mode === 'fpv' && msg.cd ? !!msg.online
+    : !!app.game && !['br', 'mg', 'vb', 'fpv', 'dr', 'kd', 'bg', 'es'].includes(msg.mode));
+  if (!full) return earnForPlay(msg);
   // Blend In: online matches only; pays like a match (catches as kills, rounds survived as rounds won), no shooter stats
   if (msg.mode === 'hd') {
     if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !msg.online) return;
@@ -2477,6 +2485,47 @@ async function reportToAccount(msg) {
     if (r && r.bonus_cents) toast(`[[coin]] +$${(r.bonus_cents / 100).toFixed(2)} added to your balance (spend it on cases under Skins)`, 5000);
     else toast('Stats saved to your account');
   } catch (e) { toast(`Couldn't save stats: ${e.message}`); }
+}
+
+// Money for any other finished game: { mode, won, points } for the database's earn_play (25 cents for playing, + 25 for
+// a win, + up to 25 for how well you did there; points capped by the database). Null = nothing to pay for.
+function playReward(msg) {
+  const me = app.myId, cap = (n) => Math.max(0, Math.round(n || 0));
+  const row = (list) => (list || []).find(r => r.id === me);
+  if (msg.mode === 'fpv') {
+    if (msg.lz) { const st = msg.standings || [], r = row(st), top = st[0], tie = top && st[1] && st[1].wins === top.wins && st[1].kills === top.kills; return r && { mode: 'lz', won: !!top && !tie && top.id === me, points: cap(r.wins * 5 + r.kills * 2) }; }
+    if (msg.cd) { const r = row(msg.standings); return r && { mode: 'cd', won: !!msg.winner && msg.winner === r.team, points: cap(r.kills * 3 + (r.dmg || 0) / 50) }; }
+    if (!msg.race) return { mode: 'fpv', won: false, points: 0 };
+    const r = row(msg.results);
+    return r && { mode: 'race', won: r.pos === 1 && r.time != null, points: r.time == null ? 3 : cap(25 - (r.pos - 1) * 5) };
+  }
+  if (msg.mode === 'br') { const r = (msg.stats || []).find(s => s.id === me); return r && { mode: 'br', won: !!r.escaped, points: r.escaped ? 20 : 5 }; }
+  if (msg.mode === 'mg') {
+    if (msg.vb) { const p = app.roster.find(q => q.id === me), k = p && p.team === 'def' ? 1 : 0; return p && { mode: 'vb', won: !!msg.winner && msg.winner === p.team, points: cap(((msg.vb.won || [])[k] || 0) * 6) }; }
+    const r = row(msg.standings); return r && { mode: 'mg', won: msg.winner === me, points: cap(r.pts * 2) };
+  }
+  if (msg.mode === 'dr' || msg.mode === 'hd') {
+    const st = msg.standings || [], r = row(st), top = st[0];
+    return r && { mode: msg.mode, won: !!top && r.pts === top.pts, points: cap(r.pts) };
+  }
+  if (msg.mode === 'kd') {
+    const list = msg.standings || [], r = row(list) || list.find(x => (x.mates || []).includes(me));
+    return r && { mode: 'kd', won: (msg.winners || []).includes(me), points: cap((r.kills || 0) / 3 + (r.built || 0)) };
+  }
+  if (msg.mode === 'bg') { if (!(msg.seats || []).includes(me)) return null; return { mode: 'bg', won: msg.winner === me, points: msg.draw ? 12 : 4 }; }
+  if (msg.mode === 'es') { const r = row(msg.standings); return r && { mode: 'es', won: msg.winner === me, points: cap(25 - (r.place - 1) * 6) }; }
+  if (msg.mode === 'dm') { const r = (msg.stats || []).find(s => s.id === me); return r && { mode: 'dm', won: msg.winner === me, points: cap(r.kills * 2) }; }
+  if (msg.stats) { const r = msg.stats.find(s => s.id === me); return r && { mode: 'wingman', won: msg.winner === r.team, points: cap(r.kills * 2 + ((msg.score && msg.score[r.team]) || 0)) }; }
+  return null;
+}
+async function earnForPlay(msg) {
+  const r = playReward(msg);
+  // (a game over in under 45 s earns nothing: no ending a game at once again and again)
+  if (!r || !app.playStart || performance.now() - app.playStart < 45000) return;
+  try {
+    const res = await acct.earnPlay(r.mode, r.won, r.points);
+    if (res && res.bonus_cents) toast(`[[coin]] +$${(res.bonus_cents / 100).toFixed(2)} added to your balance (spend it on cases under Skins)`, 5000);
+  } catch (e) { if (!/too soon|could not find the function|schema cache/i.test((e.raw || '') + e.message)) toast(`Couldn't add the money: ${e.message}`); }
 }
 
 // Carts vs Drones: online matches pay out like a 2v2 match (report_match, mode 'cd': carts blown up, blast damage, rounds

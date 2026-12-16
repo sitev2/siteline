@@ -150,6 +150,32 @@ end $$;
 revoke all on function public.report_match(text, boolean, int, int, int, int, int, jsonb) from public, anon;
 grant execute on function public.report_match(text, boolean, int, int, int, int, int, jsonb) to authenticated;
 
+-- ---------- money for every other finished game (owner's request, v10.5) ----------
+-- Every mode pays something now, Practice and games against bots too: whatever report_match above doesn't cover
+-- (Practice / bot games of any mode, the Backrooms, Minigames, Volleyball, drones, Deathrun, Kingdoms, Board Games,
+-- Estates…) calls earn_play when the game ends. Money only: no stats change. 25 cents for playing + 25 for a win
+-- + up to 25 for how well you did there (the game sends a few points, capped here), so 25 to 75 cents; at most one
+-- every 2 minutes (its own clock, so an online match's report is never refused because of it). Earn-only as always.
+alter table public.profiles add column if not exists last_earn timestamptz;
+create or replace function public.earn_play(p_mode text, p_won boolean, p_points integer) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); prev timestamptz; bonus integer; bal integer;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  if p_mode is null or p_mode not in ('wingman', 'dm', 'br', 'mg', 'vb', 'fpv', 'race', 'lz', 'cd', 'dr', 'kd', 'bg', 'es', 'hd') then
+    raise exception 'unknown mode';
+  end if;
+  select last_earn into prev from public.profiles where id = me for update;
+  if not found then raise exception 'no profile'; end if;
+  if prev is not null and prev > now() - interval '2 minutes' then raise exception 'Too soon: one game''s money every 2 minutes'; end if;
+  bonus := 25 + case when coalesce(p_won, false) then 25 else 0 end + greatest(0, least(coalesce(p_points, 0), 25));
+  bonus := greatest(25, least(bonus, 75));
+  update public.profiles set balance_cents = balance_cents + bonus, last_earn = now() where id = me returning balance_cents into bal;
+  return json_build_object('bonus_cents', bonus, 'balance_cents', bal);
+end $$;
+revoke all on function public.earn_play(text, boolean, integer) from public, anon;
+grant execute on function public.earn_play(text, boolean, integer) to authenticated;
+
 -- ---------- friends, online status and game invites ----------
 -- Friends are added by username and must accept. Only friends see each other's online status,
 -- what they're doing and their stats. Invites carry a room code and expire after 3 minutes.
@@ -1024,7 +1050,7 @@ create table if not exists public.skin_log (
 create index if not exists skin_log_user on public.skin_log (user_id, id);
 alter table public.skin_log add column if not exists trade_id bigint;
 alter table public.skin_log drop constraint if exists skin_log_kind_check;
-alter table public.skin_log add constraint skin_log_kind_check check (kind in ('buy', 'open', 'trade'));
+alter table public.skin_log add constraint skin_log_kind_check check (kind in ('buy', 'open', 'trade', 'tradeup'));
 -- the ticket a player shows in game rooms, so others' screens can look up what they have equipped (skin_loadouts)
 alter table public.profiles add column if not exists skin_ticket text unique;
 
@@ -1562,6 +1588,48 @@ $$;
 revoke all on function public.trade_waiting() from public, anon;
 grant execute on function public.trade_waiting() to authenticated;
 
+-- ---------- trade-ups: 10 skins of one rarity for 1 of the next (owner's request, v10.5) ----------
+-- Common → Uncommon → Rare → Epic → Legendary → Mythic (mythic is the top). The 10 go (off their guns too, the loadout
+-- row goes with the skin), and the new skin is rolled here: one of the 10 is picked at random, and the new skin is
+-- one of the next rarity from a case that skin comes from (evenly); if those cases have none, any skin of that rarity.
+-- skins.js tradeUpOdds shows the same odds. Never costs or pays balance.
+create or replace function public.trade_up(p_items bigint[]) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); ids bigint[]; n integer; lo integer; hi integer; nxt text; base text; cnt integer; won text;
+  item public.skin_items%rowtype;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  perform 1 from public.profiles where id = me for update;        -- (one at a time, and never during a trade of yours)
+  select array_agg(distinct x) into ids from unnest(coalesce(p_items, '{}'::bigint[])) x;
+  if coalesce(array_length(ids, 1), 0) <> 10 then raise exception 'Pick exactly 10 skins.'; end if;
+  select count(*), min(ra.rank), max(ra.rank) into n, lo, hi
+    from public.skin_items i join public.skin_catalog s on s.id = i.skin_id join public.skin_rarities ra on ra.id = s.rarity
+    where i.id = any(ids) and i.user_id = me;
+  if n <> 10 then raise exception 'Some of those skins aren''t yours any more.'; end if;
+  if lo <> hi then raise exception 'All 10 skins must be the same rarity.'; end if;
+  select id into nxt from public.skin_rarities where rank = lo + 1;
+  if nxt is null then raise exception 'Mythic is the top rarity: those can''t be traded up.'; end if;
+  select i.skin_id into base from public.skin_items i where i.id = any(ids) order by i.id offset public.skin_rand(10) limit 1;
+  select count(*) into cnt from public.skin_catalog s where s.active and s.rarity = nxt and exists (
+    select 1 from public.skin_case_items a join public.skin_case_items b on b.case_id = a.case_id where a.skin_id = base and b.skin_id = s.id);
+  if cnt > 0 then
+    select s.id into won from public.skin_catalog s where s.active and s.rarity = nxt and exists (
+      select 1 from public.skin_case_items a join public.skin_case_items b on b.case_id = a.case_id where a.skin_id = base and b.skin_id = s.id)
+      order by s.id offset public.skin_rand(cnt) limit 1;
+  else
+    select count(*) into cnt from public.skin_catalog where active and rarity = nxt;
+    select id into won from public.skin_catalog where active and rarity = nxt order by id offset public.skin_rand(cnt) limit 1;
+  end if;
+  if won is null then raise exception 'There is nothing to trade up into right now.'; end if;
+  delete from public.skin_items where id = any(ids) and user_id = me;
+  insert into public.skin_items (user_id, skin_id, seed, source) values (me, won, public.skin_rand(1000), 'tradeup') returning * into item;
+  insert into public.skin_log (user_id, kind, item_id) values (me, 'tradeup', item.id);
+  return json_build_object('item', json_build_object('id', item.id, 'skin', item.skin_id, 'seed', item.seed, 'rarity', nxt, 'at', item.created_at),
+    'used', ids, 'loadout', (select coalesce(json_object_agg(gun, item_id), '{}'::json) from public.skin_loadout where user_id = me));
+end $$;
+revoke all on function public.trade_up(bigint[]) from public, anon;
+grant execute on function public.trade_up(bigint[]) to authenticated;
+
 -- ---------- games of chance with the balance (house games + duels between players) ----------
 -- The balance is earned by playing only: never bought with real money, never cashed out, never traded. Every bet, roll and
 -- payout happens here, in one step, with the player's profile locked: a browser only says "I bet N on X" and shows the answer.
@@ -1570,6 +1638,11 @@ grant execute on function public.trade_waiting() to authenticated;
 -- 0.00–99.99, under your chance wins bet x 95 / chance (also 95 % back on average). Duels: a coin flip between two players,
 -- each puts in the same bet and the winner takes both (nothing kept by the game); open to anyone or sent to one friend,
 -- 3 open at a time, gone after 10 minutes (the bet comes back).
+-- v10.5 (owner: "add 3 more games"): Roulette (0–36, one green 0; red / black / even / odd / 1–18 / 19–36 pay 1.95x,
+-- one number pays 35x: about 95 % back), Rocket (pick where to cash out, 1.10x–50x; the rocket's crash point is rolled
+-- here, P(it gets past x) = 0.95 / x, so 95 % back whatever you pick) and Slots (three reels of coin / bell / gem / star /
+-- trophy weighted 8/6/3/2/1 of 20; three of a kind pays 5 / 10 / 30 / 80 / 250x, two gems 1x, two stars 2x, two
+-- trophies 4x: about 94 % back).
 create table if not exists public.gamble_log (
   id bigserial primary key,
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -1582,6 +1655,8 @@ create table if not exists public.gamble_log (
   at timestamptz not null default now()
 );
 create index if not exists gamble_log_user on public.gamble_log (user_id, at desc);
+alter table public.gamble_log drop constraint if exists gamble_log_game_check;
+alter table public.gamble_log add constraint gamble_log_game_check check (game in ('coin', 'dice', 'duel', 'roulette', 'rocket', 'slots'));
 alter table public.gamble_log enable row level security;
 revoke all on public.gamble_log from anon, authenticated;
 
@@ -1652,6 +1727,74 @@ begin
 end $$;
 revoke all on function public.gamble_dice(integer, integer) from public, anon;
 grant execute on function public.gamble_dice(integer, integer) to authenticated;
+
+-- Roulette: p_pick = 'red' | 'black' | 'even' | 'odd' | 'low' | 'high' (pays 1.95x) or a number '0'…'36' (pays 35x)
+create or replace function public.gamble_roulette(p_bet integer, p_pick text) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); bal integer; n integer; pay integer := 0; win boolean := false; num integer;
+  reds integer[] := array[1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36];
+begin
+  if p_pick is null or not (p_pick in ('red', 'black', 'even', 'odd', 'low', 'high') or p_pick ~ '^[0-9]{1,2}$') then raise exception 'Pick a colour, a half or a number.'; end if;
+  if p_pick ~ '^[0-9]{1,2}$' then num := p_pick::integer; if num > 36 then raise exception 'Numbers go from 0 to 36.'; end if; end if;
+  perform public.gamble_take(me, p_bet);
+  n := public.skin_rand(37);                         -- 0 … 36
+  if num is not null then win := n = num;
+  elsif n > 0 then win := case p_pick
+    when 'red' then n = any(reds) when 'black' then not (n = any(reds))
+    when 'even' then n % 2 = 0 when 'odd' then n % 2 = 1
+    when 'low' then n <= 18 else n >= 19 end;
+  end if;
+  if win then pay := case when num is not null then p_bet * 35 else p_bet * 195 / 100 end; end if;
+  update public.profiles set balance_cents = balance_cents + pay where id = me returning balance_cents into bal;
+  insert into public.gamble_log (user_id, game, bet, payout, pick, roll, balance_after) values (me, 'roulette', p_bet, pay, p_pick, n, bal);
+  return json_build_object('number', n, 'red', n = any(reds), 'win', pay > 0, 'payout', pay, 'balance', bal);
+end $$;
+revoke all on function public.gamble_roulette(integer, text) from public, anon;
+grant execute on function public.gamble_roulette(integer, text) to authenticated;
+
+-- Rocket: p_target = where you cash out, in hundredths (110 = 1.10x … 5000 = 50x). The crash point (also hundredths, at
+-- least 1.00x) is rolled here; it got to your target = you get bet x target.
+create or replace function public.gamble_rocket(p_bet integer, p_target integer) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); bal integer; crash integer; pay integer := 0;
+begin
+  if p_target is null or p_target < 110 or p_target > 5000 then raise exception 'Cash out between 1.10x and 50x.'; end if;
+  perform public.gamble_take(me, p_bet);
+  crash := greatest(100, least(1000000, 95000000 / (public.skin_rand(1000000) + 1)));
+  if crash >= p_target then pay := p_bet * p_target / 100; end if;
+  update public.profiles set balance_cents = balance_cents + pay where id = me returning balance_cents into bal;
+  insert into public.gamble_log (user_id, game, bet, payout, pick, roll, balance_after) values (me, 'rocket', p_bet, pay, p_target::text, crash, bal);
+  return json_build_object('crash', crash, 'win', pay > 0, 'payout', pay, 'balance', bal);
+end $$;
+revoke all on function public.gamble_rocket(integer, integer) from public, anon;
+grant execute on function public.gamble_rocket(integer, integer) to authenticated;
+
+-- Slots: three reels, each lands on 0 coin, 1 bell, 2 gem, 3 star, 4 trophy (weights 8, 6, 3, 2, 1 of 20)
+create or replace function public.slot_reel() returns integer
+language plpgsql volatile set search_path = public as $$
+declare r integer := public.skin_rand(20);
+begin
+  return case when r < 8 then 0 when r < 14 then 1 when r < 17 then 2 when r < 19 then 3 else 4 end;
+end $$;
+revoke all on function public.slot_reel() from public, anon, authenticated;
+create or replace function public.gamble_slots(p_bet integer) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); bal integer; a integer; b integer; c integer; two integer; mult integer := 0; pay integer;
+begin
+  perform public.gamble_take(me, p_bet);
+  a := public.slot_reel(); b := public.slot_reel(); c := public.slot_reel();
+  if a = b and b = c then mult := (array[5, 10, 30, 80, 250])[a + 1];
+  else
+    two := case when a = b or a = c then a when b = c then b else -1 end;
+    if two >= 2 then mult := (array[1, 2, 4])[two - 1]; end if;
+  end if;
+  pay := p_bet * mult;
+  update public.profiles set balance_cents = balance_cents + pay where id = me returning balance_cents into bal;
+  insert into public.gamble_log (user_id, game, bet, payout, pick, roll, balance_after) values (me, 'slots', p_bet, pay, null, a * 100 + b * 10 + c, bal);
+  return json_build_object('reels', json_build_array(a, b, c), 'mult', mult, 'win', pay > 0, 'payout', pay, 'balance', bal);
+end $$;
+revoke all on function public.gamble_slots(integer) from public, anon;
+grant execute on function public.gamble_slots(integer) to authenticated;
 
 -- duels left open 10 minutes go back to whoever made them
 create or replace function public.duel_expire() returns void

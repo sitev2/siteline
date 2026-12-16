@@ -167,6 +167,16 @@ export async function reportMatch(stats) {
   return res;
 }
 
+// Any other finished game (every mode, Practice and bot games too): only money, never stats. 25 cents for playing,
+// + 25 for a win, + up to 25 for how well you did (supabase.sql earn_play: at most one every 2 minutes).
+export async function earnPlay(mode, won, points) {
+  if (!loggedIn()) return null;
+  const res = await rpc('earn_play', { p_mode: String(mode), p_won: !!won, p_points: Math.max(0, points | 0) });
+  if (res && profile && typeof res.balance_cents === 'number') profile.balance_cents = res.balance_cents;
+  emit();
+  return res;
+}
+
 // The Backrooms: remember on the account how far this player has got (1 escaped Level 0, 2 escaped Level 1, 3 escaped
 // the Poolrooms), so it follows them to other devices. Quietly does nothing if the database hasn't got it yet (supabase.sql not re-run).
 export async function unlockBrLevel(level) {
@@ -240,11 +250,15 @@ const setBalance = (r) => { if (r && profile && typeof r.balance === 'number') p
 export const skinsMine = () => rpc('skins_mine').then(setBalance);
 export const buyCase = (id, count = 1) => rpc('buy_case', { p_case: String(id), p_count: count | 0 }).then(setBalance);
 export const openCase = (id, buy = false) => rpc('open_case', { p_case: String(id), p_buy: !!buy }).then(setBalance);
+export const tradeUp = (items) => rpc('trade_up', { p_items: items.map(n => n | 0) });
 export const equipSkin = (item) => rpc('equip_skin', { p_item: item | 0 });
 export const unequipSkin = (gun) => rpc('unequip_skin', { p_gun: String(gun) });
 // games of chance with the balance (earn-only money): the database takes the bet, decides the result and pays out
 export const gambleCoin = (bet, side) => rpc('gamble_coin', { p_bet: bet | 0, p_side: String(side) }).then(setBalance);
 export const gambleDice = (bet, chance) => rpc('gamble_dice', { p_bet: bet | 0, p_chance: chance | 0 }).then(setBalance);
+export const gambleRoulette = (bet, pick) => rpc('gamble_roulette', { p_bet: bet | 0, p_pick: String(pick) }).then(setBalance);
+export const gambleRocket = (bet, target) => rpc('gamble_rocket', { p_bet: bet | 0, p_target: target | 0 }).then(setBalance);
+export const gambleSlots = (bet) => rpc('gamble_slots', { p_bet: bet | 0 }).then(setBalance);
 export const duelList = () => rpc('duel_list');
 export const duelCreate = (bet, to = null) => rpc('duel_create', { p_bet: bet | 0, p_to: to ? String(to) : null }).then(setBalance);
 export const duelCancel = (id) => rpc('duel_cancel', { p_id: id | 0 }).then(setBalance);

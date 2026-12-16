@@ -129,9 +129,13 @@ export class HostNet {
           return;
         }
         this.note(`${who}: said hello, joining as "${String(msg.name || '').slice(0, 16)}"`);
+        // the same player back on a new page (reloaded, or left without a goodbye) while their old seat is still held:
+        // that old seat goes first, or the room would show them twice
+        const nm = String(msg.name || '').trim().toLowerCase();
+        for (const [sid, st] of [...this.seats]) if (st.held && nm && st.name === nm) this.drop(sid, 'came back on a new connection');
         gid = conn.peer;
         const key = randomKey();
-        this.seats.set(gid, { key, sent: 0, log: [], head: 0, first: 0, bytes: 0, held: null });
+        this.seats.set(gid, { key, sent: 0, log: [], head: 0, first: 0, bytes: 0, held: null, name: nm });
         this.conns.set(gid, conn);
         try { conn.send({ t: 'session', id: gid, key }); } catch (e) { /* closing */ }
         this.onJoin(gid, msg.name);
@@ -623,6 +627,9 @@ export class ServerNet {
 
   destroy() {
     if (!this.closed && this.log) this.log.end('left');
+    // leaving on purpose: tell the server, so it doesn't keep the seat 35 s for someone who isn't coming back
+    // (rejoining meanwhile used to show two of the same player)
+    if (!this.closed && this.ws && this.ws.readyState === 1 && this.session) { try { this.ws.send(JSON.stringify({ t: 'bye' })); } catch { /* closing */ } }
     this.stop();
     if (this.ws) { this.ws.onclose = null; try { this.ws.close(); } catch { /* ignore */ } }
   }

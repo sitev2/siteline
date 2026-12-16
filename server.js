@@ -47,7 +47,7 @@ const PICK_USE = 2.2;    // how far away you can swap for a gun with E / ✋
 const REJOIN_WAIT = 60;   // seconds a match waits for a team that left before it is forfeited
 const eyeOf = p => p.y + EYE;
 
-function cleanName(n) {
+export function cleanName(n) {
   const s = String(n || '').replace(/[^\p{L}\p{N} _.\-!?]/gu, '').trim().slice(0, 16);
   return s || 'Player';
 }
