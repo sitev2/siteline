@@ -563,33 +563,90 @@ const BUILD = {
     u.muzzleAt = V(0, 0.012, -0.62);
   },
   ak47(g, u) {
-    // receiver with dust cover, wooden furniture, curved magazine
-    P(g, profile('akrcv', [[0.11, -0.01], [0.11, 0.04], [0.09, 0.055], [-0.2, 0.055], [-0.215, 0.04], [-0.215, -0.012], [0.11, -0.012]], 0.052, 0.004), G.steel);
-    P(g, profile('akcover', [[0.105, 0.05], [0.1, 0.066], [-0.17, 0.066], [-0.19, 0.055], [-0.19, 0.05]], 0.048, 0.006), G.blued);
-    D(g, rbox(0.004, 0.012, 0.11, 0.002), G.blued, 0.027, 0.03, -0.04);             // safety lever
-    chargingHandle(g, u, 0.026, 0.04, -0.12, 0.09, h => {
+    // AKM-style rifle, closer to the real thing (owner's reference photo, v9.9): stamped steel receiver with rivets, ribbed
+    // dust cover, selector lever, rear sight block and leaf, wooden handguards (upper on the gas tube), gas block,
+    // cleaning rod, front sight with protective ears, slant muzzle brake, bakelite pistol grip, solid stock with a
+    // steel butt plate and a ribbed curved magazine. Finishes keep the skin slots as before: steel = body (receiver,
+    // charging handle, trigger), blued = metal (barrel, dust cover, sights, gas parts, guard, butt plate),
+    // wood / woodDark = furniture, the magazine group = mag. Small bits are detail-only (D), so Low stays light.
+    const by = 0.018;                                                                 // bore height
+    // receiver: flat bottom, slight drop round the magazine well and the front trunnion
+    P(g, profile('ak2rcv', [[0.112, 0.048], [0.112, -0.006], [0.104, -0.014], [-0.028, -0.014], [-0.034, -0.019], [-0.114, -0.019],
+      [-0.12, -0.014], [-0.184, -0.014], [-0.188, -0.008], [-0.188, 0.048]], 0.05, 0.003), G.steel);
+    // dust cover: rounded top, three stiffening ribs, the recoil spring button at the back
+    P(g, profile('ak2cover', [[0.11, 0.045], [0.11, 0.059], [0.102, 0.066], [-0.172, 0.066], [-0.184, 0.058], [-0.184, 0.045]], 0.048, 0.008), G.blued);
+    if (HI()) for (const z of [0.035, 0.055, 0.075]) P(g, rbox(0.0504, 0.018, 0.006, 0.0025), G.blued, 0, 0.0565, z);
+    D(g, rbox(0.014, 0.012, 0.01, 0.003), G.blued, 0, 0.056, 0.117);
+    // stamped detail on the receiver sides: magazine-well dimples, rivets, trigger-group pins, the bolt carrier slot
+    if (HI()) {
+      for (const sx of [-1, 1]) P(g, rbox(0.003, 0.016, 0.05, 0.001), G.steel, 0.0255 * sx, 0.006, -0.073);
+      const rivet = (z, y, r = 0.0032) => P(g, cylZ(r, r, 0.054, 8), G.steel, 0, y, z, 0, Math.PI / 2, 0);
+      for (const [z, y] of [[-0.142, 0.0], [-0.158, 0.012], [-0.172, 0.0], [-0.142, 0.028], [-0.172, 0.028]]) rivet(z, y);   // front trunnion
+      for (const [z, y] of [[0.085, 0.004], [0.1, 0.004], [0.092, 0.028]]) rivet(z, y);                                      // rear trunnion
+      for (const z of [0.004, 0.034]) rivet(z, 0.006, 0.0042);                                                              // trigger / hammer pins
+      P(g, rbox(0.002, 0.014, 0.08, 0.0008), G.blued, 0.0258, 0.034, -0.078);                                            // carrier slot / ejection port
+    }
+    // selector lever (right side): long flat lever over the slot, finger tab at the back
+    P(g, rbox(0.004, 0.013, 0.13, 0.002), G.blued, 0.0275, 0.036, 0.012, -0.05, 0, 0);
+    D(g, rbox(0.005, 0.022, 0.012, 0.002), G.blued, 0.0285, 0.024, 0.072, -0.2, 0, 0);
+    D(g, cylZ(0.0065, 0.0065, 0.004, 10), G.blued, 0.0285, 0.035, 0.084, 0, Math.PI / 2, 0);
+    // charging handle on the bolt carrier (moves when racking)
+    chargingHandle(g, u, 0.026, 0.04, -0.128, 0.09, h => {
       P(h, rbox(0.004, 0.012, 0.09, 0.0015), G.steel, 0.0, 0, 0.03);                  // carrier strip in the slot
-      P(h, rbox(0.016, 0.011, 0.024, 0.004), G.steel, 0.008, 0, 0);                    // handle
+      P(h, rbox(0.014, 0.008, 0.014, 0.003), G.steel, 0.007, 0.001, 0);               // stem
+      P(h, cylZ(0.0075, 0.0075, 0.012, 10), G.steel, 0.016, 0.003, 0, 0, Math.PI / 2, 0);   // knob
     });
-    P(g, profile('akhgl', [[-0.215, 0.04], [-0.42, 0.035], [-0.43, 0.02], [-0.43, -0.022], [-0.215, -0.025]], 0.06, 0.008), G.wood);
-    P(g, profile('akhgu', [[-0.215, 0.055], [-0.215, 0.078], [-0.41, 0.075], [-0.41, 0.058]], 0.044, 0.008), G.wood);
-    P(g, cylZ(0.0115, 0.0115, 0.2), G.blued, 0, 0.018, -0.53);
-    P(g, rbox(0.03, 0.05, 0.03, 0.005), G.blued, 0, 0.04, -0.6);                    // front sight block
-    P(g, rbox(0.006, 0.03, 0.006, 0.002), G.blued, 0, 0.078, -0.6);
-    P(g, cylZ(0.016, 0.014, 0.06), G.blued, 0, 0.018, -0.655);                      // muzzle brake
-    D(g, cylZ(0.008, 0.008, 0.18), G.blued, 0, 0.062, -0.5);                        // gas tube
-    D(g, rbox(0.03, 0.022, 0.05, 0.004), G.blued, 0, 0.066, -0.205);                // rear sight block
-    P(g, profile('akgrip', [[0.07, -0.012], [0.035, -0.012], [0.05, -0.13], [0.085, -0.13], [0.095, -0.02]], 0.032, 0.005), G.wood);
+    // rear sight block on the trunnion, the sight leaf with its slider and notch
+    P(g, profile('ak2rsb', [[-0.186, 0.03], [-0.186, 0.07], [-0.198, 0.075], [-0.232, 0.071], [-0.246, 0.058], [-0.246, 0.03]], 0.034, 0.004), G.blued);
+    D(g, rbox(0.014, 0.004, 0.064, 0.0015), G.blued, 0, 0.078, -0.218, 0.05, 0, 0);    // leaf
+    D(g, rbox(0.022, 0.008, 0.01, 0.002), G.blued, 0, 0.079, -0.212);                 // range slider
+    D(g, rbox(0.018, 0.009, 0.004, 0.0015), G.blued, 0, 0.083, -0.188);               // notch
+    // barrel (stepped down past the gas block), slant muzzle brake
+    P(g, cylZ(0.0118, 0.0118, 0.285), G.blued, 0, by, -0.33);
+    P(g, cylZ(0.0105, 0.0105, 0.18), G.blued, 0, by, -0.56);
+    P(g, cylZ(0.0128, 0.0118, 0.036, 12), G.blued, 0, by, -0.67);
+    D(g, cylZ(0.0132, 0.0132, 0.004, 12), G.blued, 0, by, -0.654);
+    D(g, rbox(0.012, 0.004, 0.018, 0.0015), G.blued, 0, by + 0.0125, -0.676);       // the brake's slanted lip
+    // lower handguard with its palm swells, the steel retainer bands at each end
+    P(g, profile('ak2hgl', [[-0.19, 0.04], [-0.19, -0.024], [-0.2, -0.03], [-0.368, -0.03], [-0.386, -0.024], [-0.394, -0.01], [-0.394, 0.038], [-0.386, 0.042]], 0.06, 0.01), G.wood);
+    P(g, profile('ak2swell', [[-0.215, 0.018], [-0.215, -0.022], [-0.228, -0.031], [-0.352, -0.031], [-0.364, -0.022], [-0.364, 0.018]], 0.068, 0.012), G.wood);
+    P(g, rbox(0.058, 0.07, 0.012, 0.005), G.blued, 0, 0.007, -0.4);
+    D(g, rbox(0.062, 0.072, 0.008, 0.003), G.blued, 0, 0.006, -0.19);
+    // upper handguard over the gas tube; the bare gas tube with its vents; the gas block with sling loop
+    P(g, profile('ak2hgu', [[-0.246, 0.048], [-0.246, 0.079], [-0.258, 0.085], [-0.366, 0.083], [-0.38, 0.075], [-0.38, 0.048]], 0.042, 0.01), G.wood);
+    P(g, cylZ(0.0095, 0.0095, 0.08), G.blued, 0, 0.063, -0.42);
+    if (HI()) for (const z of [-0.396, -0.408]) P(g, cylZ(0.0102, 0.0102, 0.004, 10), G.blued, 0, 0.063, z);
+    P(g, profile('ak2gas', [[-0.452, 0.077], [-0.452, -0.008], [-0.47, -0.008], [-0.484, 0.004], [-0.484, 0.05], [-0.468, 0.077]], 0.03, 0.004), G.blued);
+    D(g, new THREE.TorusGeometry(0.008, 0.0018, 6, 12), G.blued, -0.016, 0.03, -0.468, 0, Math.PI / 2, 0);
+    // cleaning rod under the barrel, from the front sight back into the handguard
+    D(g, cylZ(0.0034, 0.0034, 0.25, 8), G.blued, 0, -0.0005, -0.522);
+    D(g, cylZ(0.0058, 0.0058, 0.008, 10), G.blued, 0, -0.0005, -0.652);
+    // front sight base with the bayonet lug, the post between its two protective ears
+    P(g, profile('ak2fsb', [[-0.61, -0.008], [-0.61, 0.03], [-0.62, 0.05], [-0.648, 0.05], [-0.652, 0.03], [-0.652, -0.014], [-0.636, -0.014]], 0.028, 0.004), G.blued);
+    P(g, rbox(0.006, 0.03, 0.006, 0.002), G.blued, 0, 0.064, -0.632);
+    for (const sx of [-1, 1]) P(g, rbox(0.004, 0.036, 0.018, 0.0015), G.blued, 0.0115 * sx, 0.066, -0.632, 0, 0, 0.12 * sx);
+    D(g, rbox(0.012, 0.012, 0.022, 0.003), G.blued, 0, -0.02, -0.638);
+    // trigger guard, trigger, magazine release paddle
     P(g, profile('akguard', [[0.035, -0.012], [-0.055, -0.012], [-0.06, -0.03], [-0.04, -0.045], [0.02, -0.045], [0.04, -0.025]], 0.03, 0.002,
       [[[0.025, -0.016], [-0.045, -0.016], [-0.048, -0.028], [-0.034, -0.038], [0.014, -0.038], [0.027, -0.025]]]), G.blued);
     trigger(g, -0.01, -0.026);
-    P(g, profile('akstock', [[0.11, 0.045], [0.38, 0.0], [0.39, -0.1], [0.36, -0.105], [0.21, -0.04], [0.11, -0.012]], 0.04, 0.008), G.wood);
-    P(g, rbox(0.044, 0.11, 0.012, 0.004), G.blued, 0, -0.05, 0.384, 0, 0, 0).rotation.x = -0.15;
-    curvedMag(g, u, 'ak', 0.038, G.woodDark, 0.32, -0.07);
+    // bakelite pistol grip, a little swell for the palm, the grip screw at the bottom
+    P(g, profile('ak2grip', [[0.074, -0.012], [0.036, -0.012], [0.041, -0.05], [0.046, -0.088], [0.051, -0.124], [0.056, -0.134], [0.088, -0.137],
+      [0.091, -0.124], [0.087, -0.09], [0.088, -0.05], [0.096, -0.02]], 0.032, 0.007), G.woodDark);
+    if (HI()) for (let i = 0; i < 6; i++) P(g, rbox(0.034, 0.003, 0.02, 0.001), G.woodDark, 0, -0.03 - i * 0.016, 0.071 - i * 0.0018, -0.12, 0, 0);
+    D(g, cylY(0.006, 0.006, 0.004, 10), G.blued, 0, -0.1375, 0.072);
+    // solid wooden stock, steel butt plate with its trap door, rear sling loop
+    P(g, profile('ak2stock', [[0.112, 0.046], [0.2, 0.033], [0.385, 0.006], [0.39, 0.0], [0.39, -0.098], [0.378, -0.104], [0.33, -0.086],
+      [0.26, -0.061], [0.2, -0.039], [0.15, -0.025], [0.112, -0.015]], 0.043, 0.009), G.wood);
+    P(g, profile('ak2plate', [[0.386, 0.009], [0.398, 0.006], [0.398, -0.1], [0.386, -0.108], [0.374, -0.106], [0.386, -0.098]], 0.047, 0.003), G.blued);
+    D(g, rbox(0.024, 0.06, 0.002, 0.001), G.blued, 0, -0.045, 0.399);
+    D(g, new THREE.TorusGeometry(0.008, 0.0018, 6, 12), G.blued, -0.022, -0.06, 0.29, 0, Math.PI / 2, 0);
+    D(g, rbox(0.02, 0.004, 0.05, 0.0015), G.blued, 0, 0.047, 0.135, -0.14, 0, 0);    // receiver tang over the stock
+    akMag(g, u);
     u.grip = V(0, -0.07, 0.065); u.gripTilt = 0.3;
     u.fore = V(0, -0.03, -0.3); u.foreKind = 'under';
     u.charge.x += 0.014;
-    u.muzzleAt = V(0, 0.018, -0.688);
+    u.muzzleAt = V(0, by, -0.688);
   },
   m4a4(g, u) {
     arBody(g, u, 'm4a4');
@@ -770,6 +827,32 @@ function curvedMag(g, u, key, w, m, curve, z = -0.06) {
   P(grp, profile(key + 'mag', pts, w, 0.004), m).position.z = -0.037;
   const tipZ = -curve * 0.45 + 0.04;
   P(grp, rbox(w + 0.006, 0.014, 0.088, 0.004), G.blued, 0, -H - 0.004, tipZ - 0.037, -curve * 0.9, 0, 0);   // floor plate
+  topRound(grp, 0.05, 0.0058, 0.0, -0.002);
+  u.mag = grp;
+}
+// AK magazine: steeply curved, ribbed lengthways on both sides, a locking lug at the top front, a floor plate square
+// to the curve (pivot = top of the magazine, where it meets the gun, as curvedMag)
+function akMag(g, u) {
+  const N = 10, H = 0.2, curve = 0.3, D0 = 0.074, w = 0.038;
+  // centre line of the magazine (z, y) and its depth front-to-back; offsets are taken square to the curve
+  const cz = t => D0 / 2 - t * curve * 0.25 - t * t * curve * 0.2, cy = t => -t * H;
+  const at = (t, off) => {      // off: -1 = front edge … +1 = back edge
+    const dz = -(curve * 0.25 + 2 * t * curve * 0.2), dy = -H, l = Math.hypot(dz, dy);
+    const half = (D0 + Math.max(0, t) * 0.01) / 2;
+    return [cz(t) + (-dy / l) * half * off, cy(t) + (dz / l) * half * off];
+  };
+  const band = (a, b, t0, t1) => {
+    const pts = [];
+    for (let i = 0; i <= N; i++) pts.push(at(t0 + (t1 - t0) * i / N, a));
+    for (let i = N; i >= 0; i--) pts.push(at(t0 + (t1 - t0) * i / N, b));
+    return pts;
+  };
+  const grp = magGroup(g, 0, -0.012, -0.07, 0);
+  P(grp, profile('ak2mag', band(-1, 1, -0.08, 1), w, 0.004), G.steel).position.z = -0.037;
+  if (HI()) for (const [a, b] of [[-0.62, -0.42], [-0.1, 0.1], [0.42, 0.62]]) P(grp, profile(`ak2rib${a}`, band(a, b, 0.1, 0.86), w + 0.004, 0.0012), G.grey).position.z = -0.037;
+  P(grp, rbox(w, 0.012, 0.012, 0.003), G.blued, 0, -0.008, -0.037 + at(0.04, -1)[0] - 0.004);   // locking lug at the top front
+  const [pz, py] = [cz(1), cy(1)], dz = -(curve * 0.25 + 2 * curve * 0.2);
+  P(grp, rbox(w + 0.008, 0.01, D0 + 0.024, 0.004), G.blued, 0, py - 0.004, pz - 0.037, Math.atan2(-dz, H), 0, 0);   // floor plate
   topRound(grp, 0.05, 0.0058, 0.0, -0.002);
   u.mag = grp;
 }
