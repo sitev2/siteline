@@ -19,6 +19,8 @@ import {
   placeProblem, solidRect, rectCells, wallCells, besideSpot, nearBuilding, halfSize,
 } from './kdbuild.js';
 
+// how much room each kind of ship takes (half the gap kept between two ships)
+const SHIP_GAP = { boat: 3, warship: 4.2 };
 export const KD = {
   setup: 15,            // s: the setup phase (a look round before it starts: everyone starts where they are put)
   castleHp: 6000,       // a castle's health
@@ -211,7 +213,8 @@ export class KingdomHost {
     k.orders.push(t);
     const ids = Array.isArray(m.ids) ? m.ids.slice(0, KD.unitCap * 2) : [];
     const list = [];
-    for (const id of ids) { const u = this.units.get(id); if (u && u.k === k.i && u.st !== ST.dead && !list.includes(u)) list.push(u); }
+    // (troops on a boat take no orders of their own: the boat's orders are theirs)
+    for (const id of ids) { const u = this.units.get(id); if (u && u.k === k.i && u.st !== ST.dead && !u.aboard && !list.includes(u)) list.push(u); }
     if (!list.length) return false;
     const ships = list.filter(u => isShip(u.type)), land = list.filter(u => !isShip(u.type) && !u.aboard);
     if (m.k === 'stop') { for (const u of list) { if (u.aboard) continue; this.dropJob(u); u.tgt = null; u.back = null; this.guard(u, u.x, u.z); u.hold = this.clock + KD.hold; } return true; }
@@ -904,18 +907,23 @@ export class KingdomHost {
     }
   }
 
-  // ships keep a boat's length apart (only onto open water)
+  // ships keep apart (only onto open water)
   separateShips() {
     const S = [...this.units.values()].filter(u => isShip(u.type) && u.st !== ST.dead);
     for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) {
       const a = S[i], b = S[j];
+      // (as far apart as they are long: a warship is bigger than a boat)
+      const min = SHIP_GAP[a.type] + SHIP_GAP[b.type];
       let dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
-      if (d >= 5) continue;
+      if (d >= min) continue;
       if (d < 1e-3) { dx = 1; dz = 0; d = 1; }
-      const s = (5 - d) / 2;
-      if (this.sea.free(a.x - dx / d * s, a.z - dz / d * s)) { a.x -= dx / d * s; a.z -= dz / d * s; }
-      if (this.sea.free(b.x + dx / d * s, b.z + dz / d * s)) { b.x += dx / d * s; b.z += dz / d * s; }
+      // a gentle shove each step (a full one at once made them jump about), and an anchored ship gives way less
+      const s = (min - d) / 2 * 0.35, wa = a.task === 'sail' ? 1 : 0.5, wb = b.task === 'sail' ? 1 : 0.5;
+      if (this.sea.free(a.x - dx / d * s * wa, a.z - dz / d * s * wa)) { a.x -= dx / d * s * wa; a.z -= dz / d * s * wa; }
+      if (this.sea.free(b.x + dx / d * s * wb, b.z + dz / d * s * wb)) { b.x += dx / d * s * wb; b.z += dz / d * s * wb; }
     }
+    // the troops on board go with them
+    for (const sh of S) if (sh.cargo && sh.cargo.length) this.carry(sh);
   }
   // the score at the end: castle health in % + 1 a building; standing kingdoms first, then the last to fall
   score(k) { return Math.round((k.hp / k.max) * 100) + k.bld; }

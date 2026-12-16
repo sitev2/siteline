@@ -247,6 +247,8 @@ export class KingdomsGame {
       case 'nobuild': this.hint(PLACE_WHY[e.why] || 'You can\'t build there'); sfx.playDeny(); return;
       case 'needtech': this.hint(`Research ${RESEARCH[e.id] ? RESEARCH[e.id].name : 'it'} first (the flask button)`); sfx.playDeny(); return;
       case 'noboard': this.hint('Select land troops, then right-click (tap) one of your transport boats'); sfx.playDeny(); return;
+      case 'boatfar': if (k && this.me && k.i === this.me.i) { this.hint('That boat can\'t sail to where your troops are'); sfx.playDeny(); } return;
+      case 'noreach': if (k && this.me && k.i === this.me.i) { this.hint('Your ship can\'t get within range of that from the water'); sfx.playDeny(); } return;
       case 'full': if (k && this.me && k.i === this.me.i) this.hint('That boat is full (10 troops)'); return;
       case 'noland': if (k && this.me && k.i === this.me.i) this.hint('No dry land by the boat there: send it to a shore'); return;
       case 'landed': if (k && this.me && k.i === this.me.i) { this.feed(`${e.c} troop${e.c > 1 ? 's' : ''} landed`, 5); sfx.playClick(); } return;
@@ -431,10 +433,22 @@ export class KingdomsGame {
   pickUnit(p) {
     const v = new THREE.Vector3(), lim = this.settings.touch ? 26 : 18;
     let best = null, bd = lim * lim;
+    const scr = (x, y, z) => { v.set(x, y, z).project(this.camera); return v.z > 1 ? null : [((v.x + 1) / 2) * this.vw - p.x, ((1 - v.y) / 2) * this.vh - p.y]; };
     for (const u of this.units.values()) {
-      v.set(u.rx, u.ry + 1.0 * UNIT_SCALE * (this.grow || 1), u.rz).project(this.camera);
-      if (v.z > 1) continue;
-      const sx = ((v.x + 1) / 2) * this.vw - p.x, sy = ((1 - v.y) / 2) * this.vh - p.y, d = sx * sx + sy * sy;
+      if (u.hide) continue;                     // (aboard a boat: you pick the boat)
+      let d;
+      if (isShip(u.type)) {
+        // a ship is long: how far the tap is from the line along its hull, bow to stern, on the screen
+        const half = (u.type === 'warship' ? 3.1 : 2.1) * UNIT_SCALE * (this.grow || 1), y = u.ry + 0.7 * UNIT_SCALE * (this.grow || 1);
+        const a = scr(u.rx + Math.sin(u.rh) * half, y, u.rz + Math.cos(u.rh) * half), b = scr(u.rx - Math.sin(u.rh) * half, y, u.rz - Math.cos(u.rh) * half);
+        if (!a || !b) continue;
+        const ex = b[0] - a[0], ey = b[1] - a[1], t = Math.max(0, Math.min(1, -(a[0] * ex + a[1] * ey) / Math.max(1e-6, ex * ex + ey * ey)));
+        d = (a[0] + ex * t) ** 2 + (a[1] + ey * t) ** 2;
+      } else {
+        const s = scr(u.rx, u.ry + 1.0 * UNIT_SCALE * (this.grow || 1), u.rz);
+        if (!s) continue;
+        d = s[0] * s[0] + s[1] * s[1];
+      }
       if (d < bd) { bd = d; best = u; }
     }
     return best;
@@ -449,7 +463,7 @@ export class KingdomsGame {
     const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y), v = new THREE.Vector3();
     if (!add) this.sel.clear();
     for (const u of this.units.values()) {
-      if (!this.mine(u)) continue;
+      if (!this.mine(u) || u.hide) continue;
       v.set(u.rx, u.ry + 0.9 * UNIT_SCALE, u.rz).project(this.camera);
       const sx = ((v.x + 1) / 2) * this.vw, sy = ((1 - v.y) / 2) * this.vh;
       if (v.z < 1 && sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) this.sel.add(u.id);
@@ -463,7 +477,7 @@ export class KingdomsGame {
     const v = new THREE.Vector3();
     this.sel.clear();
     for (const u of this.units.values()) {
-      if (!this.mine(u) || u.type !== type) continue;
+      if (!this.mine(u) || u.type !== type || u.hide) continue;
       v.set(u.rx, u.ry, u.rz).project(this.camera);
       if (v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) this.sel.add(u.id);
     }
@@ -472,7 +486,7 @@ export class KingdomsGame {
   // the whole army (every soldier, no workers)
   selectArmy() {
     this.sel.clear();
-    for (const u of this.units.values()) if (this.mine(u) && KD_UNITS[u.type].role !== 'work') this.sel.add(u.id);
+    for (const u of this.units.values()) if (this.mine(u) && !u.hide && KD_UNITS[u.type].role !== 'work') this.sel.add(u.id);
     this.inspect = null; this.selDirty = true;
     if (!this.sel.size) this.hint('You have no soldiers yet: train some at your castle');
     else sfx.playClick();
@@ -610,7 +624,7 @@ export class KingdomsGame {
         if (this.saysOpen && /^Digit[0-9]$/.test(e.code)) { const n = (Number(e.code.slice(5)) + 9) % 10; this.say(n); return; }
         if (e.code === 'Space' || e.code === 'KeyH') { e.preventDefault(); this.home(); return; }
         if (e.code === 'KeyF') { this.selectArmy(); return; }
-        if (e.code === 'KeyA' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.sel.clear(); for (const u of this.units.values()) if (this.mine(u)) this.sel.add(u.id); this.selDirty = true; return; }
+        if (e.code === 'KeyA' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.sel.clear(); for (const u of this.units.values()) if (this.mine(u) && !u.hide) this.sel.add(u.id); this.selDirty = true; return; }
         if (e.code === 'KeyX') { this.order('stop'); return; }
         if (e.code === 'KeyV') { this.order('home'); return; }
         if (e.code === 'KeyC') { const me = this.me; if (me) { this.inspect = { castle: me.i }; this.selDirty = true; this.flyTo(me.x, me.z + 6, Math.max(70, this.cam.dist)); } return; }
@@ -641,10 +655,15 @@ export class KingdomsGame {
     if (this.st.ph === 'setup') return;               // (everyone starts where they are put: nothing to do yet)
     if (this.place) { this.placeTap(g); return; }
     const u = this.pickUnit(p), t = this.now();
+    if (u && this.mine(u) && u.type === 'boat' && this.settings.touch && !add && this.selLand().length && !(this.lastTap && this.lastTap.id === u.id && t - this.lastTap.at < 0.35)) {
+      // touch, with land troops selected: a tap on one of my boats sends them aboard (a second tap selects the boat)
+      this.lastTap = { id: u.id, type: u.type, at: t };
+      if (this.warOrder(u, null, null)) return;
+    }
     if (u && this.mine(u)) {
       // a double click / tap on one of mine: all of that type on the screen
-      if (this.lastTap && this.lastTap.id === u.id && t - this.lastTap.at < 0.35) { this.selectType(u.type); this.lastTap = null; sfx.playClick(); return; }
-      this.lastTap = { id: u.id, at: t };
+      if (this.lastTap && (this.lastTap.id === u.id || this.lastTap.type === u.type) && t - this.lastTap.at < 0.35) { this.selectType(u.type); this.lastTap = null; sfx.playClick(); return; }
+      this.lastTap = { id: u.id, type: u.type, at: t };
       if (add) { if (this.sel.has(u.id)) this.sel.delete(u.id); else this.sel.add(u.id); }
       else { this.sel.clear(); this.sel.add(u.id); }
       this.inspect = null; this.selDirty = true;
@@ -680,7 +699,7 @@ export class KingdomsGame {
     if (!mine.length) return false;
     const ids = mine.map(v => v.id), me = this.me;
     if (u && !this.mine(u)) { this.transport.send({ t: 'kdCmd', k: 'attack', ids, unit: u.id }); this.attackMark(u.rx, u.rz); return true; }
-    if (u && this.mine(u) && u.type === 'boat' && mine.some(v => !isShip(v.type))) { this.transport.send({ t: 'kdCmd', k: 'board', ids: mine.filter(v => !isShip(v.type)).map(v => v.id), ship: u.id }); this.marker(u.rx, u.rz); sfx.playClick(); return true; }
+    if (u && this.mine(u) && u.type === 'boat' && mine.some(v => !isShip(v.type))) { this.boardBoat(u); return true; }
     if (!g) return false;
     const b = this.pickBuilding(g);
     if (b && !this.mine(b)) { this.transport.send({ t: 'kdCmd', k: 'attack', ids, b: b.id }); this.attackMark(b.x, b.z); return true; }
@@ -688,11 +707,39 @@ export class KingdomsGame {
     if (c && me && c.i !== me.i && !c.out) { this.transport.send({ t: 'kdCmd', k: 'attack', ids, castle: c.i }); this.attackMark(c.x, c.z); return true; }
     // boats selected and dry land clicked: sail there and put the troops off
     const boats = mine.filter(v => v.type === 'boat');
-    if (boats.length && heightAt(this.map, g.x, g.z) > 0.1) { this.transport.send({ t: 'kdCmd', k: 'unload', ids: boats.map(v => v.id), x: Math.round(g.x * 10) / 10, z: Math.round(g.z * 10) / 10 }); this.marker(g.x, g.z); sfx.playClick(); return mine.every(v => v.type === 'boat'); }
+    if (boats.length && heightAt(this.map, g.x, g.z) > 0.1) {
+      this.transport.send({ t: 'kdCmd', k: 'unload', ids: boats.map(v => v.id), x: Math.round(g.x * 10) / 10, z: Math.round(g.z * 10) / 10 });
+      // the rest of the selection (troops on land; warships can't land) goes there as usual, without the boats
+      const rest = mine.filter(v => v.type !== 'boat');
+      if (rest.length) this.transport.send({ t: 'kdCmd', k: 'move', ids: rest.map(v => v.id), x: Math.round(g.x * 10) / 10, z: Math.round(g.z * 10) / 10 });
+      this.marker(g.x, g.z); sfx.playClick();
+      return true;
+    }
     // ships sail on water (and land troops walk)
     if (mine.some(v => isShip(v.type)) && heightAt(this.map, g.x, g.z) < -0.3) { this.transport.send({ t: 'kdCmd', k: 'move', ids, x: Math.round(g.x * 10) / 10, z: Math.round(g.z * 10) / 10 }); this.marker(g.x, g.z); sfx.playClick(); return true; }
     void at;
     return false;
+  }
+  // my selected troops that walk (not ships)
+  selLand() { return [...this.sel].map(id => this.units.get(id)).filter(v => v && this.mine(v) && !v.hide && !isShip(v.type)); }
+  // how many troops are on a boat (they sit where it is, hidden)
+  cargoOf(b) { let n = 0; for (const v of this.units.values()) if (v.st === ST.aboard && v.k === b.k && Math.hypot(v.x - b.x, v.z - b.z) < 1.5) n++; return n; }
+  // the selected land troops get on a boat (boat: one of mine; none: the nearest of mine with room)
+  boardBoat(boat = null) {
+    const land = this.selLand();
+    if (!land.length) return false;
+    if (!boat) {
+      let cx = 0, cz = 0;
+      for (const v of land) { cx += v.x; cz += v.z; }
+      cx /= land.length; cz /= land.length;
+      let bd = Infinity;
+      for (const v of this.units.values()) if (this.mine(v) && v.type === 'boat' && v.st !== ST.dead && this.cargoOf(v) < KD_UNITS.boat.carry) { const d = Math.hypot(v.x - cx, v.z - cz); if (d < bd) { bd = d; boat = v; } }
+      if (!boat) { this.hint('You have no transport boat with room: train one at a port'); sfx.playDeny(); return false; }
+    }
+    this.transport.send({ t: 'kdCmd', k: 'board', ids: land.map(v => v.id), ship: boat.id });
+    this.marker(boat.rx, boat.rz); sfx.playClick();
+    this.hint(`${land.length > 1 ? 'They walk' : 'It walks'} to the shore and the boat comes to pick ${land.length > 1 ? 'them' : 'it'} up`);
+    return true;
   }
   attackMark(x, z) {
     if (this.mark) { this.scene.remove(this.mark.mesh); this.mark.mesh.geometry.dispose(); this.mark.mesh.material.dispose(); }
@@ -1232,7 +1279,22 @@ export class KingdomsGame {
     this.root.classList.toggle('kd-has-sel', !!html);
     this.updateCard();
   }
-  actsHTML() { return `<div class="kd-acts"><button data-a="stop">Stop <small class="kbd">X</small></button><button data-a="home">Home <small class="kbd">V</small></button><button data-a="clear" aria-label="Clear the selection">✕</button></div>`; }
+  // the buttons under a selection: Stop, Home, ✕ — and with boats about, Board (land troops get on the nearest boat of
+  // mine) / Land (boats with troops aboard put them off on the nearest shore): one tap each, for phones
+  actsHTML(list = null) {
+    list = (list || [...this.sel].map(id => this.units.get(id))).filter(v => v && this.mine(v));
+    const land = list.some(v => !isShip(v.type)), boats = list.filter(v => v.type === 'boat');
+    const haveBoat = land && [...this.units.values()].some(v => this.mine(v) && v.type === 'boat' && v.st !== ST.dead);
+    const loaded = boats.some(b => this.cargoOf(b) > 0);
+    const extra = (haveBoat ? `<button data-a="board">${icon('boat')} Board boat</button>` : '') + (loaded ? `<button data-a="land">${icon('boat')} Land troops</button>` : '');
+    return `<div class="kd-acts">${extra}<button data-a="stop">Stop <small class="kbd">X</small></button>${list.every(v => isShip(v.type)) ? '' : '<button data-a="home">Home <small class="kbd">V</small></button>'}<button data-a="clear" aria-label="Clear the selection">✕</button></div>`;
+  }
+  // tips under a boat's / warship's card
+  shipTip(u) {
+    const tap = this.settings.touch ? 'Tap' : 'Right-click';
+    if (u.type === 'boat') return `<div class="kd-tip">${tap} water to sail, a shore to land the troops on board. To get troops on: select them, then ${this.settings.touch ? 'tap' : 'right-click'} this boat (or press Board boat).</div>`;
+    return `<div class="kd-tip">${tap} water to sail, an enemy to attack it.</div>`;
+  }
   unitCard(u) {
     if (!u) return '';
     const T = KD_UNITS[u.type], k = this.king(u.k), mine = this.mine(u);
@@ -1241,7 +1303,7 @@ export class KingdomsGame {
       <div class="kd-stats"><span>Health <b data-v="hp"></b> / ${T.hp}</span><span>Attack <b>${T.atk}${this.bonus(u, false)}</b></span><span>Armour <b>${T.arm}${this.bonus(u, true)}</b></span><span>Range <b>${T.range} m</b></span><span>Speed <b>${T.speed} m/s</b></span><span>Sight <b>${T.sight} m</b></span>${T.carry ? `<span>Aboard <b data-v="cargo"></b> / ${T.carry}</span>` : ''}</div>
       <div class="kd-vs"><span class="good">Strong against ${esc(names(T.strong))}</span><span class="bad">Weak against ${esc(names(T.weak))}</span></div>
       <div class="kd-doing" data-v="doing"></div>
-      <p>${esc(T.desc)}</p>${mine ? this.actsHTML() : ''}`;
+      <p>${esc(T.desc)}</p>${mine && isShip(u.type) ? this.shipTip(u) : ''}${mine ? this.actsHTML([u]) : ''}`;
   }
   // the blacksmith's (and plate armour's, fletching's) extra for a troop, as "+n" (or nothing)
   bonus(u, def) {
@@ -1271,7 +1333,7 @@ export class KingdomsGame {
     const one = this.inspect && this.inspect.unit ? this.units.get(this.inspect.unit) : this.sel.size === 1 ? this.units.get([...this.sel][0]) : null;
     if (one) {
       set('hp', Math.max(0, Math.round(one.hp))); set('doing', ST_NAME[one.st] || '');
-      if (KD_UNITS[one.type].carry) set('cargo', [...this.units.values()].filter(v => v.st === ST.aboard && Math.hypot(v.x - one.x, v.z - one.z) < 1).length);
+      if (KD_UNITS[one.type].carry) set('cargo', this.cargoOf(one));
     }
     if (this.inspect && this.inspect.b) {
       const b = this.blds.get(this.inspect.b);
@@ -1310,6 +1372,12 @@ export class KingdomsGame {
     if (b.dataset.trade) { this.transport.send({ t: 'kdTrade', r: b.dataset.trade, buy: !!b.dataset.buy }); sfx.playBuy(); return true; }
     if (b.dataset.a === 'stop' || b.dataset.a === 'home') { this.order(b.dataset.a); return true; }
     if (b.dataset.a === 'clear') { this.clearSel(); return true; }
+    if (b.dataset.a === 'board') { this.boardBoat(); return true; }
+    if (b.dataset.a === 'land') {
+      const ids = [...this.sel].map(id => this.units.get(id)).filter(v => v && this.mine(v) && v.type === 'boat').map(v => v.id);
+      if (ids.length) { this.transport.send({ t: 'kdCmd', k: 'unload', ids }); sfx.playClick(); this.hint('The boat sails to the nearest shore and puts them off'); }
+      return true;
+    }
     return false;
   }
 

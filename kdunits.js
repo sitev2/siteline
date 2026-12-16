@@ -59,7 +59,7 @@ export const KD_UNITS = {
   boat: {
     name: 'Transport boat', role: 'ship', hp: 300, atk: 0, arm: 3, range: 0, rate: 1, speed: 5.2, sight: 18, train: 15, cost: { wood: 90, gold: 20 }, bld: 0, carry: 10, need: 'shipbuilding',
     vs: {}, strong: [], weak: ['warship'],
-    desc: 'Carries up to 10 troops across the sea. Select troops and right-click it to board; select it and right-click the shore to land them.',
+    desc: 'Carries up to 10 troops across the sea.',
   },
   warship: {
     name: 'Warship', role: 'ship', hp: 600, atk: 16, arm: 4, range: 22, rate: 1.6, speed: 4.2, sight: 26, train: 25, cost: { wood: 180, gold: 80 }, bld: 0.6, need: 'warships',
@@ -152,6 +152,39 @@ export class NavGrid {
     }
     return best;
   }
+  // the nearest free cell to (x, z) (within `max` m) that also passes test(c); returns its middle (+ .cell, + .v = what
+  // the test returned) or null. Searches outwards ring by ring and takes the nearest of the first ring with a match.
+  nearestWhere(x, z, max, test, k = -1) {
+    const N = this.N, ci = Math.floor(x / KD_CELL), cj = Math.floor(z / KD_CELL), R = Math.ceil(max / KD_CELL);
+    let best = null, bd = Infinity;
+    for (let r = 0; r <= R; r++) {
+      for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
+        if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r || i < 0 || j < 0 || i >= N || j >= N) continue;
+        const c = j * N + i;
+        if (!this.freeCell(c, k)) continue;
+        const p = this.centre(c), d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
+        if (d >= bd || d > max * max) continue;
+        const v = test(c, p);
+        if (v) { bd = d; best = { x: p.x, z: p.z, cell: c, v }; }
+      }
+      // a match in this ring: one further out can still be nearer (corners), so look one ring more, then stop
+      if (best && r * KD_CELL > Math.sqrt(bd) + KD_CELL) break;
+    }
+    return best;
+  }
+  // steering: the farthest point along a field's way (up to `reach` m) that can be gone to in a straight line from
+  // (x, z) — so ships head for where they are going instead of zig-zagging from cell to cell
+  ahead(f, x, z, reach = 18, who = -1) {
+    let p = this.next(f, x, z);
+    if (!p) return null;
+    let q = p;
+    for (let n = 0; n < 12 && q.cell !== f.cell; n++) {
+      q = this.next(f, q.x, q.z);
+      if (!q || Math.hypot(q.x - x, q.z - z) > reach || !this.line(x, z, q.x, q.z, who)) break;
+      p = q;
+    }
+    return p;
+  }
   // can you walk straight from a to b? (checked every half metre)
   line(ax, az, bx, bz, who = -1) {
     const d = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(d / 0.5));
@@ -199,7 +232,7 @@ export class NavGrid {
   next(f, x, z) {
     const c = this.cell(x, z);
     if (c < 0 || !f) return null;
-    if (c === f.cell) return { x: f.x, z: f.z };
+    if (c === f.cell) return { x: f.x, z: f.z, cell: c };
     const N = this.N, i = c % N, j = (c - i) / N;
     let best = -1, bd = f.dist[c] < INF ? f.dist[c] : INF;
     for (const [di, dj] of NB) {

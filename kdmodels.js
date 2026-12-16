@@ -16,6 +16,51 @@ const SKIN = 0xf1c9a1, DARK = 0x2a1d14, BOOT = 0x4a3020, WOOD = 0x8b5e34, STEEL 
 const MR = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const cyl = (r, h, seg = 8, r2 = r) => new THREE.CylinderGeometry(r2, r, h, seg);
+// a box stretched from point a to point b (oars, ropes), w thick
+const stick = (a, b, w) => {
+  const A = new THREE.Vector3(...a), D = new THREE.Vector3(...b).sub(A), len = D.length();
+  return [box(w, w, len), new THREE.Matrix4().compose(A.addScaledVector(D, 0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), D.normalize()), new THREE.Vector3(1, 1, 1))];
+};
+// a ship's hull (bow towards +z): rings across it from the stern to the bow, each a gunwale, a bilge and the keel on
+// both sides. len / beam / depth in metres; y0 = the gunwale's height amidships (the sheer rises towards both ends).
+// inner: the inside of the hull (a lighter wood) instead of the outside. Triangles face outwards (inwards for inner).
+function hullGeo(len, beam, depth, y0, inner = false, stern = 0.55) {
+  const STA = 14, ring = [];
+  for (let k = 0; k <= STA; k++) {
+    const t = k / STA, z = -len / 2 + t * len;
+    // half-beam: a rounded stern, full amidships, drawn to a point at the bow
+    const w = (beam / 2) * (t < 0.3 ? stern + (1 - stern) * Math.sin((t / 0.3) * Math.PI / 2) : t < 0.62 ? 1 : Math.cos(((t - 0.62) / 0.38) * Math.PI / 2) ** 0.85) * (inner ? 0.9 : 1);
+    const sheer = y0 + 0.16 * len * ((t - 0.45) ** 2) * (t > 0.45 ? 1.4 : 1);
+    const keel = y0 - depth * (t > 0.85 ? 1 - (t - 0.85) / 0.15 * 0.6 : 1) + (inner ? depth * 0.25 : 0);
+    const bil = y0 - depth * 0.62 + (inner ? depth * 0.1 : 0);
+    ring.push([[-w, sheer, z], [-w * 0.82, bil, z], [0, keel, z], [w * 0.82, bil, z], [w, sheer, z]]);
+  }
+  const P = [];
+  const tri = (a, b, c) => { if (inner) P.push(...a, ...c, ...b); else P.push(...a, ...b, ...c); };
+  for (let k = 0; k < STA; k++) for (let i = 0; i < 4; i++) {
+    const a = ring[k][i], b = ring[k][i + 1], c = ring[k + 1][i + 1], d = ring[k + 1][i];
+    tri(a, c, b); tri(a, d, c);
+  }
+  // the transom (the flat stern)
+  if (!inner) { const r = ring[0]; tri(r[0], r[1], r[2]); tri(r[0], r[2], r[4]); tri(r[2], r[3], r[4]); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  return g;
+}
+// a flat deck inside a hull at height y (the same plan as hullGeo, a little narrower), from z0 to z1 along it
+function deckGeo(len, beam, y, z0 = -len / 2, z1 = len / 2, shrink = 0.86, stern = 0.55) {
+  const STA = 12, P = [], hw = (z) => {
+    const t = (z + len / 2) / len;
+    return (beam / 2) * shrink * (t < 0.3 ? stern + (1 - stern) * Math.sin((t / 0.3) * Math.PI / 2) : t < 0.62 ? 1 : Math.max(0, Math.cos(((t - 0.62) / 0.38) * Math.PI / 2)) ** 0.85);
+  };
+  for (let k = 0; k < STA; k++) {
+    const za = z0 + (z1 - z0) * k / STA, zb = z0 + (z1 - z0) * (k + 1) / STA, wa = hw(za), wb = hw(zb);
+    P.push(-wa, y, za, wb, y, zb, wa, y, za, -wa, y, za, -wb, y, zb, wb, y, zb);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  return g;
+}
 
 // each type: parts per bone ('body', 'legL', 'legR', 'armL', 'armR'), each part [geometry, colour, matrix, tinted?]
 function designFoot(type) {
@@ -167,29 +212,49 @@ function design(type) {
     add('armR', box(0.03, 0.9, 0.03), 0xb89a6a, MR(0, -0.45, -3.2));
     add('armR', new THREE.IcosahedronGeometry(0.2, 0), 0x9a958c, MR(0, -0.92, -3.2));
   } else if (type === 'boat') {
-    // a hull with a pointed bow, benches, a mast and a square sail in the kingdom's colour
-    add('body', box(1.5, 0.55, 3.2), BROWN, MR(0, 0.12, -0.3));
-    add('body', box(1.06, 0.5, 1.06), BROWN, MR(0, 0.12, 1.5, 0, Math.PI / 4));
-    add('body', box(1.3, 0.06, 3.6), 0xa77a4a, MR(0, 0.38, 0));
-    for (const z of [-1.2, -0.2, 0.8]) add('body', box(1.3, 0.08, 0.25), 0x6b4a2c, MR(0, 0.5, z));
-    add('body', cyl(0.06, 3, 6), WOOD, MR(0, 1.9, 0));
-    add('body', box(1.8, 1.5, 0.05), WHITE, MR(0, 2.25, 0.05), true);
-    add('body', box(2, 0.08, 0.08), WOOD, MR(0, 3.0, 0.05));
-    for (const s of [-1, 1]) for (const z of [-1, 0.2]) add('body', box(0.06, 0.06, 1.3), WOOD, MR(s * 0.95, 0.25, z, 0.3, 0, s * 0.5));
+    // a longboat: a tapered clinker hull with a raised stem, a plank floor and three benches, a mast with a square sail
+    // in the kingdom's colour, three oars a side reaching down to the water and a steering oar at the stern
+    const L = 4.4, B = 1.7, HULL = 0x7a4f2e, IN = 0xa77a4a;
+    add('body', hullGeo(L, B, 0.62, 0.42), HULL);
+    add('body', hullGeo(L, B, 0.62, 0.42, true), IN);
+    add('body', deckGeo(L, B, 0.08, -L / 2 + 0.2, L / 2 - 0.35, 0.72), 0x8a6238);
+    for (const s2 of [-1, 1]) add('body', box(0.05, 0.05, L * 0.8), 0x5a3a1e, MR(s2 * B * 0.43, 0.3, -0.05));            // a strake line
+    add('body', box(0.1, 0.62, 0.14), HULL, MR(0, 0.86, L / 2 - 0.05, 0.35));                                           // the stem post
+    add('body', box(0.09, 0.3, 0.12), HULL, MR(0, 0.85, L / 2 + 0.12, 1.0));
+    for (const z of [-0.9, 0, 0.9]) add('body', box(B * 0.78, 0.07, 0.26), 0x6b4a2c, MR(0, 0.28, z));                 // benches
+    add('body', cyl(0.06, 3.1, 6), WOOD, MR(0, 1.75, 0.1));
+    add('body', box(2.0, 0.07, 0.07), WOOD, MR(0, 2.95, 0.12));
+    add('body', box(1.9, 1.55, 0.05), WHITE, MR(0, 2.15, 0.14, 0.06), true);                                            // the sail
+    add('body', box(0.05, 0.2, 0.34), WHITE, MR(0, 3.38, 0.25), true);                                                  // a pennant
+    // oars: from inside the hull, over the gunwale, out and down to the water, swept back a little
+    for (const s2 of [-1, 1]) for (const z of [-0.9, 0, 0.9]) { const [g, m] = stick([s2 * 0.35, 0.55, z], [s2 * 1.85, -0.12, z - 0.45], 0.06); add('body', g, WOOD, m); }
+    { const [g, m] = stick([0.45, 0.8, -L / 2 + 0.3], [0.62, -0.15, -L / 2 - 0.7], 0.07); add('body', g, WOOD, m); }       // steering oar
   } else if (type === 'warship') {
-    add('body', box(2.1, 0.8, 5.0), 0x6b4428, MR(0, 0.15, -0.3));
-    add('body', box(1.5, 0.78, 1.5), 0x6b4428, MR(0, 0.15, 2.3, 0, Math.PI / 4));
-    add('body', box(1.9, 0.08, 5.6), 0xa77a4a, MR(0, 0.58, 0));
-    add('body', box(1.9, 0.9, 1.3), 0x8a5a36, MR(0, 1.05, -2.3));                    // the stern castle
-    add('body', box(2.0, 0.1, 1.4), 0xa77a4a, MR(0, 1.52, -2.3));
-    for (const s of [-1, 1]) for (let z = -1.4; z <= 1.6; z += 0.75) add('body', cyl(0.24, 0.06, 10), WHITE, MR(s * 1.07, 0.75, z, 0, 0, Math.PI / 2), true);   // shields
-    add('body', cyl(0.08, 4.2, 6), WOOD, MR(0, 2.6, 0.3));
-    add('body', box(2.6, 2.1, 0.06), WHITE, MR(0, 3.0, 0.4), true);
-    add('body', box(0.5, 2.1, 0.07), CLOTH, MR(0, 3.0, 0.42));                          // a pale cross on the sail
-    add('body', box(2.6, 0.45, 0.07), CLOTH, MR(0, 3.2, 0.42));
-    add('body', box(2.8, 0.09, 0.09), WOOD, MR(0, 4.05, 0.4));
-    // archers on deck
-    for (const [x, z] of [[-0.5, -0.8], [0.5, 0.9]]) { add('body', box(0.32, 0.5, 0.22), 0x6b7a4a, MR(x, 0.9, z)); add('body', new THREE.IcosahedronGeometry(0.15, 0), SKIN, MR(x, 1.28, z)); }
+    // a cog: a deep broad hull, a deck, a fore castle and a taller stern castle with rails, shields in the kingdom's
+    // colour along the sides, a big square sail with a pale cross, a pennant, archers on deck
+    const L = 6.6, B = 2.5, HULL = 0x6b4428, DECK = 0xa77a4a;
+    add('body', hullGeo(L, B, 0.95, 0.75, false, 0.82), HULL);
+    add('body', hullGeo(L, B, 0.95, 0.75, true, 0.82), 0x8a5a36);
+    add('body', deckGeo(L, B, 0.5, -L / 2 + 0.1, L / 2 - 0.5, 0.86, 0.82), DECK);
+    for (const s2 of [-1, 1]) { add('body', box(0.06, 0.07, L * 0.86), 0x3f2a18, MR(s2 * B * 0.47, 0.5, -0.1)); add('body', box(0.06, 0.07, L * 0.8), 0x3f2a18, MR(s2 * B * 0.43, 0.2, -0.1)); }
+    // the stern castle: a box on the deck with a floor on top and a rail round it
+    add('body', box(B * 0.7, 0.85, 1.5), 0x8a5a36, MR(0, 0.92, -L / 2 + 1.15));
+    add('body', box(B * 0.76, 0.08, 1.62), DECK, MR(0, 1.38, -L / 2 + 1.15));
+    for (const s2 of [-1, 1]) add('body', box(0.06, 0.3, 1.6), 0x5a3a1e, MR(s2 * B * 0.37, 1.57, -L / 2 + 1.15));
+    add('body', box(B * 0.76, 0.3, 0.06), 0x5a3a1e, MR(0, 1.57, -L / 2 + 0.36));
+    // the fore castle
+    add('body', box(B * 0.5, 0.5, 0.9), 0x8a5a36, MR(0, 0.85, L / 2 - 1.25));
+    add('body', box(B * 0.56, 0.07, 1.0), DECK, MR(0, 1.12, L / 2 - 1.25));
+    add('body', box(0.12, 0.7, 0.16), HULL, MR(0, 1.15, L / 2 - 0.15, 0.45));                                         // the stem
+    for (const s2 of [-1, 1]) for (let z = -1.0; z <= 1.2; z += 0.55) add('body', cyl(0.24, 0.06, 10), WHITE, MR(s2 * B * 0.49, 0.68, z, 0, 0, Math.PI / 2), true);   // shields
+    add('body', cyl(0.09, 4.6, 6), WOOD, MR(0, 2.8, 0.2));
+    add('body', box(3.0, 0.1, 0.1), WOOD, MR(0, 4.3, 0.3));
+    add('body', box(2.8, 2.3, 0.06), WHITE, MR(0, 3.12, 0.32, 0.07), true);
+    add('body', box(0.45, 2.3, 0.07), CLOTH, MR(0, 3.12, 0.36, 0.07));                                                   // a pale cross on the sail
+    add('body', box(2.8, 0.42, 0.07), CLOTH, MR(0, 3.3, 0.37, 0.07));
+    add('body', box(0.05, 0.28, 0.5), WHITE, MR(0, 5.0, 0.4), true);                                                   // a pennant
+    // archers on deck and on the stern castle
+    for (const [x, y, z] of [[-0.55, 0.5, -0.5], [0.55, 0.5, 1.0], [0.3, 1.42, -L / 2 + 1.1]]) { add('body', box(0.32, 0.5, 0.22), 0x6b7a4a, MR(x, y + 0.27, z)); add('body', new THREE.IcosahedronGeometry(0.15, 0), SKIN, MR(x, y + 0.65, z)); }
   }
   return P;
 }
@@ -249,7 +314,7 @@ export class TroopView {
     this.loads = { [ST.carryWood]: new THREE.InstancedMesh(logs, mat, CAP), [ST.carryStone]: new THREE.InstancedMesh(block, mat, CAP) };
     for (const l of Object.values(this.loads)) { l.count = 0; l.frustumCulled = false; l.castShadow = shadows; scene.add(l); }
     this.m = new THREE.Matrix4(); this.l = new THREE.Matrix4(); this.o = new THREE.Matrix4();
-    this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(UNIT_SCALE, UNIT_SCALE, UNIT_SCALE);
+    this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(UNIT_SCALE, UNIT_SCALE, UNIT_SCALE); this.s2 = new THREE.Vector3();
     this.up = new THREE.Vector3(0, 1, 0); this.c = new THREE.Color();
   }
   // a troop appears / goes (u: the screen's record of it, with .type and .col)
@@ -314,7 +379,9 @@ export class TroopView {
     for (const [u, col] of selected) {
       if (n >= R.instanceMatrix.count) break;
       v.set(u.rx, u.ry + 0.08, u.rz);
-      m.compose(v, q.identity(), s);
+      // a ship's ring goes round the whole hull
+      const big = RIG[u.type] && RIG[u.type].kind === 'ship' ? (u.type === 'warship' ? 3.9 : 2.9) : 1;
+      m.compose(v, q.identity(), big === 1 ? s : this.s2.copy(s).multiplyScalar(big));
       R.setMatrixAt(n, m);
       R.setColorAt(n, this.c.set(col));
       n++;
