@@ -122,6 +122,8 @@ function rbox(w, h, d, r = 0.008) {
     return g;
   });
 }
+// plain sharp box (12 triangles): for small bits where rounded edges would never show
+const sbox = (w, h, d) => cached(`bx|${f4(w)}|${f4(h)}|${f4(d)}`, () => new THREE.BoxGeometry(w, h, d));
 // side profile: points [z, y] (z = forward/back, front is -z), extruded `t` wide (x), rounded edges
 function profile(key, pts, t, b = 0.0025, holes = null) {
   return cached(`pf|${key}|${f4(t)}`, () => {
@@ -544,24 +546,134 @@ const BUILD = {
     u.muzzleAt = V(0, 0.032, -0.612);
   },
   galil(g, u) {
-    rifleBody(g, u, { color: G.steel, len: 0.32 });
-    P(g, profile('galilhg', [[-0.2, 0.035], [-0.42, 0.035], [-0.43, 0.025], [-0.43, -0.03], [-0.2, -0.03]], 0.058, 0.006), G.tan);
-    if (HI()) for (let i = 0; i < 6; i++) P(g, rbox(0.061, 0.008, 0.012, 0.002), G.dark, 0, 0.005, -0.24 - i * 0.03);
-    P(g, cylZ(0.012, 0.012, 0.16), G.blued, 0, 0.012, -0.51);
-    P(g, cylZ(0.015, 0.015, 0.04), G.dark, 0, 0.012, -0.6);
-    D(g, cylZ(0.007, 0.007, 0.21), G.blued, 0, 0.04, -0.33);                         // gas tube
-    P(g, rbox(0.03, 0.03, 0.03, 0.004), G.dark, 0, 0.03, -0.45);                     // gas block
-    D(g, rbox(0.012, 0.04, 0.012, 0.003), G.dark, 0, 0.06, -0.45);                   // front sight post
-    D(g, rbox(0.03, 0.022, 0.03, 0.004), G.dark, 0, 0.064, 0.03);                    // rear sight
-    rifleGrip(g, 'galil', G.poly);
-    // skeleton folding stock
-    P(g, rbox(0.04, 0.05, 0.04, 0.008), G.dark, 0, 0.02, 0.105);                    // stock hinge
-    P(g, profile('galilstock', [[0.12, 0.04], [0.33, 0.04], [0.35, -0.08], [0.31, -0.08], [0.3, 0.0], [0.14, 0.0]], 0.026, 0.004,
-      [[[0.17, 0.028], [0.29, 0.028], [0.29, 0.012], [0.17, 0.012]]]), G.dark);
-    P(g, rbox(0.04, 0.14, 0.02, 0.006), G.rubber, 0, -0.02, 0.352);
-    curvedMag(g, u, 'galil', 0.035, G.dark, 0.2);
-    u.fore = V(0, -0.025, -0.3);
-    u.muzzleAt = V(0, 0.012, -0.62);
+    // Galil ACE, drawn from the owner's side-view photos (Dec 2026): the outlines below are traced in the first photo's
+    // pixels and turned into model units by X() / Yp(), so the proportions follow the real rifle. Milled receiver with
+    // its rounded top cover, the raised lower panel and the charging handle knob on the LEFT side (racked by the left
+    // hand), two short top rails with the aperture rear sight, round ribbed polymer handguard with a sling cup, the gas
+    // tube into the A-frame front sight, barrel collar with its lug, birdcage flash hider, curved ribbed magazine,
+    // ergonomic pistol grip, buffer tube and the collapsible stock with its lever, sling slot and butt pad.
+    // Skin slots as before: steel = body (receiver, knob, trigger), blued = metal (barrel, gas tube, flash hider),
+    // poly = furniture (handguard, grip, stock), dark = detail (sights, rails, guard, tube, lever, pins), rubber = butt
+    // pad, the magazine group = mag. Small bits are detail-only (D), so Low stays light. The grip anchor is where it was.
+    const S = 0.0014;                                                                // model units per photo pixel
+    const X = x => 0.065 + (x - 560) * S, Yp = y => -0.07 - (y - 254) * S, L = px => px * S;
+    const pp = a => a.map(([x, y]) => [X(x), Yp(y)]);
+    const by = Yp(184.5);                                                            // bore height
+    const side = (fn) => { for (const sx of [-1, 1]) fn(sx); };
+    const ears = (fn) => (HI() ? side(sx => fn(sx, 0.004)) : fn(0, 0));   // a pair of thin ears; one solid block on Low
+    const ppl = a => pp(HI() ? a : a.filter((_, i) => i === 0 || i === a.length - 1 || i % 2 === 0));  // fewer outline points on Low
+    const knob = (parent, m, x, y, z, r, len, seg = 12) => P(parent, cylZ(r, r, len, seg), m, x, y, z, 0, Math.PI / 2, 0);
+    // receiver: flat milled sides, the drop round the magazine well, a sloped back end down to the buffer tube
+    P(g, profile('gl5rcv', pp([[372, 166], [568, 166], [574, 170], [590, 184], [590, 214], [530, 218], [488, 218], [487, 240], [458, 240],
+      [451, 222], [404, 216], [381, 214], [372, 207]]), 0.05, 0.003), G.steel);
+    // top cover: rounded, a little narrower, with the seam line under it
+    P(g, profile('gl5cover', pp([[373, 167], [373, 160], [377, 157], [556, 157], [566, 161], [574, 168]]), 0.046, 0.006), G.steel);
+    D(g, sbox(0.0506, L(1.6), L(196)), G.dark, 0, Yp(166.5), X(472));
+    // raised lower panel, its slanted front edge running down from behind the handguard
+    D(g, profile('gl5panel', pp([[381, 190], [392, 187], [440, 205], [553, 205], [556, 217], [530, 218], [488, 218], [487, 238],
+      [460, 238], [452, 221], [404, 215], [381, 213]]), 0.054, 0.0015), G.steel);
+    if (HI()) {
+      // milled recesses, pins and the fire selector above the grip (both sides); the knob's slot on the left; ejection port on the right
+      side(sx => {
+        for (const x of [460, 522]) knob(g, G.dark, 0.0262 * sx, Yp(192), X(x), L(6.2), 0.0016, 14);
+        for (const [x, y, r] of [[512, 210, 3.4], [480, 203, 2.6], [394, 200, 2.6]]) knob(g, G.dark, 0.0275 * sx, Yp(y), X(x), L(r), 0.003, 8);
+        knob(g, G.dark, 0.0285 * sx, Yp(226), X(545), L(5.6), 0.006, 12);
+        P(g, sbox(0.004, L(3), L(14)), G.dark, 0.031 * sx, Yp(226), X(539), 0.5, 0, 0);
+      });
+      P(g, sbox(0.002, L(3), L(112)), G.dark, -0.0255, Yp(177), X(486));
+      P(g, sbox(0.002, L(11), L(58)), G.dark, 0.0255, Yp(173), X(498));
+    }
+    // charging handle on the left, at the front of its slot (moves back when racking)
+    chargingHandle(g, u, -0.026, Yp(177), X(425), 0.085, h => {
+      P(h, rbox(0.004, L(4), 0.07, 0.0015), G.steel, 0.0005, 0, 0.032);             // carrier strip in the slot
+      knob(h, G.steel, -0.004, 0, 0, L(4), 0.01, HI() ? 10 : 5);                      // stem
+      knob(h, G.steel, -0.012, 0, 0, L(8), 0.012, HI() ? 16 : 6);                     // round knob
+      D(h, cylZ(L(4.4), L(4.4), 0.002, 12), G.dark, -0.0182, 0, 0, 0, Math.PI / 2, 0); // its hollow face
+    });
+    // two short top rails, the aperture rear sight on the back one
+    railPic(g, X(284), X(372), Yp(156));
+    railPic(g, X(436), X(532), Yp(156));
+    P(g, rbox(0.026, L(8), L(24), 0.002), G.dark, 0, Yp(150), X(543));
+    ears((sx, t) => P(g, profile('gl5rsear', pp([[532, 146], [535, 133], [540, 127], [552, 127], [555, 134], [556, 146]]), t || 0.023, 0.001), G.dark, 0.0095 * sx, 0, 0));
+    D(g, cylZ(L(4.6), L(4.6), 0.016, 12), G.dark, 0, Yp(136), X(546), 0, Math.PI / 2, 0);          // aperture drum
+    D(g, new THREE.TorusGeometry(L(2.2), 0.0009, 5, 10), G.dark, 0, Yp(136), X(546) + 0.0062);     // peep
+    D(g, cylZ(L(3.5), L(3.5), 0.006, 10), G.dark, 0.0145, Yp(141), X(546), 0, Math.PI / 2, 0);    // windage knob
+    // handguard: round, ribbed, a flat top under the rail, a lip at the front and a deep-grooved collar at the back
+    const hy = Yp(185), hr = L(21), hsx = 0.92;
+    P(g, cylZ(hr, hr, X(352) - X(242), 20), G.poly, 0, hy, (X(242) + X(352)) / 2).scale.x = hsx;
+    if (HI()) P(g, cylZ(hr * 1.1, hr * 1.1, L(6), 20), G.poly, 0, hy - L(2.5), X(244)).scale.x = hsx;
+    P(g, cylZ(hr, hr, X(372) - X(352), 20), G.poly, 0, hy - L(2), (X(352) + X(372)) / 2).scale.x = hsx;
+    P(g, profile('gl5hgtop', pp([[240, 165], [240, 158], [243, 156], [372, 156], [372, 166]]), 0.044, 0.005), G.poly);
+    if (HI()) {
+      for (const x of [252, 265, 278, 291, 304, 317, 330, 343]) P(g, cylZ(hr * 1.06, hr * 1.06, L(9), 20), G.poly, 0, hy, X(x)).scale.x = hsx;
+      for (const x of [356, 364]) P(g, cylZ(hr * 1.07, hr * 1.07, L(4), 20), G.poly, 0, hy - L(2), X(x)).scale.x = hsx;
+      side(sx => {
+        P(g, new THREE.TorusGeometry(L(6.5), 0.0012, 6, 16), G.dark, (hr * hsx + 0.0004) * sx, Yp(181), X(266), 0, Math.PI / 2, 0);   // sling cup
+        knob(g, G.dark, (hr * hsx - 0.001) * sx, Yp(181), X(266), L(5.5), 0.003, 14);
+        P(g, rbox(0.003, L(14), L(20), 0.0012), G.poly, (hr * hsx - 0.0005) * sx, Yp(184), X(330));                                 // grip panel
+      });
+    }
+    // bare barrel, collar with its lug, flash hider (birdcage slots and rings)
+    P(g, cylZ(L(4.3), L(4.3), X(372) - X(99), 14), G.blued, 0, by, (X(99) + X(372)) / 2);
+    D(g, cylZ(L(5.6), L(5.6), X(205) - X(150), 14), G.blued, 0, by, (X(150) + X(205)) / 2);
+    D(g, cylZ(L(6), L(6), L(2.4), 14), G.blued, 0, by, X(152));
+    D(g, cylZ(L(6), L(6), L(2.4), 14), G.blued, 0, by, X(203));
+    P(g, profile('gl5lug', pp([[188, 188], [199, 188], [199, 197], [196, 201], [189, 201]]), 0.012, 0.0015), G.dark);
+    D(g, new THREE.TorusGeometry(0.0055, 0.0014, 6, 12), G.dark, -0.009, Yp(197), X(193), 0, Math.PI / 2, 0);
+    P(g, cylZ(L(7), L(7), L(20), 14), G.blued, 0, by, X(90));
+    D(g, cylZ(L(5.6), L(5.6), L(18), 14), G.blued, 0, by, X(109));
+    if (HI()) {
+      for (const x of [102, 108, 114]) P(g, cylZ(L(7.3), L(7.3), L(3), 14), G.blued, 0, by, X(x));
+      for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; P(g, sbox(0.003, 0.003, L(13)), G.dark, Math.cos(a) * L(7.1), by + Math.sin(a) * L(7.1), X(87), 0, 0, a); }
+      D(g, cylZ(L(4.6), L(4.6), 0.002, 12), G.dark, 0, by, X(80) - 0.0008);
+    }
+    // gas tube from the front sight back into the handguard, with its vents
+    P(g, cylZ(L(6.4), L(6.4), X(242) - X(186), 14), G.blued, 0, Yp(162.5), (X(186) + X(242)) / 2);
+    if (HI()) for (const x of [204, 211, 218]) P(g, cylZ(0.0014, 0.0014, 0.004, 6), G.dark, 0, Yp(157), X(x), Math.PI / 2, 0, 0);
+    // A-frame front sight: the block on the gas tube, its two side ears, the post between them, the brace down to the barrel
+    P(g, profile('gl5fsb', pp([[165, 170], [167, 158], [198, 155], [199, 170]]), 0.02, 0.003), G.dark);
+    ears((sx, t) => P(g, profile('gl5fsear', pp([[167, 160], [170, 140], [173, 133], [186, 133], [198, 156], [198, 160]]), t || 0.021, 0.001,
+      t ? [pp([[177, 139], [184, 139], [190, 154], [177, 154]])] : null), G.dark, 0.0085 * sx, 0, 0));
+    D(g, rbox(0.004, L(14), 0.004, 0.0012), G.dark, 0, Yp(146), X(181));
+    P(g, profile('gl5brace', pp([[154, 181], [159, 181], [172, 168], [167, 165]]), 0.012, 0.002), G.dark);
+    P(g, rbox(0.016, L(13), L(26), 0.002), G.dark, 0, Yp(175), X(184));
+    // trigger guard, the trigger, the magazine release paddle in front of it
+    P(g, profile('gl5guard', pp([[486, 215], [486, 241], [489, 243], [527, 243], [531, 238], [532, 215], [528, 215], [528, 236], [525, 239],
+      [490, 239], [490, 215]]), 0.014, 0.0012), G.dark);
+    P(g, profile('gl5trig', pp([[504, 217], [509, 217], [511, 224], [510, 233], [507, 234], [507, 226], [504, 221]]), 0.006, 0.0012), G.steel);
+    P(g, rbox(0.012, L(17), L(5), 0.0015), G.dark, 0, Yp(248), X(478), -0.22, 0, 0);
+    // ergonomic pistol grip: palm swell at the back, slight finger shelf, textured side panels
+    P(g, profile('gl5grip', ppl([[533, 210], [566, 210], [566, 236], [572, 245], [580, 257], [587, 271], [591, 284], [592, 292], [588, 297],
+      [574, 301], [559, 305], [554, 302], [551, 290], [547, 277], [543, 265], [539, 253], [536, 243], [533, 231]]), 0.032, 0.006), G.poly);
+    if (HI()) side(sx => {
+      P(g, rbox(0.003, L(30), L(20), 0.0012), G.poly, 0.0165 * sx, Yp(266), X(565), -0.28, 0, 0);
+      P(g, rbox(0.003, L(16), L(16), 0.0012), G.poly, 0.0165 * sx, Yp(289), X(575), -0.28, 0, 0);
+    });
+    // buffer tube with its end plate and castle nut
+    P(g, cylZ(L(11), L(11), X(700) - X(588), 16), G.dark, 0, Yp(194), (X(588) + X(700)) / 2);
+    D(g, cylZ(L(12.5), L(12.5), L(4), 16), G.dark, 0, Yp(194), X(592));
+    D(g, rbox(0.044, L(30), 0.003, 0.001), G.dark, 0, Yp(198), X(589.5));
+    // collapsible stock: wide upper box round the tube, thinner web down to the toe, the butt pad, lever, sling slot and cup
+    P(g, profile('gl5stock', pp([[618, 183], [621, 181], [758, 181], [758, 207], [620, 207]]), 0.046, 0.007), G.poly);
+    P(g, profile('gl5web', ppl([[622, 205], [758, 205], [761, 232], [756, 266], [753, 278], [746, 276], [736, 261], [716, 257], [700, 246], [688, 241], [668, 239], [652, 228], [640, 222], [624, 213]]), 0.03, 0.004,
+      [pp([[734, 210], [749, 210], [749, 216], [734, 216]])]), G.poly);
+    P(g, profile('gl5pad', pp([[757, 179], [766, 180], [770, 186], [770, 197], [766, 232], [760, 268], [756, 280], [751, 278], [755, 266], [759, 232], [758, 181]]),
+      0.046, 0.004), G.rubber);
+    P(g, profile('gl5lever', pp([[652, 226], [698, 227], [705, 232], [726, 264], [723, 273], [716, 272], [698, 243], [656, 236]]), 0.034, 0.003), G.dark);
+    if (HI()) {
+      side(sx => {
+        knob(g, G.dark, 0.018 * sx, Yp(233), X(699), L(5.5), 0.003, 12);                                     // lever pivot
+        P(g, new THREE.TorusGeometry(L(7), 0.0013, 6, 16), G.dark, 0.015 * sx, Yp(240), X(741), 0, Math.PI / 2, 0);   // QD cup
+        for (const x of [636, 660, 726]) P(g, sbox(0.003, L(3), L(16)), G.dark, 0.0232 * sx, Yp(203), X(x));    // grooves
+      });
+      for (let i = 0; i < 6; i++) P(g, sbox(0.04, 0.002, 0.003), G.rubber, 0, Yp(190 + i * 13), X(769.5 - i * 1.6));  // pad ribs
+    }
+    galilMag(g, u, X, Yp);
+    u.kind = 'rifle';
+    u.grip = V(0, Yp(254), X(560)); u.gripTilt = 0.28;
+    u.fore = V(0, Yp(206) - 0.006, X(300)); u.foreKind = 'under';
+    u.charge.x -= 0.014;                                                              // the knob is on the left: grab it from that side
+    u.muzzleAt = V(0, by, X(80));
   },
   ak47(g, u) {
     // AK, drawn from the owner's side-view AKM photo (Dec 2026): every outline below is traced in that photo's pixels and
@@ -984,37 +1096,11 @@ function arBody(g, u, key) {
   P(g, rbox(0.006, 0.014, 0.02, 0.002), G.dark, -0.025, 0.006, -0.03);             // bolt release (left side)
   u.boltCatch = V(-0.03, 0.006, -0.03);
 }
-function rifleBody(g, u, { color, len }) {
-  P(g, profile('rcv' + len, [[0.1, -0.01], [0.1, 0.045], [0.08, 0.055], [-len + 0.1, 0.055], [-len + 0.08, 0.035], [-len + 0.08, -0.012]], 0.054, 0.004), color);
-  P(g, profile('rcvg' + len, [[0.035, -0.012], [-0.055, -0.012], [-0.06, -0.03], [-0.04, -0.045], [0.02, -0.045], [0.04, -0.025]], 0.03, 0.002,
-    [[[0.025, -0.016], [-0.045, -0.016], [-0.048, -0.028], [-0.034, -0.038], [0.014, -0.038], [0.027, -0.025]]]), G.dark);
-  trigger(g, -0.01, -0.026);
-  chargingHandle(g, u, 0.027, 0.04, -0.1, 0.08, h => {
-    P(h, rbox(0.004, 0.012, 0.08, 0.0015), G.steel, 0, 0, 0.03);
-    P(h, rbox(0.016, 0.012, 0.022, 0.004), G.steel, 0.008, 0, 0);
-  });
-  u.charge.x += 0.014;
-  u.grip = V(0, -0.07, 0.065); u.gripTilt = 0.3;
-  u.foreKind = 'under';
-}
 function rifleGrip(g, key, m) {
   P(g, profile(key + 'pgrip', [[0.07, -0.012], [0.03, -0.012], [0.045, -0.13], [0.085, -0.13], [0.095, -0.02]], 0.032, 0.006), m);
 }
-// curved (banana) magazine built from its outline
-function curvedMag(g, u, key, w, m, curve, z = -0.06) {
-  const pts = [];
-  const N = 8, H = 0.2;
-  for (let i = 0; i <= N; i++) { const t = i / N; pts.push([0.0 - t * curve * 0.25 - t * t * curve * 0.2, -t * H]); }
-  for (let i = N; i >= 0; i--) { const t = i / N; pts.push([0.075 - t * curve * 0.25 - t * t * curve * 0.2 + t * 0.012, -t * H]); }
-  const grp = magGroup(g, 0, -0.012, z, 0);
-  P(grp, profile(key + 'mag', pts, w, 0.004), m).position.z = -0.037;
-  const tipZ = -curve * 0.45 + 0.04;
-  P(grp, rbox(w + 0.006, 0.014, 0.088, 0.004), G.blued, 0, -H - 0.004, tipZ - 0.037, -curve * 0.9, 0, 0);   // floor plate
-  topRound(grp, 0.05, 0.0058, 0.0, -0.002);
-  u.mag = grp;
-}
 // AK magazine: steeply curved, ribbed lengthways on both sides, a locking lug at the top front, a floor plate square
-// to the curve (pivot = top of the magazine, where it meets the gun, as curvedMag)
+// to the curve (pivot = top of the magazine, where it meets the gun)
 function akMag(g, u, zFront) {
   const N = 10, H = 0.173, curve = 0.227, D0 = 0.064, w = 0.038;
   const k1 = 0.04, k2 = 0.41;     // straight near the top, bending more towards the bottom, like the real one
@@ -1057,6 +1143,48 @@ function straightMagM4(g, u, X, Yp) {
   const [bz, byy] = [(X(633) + X(701)) / 2 - z0, (Yp(288) + Yp(303)) / 2 - y0];
   P(grp, rbox(0.031, 0.009, X(703) - X(630), 0.003), G.dark, 0, byy - 0.002, bz, Math.atan2(15, 67), 0, 0);   // floor plate
   topRound(grp, 0.05, 0.0045, 0.0, 0.004);
+  u.mag = grp;
+}
+// picatinny rail segment from z0 to z1 (front to back), base at y: dovetail body and its cross teeth
+function railPic(g, z0, z1, y) {
+  const len = z1 - z0, zc = (z0 + z1) / 2;
+  if (!HI()) { P(g, rbox(0.024, 0.014, len, 0.002), G.dark, 0, y + 0.007, zc); return; }
+  const body = cached(`rail|${f4(len)}`, () => {
+    const s = new THREE.Shape([[-0.011, 0], [0.011, 0], [0.011, 0.0035], [0.0085, 0.0055], [0.0115, 0.0085], [0.0115, 0.0102], [-0.0115, 0.0102],
+      [-0.0115, 0.0085], [-0.0085, 0.0055], [-0.011, 0.0035]].map(([a, b]) => new THREE.Vector2(a, b)));
+    const geo = new THREE.ExtrudeGeometry(s, { depth: len, bevelEnabled: false });
+    geo.translate(0, 0, -len / 2);
+    return geo;
+  });
+  P(g, body, G.dark, 0, y, zc);
+  const n = Math.floor(len / 0.0126);
+  for (let i = 0; i < n; i++) P(g, sbox(0.023, 0.0048, 0.0063), G.dark, 0, y + 0.0126, z0 + (len - (n - 1) * 0.0126) / 2 + i * 0.0126);
+}
+// Galil magazine: gently curved, ribbed lengthways, a floor plate square to the curve; traced from the same photo
+// (X / Yp from the galil builder). Pivot = top middle of the magazine, where it meets the gun.
+function galilMag(g, u, X, Yp) {
+  const front = [[405, 212], [403, 230], [400, 251], [396, 270], [391, 290], [386, 305], [381, 318], [376, 328], [371, 340]];
+  const back = [[461, 212], [459, 230], [456, 248], [452, 266], [447, 286], [441, 305], [434, 323], [426, 340], [416, 361]];
+  const z0 = (X(405) + X(461)) / 2, y0 = Yp(214);
+  const fz = front.map(([x, y]) => [X(x) - z0, Yp(y) - y0]), bz = back.map(([x, y]) => [X(x) - z0, Yp(y) - y0]);
+  const N = fz.length - 1;
+  const at = (t, off) => {      // t: 0 top … 1 bottom (along the edges), off: 0 front … 1 back (may go past)
+    const k = Math.max(0, Math.min(N - 1e-6, t * N)), i = Math.floor(k), f = k - i;
+    const lerp2 = (a, b, s) => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
+    return lerp2(lerp2(fz[i], fz[i + 1], f), lerp2(bz[i], bz[i + 1], f), off);
+  };
+  const band = (a, b, t0, t1, n = 10) => {
+    const pts = [];
+    for (let i = 0; i <= n; i++) pts.push(at(t0 + (t1 - t0) * i / n, a));
+    for (let i = n; i >= 0; i--) pts.push(at(t0 + (t1 - t0) * i / n, b));
+    return pts;
+  };
+  const w = 0.03;
+  const grp = magGroup(g, 0, y0, z0, 0);
+  P(grp, profile('gl5mag', band(0, 1, 0, 0.955, HI() ? 10 : 5), w, 0.0035), G.polyLight);
+  P(grp, profile('gl5magplate', band(-0.04, 1.03, 0.94, 1, 2), w + 0.006, 0.003), G.dark);
+  if (HI()) for (const [a, b] of [[0.2, 0.3], [0.44, 0.54], [0.68, 0.78]]) P(grp, profile(`gl5magrib${a}`, band(a, b, 0.14, 0.9), w + 0.004, 0.0012), G.polyLight);
+  topRound(grp, 0.045, 0.0048, 0.0, -0.002);
   u.mag = grp;
 }
 function straightMag(g, u, key, h) {
