@@ -437,7 +437,7 @@ function scope(g, y, z0, len, r, objR, eyeR, base, mount = G.dark) {
 // Every gun returns a group with userData:
 //   grip / gripTilt: where the right hand holds (and the grip angle)
 //   fore / foreKind: where the left hand holds ('cup' pistol support, 'under' handguard, 'vgrip', 'pump')
-//   mag (group), slide (group), bolt (group), pump (group): moving parts for the animations
+//   mag (group), slide (group), bolt (group), pump (group): moving parts for the animations; sling (group): a strap that hangs down
 //   charge: where the left hand pulls the charging handle / racks the slide
 //   muzzle: Object3D at the end of the barrel; silencer: mesh (or null); kind: weapon family
 function gunMesh(weapon) {
@@ -453,7 +453,7 @@ function gunMesh(weapon) {
     u.magGrab = V((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2);
   }
   mergeStatic(g);
-  for (const k of ['mag', 'slide', 'bolt', 'pump', 'silencer', 'handle', 'hammer']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
+  for (const k of ['mag', 'slide', 'bolt', 'pump', 'silencer', 'handle', 'hammer', 'sling']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
   tagSlots(g, weapon, u);
   const mz = new THREE.Object3D();
   mz.position.copy(u.muzzleAt);
@@ -972,27 +972,124 @@ const BUILD = {
     u.gripH = L(159);
   },
   mac10(g, u) {
+    // MAC-10, drawn from the owner's four reference pictures (Dec 2026; the shape only, no skins, logos or markings): every
+    // outline is traced in the plain side picture's pixels (left side, muzzle to the left) and turned into model units by
+    // X() / Yp(), like the other remodelled guns; the other pictures settled the details. The boxy receiver: its upper half
+    // a little narrower than the lower, the two long raised ribs down the upper half, the raised rear plate with its sloped
+    // front edge and the small rear sight; the front sight between its two holed ears, the ribbed cocking knob on top in
+    // its slot, the round barrel nut and the selector paddle on the left side; the threaded barrel stub and its nut; the
+    // wire trigger guard and the curved trigger; the grip (the magazine shows through a window in its side) with the long
+    // box magazine through it; the folded wire stock (two rods over the top, bent down behind the receiver to the hinged
+    // butt plate) and the sling: a bracket under the front, a ring, a buckle and the strap hanging down (the left hand
+    // holds it). Skin slots as before: blued = body (receiver, rear plate, rear sight), dark = detail (grip, sights, small
+    // dark parts), steel = metal (barrel, knob, guard, trigger, stock), poly = mag, olive = furniture (the strap). Small
+    // bits are detail-only (D), so Low stays light. The bore stays where it was (y 0.02), the grip where it was (z -0.008).
     u.kind = 'smg';
-    P(g, profile('mac10rcv', [[0.07, -0.01], [0.07, 0.05], [-0.12, 0.05], [-0.13, 0.04], [-0.13, -0.01]], 0.05, 0.004), G.blued);
-    P(g, profile('mac10lower', [[0.06, -0.01], [-0.12, -0.01], [-0.12, -0.03], [-0.07, -0.032], [-0.06, -0.05], [-0.035, -0.05], [-0.03, -0.03], [0.0, -0.03], [0.065, -0.02]], 0.044, 0.003,
-      [[[-0.058, -0.016], [-0.06, -0.038], [-0.045, -0.042], [-0.034, -0.03], [-0.04, -0.016]]]), G.dark);
-    P(g, cylZ(0.012, 0.012, 0.05), G.steel, 0, 0.02, -0.155);
-    D(g, cylZ(0.014, 0.014, 0.02), G.dark, 0, 0.02, -0.142);
-    P(g, rbox(0.04, 0.05, 0.03, 0.006), G.poly, 0, -0.045, -0.11);                   // front strap
-    trigger(g, -0.046, -0.024);
-    chargingHandle(g, u, 0, 0.05, -0.06, 0.05, h => { P(h, rbox(0.012, 0.016, 0.016, 0.004), G.steel, 0, 0.006, 0); });
-    // folded wire stock along the sides
-    for (const sx of [-0.026, 0.026]) D(g, cylZ(0.004, 0.004, 0.19), G.steel, sx, -0.0, 0.16);
-    D(g, rbox(0.06, 0.035, 0.008, 0.003), G.steel, 0, -0.005, 0.255);
-    const m = magGroup(g, 0, -0.03, -0.008, -0.05);
-    P(m, rbox(0.03, 0.2, 0.036, 0.004), G.poly, 0, -0.1, 0);
-    P(m, rbox(0.036, 0.012, 0.044, 0.004), G.dark, 0, -0.203, 0);
+    const S = 0.00062, by = 0.02;                                                    // model units per photo pixel; bore height
+    const X = x => (x - 283) * S, Yp = y => by - (y - 72.5) * S, L = px => px * S;
+    const pp = a => a.map(([x, y]) => [X(x), Yp(y)]);
+    const mid = (x0, x1) => (X(x0) + X(x1)) / 2;
+    const side = (fn) => { for (const sx of [-1, 1]) fn(sx); };
+    const knobX = (parent, m, x, y, z, r, len, seg = 12) => P(parent, cylZ(r, r, len, seg), m, x, y, z, 0, Math.PI / 2, 0);   // round part sticking out sideways
+    const tube = (m, x0, x1, y, r, seg = 18) => P(g, cylZ(r, r, Math.abs(X(x1) - X(x0)), seg), m, 0, Yp(y), mid(x0, x1));
+    const WU = 0.041, WL = 0.044;                                                    // receiver width: upper half, lower half
+    // ---- receiver ----
+    P(g, profile('m10rcvU', pp([[66, 30], [67.5, 28], [396, 28], [396, 77], [66, 77]]), WU, 0.0035), G.blued);
+    P(g, profile('m10rcvL', pp([[66, 76], [397, 76], [397, 117], [394, 121.5], [387, 125.5], [354, 126], [352, 129.5], [346, 130.5], [341, 129], [339, 126], [72, 126], [67.5, 123.5], [66, 119]]), WL, 0.004), G.blued);
+    // the raised rear plate (sloped front edge) over the back of the upper half, and the small rear sight on it
+    P(g, profile('m10rear', pp([[304, 77], [353, 26], [356, 24.5], [393, 24.5], [397, 28], [397, 77]]), WL - 0.001, 0.0035), G.blued);
+    P(g, profile('m10rsight', pp([[377, 26], [381, 17], [383, 15.5], [387, 15.5], [389, 17], [391, 26]]), 0.012, 0.0015), G.blued);
+    D(g, cylX(L(2), 0.0122, 10), G.rubber, 0, Yp(20), X(385));                     // its peep hole
+    // the two long raised ribs down the upper half, rounded ends
+    if (HI()) side(sx => {
+      for (const [y, x0, x1, h] of [[48, 99, 304, 11.5], [64.5, 99, 306, 10.5]]) {
+        P(g, rbox(0.004, L(h), X(x1) - X(x0), L(h) / 2 - 0.0002), G.blued, sx * (WU / 2), Yp(y), mid(x0, x1));
+      }
+    });
+    else side(sx => P(g, sbox(0.003, L(28), X(306) - X(99)), G.blued, sx * (WU / 2), Yp(56), mid(99, 306)));
+    // the cocking slot on top and the ribbed cocking knob in it (racked by the left hand on a reload)
+    D(g, sbox(0.0065, 0.0008, X(262) - X(150)), G.rubber, 0, Yp(28) + 0.0002, mid(150, 262));
+    chargingHandle(g, u, 0, Yp(28), X(215.5), 0.05, h => {
+      P(h, cylY(L(5), L(5), L(4), 12), G.steel, 0, L(2), 0);                        // stem
+      P(h, cylY(L(11.8), L(11.8), L(12), HI() ? 24 : 10), G.steel, 0, L(9), 0);  // knob
+      D(h, cylY(L(10.6), L(10.6), 0.0008, 20), G.blued, 0, L(15.2), 0);              // its top face
+      if (HI()) for (let i = 0; i < 18; i++) {                                     // grip ribs round it
+        const a = i * Math.PI * 2 / 18;
+        P(h, sbox(0.0013, L(10), 0.0011), G.steel, Math.cos(a) * L(11.9), L(9), Math.sin(a) * L(11.9), 0, -a, 0);
+      }
+    });
+    u.charge.y += 0.012;
+    // front sight: the post between two ears, each with a round hole
+    const ear = pp([[68, 29], [69, 19], [72, 13], [77, 10], [84, 10.5], [89, 14], [93, 20], [96.5, 29]]);
+    const earHole = pp(Array.from({ length: 10 }, (_, i) => [79.5 + 3.6 * Math.cos(-i * Math.PI / 5), 18.5 + 3.6 * Math.sin(-i * Math.PI / 5)]));
+    side(sx => P(g, profile('m10ear', ear, 0.0032, 0.0008, HI() ? [earHole] : null), G.dark, sx * 0.0112, 0, 0));
+    D(g, rbox(0.0035, L(14), L(5), 0.001), G.dark, 0, Yp(22), X(82));
+    D(g, rbox(0.026, L(3), L(28), 0.001), G.dark, 0, Yp(28.5), mid(68, 96.5));     // the ears' base
+    // left side: the round barrel nut at the front, the selector paddle, pins
+    D(g, cylZ(L(11), L(11), 0.004, 20), G.dark, -WL / 2 - 0.0006, Yp(99), X(79), 0, Math.PI / 2, 0);
+    D(g, cylZ(L(7.5), L(7.5), 0.0042, 16), G.rubber, -WL / 2 - 0.0008, Yp(99), X(79), 0, Math.PI / 2, 0);
+    D(g, cylZ(L(3.2), L(3.2), 0.0046, 10), G.steel, -WL / 2 - 0.0008, Yp(99), X(79), 0, Math.PI / 2, 0);
+    P(g, profile('m10sel', pp([[116, 92], [118, 88.5], [122, 87.5], [136, 87.5], [140, 85.5], [146, 84.8], [152, 86.5], [155, 91], [155, 97], [152, 101.5], [146, 103.2], [140, 102.5], [136, 100.5], [122, 100.5], [118, 99.5], [116, 96]]), 0.004, 0.0012), G.steel, -WL / 2 - 0.0016, 0, 0);
+    if (HI()) side(sx => {
+      for (const [x, y, r] of [[80, 53, 3], [206, 95, 4.5], [360, 89, 3.4]]) knobX(g, G.dark, sx * (WL / 2 - 0.0006), Yp(y), X(x), L(r), 0.0024, 10);
+    });
+    // ---- barrel stub: the threaded part with its rings, the plain tube in front, the open bore ----
+    tube(G.steel, 2, 44, 72.5, L(12.6), 18);
+    tube(G.steel, 43, 66, 72.5, L(13.6), 18);
+    if (HI()) for (const x of [45.5, 50, 54.5, 59]) tube(G.steel, x - 1.5, x + 1.5, 72.5, L(15.6), 18);
+    else tube(G.steel, 44, 60.5, 72.5, L(15), 10);
+    tube(G.steel, 61, 66.5, 72.5, L(14.6), 18);
+    P(g, cylZ(L(6), L(6), 0.0016, 12), G.rubber, 0, by, X(2) + 0.0006);             // bore
+    // ---- trigger guard (a bent bar), the curved trigger ----
+    P(g, profile('m10guard', pp([[153, 123], [153.5, 148], [157, 157], [164, 163.5], [173, 167], [215, 167], [222, 164.5], [226.5, 158], [228.5, 150], [228.5, 123],
+      [224, 123], [223.5, 150], [221.5, 156], [218, 160.5], [214, 162], [174, 162], [166, 159.5], [161, 154.5], [158.5, 147], [158, 123]]), 0.0065, 0.0016), G.steel);
+    P(g, profile('m10trig', pp([[197, 123], [212.5, 123], [210, 132], [206, 141], [202, 149], [198.5, 156.5], [196, 156], [197.5, 147], [198.5, 135]]), 0.0055, 0.0012), G.steel);
+    // ---- grip: the front part round the magazine (with a window that shows it), the shaped back ----
+    P(g, profile('m10grip', pp([[228, 125], [320, 125], [316, 127], [309, 129.5], [305, 133], [302, 138], [299.5, 145], [298, 153], [298.5, 160], [300.5, 167], [303, 174],
+      [305.5, 181], [308, 188], [310.5, 195], [312.5, 203], [314, 212], [314.6, 222], [314.6, 250], [312.5, 253.5], [231, 253.5], [228, 251]]), 0.036, 0.004,
+      [pp([[256, 203], [280, 203], [280, 248], [256, 248]])]), G.dark);
+    D(g, sbox(0.0368, L(128), 0.0009), G.rubber, 0, Yp(189), X(291));             // the seam between the front and the back
+    // ---- magazine: long box down through the grip, a floor plate at the bottom ----
+    const m = magGroup(g, 0, Yp(124), X(259), 0);
+    P(m, rbox(0.025, L(282), L(55), 0.003), G.poly, 0, -L(141), 0);
+    P(m, rbox(0.0265, L(5), L(56.5), 0.0018), G.poly, 0, -L(282.5), 0);              // floor plate
+    D(m, rbox(0.0262, L(45), L(24), 0.0015), G.poly, 0, -L(101.5), L(9));            // the raised panel the grip window shows
+    topRound(m, L(46), 0.0055, 0, -0.003);
     u.mag = m;
-    sightsIron(g, -0.12, 0.06, 0.05);
-    u.grip = V(0, -0.08, -0.008); u.gripTilt = 0.05;
-    u.fore = V(0, -0.055, -0.11); u.foreKind = 'vgrip';
-    u.charge.y += 0.01;
-    u.muzzleAt = V(0, 0.02, -0.182);
+    // ---- folded wire stock: two rods over the top, bent down behind the receiver to the hinged butt plate ----
+    const rodPts = !HI() ? [[288, 27], [392, 7], [418, 10], [423, 23], [423, 97]] : [[288, 27], [300, 20.5], [330, 16.5], [360, 13], [392, 7], [405, 6], [414.5, 8.5], [420.5, 14], [423, 23], [423, 97]];
+    const rodR = L(3.6);
+    side(sx => {
+      for (let i = 0; i < rodPts.length - 1; i++) {
+        const [x0, y0] = rodPts[i], [x1, y1] = rodPts[i + 1], dz = X(x1) - X(x0), dy = Yp(y1) - Yp(y0), len = Math.hypot(dz, dy);
+        P(g, cylZ(rodR, rodR, len + rodR * 0.9, 10), G.steel, sx * 0.0145, (Yp(y0) + Yp(y1)) / 2, (X(x0) + X(x1)) / 2, Math.atan2(dy, -dz), 0, 0);
+      }
+    });
+    D(g, rbox(0.033, L(6), L(9), 0.0015), G.steel, 0, Yp(27.5), X(289));           // the rods' front clip
+    // butt plate hanging behind the receiver on its hinge, a pivot screw each side
+    const butt = pp([[397, 97], [428, 95.5], [431, 104], [434, 124], [437.5, 137], [437, 145], [433, 152], [425, 156.5], [393, 157.5], [390.5, 152], [391, 126], [396, 121]]);
+    if (HI()) {
+      side(sx => P(g, profile('m10buttS', butt, 0.0045, 0.0012), G.steel, sx * 0.0168, 0, 0));
+      P(g, profile('m10buttB', pp([[421, 97], [428, 95.5], [431, 104], [434, 124], [437.5, 137], [437, 145], [433, 152], [425, 156.5], [419, 157], [425, 145], [424, 124]]), 0.03, 0.0015), G.steel);
+      P(g, profile('m10buttT', pp([[396, 121], [397, 97], [424, 96.5], [423, 104], [402, 106], [401, 121]]), 0.03, 0.0015), G.steel);
+    } else P(g, profile('m10butt', butt, 0.038, 0), G.steel);
+    D(g, cylX(L(5), 0.0405, 14), G.steel, 0, Yp(140.5), X(424.5));
+    D(g, cylX(L(4.5), 0.0395, 12), G.steel, 0, Yp(103), X(421));                 // hinge pin
+    // ---- sling: bracket under the front of the receiver, a ring, then (its own group, hanging from the ring so it can
+    // swing down when the gun turns: anim.js) the strap round the ring, the buckle and the doubled strap hanging down ----
+    P(g, profile('m10slb', pp([[66, 109], [61, 112], [57.5, 117], [57, 127], [58.5, 136], [60, 146.5], [67, 147], [68.5, 135], [68.5, 124]]), 0.012, 0.0015,
+      HI() ? [pp([[61.5, 136], [65, 136], [64.8, 143.5], [62, 143.5]])] : null), G.steel);
+    P(g, new THREE.TorusGeometry(L(5.5), L(1.5), HI() ? 6 : 4, HI() ? 14 : 8), G.steel, 0, Yp(150.5), X(66), 0, Math.PI / 2, 0);
+    const sl = new THREE.Group(); sl.position.set(0, Yp(150.5), X(66)); g.add(sl); u.sling = sl;
+    const SL = (geo, m, x, y, rx = 0, ry = 0, rz = 0) => P(sl, geo, m, 0, Yp(y) - Yp(150.5), X(x) - X(66), rx, ry, rz);
+    SL(rbox(0.022, L(10), L(8), 0.001), G.olive, 68.5, 160.5);                      // the strap round the ring
+    SL(rbox(0.024, L(13), L(10.5), 0.0012), G.steel, 70.5, 173);                    // the buckle
+    for (const x of [68.9, 72.1]) SL(rbox(0.021, L(132), L(3), 0.0008), G.olive, x, 243);   // strap (doubled)
+    if (HI()) SL(new THREE.TorusGeometry(L(1.6), L(1.5), 4, 8, Math.PI), G.olive, 70.5, 309, 0, Math.PI / 2, Math.PI);   // the fold at the bottom
+    // ---- where the hands go ----
+    u.grip = V(0, Yp(197), X(268)); u.gripTilt = 0.05;
+    u.fore = V(0, Yp(196), X(70)); u.foreKind = 'vgrip';
+    u.muzzleAt = V(0, by, X(2) - 0.002);
   },
   mp9(g, u) {
     // MP9, drawn from the owner's two MP9 reference pictures (Dec 2026; the shape only, no markings): every outline is

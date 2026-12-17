@@ -254,6 +254,7 @@ const RELOAD_POSE = {
   rifle: [-0.09, 0.11, 0.05, 0.35, 0.35, -0.8],
 };
 
+const _qSl = new THREE.Quaternion(), _dnSl = new THREE.Vector3(), _downSl = new THREE.Vector3(0, -1, 0);
 export function poseViewModel(vm, st) {
   const d = vm.userData, u = d.parts, gun = d.gun;
   if (!u) return;
@@ -450,6 +451,15 @@ export function poseViewModel(vm, st) {
       _ms2.copy(base).multiply(aboutPivot(_ms, pv, trick.spin)).decompose(gun.position, gun.quaternion, gun.scale);
       gun.updateMatrix();
     }
+  }
+
+  // ---- a hanging sling (MAC-10): the strap keeps hanging down the screen when the gun turns (reloads), a little behind ----
+  if (u.sling) {
+    _qSl.copy(vm.quaternion).multiply(gun.quaternion).invert();
+    _dnSl.set(0, -1, 0).applyQuaternion(_qSl);
+    if (_dnSl.y > -0.3) _dnSl.y = -0.3;                                  // never swings up into the gun
+    _qSl.setFromUnitVectors(_downSl, _dnSl.normalize());
+    u.sling.quaternion.slerp(_qSl, 1 - Math.exp(-dt * 9));
   }
 
   // ---- hands: position in gun space (jumps soaked up), turned for what they are doing ----
