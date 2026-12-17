@@ -230,6 +230,86 @@ function prismZ(key, pts, len) {
     return g;
   });
 }
+// a thin tube along z (radius r, wall t, from z0 to z1, round the axis at x 0, y 0) with real round holes cut through it
+// (a barrel shroud): holes = [{ phi (angle round the tube: 0 right side, PI/2 top), z (centre), a (half length along z),
+// b (half width round the tube, metres) }]. The tube is cut into nCol strips round it and each strip into tiles, one hole
+// a tile; every tile edge carries the same points as its neighbours' (no cracks). Outside, inside (seen through the
+// holes) and the hole walls, with smooth normals; the ends are open (the parts next to it close them).
+function perfTube(key, r, t, z0, z1, holes, nCol = 8) {
+  return cached(`pt|${key}|${f4(r)}|${f4(t)}|${f4(z0)}|${f4(z1)}`, () => {
+    const aSeg = 2, hSeg = HI() ? 10 : 6, dphi = Math.PI * 2 / nCol, w = dphi * r;
+    const colOf = phi => ((Math.round(phi / dphi) % nCol) + nCol) % nCol;
+    const cols = Array.from({ length: nCol }, () => []);
+    for (const h of holes) cols[colOf(h.phi)].push(h);
+    const cutsOf = k => { const hs = cols[k].sort((p, q) => p.z - q.z), c = [z0]; for (let i = 1; i < hs.length; i++) c.push((hs[i - 1].z + hs[i].z) / 2); c.push(z1); return c; };
+    const colCuts = cols.map((_, k) => cutsOf(k));
+    const all = [...new Set(colCuts.flat().map(f4))].map(Number).sort((p, q) => p - q);   // every cut, on every strip edge
+    const pos = [], nor = [], uv = [];
+    const put = (k, s, z, rr, nx, ny, nz) => {
+      const ph = k * dphi + s / r, c = Math.cos(ph), sn = Math.sin(ph);
+      pos.push(rr * c, rr * sn, z); nor.push(nx ?? c, ny ?? sn, nz ?? 0); uv.push(z, ph * r);
+    };
+    const tri = (k, A, Bp, C, out) => {   // A, B, C = [s, z]; out: outside (normal out) or inside (normal in)
+      // in the (s, z) plane a counter-clockwise triangle faces out (s round the tube, z along it, x = s × z points out)
+      const cw = (Bp[0] - A[0]) * (C[1] - A[1]) - (Bp[1] - A[1]) * (C[0] - A[0]) < 0;
+      const v = (cw === out) ? [A, C, Bp] : [A, Bp, C];
+      const rr = out ? r : r - t, sg = out ? 1 : -1;
+      for (const [s, z] of v) { const ph = k * dphi + s / r; put(k, s, z, rr, sg * Math.cos(ph), sg * Math.sin(ph), 0); }
+    };
+    for (let k = 0; k < nCol; k++) {
+      const cuts = colCuts[k], hs = cols[k];
+      for (let i = 0; i < cuts.length - 1; i++) {
+        const ca = cuts[i], cb = cuts[i + 1];
+        const mid = all.filter(z => z > ca + 1e-6 && z < cb - 1e-6);
+        const h = hs.find(q => q.z > ca && q.z < cb);
+        const across = n => Array.from({ length: aSeg + 1 }, (_, j) => -w / 2 + w * j / aSeg);
+        if (!h) {   // plain tile: a grid
+          const zs = [ca, ...mid, cb], ss = across();
+          for (let a = 0; a < zs.length - 1; a++) for (let j = 0; j < aSeg; j++) {
+            const p = [ss[j], zs[a]], q = [ss[j + 1], zs[a]], s2 = [ss[j + 1], zs[a + 1]], o = [ss[j], zs[a + 1]];
+            for (const out of [true, false]) { tri(k, p, q, s2, out); tri(k, p, s2, o, out); }
+          }
+          continue;
+        }
+        // the tile's outline (counter-clockwise in s, z) with the hole cut out of it
+        const ss = across(), ring = [];
+        for (const s of ss) ring.push([s, ca]);
+        for (const z of mid) ring.push([w / 2, z]);
+        for (const s of [...ss].reverse()) ring.push([s, cb]);
+        for (const z of [...mid].reverse()) ring.push([-w / 2, z]);
+        const hc = (h.phi - k * dphi + Math.PI * 4) % (Math.PI * 2), hsC = (hc > Math.PI ? hc - Math.PI * 2 : hc) * r;
+        const hole = Array.from({ length: hSeg }, (_, j) => { const an = Math.PI * 2 * j / hSeg; return [hsC + h.b * Math.cos(an), h.z + h.a * Math.sin(an)]; });
+        const v2 = a => a.map(([s, z]) => new THREE.Vector2(s, z));
+        const flat = [...ring, ...hole];
+        for (const [a, b2, c] of THREE.ShapeUtils.triangulateShape(v2(ring), [v2(hole)])) for (const out of [true, false]) tri(k, flat[a], flat[b2], flat[c], out);
+        if (!HI()) continue;
+        // the hole's wall: from the outside edge to the inside one, facing the hole's middle
+        for (let j = 0; j < hSeg; j++) {
+          const A = hole[j], Bq = hole[(j + 1) % hSeg];
+          const wall = (P1, rr) => { const ph = k * dphi + P1[0] / r; return [rr * Math.cos(ph), rr * Math.sin(ph), P1[1]]; };
+          const nrm = P1 => { const ph = k * dphi + P1[0] / r, ds = hsC - P1[0], dz = h.z - P1[1], l = Math.hypot(ds / h.b, dz / h.a) || 1;
+            return [(-Math.sin(ph) * ds / h.b) / l, (Math.cos(ph) * ds / h.b) / l, (dz / h.a) / l]; };
+          const quad = [[A, r], [Bq, r], [Bq, r - t], [A, r], [Bq, r - t], [A, r - t]];
+          // order so the face looks into the hole
+          const [p0, p1, p2] = quad.slice(0, 3).map(([P1, rr]) => wall(P1, rr)), n0 = nrm(A);
+          const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+          const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+          const flip = cr[0] * n0[0] + cr[1] * n0[1] + cr[2] * n0[2] < 0;
+          for (let tIdx = 0; tIdx < 2; tIdx++) {
+            let tr = quad.slice(tIdx * 3, tIdx * 3 + 3);
+            if (flip) tr = [tr[0], tr[2], tr[1]];
+            for (const [P1, rr] of tr) { const p = wall(P1, rr), n = nrm(P1); pos.push(...p); nor.push(...n); uv.push(P1[1], P1[0]); }
+          }
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    return g;
+  });
+}
 // cylinder along z (rear radius, front radius)
 function cylZ(rRear, rFront, len, seg = 14) {
   return cached(`cz|${f4(rRear)}|${f4(rFront)}|${f4(len)}|${seg}`, () => {
@@ -396,7 +476,7 @@ const FINISH_SLOT = {
 // per gun: the finishes that are its main body colour, and any other finish that isn't in its usual slot
 const B = 'body';
 const GUN_FINISH = {
-  glock: { poly: B }, usp: { poly: B, grey: B }, deagle: { blued: B, chrome: B, stainless: B, stainlessDk: B }, tec9: { blued: B }, mac10: { blued: B }, mp9: { poly: B },
+  glock: { poly: B }, usp: { poly: B, grey: B }, deagle: { blued: B, chrome: B, stainless: B, stainlessDk: B }, tec9: { blued: B, poly: B }, mac10: { blued: B }, mp9: { poly: B },
   mag7: { grey: B }, xm1014: { dark: B }, galil: { steel: B }, ak47: { steel: B }, m4a4: { dark: B }, m4a1s: { dark: B },
   ssg08: { blued: B, grey: 'furniture' }, awp: { blued: B }, spoon: { chrome: B },
 };
@@ -684,26 +764,112 @@ const BUILD = {
     u.muzzleAt = V(0, Yp(84), X(27));
   },
   tec9(g, u) {
-    u.kind = 'pistol';
-    // long receiver, shroud with cooling slots, magazine in front of the trigger
-    P(g, profile('tec9rcv', [[0.07, 0.0], [0.07, 0.04], [0.05, 0.05], [-0.14, 0.05], [-0.15, 0.04], [-0.15, 0.0]], 0.036), G.blued);
-    P(g, cylZ(0.019, 0.019, 0.11), G.dark, 0, 0.025, -0.205);
-    if (HI()) for (let i = 0; i < 5; i++) P(g, rbox(0.04, 0.012, 0.01, 0.003), G.poly, 0, 0.025, -0.165 - i * 0.02);
-    P(g, cylZ(0.006, 0.006, 0.02), G.steel, 0, 0.025, -0.265);
-    P(g, profile('tec9grip', [[0.05, 0.0], [0.012, 0.0], [0.004, -0.02], [0.02, -0.11], [0.06, -0.11], [0.065, -0.02]], 0.03, 0.003,
-      [[[0.012, -0.012], [0.008, -0.03], [0.02, -0.04], [0.035, -0.04], [0.03, -0.012]]]), G.poly);
-    trigger(g, 0.0, -0.016);
-    const m = magGroup(g, 0, 0.0, -0.05, 0.0);
-    P(m, rbox(0.022, 0.16, 0.034, 0.003), G.dark, 0, -0.08, 0);
-    P(m, rbox(0.028, 0.01, 0.04, 0.003), G.poly, 0, -0.163, 0);
+    // Tec-9, traced from the owner's side photo of the real pistol (Dec 2026; the shape only, no markings), with his
+    // two game renders for the top and the far side: every outline is in the photo's pixels (left side of the gun,
+    // muzzle to the left) and turned into model units by X() / Yp() (true size: about 32 cm long). The round barrel
+    // shroud with its rows of holes cut right through it (big holes on the sides, top and bottom, small ones between
+    // them), the front cap, the threaded muzzle and the front sight loop; the round upper receiver behind it with the
+    // barrel nut rings, the cocking knob on top (racked back along its slot by the left hand), the flat strip with the
+    // rear sight, the round hole and slot on the left, the ejection port on the right; the polymer lower: the flat-sided
+    // frame round the bottom of the receiver, the magazine well with its lip, the magazine catch paddle, the thin
+    // trigger guard bar, the curved trigger, the pins, screws and the slide plate, the tall back end, and the raked
+    // pistol grip with its chequered panels, the round screw plate and the flared base; the long straight magazine with
+    // the channel down its sides and its floor plate. Skin slots: blued = body (shroud, receiver) and poly = body
+    // (frame, grip), grip = furniture (chequered panels), barrel / steel = metal (barrel, knob, trigger, pins), dark =
+    // detail (sights, small controls), rubber = the holes and the bore (never painted), magazine group = mag. Small bits
+    // are detail-only (D), so Low stays light. The bore stays where it was (y 0.025) and the grip where the hand held it.
+    const S = 0.00066;                                                                  // model units per photo pixel
+    const X = x => 0.035 + (x - 412) * S, Yp = y => 0.025 - (y - 52.5) * S, L = px => px * S;
+    const pp = a => a.map(([x, y]) => [X(x), Yp(y)]);
+    const mid = (x0, x1) => (X(x0) + X(x1)) / 2;
+    const by = Yp(52.5), R = L(28.5), WL = 0.036;                                       // bore height, tube radius, frame width
+    // something on the tube's surface at angle ph (0 = right side, PI/2 = top), its thin side facing out
+    const onTube = (geo, m, ph, x, rr = R) => P(g, geo, m, rr * Math.cos(ph), by + rr * Math.sin(ph), X(x), 0, 0, ph);
+    // ---- barrel shroud: holes cut through it; big round holes on the sides, top and bottom, smaller ones between ----
+    const holes = [];
+    [44.5, 72, 99.5, 127].forEach(x => { for (let q = 0; q < 4; q++) holes.push({ phi: q * Math.PI / 2, z: X(x), a: L(8.5), b: L(8.5) }); });
+    [58, 86, 113.5, 141].forEach(x => { for (let q = 0; q < 4; q++) holes.push({ phi: Math.PI / 4 + q * Math.PI / 2, z: X(x), a: L(6.8), b: L(6.6) }); });
+    if (HI()) P(g, perfTube('tec9shroud', R, 0.0011, X(31), X(160), holes), G.blued, 0, by, 0);
+    else {
+      P(g, cylZ(R, R, X(160) - X(31), 16), G.blued, 0, by, mid(31, 160));
+      for (const x of [44.5, 72, 99.5, 127]) for (const ph of [0, Math.PI / 2, Math.PI]) onTube(sbox(0.001, L(16), L(16)), G.rubber, ph, x, R + 0.0002);
+    }
+    // front cap (closes the shroud round the barrel), barrel inside, the collar and the threaded muzzle
+    P(g, cached('tec9cap', () => {
+      const lg = new THREE.LatheGeometry([[L(11.2), X(24.5)], [L(25.5), X(24.5)], [R, X(26.5)], [R, X(31.2)], [R - 0.0011, X(31.2)]].map(([rr, z]) => new THREE.Vector2(rr, -z)), HI() ? 28 : 8);
+      lg.rotateX(-Math.PI / 2);
+      return lg;
+    }), G.blued, 0, by, 0);
+    P(g, cylZ(L(10.8), L(10.8), X(170) - X(3.5), 14), G.barrel, 0, by, mid(3.5, 170));
+    P(g, cylZ(L(12.6), L(12.6), L(6), 16), G.barrel, 0, by, mid(19, 25));                      // collar
+    const band = (rr, len, seg) => cached(`tec9band|${f4(rr)}|${f4(len)}|${seg}`, () => new THREE.CylinderGeometry(rr, rr, len, HI() ? seg : 8, 1, true).rotateX(Math.PI / 2));   // a ring with no ends
+    if (HI()) for (let i = 0; i < 5; i++) P(g, band(L(11.1), L(1.1), 14), G.dark, 0, by, X(6 + i * 2.7));   // thread grooves
+    P(g, cylZ(L(5.5), L(5.5), 0.0006, 12), G.rubber, 0, by, X(3.5) - 0.0002);                 // the bore
+    // front sight: a loop standing on the shroud near its front
+    P(g, profile('tec9FS', pp([[33.5, 26], [35, 15], [38, 10.5], [42, 8.5], [47, 9], [50.5, 12], [53.5, 20], [55, 26]]), 0.0034, 0,
+      [pp([[38, 25], [39.2, 16], [42, 12.8], [46, 13.2], [48.4, 16], [50.6, 25]])]), G.dark);
+    // ---- upper receiver: the same round tube, closed at the back by the frame ----
+    P(g, cylZ(R, R, X(458) - X(159.5), 28), G.blued, 0, by, mid(159.5, 458));
+    if (HI()) for (const x of [163, 171, 178, 186]) P(g, band(R + 0.0003, L(1.3), 24), G.dark, 0, by, X(x));   // barrel nut rings
+    // cocking slot along the top (the knob runs back along it) and the flat strip with the rear sight
+    P(g, sbox(0.0046, 0.0022, X(323) - X(250)), G.rubber, 0, by + R - 0.0004, mid(250, 323));
+    P(g, profile('tec9Strip', pp([[319, 24.5], [323, 19], [457, 19], [462, 24.5]]), 0.0105, 0.0008), G.blued).position.y -= 0.0008;
+    P(g, profile('tec9RS', pp([[434.5, 20], [436.8, 14], [438.5, 10.5], [441.5, 9.2], [444.3, 10.2], [443.4, 13.2], [442.4, 20]]), 0.0032, 0), G.dark);
+    // round hole and the raised bar on the left, the ejection port on the right
+    D(g, cylY(L(7.2), L(7.2), 0.0012, 14), G.rubber, R * Math.cos(2.43), by + R * Math.sin(2.43), X(348), 0, 0, 2.43 - Math.PI / 2);
+    D(g, rbox(0.0017, L(5), L(82), 0.0007), G.blued, R * Math.cos(2.29), by + R * Math.sin(2.29), X(413), 0, 0, 2.29);   // the raised bar along the left
+    D(g, sbox(0.0012, L(11), L(44)), G.rubber, R * Math.cos(0.42), by + R * Math.sin(0.42), X(296), 0, 0, 0.42);
+    // ---- polymer lower: frame round the bottom of the tube, magazine well with its lip, the tall back end ----
+    P(g, profile('tec9Frame', pp([[161, 50], [161, 95], [163.5, 99.5], [168, 102], [199, 127], [200, 129.5], [200, 163], [196, 165], [196, 172], [199, 174.5],
+      [283, 174.5], [285, 172], [285, 167], [281, 164], [281, 108.5], [284, 105], [340, 104], [344, 106], [350, 112], [437, 106], [448, 101], [470, 99],
+      [475, 96], [479.5, 88], [481, 79], [481, 51], [478, 41], [468, 34], [462, 27.5], [457, 25], [449, 30.5], [432, 42], [412, 52.5], [161, 50]]), WL, 0.0015), G.poly);
+    P(g, rbox(WL + 0.0026, L(8.6), L(88), 0.0016), G.poly, 0, Yp(169.6), mid(197, 284));      // the lip round the bottom of the well
+    // trigger guard: a thin bar from the magazine catch back to the grip
+    P(g, profile('tec9Guard', pp([[279, 148.5], [355, 148.5], [360.5, 149.8], [364, 156.8], [279, 157]]), 0.0066, 0.0013), G.poly);
+    P(g, profile('tec9Trig', pp([[320, 104], [326, 104], [327.5, 112], [327, 121], [324, 128], [318, 134], [309, 138.5], [300, 141.5], [296.5, 140.5], [298, 138],
+      [307, 134], [314, 129.5], [319, 122], [320.5, 113]]), 0.0052, 0.0012), G.steel);
+    // magazine catch paddle under the lip
+    P(g, profile('tec9Catch', pp([[268, 168], [284, 168], [282, 179], [279.5, 186], [274.5, 188.5], [270.8, 185], [269.5, 176]]), 0.0098, 0.0014), G.dark);
+    // ---- grip: raked, chequered panels, the round screw plate, the flared base ----
+    P(g, profile('tec9Grip', pp([[346, 98], [347, 104], [350, 125], [353, 137], [357, 144], [362, 151], [365, 160], [372, 182], [381, 205], [390, 230], [396, 250],
+      [397.5, 256], [401, 259.5], [452, 257.2], [478, 253.4], [483, 249.5], [484, 245], [480, 235], [472, 215], [462, 190], [452, 170], [442, 152], [434, 140],
+      [430, 128], [432, 115], [437, 107], [442, 103], [442, 98]]), 0.031, 0.0035), G.poly);
+    D(g, profile('tec9Base', pp([[395.6, 248], [484.6, 243.6], [484.6, 249.5], [479, 254.2], [452, 258.2], [401, 260.4], [397, 257]]), 0.0334, 0.0016), G.poly);
+    P(g, profile('tec9Panel', pp([[389, 160], [442, 159], [449, 172], [454, 190], [459, 212], [465, 241.5], [402.5, 246.5], [401.5, 225], [399, 200], [394, 178]]), 0.0323, HI() ? 0.0008 : 0), G.grip);
+    D(g, cylZ(L(11.5), L(11.5), 0.0318, 18), G.dark, 0, Yp(130), X(395), 0, Math.PI / 2, 0);
+    D(g, cylZ(L(4), L(4), 0.0324, 10), G.steel, 0, Yp(130), X(395), 0, Math.PI / 2, 0);
+    // ---- small parts on the frame: the screw boss at the front, pins, the slide plate, the seam line ----
+    if (HI()) {
+      P(g, rbox(WL + 0.0014, L(19), L(16.5), 0.0012), G.poly, 0, Yp(90), X(182));
+      for (const [x, y, r] of [[181.5, 88, 3.6], [276, 82, 3], [326, 88.5, 3.4], [271, 120, 3.2]]) P(g, cylZ(L(r), L(r), WL + (x < 190 ? 0.0026 : 0.0012), 10), G.steel, 0, Yp(y), X(x), 0, Math.PI / 2, 0);
+      P(g, sbox(WL + 0.0016, L(7.5), L(23)), G.dark, 0, Yp(88.2), X(301.5));
+      P(g, sbox(WL + 0.0018, L(1.6), L(17)), G.steel, 0, Yp(88.2), X(301.5));
+      for (const sd of [-1, 1]) P(g, sbox(0.0005, L(1.1), X(445) - X(166)), G.dark, sd * (WL / 2 + 0.0001), Yp(63.5), mid(166, 445));
+    }
+    // ---- cocking knob: a mushroom on a stem, on top of the tube; the left hand pulls it back along the slot ----
+    chargingHandle(g, u, 0, Yp(24), X(242), L(72), h => {
+      // one turned outline: the stem down into the tube, the flared skirt, the knurled side and the domed top
+      P(h, cached('tec9knob', () => new THREE.LatheGeometry([[0, 6], [5.2, 6.6], [8.2, 9], [9.2, 12], [9.2, 17.6], [7, 19], [6.6, 32]]
+        .map(([rr, y]) => new THREE.Vector2(L(rr), Yp(y) - Yp(24))).reverse(), HI() ? 16 : 8)), G.steel);
+      D(h, band(L(9.35), L(1.2), 16), G.dark, 0, Yp(14.5) - Yp(24), 0, Math.PI / 2);
+    });
+    // ---- magazine: long and straight, a rib down the front, a channel down each side, the floor plate ----
+    const m = magGroup(g, 0, Yp(166), X(234), 0);
+    const mz = x => X(x) - X(234), my = y => Yp(y) - Yp(166);
+    P(m, rbox(0.0236, L(248), L(52), 0.0022), G.blued, 0, my(274), mz(234));
+    D(m, sbox(0.0146, L(226), L(4)), G.blued, 0, my(285), mz(208.5));
+    if (HI()) for (const sd of [-1, 1]) {
+      for (const x of [226, 243]) P(m, sbox(0.0006, L(188), L(1.3)), G.dark, sd * 0.0119, my(286), mz(x));
+      for (const y of [192, 380]) P(m, sbox(0.0006, L(1.3), L(17)), G.dark, sd * 0.0119, my(y), mz(234.5));
+    }
+    P(m, rbox(0.0272, L(7.5), L(57), 0.0022), G.dark, 0, my(395.5), mz(234));
+    topRound(m, 0.026, 0.0045, 0, my(151) - 0.002);
     u.mag = m;
-    chargingHandle(g, u, -0.018, 0.035, -0.06, 0.05, h => { P(h, rbox(0.014, 0.012, 0.028, 0.004), G.steel, -0.005, 0, 0); });
-    sightsIron(g, -0.14, 0.05, 0.05);
-    u.grip = V(0, -0.06, 0.035); u.gripTilt = 0.15;
-    u.fore = V(0, -0.075, -0.052); u.foreKind = 'vgrip';
-    u.charge.x -= 0.008;
-    u.muzzleAt = V(0, 0.025, -0.277);
-    u.gripH = 0.11;
+    u.kind = 'pistol';
+    u.grip = V(0, Yp(180), X(412)); u.gripTilt = 0.32;
+    u.fore = V(0, Yp(208), X(234)); u.foreKind = 'vgrip';
+    u.muzzleAt = V(0, by, X(2.5));
+    u.gripH = L(159);
   },
   mac10(g, u) {
     u.kind = 'smg';
