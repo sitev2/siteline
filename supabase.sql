@@ -1665,7 +1665,7 @@ grant execute on function public.trade_up(bigint[]) to authenticated;
 -- ---------- games of chance with the balance (house games + duels between players) ----------
 -- The balance is earned by playing only: never bought with real money, never cashed out, never traded. Every bet, roll and
 -- payout happens here, in one step, with the player's profile locked: a browser only says "I bet N on X" and shows the answer.
--- Limits: 5 cents to $5.00 a bet (gamble_min / gamble_max), never more than you have, at most 30 bets a minute.
+-- Limits: 5 cents to $5.00 a bet (gamble_min / gamble_max), never more than you have, at most 120 bets a minute.
 -- Coin Flip: heads or tails, a win pays 1.9x the bet (95 % back on average). Dice: pick a win chance of 5–90 %, the roll is
 -- 0.00–99.99, under your chance wins bet x 95 / chance (also 95 % back on average). Duels: a coin flip between two players,
 -- each puts in the same bet and the winner takes both (nothing kept by the game); open to anyone or sent to one friend,
@@ -1722,7 +1722,7 @@ begin
   select balance_cents into bal from public.profiles where id = me for update;
   if bal is null then raise exception 'no profile'; end if;
   if bal < p_bet then raise exception 'Not enough balance: you have $%.', to_char(bal / 100.0, 'FM999990.00'); end if;
-  if (select count(*) from public.gamble_log where user_id = me and at > now() - interval '1 minute') >= 30 then
+  if (select count(*) from public.gamble_log where user_id = me and at > now() - interval '1 minute') >= 120 then
     raise exception 'Slow down a little: try again in a minute.';
   end if;
   update public.profiles set balance_cents = balance_cents - p_bet where id = me returning balance_cents into bal;

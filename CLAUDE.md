@@ -303,7 +303,7 @@ The only folder is `server/` (the optional home game server).
     when something changed hands), Your offers (Cancel), Recent trades.
   - GAMBLING (owner's request; Skins → "Games" tab `#shop-games`, logged-in only): bets with the earn-only balance, every
     outcome and every cent moved by the database (supabase.sql "games of chance"): `gamble_min()` 5 / `gamble_max()` 500 cents
-    a bet; `gamble_take` (no direct access) locks the profile, checks the limits + balance, 30 bets a minute, takes the bet.
+    a bet; `gamble_take` (no direct access) locks the profile, checks the limits + balance, 120 bets a minute, takes the bet.
     House games: `gamble_coin(bet, heads|tails)` pays 1.9× (95 % back), `gamble_dice(bet, chance 5–90)` rolls 0–9999 and pays
     bet × 95 ÷ chance under chance × 100 (≤ 95 % back). Player vs player: `duel_create(bet, friend | null)` (≤ 3 open, a named
     one must be a friend; the bet is taken at once), `duel_accept(id)` (both profiles locked in id order, same bet in, a coin,

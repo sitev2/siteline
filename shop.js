@@ -731,22 +731,22 @@ async function onGamesClick(e) {
     initAudio();
     if (act === 'coin') {
       const r = await acct.gambleCoin(gBet, gSide);
-      gLast = { win: r.win, text: `${r.flip === 'heads' ? 'Heads' : 'Tails'}: ${r.win ? 'you won ' + money(r.payout) : 'you lost ' + money(gBet)}` };
+      gLast = { win: r.win, pay: r.payout | 0, text: `${r.flip === 'heads' ? 'Heads' : 'Tails'}: ${r.win ? 'you won ' + money(r.payout) : 'you lost ' + money(gBet)}` };
     } else if (act === 'dice') {
       const r = await acct.gambleDice(gBet, gChance);
-      gLast = { win: r.win, text: `Rolled ${(r.roll / 100).toFixed(2)}: ${r.win ? 'you won ' + money(r.payout) : 'you lost ' + money(gBet)}` };
+      gLast = { win: r.win, pay: r.payout | 0, text: `Rolled ${(r.roll / 100).toFixed(2)}: ${r.win ? 'you won ' + money(r.payout) : 'you lost ' + money(gBet)}` };
     } else if (act === 'roulette') {
       const r = await acct.gambleRoulette(gBet, gRoul);
       const col = r.number === 0 ? 'green' : RED.has(r.number) ? 'red' : 'black';
-      gLast = { win: r.win, text: `The ball landed on ${r.number} (${col}): ${r.win ? 'you won ' + money(r.payout) : 'you lost ' + money(gBet)}` };
+      gLast = { win: r.win, pay: r.payout | 0, text: `The ball landed on ${r.number} (${col}): ${r.win ? 'you won ' + money(r.payout) : 'you lost ' + money(gBet)}` };
     } else if (act === 'rocket') {
       const r = await acct.gambleRocket(gBet, gTarget);
       const at = (r.crash / 100).toFixed(2) + '×';
-      gLast = { win: r.win, text: r.win ? `It flew to ${at}: you cashed out at ${(gTarget / 100).toFixed(2)}× and won ${money(r.payout)}` : `It blew up at ${at}, before ${(gTarget / 100).toFixed(2)}×: you lost ${money(gBet)}` };
+      gLast = { win: r.win, pay: r.payout | 0, text: r.win ? `It flew to ${at}: you cashed out at ${(gTarget / 100).toFixed(2)}× and won ${money(r.payout)}` : `It blew up at ${at}, before ${(gTarget / 100).toFixed(2)}×: you lost ${money(gBet)}` };
     } else if (act === 'slots') {
       const r = await acct.gambleSlots(gBet);
       await spinReels(r.reels);
-      gLast = { win: r.win, text: r.mult > 1 ? `${r.mult}×: you won ${money(r.payout)}` : r.mult === 1 ? 'A pair of gems: your bet back' : `No luck: you lost ${money(gBet)}` };
+      gLast = { win: r.win, pay: r.payout | 0, text: r.mult > 1 ? `${r.mult}×: you won ${money(r.payout)}` : r.mult === 1 ? 'A pair of gems: your bet back' : `No luck: you lost ${money(gBet)}` };
     } else if (act === 'duel') {
       await acct.duelCreate(gBet, gTo || null);
       gLast = null; hooks.toast(gTo ? `Duel sent to ${gTo}` : 'Duel started: waiting for someone to take it');
@@ -754,12 +754,15 @@ async function onGamesClick(e) {
       await acct.duelCancel(+b.dataset.id); gLast = null;
     } else if (act === 'dtake') {
       const r = await acct.duelAccept(+b.dataset.id);
-      gLast = { win: r.win, text: `Duel with ${r.other}: ${r.win ? 'you won ' + money(r.payout) : 'you lost'}` };
+      gLast = { win: r.win, pay: r.payout | 0, text: `Duel with ${r.other}: ${r.win ? 'you won ' + money(r.payout) : 'you lost'}` };
     }
     if (gLast) playCase(gLast.win ? 'reveal2' : 'tick');
     if (inv) { const p = acct.currentProfile(); if (p) inv.balance = p.balance_cents | 0; }
-    games = await acct.duelList().catch(() => games); gamesAt = Date.now();
-  } catch (err) { msg(err.message || 'That did not work'); }
+    // only duels change the duel lists: a plain bet doesn't ask for them again (fast betting sent twice the requests)
+    if (act === 'duel' || act === 'dcancel' || act === 'dtake') { games = await acct.duelList().catch(() => games); gamesAt = Date.now(); }
+    else if (games && gLast) games.history = [{ game: act === 'roulette' ? 'roulette' : act, bet: gBet, payout: gLast.pay | 0, at: new Date().toISOString() }, ...(games.history || [])].slice(0, 20);
+  } catch (err) { msg(err.message || 'That did not work'); gSpin = null; }
+  await new Promise(r => setTimeout(r, 250)); // a short pause between bets, so mashing the button can't pile up requests
   busy = false; render();
 }
 
