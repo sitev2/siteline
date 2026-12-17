@@ -866,7 +866,7 @@ const BUILD = {
       [380, 457, 99, 4], [490, 542, 94, 4.5], [505, 542, 105, 4.5]];
     // receiver: squared body, flat on top, the back end cut off at an angle underneath
     P(g, profile('m7Rcv2', pp([[122, 72], [128, 70], [556, 70], [561, 72], [563, 76], [560, 124], [556, 129], [470, 150], [460, 150], [395, 150],
-      [340, 150], [262, 148], [258, 104], [122, 104]]), W, 0.0015, HI() ? slots.map(s => slot(...s)) : null), R);
+      [340, 150], [262, 148], [253, 104], [122, 104]]), W, 0.0015, HI() ? slots.map(s => slot(...s)) : null), R);
     // inside the receiver behind the slots, so they read as real cut-outs with depth (the front slot stays open)
     D(g, sbox(W - 0.009, Y(78) - Y(110), X(548) - X(212)), G.dark, 0, (Y(78) + Y(110)) / 2, zc(212, 548));
     D(g, sbox(W - 0.009, L(8), X(222) - X(142)), G.dark, 0, Y(95), zc(142, 222));
@@ -905,7 +905,7 @@ const BUILD = {
     const pz = X(190), pr = pts => pts.map(([x, y]) => [X(x) - pz, Y(y)]);
     const pump = new THREE.Group(); pump.position.set(0, 0, pz); g.add(pump);
     P(pump, profile('m7Pump2', pr([[124, 104], [124, 141], [168, 141], [184, 142], [196, 145], [206, 150], [214, 156], [220, 163], [226, 170],
-      [232, 173], [252, 174], [257, 171], [258, 128], [257, 108], [254, 104]]), 0.05, 0.003), G.poly);
+      [232, 173], [253, 174], [259, 171], [260, 128], [257, 108], [254, 104]]), 0.05, 0.003), G.poly);
     if (HI()) for (const k of [-1, 1]) {
       P(pump, rbox(0.0012, L(1.6), L(88), 0.0004), G.polyLight, k * 0.0251, Y(122), zc(142, 224) - pz, 0.11, 0, 0);   // the facet along each side
       P(pump, rbox(0.002, L(13), L(12), 0.001), R, k * 0.0251, Y(127), X(133) - pz);                                        // small plate at the front
@@ -915,8 +915,8 @@ const BUILD = {
     const oval = (cx, cy, rx, ry, n = 14) => { const o = []; for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; o.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); } return pp(o); };
     P(g, profile('m7Guard2', pp([[326, 146], [327, 166], [330, 175], [337, 181], [347, 184], [362, 184], [372, 180], [378, 173], [380, 160], [380, 146]]), 0.016, 0.0012,
       [oval(354, 164.5, 20.5, 12.5)]), G.poly);
-    P(g, profile('m7Trig2', pp([[360.5, 150], [364.5, 153], [367, 159], [367, 165], [364.5, 171], [359.5, 175.5], [352.5, 178], [347.5, 178.5], [348.5, 176.5],
-      [354.5, 173.5], [358.5, 169], [361, 163], [361, 157], [358.5, 152]]), 0.005, 0.0006), G.chrome);
+    P(g, profile('m7Trig2', pp([[360.5, 147], [364.5, 153], [367, 159], [367, 165], [364.5, 171], [359.5, 175.5], [352.5, 178], [347.5, 178.5], [348.5, 176.5],
+      [354.5, 173.5], [358.5, 169], [361, 163], [361, 157], [358.5, 147]]), 0.005, 0.0006), G.chrome);
     // pistol grip: the magazine housing, raked back and closed at the bottom
     P(g, profile('m7Grip2', pp([[376, 148], [452, 148], [454, 168], [482, 224], [484, 247], [404, 247], [402, 240], [400, 234], [379, 181], [376, 170]]), 0.04, 0.003), G.poly);
     // magazine: its ribbed side plate shows in the grip, and the bottom stands out under it with a thin base plate
