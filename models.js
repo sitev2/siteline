@@ -238,6 +238,7 @@ function cylZ(rRear, rFront, len, seg = 14) {
     return g;
   });
 }
+const cylX = (r, len, seg = 12) => cached(`cx|${f4(r)}|${f4(len)}|${seg}`, () => new THREE.CylinderGeometry(r, r, len, HI() ? seg : Math.min(seg, 8)).rotateZ(Math.PI / 2));   // round pin across the gun
 const cylY = (r1, r2, len, seg = 12) => cached(`cy|${f4(r1)}|${f4(r2)}|${f4(len)}|${seg}`, () => new THREE.CylinderGeometry(r1, r2, len, HI() ? seg : Math.min(seg, 8)));
 const bx = (w, h, d) => cached(`bx|${f4(w)}|${f4(h)}|${f4(d)}`, () => new THREE.BoxGeometry(w, h, d));   // plain box (small ribs, rail teeth)
 const capsule = (r, len, seg = 10) => cached(`cap|${f4(r)}|${f4(len)}`, () => new THREE.CapsuleGeometry(r, len, HI() ? 4 : 2, HI() ? seg : 6));
@@ -396,7 +397,7 @@ const FINISH_SLOT = {
 const B = 'body';
 const GUN_FINISH = {
   glock: { poly: B }, usp: { poly: B, grey: B }, deagle: { blued: B, chrome: B, stainless: B, stainlessDk: B }, tec9: { blued: B }, mac10: { blued: B }, mp9: { poly: B },
-  mag7: { olive: B }, xm1014: { dark: B }, galil: { steel: B }, ak47: { steel: B }, m4a4: { dark: B }, m4a1s: { dark: B },
+  mag7: { grey: B }, xm1014: { dark: B }, galil: { steel: B }, ak47: { steel: B }, m4a4: { dark: B }, m4a1s: { dark: B },
   ssg08: { blued: B, grey: 'furniture' }, awp: { blued: B }, spoon: { chrome: B },
 };
 function tagSlots(g, weapon, u) {
@@ -845,32 +846,66 @@ const BUILD = {
     u.charge.z += 0.004;
     u.muzzleAt = V(0, by, X(52));
   },
+  // MAG-7: traced from a side view of the real compact shotgun (gun pointing left, 1 px = 1 mm). Long squared receiver with
+  // slots down its sides, a short barrel in a slotted shroud, a pump forend with a hooked rear grip under the front, the
+  // magazine going up through the pistol grip, a loop trigger guard, and the folded stock's top plate and wire butt at the back.
   mag7(g, u) {
     u.kind = 'shotgun';
-    P(g, profile('mag7rcv', [[0.09, -0.01], [0.1, 0.04], [0.08, 0.055], [-0.2, 0.055], [-0.22, 0.04], [-0.22, -0.01]], 0.06, 0.005), G.olive);
-    D(g, rbox(0.062, 0.012, 0.26, 0.003), G.dark, 0, 0.05, -0.06);
-    P(g, cylZ(0.021, 0.021, 0.2), G.blued, 0, 0.03, -0.32);
-    P(g, cylZ(0.023, 0.023, 0.012), G.dark, 0, 0.03, -0.425);
-    const pump = new THREE.Group(); pump.position.set(0, -0.005, -0.335); g.add(pump);
-    P(pump, rbox(0.054, 0.05, 0.11, 0.012), G.poly, 0, -0.01, 0);
-    P(pump, cylZ(0.024, 0.024, 0.104), G.dark, 0, 0.035, 0);                         // sleeve round the barrel
-    if (HI()) for (let i = 0; i < 4; i++) P(pump, rbox(0.057, 0.006, 0.008, 0.002), G.dark, 0, -0.01, -0.04 + i * 0.027);
+    const S = 0.001, X = x => 0.012 + (x - 442) * S, Y = y => 0.03 - (y - 97) * S, L = px => px * S;
+    const pp = pts => pts.map(([x, y]) => [X(x), Y(y)]);
+    const zc = (a, b) => (X(a) + X(b)) / 2, by = Y(97);
+    const R = G.grey, W = 0.044;                                      // dark gunmetal receiver
+    // receiver: squared body, front sight hood on top, rising at the back into the folded stock
+    P(g, profile('m7Rcv', pp([[122, 72], [128, 70], [445, 70], [470, 66], [498, 60], [555, 60], [559, 66], [561, 74], [561, 146], [556, 150],
+      [470, 151], [460, 150], [395, 150], [340, 150], [262, 148], [258, 112], [122, 112]]), W, 0.003), R);
+    P(g, profile('m7Hood', pp([[126, 71], [131, 63], [138, 59], [152, 59], [158, 63], [163, 71]]), 0.03, 0.002), R);   // front sight hood
+    D(g, rbox(0.004, L(9), L(5), 0.001), G.dark, 0, Y(66), X(145));                                                      // its post
+    // folded stock: flat top plate with the rear sight notch, and the wire butt looped round the back
+    P(g, profile('m7Stock', pp([[497, 60], [503, 51], [550, 51], [553, 55], [553, 61]]), 0.03, 0.0015), R);
+    D(g, sbox(0.008, L(4), L(6)), G.dark, 0, Y(51.5), X(540));
+    P(g, profile('m7Butt', pp([[557, 74], [571, 74], [578, 82], [579, 122], [572, 129], [557, 129], [557, 124], [570, 124], [574, 119], [574, 85], [569, 79], [557, 79]]), 0.036, 0.0012), G.blued);
+    if (HI()) {
+      // slots and grooves down each side (cut into the receiver, so they read dark)
+      const slots = [[152, 205, 84, 4], [150, 215, 96, 3], [242, 300, 91, 2.5], [315, 348, 91, 2.5], [380, 442, 91, 2.5], [462, 526, 92, 2.5],
+        [468, 526, 104, 2.5], [300, 380, 122, 1.5]];
+      for (const [x0, x1, y, h] of slots) for (const k of [-1, 1]) P(g, sbox(0.0012, L(h), X(x1) - X(x0)), G.dark, k * (W / 2 + 0.0002), Y(y), zc(x0, x1));
+      for (const [x, y] of [[336, 131], [406, 127], [436, 131], [300, 104]]) for (const k of [-1, 1]) P(g, cylX(L(3.2), 0.002), G.blued, k * (W / 2 + 0.0008), Y(y), X(x));   // pins and screws
+      P(g, cylX(L(6), 0.003), G.dark, -(W / 2 + 0.0012), Y(114), X(430));                     // safety on the left
+      P(g, rbox(0.002, L(4), L(10), 0.0006), G.dark, -(W / 2 + 0.0022), Y(110), X(436));
+    }
+    // barrel: muzzle, a ringed section, then the slotted shroud going into the receiver
+    P(g, cylZ(L(10.5), L(10.5), X(42) - X(12), 16), G.blued, 0, by, zc(12, 42));
+    D(g, cylZ(L(6), L(6), 0.001, 12), G.rubber, 0, by, X(11.6));                            // the bore
+    P(g, cylZ(L(10), L(10), X(64) - X(42), 16), G.blued, 0, by, zc(42, 64));
+    if (HI()) for (let i = 0; i < 3; i++) P(g, cylZ(L(11), L(11), L(1.5), 16), G.dark, 0, by, X(47 + i * 6));
+    P(g, cylZ(L(14.5), L(14.5), X(124) - X(62), 16), G.steel, 0, by, zc(62, 124));
+    if (HI()) for (let i = 0; i < 8; i++) {                                                  // shroud slots all round
+      const a = (i / 8) * Math.PI * 2, r = L(14.7);
+      P(g, sbox(0.002, 0.002, X(116) - X(72)), G.dark, Math.cos(a) * r, by + Math.sin(a) * r, zc(72, 116), 0, 0, a);
+    }
+    // pump forend under the barrel, with the hooked grip at its back
+    const pz = X(190), pr = pts => pts.map(([x, y]) => [X(x) - pz, Y(y)]);
+    const pump = new THREE.Group(); pump.position.set(0, 0, pz); g.add(pump);
+    P(pump, profile('m7Pump', pr([[124, 113], [124, 140], [176, 141], [198, 146], [214, 155], [222, 166], [229, 173], [255, 174], [258, 166],
+      [258, 140], [251, 126], [242, 113]]), 0.05, 0.004), G.poly);
+    if (HI()) for (let i = 0; i < 4; i++) for (const k of [-1, 1]) P(pump, sbox(0.0012, L(16), L(2.5)), G.dark, k * 0.0252, Y(128), X(136 + i * 9) - pz);
     u.pump = pump; u.stroke = 0.055;
-    P(g, profile('mag7lower', [[0.09, -0.01], [-0.06, -0.01], [-0.075, -0.035], [-0.04, -0.05], [-0.02, -0.03], [0.0, -0.03], [0.09, -0.02]], 0.05, 0.003,
-      [[[-0.062, -0.016], [-0.058, -0.034], [-0.042, -0.04], [-0.03, -0.028], [-0.04, -0.016]]]), G.poly);
-    trigger(g, -0.048, -0.024);
-    // folded stock along the right side
-    D(g, rbox(0.012, 0.03, 0.2, 0.005), G.poly, 0.036, 0.01, 0.02);
-    D(g, rbox(0.016, 0.06, 0.02, 0.006), G.rubber, 0.036, 0.0, 0.12);
-    const m = magGroup(g, 0, -0.03, 0.005, -0.18);   // magazine in the pistol grip
-    P(m, rbox(0.04, 0.15, 0.05, 0.006), G.poly, 0, -0.075, 0);
-    P(m, rbox(0.046, 0.014, 0.058, 0.005), G.dark, 0, -0.152, 0);
+    // trigger guard loop and trigger
+    P(g, profile('m7Guard', pp([[328, 146], [329, 168], [336, 180], [350, 183], [368, 182], [377, 172], [379, 146]]), 0.016, 0.0012,
+      [pp([[334, 155], [334, 168], [340, 176], [352, 178], [366, 176], [371, 168], [370, 155]])]), R);
+    P(g, profile('m7Trig', pp([[361, 151], [367, 151], [370, 162], [368, 170], [361, 176], [353, 177], [353, 175], [359, 171], [363, 163]]), 0.006, 0.0006), G.dark);
+    // pistol grip: the magazine housing, raked back and open at the bottom so the magazine shows
+    P(g, profile('m7Grip', pp([[376, 148], [452, 148], [454, 168], [481, 224], [482, 247], [452, 247], [447, 218], [425, 218], [420, 247], [405, 246],
+      [400, 236], [379, 181], [376, 170]]), 0.04, 0.003), G.poly);
+    const m = magGroup(g, 0, Y(233), X(436), -0.42);                                       // magazine, up inside the grip
+    P(m, rbox(0.032, 0.09, 0.026, 0.004), G.poly, 0, 0.025, 0);
+    D(m, rbox(0.0335, 0.02, 0.018, 0.002), G.polyLight, 0, -0.004, 0);                       // window into the magazine
+    P(m, rbox(0.042, 0.018, 0.058, 0.004), G.dark, 0, -0.025, 0.003);                        // floor plate
     u.mag = m;
-    sightsIron(g, -0.185, 0.065, 0.055);
-    u.grip = V(0, -0.085, 0.012); u.gripTilt = 0.18;
-    u.fore = V(0, -0.045, -0.335); u.foreKind = 'pump';
+    u.grip = V(0, Y(200), X(428)); u.gripTilt = 0.35;
+    u.fore = V(0, Y(160), X(240)); u.foreKind = 'pump';
     u.charge = u.fore.clone();
-    u.muzzleAt = V(0, 0.03, -0.432);
+    u.muzzleAt = V(0, by, X(10));
   },
   xm1014(g, u) {
     u.kind = 'shotgun';
