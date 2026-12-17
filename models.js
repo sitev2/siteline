@@ -567,10 +567,110 @@ function pistolCommon(u, gripH) {
 
 const BUILD = {
   glock(g, u) {
-    pistolFrame(g, 'glock', { gripH: 0.12 });
-    pistolSlide(g, u, 'glock', { len: 0.165, h: 0.038, color: G.poly });
-    pistolMag(g, u, 0.12);
-    pistolCommon(u, 0.12);
+    // Glock-18, traced from the owner's side photo of the plain pistol (Dec 2026; the shape only, no markings or logos):
+    // every outline is in the photo's pixels (left side of the gun, muzzle to the left) and turned into model units by
+    // X() / Yp() (1 px = 0.41 mm, real size; slide rear at z 0.032, the slide / frame seam at y 0.012). The slide with its
+    // bevelled top edges, rear grip grooves, the round selector switch on the left at the back (the automatic one's own
+    // part), front sight and the notched rear sight with white dots, the ejection port and extractor on the right; the
+    // fixed barrel showing at the muzzle and through the port; the frame with its dust cover rail and cross slot, the
+    // takedown lever, pins and slide stop; the squared trigger guard with its curved trigger and safety blade; the grip
+    // with finger grooves, the textured side panels, ridged front and back straps and the magazine release; and the
+    // magazine with its extended floor plate. Skin slots: poly = body (slide, frame, grip), grip = furniture (textured
+    // panels), blued / steel = metal, dark = detail, magazine group = mag. Small bits are detail-only (D), so Low stays light.
+    const S = 0.00041;
+    const X = x => 0.032 + (x - 467) * S, Yp = y => 0.012 + (70 - y) * S, L = px => px * S;
+    const pp = a => a.map(([x, y]) => [X(x), Yp(y)]);
+    const mid = (x0, x1) => (X(x0) + X(x1)) / 2;
+    const by = Yp(43), sw = 0.0254, sx = sw / 2;                                      // bore height, slide width
+    // ---- slide (moves): straight sides, the top edges bevelled into a narrower flat top ----
+    const s = new THREE.Group(); g.add(s);
+    P(s, tprism('g18SlideLo', pp([[21, 70], [467, 70], [467, 26], [19, 26], [17, 30], [16, 34], [16, 55], [18, 61], [20, 67]]), 0, sw, 0, sw), G.poly);
+    P(s, tprism('g18SlideTop', pp([[19, 26], [467, 26], [467, 21.5], [465, 19], [22, 19], [19.5, 22]]), Yp(26), sw, Yp(19), 0.0186), G.poly);
+    // rear grip grooves: eight a side
+    if (HI()) for (const sd of [-1, 1]) for (let i = 0; i < 8; i++) P(s, sbox(0.0008, L(44), L(1.8)), G.dark, sd * (sx + 0.0001), Yp(47), X(364 + i * 4.8));
+    // selector switch (left side, at the back): a round base with a lever pointing up and forward
+    P(s, cylX(L(8.5), 0.0016, 14), G.dark, -sx - 0.0008, Yp(46), X(425));
+    P(s, sbox(0.0012, L(25), L(4.2)), G.dark, -sx - 0.0016, Yp(36), X(418), 0.52, 0, 0);
+    D(s, cylX(L(3), 0.002, 8), G.steel, -sx - 0.001, Yp(46), X(425));
+    // ejection port (right side and top) with the barrel hood inside, extractor behind it
+    P(s, sbox(0.0008, L(26), L(70)), G.dark, sx + 0.0001, Yp(33), X(337));
+    P(s, sbox(0.0009, L(20), L(64)), G.steel, sx + 0.0003, Yp(31), X(337));
+    P(s, sbox(0.0095, 0.0008, L(70)), G.dark, 0.0035, Yp(19) + 0.0003, X(337));
+    P(s, sbox(0.0085, 0.0008, L(64)), G.steel, 0.0036, Yp(19) + 0.0005, X(337));
+    D(s, sbox(0.0009, L(6), L(26)), G.steel, sx + 0.0003, Yp(36), X(389));
+    // front sight (white dot facing you), rear sight: two blocks round the notch with a dot each side, the base under it
+    P(s, profile('g18FS', pp([[34, 19.5], [34, 14], [36.5, 11], [45.5, 11], [48, 14], [48, 19.5]]), 0.0034, 0.0006), G.dark);
+    for (const sd of [-1, 1]) P(s, profile('g18RS', pp([[424, 19.5], [426, 12.5], [429.5, 8.5], [441.5, 8.5], [444.5, 12.5], [446, 19.5]]), 0.0029, 0.0006), G.dark).position.x = sd * 0.0029;
+    P(s, sbox(0.0032, L(5), L(20)), G.dark, 0, Yp(17), X(435));
+    D(s, cylZ(L(1.9), L(1.9), 0.0006, 8), G.dot, 0, Yp(13.5), X(48) + 0.0002);
+    for (const sd of [-1, 1]) D(s, cylZ(L(1.9), L(1.9), 0.0006, 8), G.dot, sd * 0.0029, Yp(13), X(446) - 0.0004);
+    D(s, cylZ(L(5), L(5), 0.0006, 10), G.dark, 0, Yp(61), X(16.5) - 0.0002);          // recoil spring guide in the slide's nose
+    u.slide = s;
+    u.charge = V(0, Yp(19), X(467) - 0.012);
+    // ---- barrel (fixed): the tube inside the slide, its crown and bore at the front ----
+    P(g, cylZ(L(16.5), L(16.5), X(300) - X(16), 14), G.blued, 0, by, mid(16, 300));
+    P(g, cylZ(L(16.5), L(16.5), L(2), 14), G.blued, 0, by, X(15.4));
+    D(g, cylZ(L(10.5), L(10.5), 0.0006, 12), G.dark, 0, by, X(14.5));
+    // ---- frame: dust cover, the body over the trigger guard, the beavertail ----
+    P(g, profile('g18Frame', pp([[22, 70], [467, 70], [469, 74], [470, 80], [468, 87], [463, 91], [451, 93], [444, 97], [439, 102], [435, 108], [432, 116],
+      [431, 128], [300, 128], [298, 116], [276, 113.5], [212, 113.5], [190, 112], [100, 110], [40, 107.5], [32, 105.5], [27.5, 102], [24.5, 97], [22.5, 90], [22, 80]]), 0.0262, 0.0018), G.poly);
+    // the rail on the dust cover: a raised strip with a groove along each side, its rounded rear end, the cross slot underneath
+    if (HI()) for (const sd of [-1, 1]) {
+      P(g, sbox(0.0006, L(2.4), L(134)), G.dark, sd * 0.01305, Yp(88), X(91));
+      P(g, sbox(0.0006, L(2), L(134)), G.dark, sd * 0.01305, Yp(95), X(91));
+      P(g, sbox(0.0006, L(24), L(2)), G.dark, sd * 0.01305, Yp(91), X(158.5));
+    }
+    P(g, sbox(0.0236, L(4), L(7)), G.dark, 0, Yp(107), X(80));
+    // takedown lever (both sides): a slot with the steel lever in it; two pins; slide stop on the left with its thumb tab
+    for (const sd of [-1, 1]) {
+      D(g, sbox(0.0008, L(30), L(9)), G.dark, sd * 0.0132, Yp(91), X(230));
+      P(g, sbox(0.0016, L(18), L(5)), G.steel, sd * 0.0134, Yp(92), X(230.5));
+    }
+    if (HI()) for (const [x, y] of [[276, 80], [271, 100], [421, 103]]) P(g, cylX(L(3.6), 0.027, 10), G.dark, 0, Yp(y), X(x));
+    P(g, profile('g18Stop', pp([[318, 84], [320, 80], [334, 80], [335, 74.5], [354, 74.5], [357, 79], [356, 87], [322, 88]]), 0.0024, 0.0005), G.dark).position.x = -0.0135;
+    if (HI()) for (let i = 0; i < 4; i++) P(g, sbox(0.0008, L(5), L(1)), G.poly, -0.0148, Yp(77.5), X(339 + i * 4));
+    // trigger guard (thinner than the frame), trigger with its safety blade
+    P(g, profile('g18Guard', pp([[212, 106], [194, 108], [191, 118], [192, 130], [192, 160], [190, 168], [188, 174], [190, 178.5], [196, 181], [214, 181.5], [285, 181.5],
+      [296, 178.5], [302, 173], [304, 166], [302, 150], [300, 128], [298, 106], [275, 106]]), 0.0146, 0.0012,
+      [pp([[208, 116], [262, 116], [272, 117.5], [276, 122], [279, 133], [298, 133], [299, 150], [298, 162], [294, 168], [286, 171], [276, 170], [268, 167.5], [218, 167.5], [211, 165], [207.5, 158], [207, 122]])]), G.poly);
+    if (HI()) for (let i = 0; i < 5; i++) P(g, sbox(0.0148, L(1.2), L(2.5)), G.dark, 0, Yp(136 + i * 6), X(190.6));   // ridges on the front of the guard
+    P(g, profile('g18Trig', pp([[283, 116], [296, 116], [298, 130], [297, 140], [294, 150], [289, 158], [284, 164], [279, 168.5], [275.5, 168], [274.5, 163], [276.5, 154], [279, 144], [280, 132]]), 0.0062, 0.0012), G.dark);
+    D(g, profile('g18TrigBlade', pp([[285, 128], [289, 128], [289, 150], [283, 160], [280, 160], [284, 148]]), 0.0072, 0), G.steel);
+    // grip: the front strap with its finger grooves, the back strap down to the heel
+    P(g, profile('g18Grip', pp([[300, 116], [432, 116], [431, 124], [433, 136], [436, 148], [439, 160], [444, 172], [448, 184], [452, 192], [456, 200], [460, 208], [465, 216],
+      [470, 224], [475, 232], [479, 240], [483, 248], [486, 256], [489, 264], [492, 272], [494, 280], [495, 288], [496, 296], [495, 302], [492, 307], [487, 312], [479, 317.5],
+      [378, 318], [371, 312], [366, 306], [363, 301], [361.5, 296], [362, 290], [361, 284], [359, 278], [357, 272], [355, 266], [351, 260], [345, 256], [341.5, 252], [342.5, 246],
+      [343, 240], [341.5, 232], [338, 225], [333, 220], [328, 215], [327, 210], [328, 204], [328, 198], [326, 192], [321, 184], [317, 177], [311, 173], [305, 170.5], [301, 167], [300, 160]]),
+      0.0302, 0.004), G.poly);
+    // textured side panels (both sides at once)
+    P(g, profile('g18GripTex', pp([[347, 154], [405, 152], [409, 159], [452, 283], [449, 289], [393, 289], [388, 284], [346, 160]]), 0.0316, HI() ? 0.0006 : 0), G.grip);
+    // ridges on the front strap between the finger grooves, grooves down the back strap
+    if (HI()) {
+      for (const [x0, y0] of [[324, 188], [337, 228], [348, 263], [356, 290]]) for (let i = 0; i < 3; i++) P(g, sbox(0.0296, L(1.6), L(12)), G.dark, 0, Yp(y0 + i * 3.6), X(x0 + 6 + i * 1.3));
+      for (let i = 0; i < 14; i++) {
+        const k = i / 13, yb = 166 + k * 120, xb = 441 + (yb - 160) / 120 * (489 - 441) - 0.8;
+        P(g, sbox(0.024, L(1.5), L(4)), G.dark, 0, Yp(yb), X(xb), -0.38, 0, 0);
+      }
+    }
+    // magazine release (left side, behind the trigger guard): a ridged button
+    P(g, rbox(0.003, L(19), L(15), 0.0008), G.dark, -0.0145, Yp(159), X(329));
+    if (HI()) for (let i = 0; i < 5; i++) P(g, sbox(0.0008, L(1.2), L(13)), G.poly, -0.0162, Yp(151.5 + i * 3.6), X(329));
+    // ---- magazine: body along the grip, extended floor plate (drawn in the photo, turned into the magazine's own frame so
+    // it slides out along its length) ----
+    const t = Math.atan2(60, 200), pz = X(365), py = Yp(118), ct = Math.cos(t), st = Math.sin(t);
+    const rel = a => a.map(([x, y]) => { const dz = X(x) - pz, dy = Yp(y) - py; return [dy * st + dz * ct, dy * ct - dz * st]; });
+    const m = magGroup(g, 0, py, pz, -t);
+    P(m, profile('g18Mag', rel([[322, 118], [408, 118], [470, 319], [383, 319]]), 0.0215, 0.002), G.dark);
+    P(m, profile('g18MagBase', rel([[376, 318], [472, 318], [473, 347], [466, 352], [454, 356], [442, 360], [430, 364], [418, 368], [392, 368], [386, 364], [383.5, 350], [380, 330]]), 0.0312, 0.0025), G.dark);
+    const [sz, sy] = rel([[426, 324]])[0];
+    D(m, sbox(0.0318, L(1.4), L(88)), G.poly, 0, sy, sz, t);                          // the step at the top of the floor plate (level, like the plate)
+    const [tz, ty] = rel([[362, 118]])[0];
+    topRound(m, 0.026, 0.0045, tz, ty - 0.002);
+    u.mag = m;
+    pistolCommon(u, L(200));
+    u.grip = V(0, Yp(205), X(392)); u.gripTilt = 0.27;
+    u.fore = V(-0.012, Yp(205) - 0.012, X(392) - 0.005);
+    u.muzzleAt = V(0, by, X(13));
   },
   usp(g, u) {
     // USP-S, traced from the owner's side photo (Dec 2026; the shape only, no markings): every outline is in the photo's
