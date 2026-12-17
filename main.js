@@ -42,6 +42,7 @@ import { initPadNav } from './padnav.js';
 import { renderPatchNotes, setPatchDetail } from './patchnotes.js';
 import { UI_DEFAULTS, uiCfg, applyUi, bindAppearance, showUiKit } from './uitheme.js';
 import { initShop, openShop } from './shop.js';
+import { checkDaily } from './dailyreward.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard', 'shop'];
@@ -2432,6 +2433,7 @@ let loadedFor = null;
 function onLogin() {
   const p = acct.currentProfile();
   if (!p) { loadedFor = null; return; }
+  checkDaily(p.id, () => !!app.game);   // daily login-streak reward (v10.6): waits until you are out of a game
   $('name').value = p.username;
   settings.name = p.username;
   if (loadedFor === p.id) return;

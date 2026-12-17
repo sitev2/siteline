@@ -176,6 +176,37 @@ end $$;
 revoke all on function public.earn_play(text, boolean, integer) from public, anon;
 grant execute on function public.earn_play(text, boolean, integer) to authenticated;
 
+-- ---------- daily reward, a login streak (owner's request, v10.6) ----------
+-- Once a UTC day a logged-in player collects a little money. Coming back the next day adds 1 to the streak; missing a
+-- day starts it again at 1. Days 1-6 of each week pay 10, 15, 20, 25, 30, 40 cents; every 7th day (7, 14, 21...) pays
+-- a big one: $1.00 on day 7, $1.50 on day 14, $2.00 on day 21, $2.50 from day 28 on. Earn-only as always.
+alter table public.profiles add column if not exists daily_streak integer not null default 0;
+alter table public.profiles add column if not exists daily_last date;
+create or replace function public.daily_amount(p_day integer) returns integer
+language sql immutable set search_path = public as $$
+  select case when p_day % 7 = 0 then least(250, 50 + 50 * (p_day / 7))
+              else (array[10, 15, 20, 25, 30, 40])[p_day % 7] end
+$$;
+create or replace function public.claim_daily() returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); today date := (now() at time zone 'utc')::date; last date; st integer; bonus integer; bal integer;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  select daily_last, daily_streak, balance_cents into last, st, bal from public.profiles where id = me for update;
+  if not found then raise exception 'no profile'; end if;
+  if last = today then
+    return json_build_object('claimed', false, 'streak', st, 'balance_cents', bal);
+  end if;
+  st := case when last = today - 1 then st + 1 else 1 end;
+  bonus := public.daily_amount(st);
+  update public.profiles set daily_streak = st, daily_last = today, balance_cents = balance_cents + bonus
+    where id = me returning balance_cents into bal;
+  return json_build_object('claimed', true, 'streak', st, 'bonus_cents', bonus, 'balance_cents', bal);
+end $$;
+revoke all on function public.claim_daily() from public, anon;
+grant execute on function public.claim_daily() to authenticated;
+revoke all on function public.daily_amount(integer) from public, anon;
+
 -- ---------- friends, online status and game invites ----------
 -- Friends are added by username and must accept. Only friends see each other's online status,
 -- what they're doing and their stats. Invites carry a room code and expire after 3 minutes.
