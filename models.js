@@ -200,6 +200,14 @@ function tprism(key, pts, yA, wA, yB, wB) {
     return g;
   });
 }
+// a cross-section in x/y pushed along z (len), centred on z = 0
+function prismZ(key, pts, len) {
+  return cached(`pz|${key}|${f4(len)}`, () => {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth: len, bevelEnabled: false });
+    g.translate(0, 0, -len / 2);
+    return g;
+  });
+}
 // cylinder along z (rear radius, front radius)
 function cylZ(rRear, rFront, len, seg = 14) {
   return cached(`cz|${f4(rRear)}|${f4(rFront)}|${f4(len)}|${seg}`, () => {
@@ -574,14 +582,83 @@ const BUILD = {
     u.muzzleAt = V(0, by, X(37.5));                                                    // end of the silencer
   },
   deagle(g, u) {
-    pistolFrame(g, 'deagle', { len: 0.19, gripH: 0.13, color: G.blued, w: 0.034 });
-    const s = pistolSlide(g, u, 'deagle', { len: 0.22, h: 0.046, w: 0.034, color: G.chrome, rear: 0.04 });
-    P(s, profile('deagleRib', [[0.0, 0.058], [-0.215, 0.058], [-0.215, 0.066], [0.0, 0.066]], 0.012, 0.002), G.chrome);   // triangular barrel rib
-    D(s, rbox(0.036, 0.006, 0.17, 0.002), G.grey, 0, 0.03, -0.12);
-    hammer(g, u, 0.04, G.blued, 1.15);
-    pistolMag(g, u, 0.13, G.blued);
-    pistolCommon(u, 0.13);
-    u.muzzleAt = V(0, 0.035, -0.226);
+    // traced from a side-on photo of the real pistol (pointing left): 1 px = 0.54 mm, slide rear at z 0.04, frame top at y 0.012
+    const S = 0.00054, X = x => 0.04 - (507 - x) * S, Yp = y => 0.012 + (138 - y) * S, L = px => px * S;
+    const pp = pts => pts.map(([x, y]) => [X(x), Yp(y)]), zc = (a, b) => (X(a) + X(b)) / 2;
+    const C = G.chrome;
+    // ---- fixed barrel: polygonal top with a rail milled in it, a ported muzzle and a rail underneath ----
+    // the long middle of the barrel is narrower than the slide under it, so the slide's top shows as a ledge along each side
+    // heights along the top: muzzle block 62, rail teeth 66 over a deck at 70, rear barrel block 61, slide 59
+    const yt = Yp(62), yd = Yp(70), ym = Yp(86), hb = 0.0148, hn = 0.0106, hmz = 0.0162, ht = 0.0066;
+    const xsec = (yb, w, top = yt) => [[-w, yb], [w, yb], [w, ym], [ht, top], [-ht, top], [-w, ym]];
+    P(g, prismZ('deBarrel', xsec(Yp(101), hn, yd), X(266) - X(90)), C, 0, 0, zc(90, 266));
+    // rear of the barrel: a raised block on top and the round barrel showing on the sides, ending in a rounded nose
+    P(g, prismZ('deBarrelRt', [[-hn, Yp(76)], [hn, Yp(76)], [hn, Yp(66)], [ht + 0.001, Yp(61)], [-ht - 0.001, Yp(61)], [-hn, Yp(66)]], X(336) - X(268)), C, 0, 0, zc(268, 336));
+    P(g, prismZ('deBarrelRr', [[-ht, yd], [ht, yd], [ht + 0.001, Yp(61)], [-ht - 0.001, Yp(61)]], X(272) - X(262)), C, 0, 0, zc(262, 272));   // ramp up from the rail
+    const bar = P(g, cylZ(1, 1, X(336) - X(268), 14), C, 0, Yp(87), zc(268, 336)); bar.scale.set(hb, L(14), 1);
+    if (HI()) P(g, cached('deNose', () => new THREE.SphereGeometry(1, 12, 8)), C, 0, Yp(87), X(268)).scale.set(hb, L(14), L(9));
+    P(g, prismZ('deBarrelRb', xsec(Yp(101), hb, Yp(86)).slice(0, 3).concat([[-hb, Yp(86)]]), X(336) - X(272)), C, 0, 0, zc(272, 336));
+    // muzzle block: sloped top with the ports, upright front that chamfers back to a flat bottom
+    P(g, prismZ('deMuzzle', [[-hmz, ym], [hmz, ym], [ht, yt], [-ht, yt]], X(90) - X(30)), C, 0, 0, zc(30, 90));
+    P(g, profile('deMuzzleLo', pp([[30, 86.5], [30, 100], [36, 118], [44, 139], [48, 142], [90, 142], [90, 86.5]]), 2 * hmz, 0.0015), C);
+    P(g, cylZ(0.0058, 0.0058, 0.002, 12), G.dark, 0, Yp(84), X(29.6));               // bore
+    if (HI()) {
+      const ang = Math.atan2(hmz - ht, yt - ym), mx = (hmz + ht) / 2 - 0.0003, my = (yt + ym) / 2, sl = Math.hypot(hmz - ht, yt - ym) * 0.72;
+      for (const x of [37, 47, 57, 67]) for (const k of [-1, 1]) P(g, sbox(0.0012, sl, L(6)), G.dark, k * mx, my, X(x), 0, 0, k * ang);   // muzzle ports in the sloped sides
+      for (let i = 0; i < 8; i++) P(g, sbox(2 * ht, L(5), L(12)), C, 0, (Yp(66) + yd) / 2, X(87 + 21 * i));   // rail teeth along the top
+      P(g, sbox(2 * ht - 0.002, 0.0006, X(262) - X(76)), G.dark, 0, yd + 0.0003, zc(76, 262));               // dark deck between the teeth
+      for (const k of [-1, 1]) P(g, sbox(0.0016, 0.0016, X(272) - X(92)), G.dark, k * hn, Yp(100.2), zc(92, 272));   // shadow line where the barrel meets the ledge
+    }
+    if (!HI()) P(g, sbox(2 * ht, L(4), X(244) - X(80)), C, 0, (Yp(66) + yd) / 2, zc(80, 244));   // Low: rail teeth as one strip
+    P(g, profile('deFsight', pp([[41, 62.5], [42, 56], [46, 51.5], [50, 51], [62, 60], [63, 62.5]]), 0.006, 0.0008), G.dark);   // front sight
+    // rail under the barrel
+    P(g, rbox(0.022, L(HI() ? 12 : 19), X(268) - X(66), 0.0012), G.dark, 0, Yp(HI() ? 145 : 148.5), zc(66, 268));
+    if (HI()) for (let i = 0; i < 10; i++) P(g, sbox(0.025, L(7), L(9)), G.dark, 0, Yp(154), X(73 + 20.5 * i));
+    // ---- slide: the long lower part under the barrel and the tall back end with its serrations, rear sight and safety ----
+    const s = new THREE.Group(); g.add(s);
+    P(s, profile('deSlide', pp([[90, 100], [90, 136], [93, 139], [505, 139], [507, 134], [503, 118], [500, 101], [495, 83], [487, 73], [474, 64], [466, 62], [338, 58], [336, 60], [336, 100]]), 0.032, 0.002), C);
+    if (HI()) for (let i = 0; i < 10; i++) P(s, sbox(0.0338, L(50), L(4)), G.dark, 0, Yp(109), X(354 + 10.6 * i), -0.27, 0, 0);   // slanted serrations
+    P(s, profile('deRsight', pp([[436, 62.5], [449, 51], [453, 48.5], [465, 48.5], [466, 53], [465, 63]]), 0.02, 0.0008), G.dark);   // rear sight
+    D(s, sbox(0.0204, L(5), L(5)), C, 0, Yp(50.5), X(459));                   // its notch
+    P(s, profile('deSafety', pp([[420, 86], [425, 79], [455, 76], [467, 78], [475, 84], [476, 94], [470, 100], [460, 101], [440, 96], [422, 92]]), 0.0372, 0.001), G.dark);   // ambidextrous safety
+    D(s, cylZ(L(6), L(6), 0.0392, 12), G.steel, 0, Yp(88), X(465), 0, Math.PI / 2, 0);
+    u.slide = s;
+    // ---- frame: dust cover, beavertail and the grip straps; a slim trigger guard; slide stop, pins, mag release ----
+    P(g, profile('deFrame', pp([[268, 139], [268, 150], [272, 157], [300, 158], [366, 158], [376, 172], [379, 195], [377, 214], [377, 245], [383, 318], [385, 331],
+      [516, 331], [520, 322], [518, 296], [507, 254], [488, 200], [494, 185], [499, 170], [505, 161], [513, 156], [525, 153], [540, 152], [554, 152], [558, 149], [553, 146], [538, 143], [520, 140], [508, 139]]), 0.03, 0.002), C);
+    // trigger guard: rounded front, flat bottom that sweeps back into the front of the grip; the opening runs back behind the trigger
+    P(g, profile('deGuard', pp([[278, 150], [282, 165], [285, 182], [286, 206], [289, 213], [296, 216], [350, 216], [364, 218], [374, 223], [379, 230], [379, 150]]), 0.016, 0.0015,
+      [pp([[294, 156], [293, 166], [294, 204], [298, 209], [350, 209], [358, 207], [364, 198], [372, 186], [374, 174], [369, 162], [362, 157]])]), C);
+    // trigger: a wide black blade that curves forward to a point
+    P(g, profile('deTrigger', pp([[351, 150], [363, 150], [364, 170], [361, 186], [355, 197], [345, 204], [342, 203], [347, 195], [350, 182], [350, 168]]), 0.007, 0.0008), G.dark);
+    D(g, profile('deGuardIn', pp([[362, 156], [369, 162], [374, 174], [372, 186], [364, 198], [359, 204], [362, 190], [365, 174]]), 0.012, 0), G.dark);   // shadowed inside of the guard behind the trigger
+    D(g, rbox(0.004, L(8), L(78), 0.001), G.dark, -0.0162, Yp(154), X(396));          // slide stop lever (left side)
+    D(g, rbox(0.004, L(14), L(14), 0.0015), G.dark, -0.0165, Yp(150), X(430));        // its thumb pad
+    if (HI()) for (const y of [148, 162]) P(g, cylZ(L(4.5), L(4.5), 0.0312, 8), G.steel, 0, Yp(y), X(291), 0, Math.PI / 2, 0);   // pins
+    D(g, cylZ(L(6.5), L(6.5), 0.008, 10), G.steel, -0.012, Yp(202), X(371.5), 0, Math.PI / 2, 0);   // magazine release
+    // ---- black rubber grip panels with a medallion and a screw ----
+    P(g, profile('deGripP', pp([[384, 160], [462, 160], [478, 200], [500, 255], [511, 312], [507, 323], [403, 323], [397, 300], [389, 240], [384, 190]]), 0.036, 0.003), G.poly);
+    D(g, cylZ(L(13), L(13), 0.0372, 16), G.poly, 0, Yp(245), X(440), 0, Math.PI / 2, 0);
+    D(g, cylZ(L(4), L(4), 0.0376, 8), G.steel, 0, Yp(302), X(497), 0, Math.PI / 2, 0);
+    // ---- hammer (a group so it cocks with the slide) ----
+    const hy = Yp(130), hz = X(505);
+    const hm = new THREE.Group(); hm.position.set(0, hy, hz); g.add(hm);
+    P(hm, profile('deHammer', [[492, 80], [504, 77], [516, 76], [521, 79], [519, 86], [511, 94], [506, 103], [504, 114], [505, 131], [498, 137], [496, 120], [494, 100]].map(([x, y]) => [X(x) - hz, Yp(y) - hy]), 0.01, 0.0012), G.steel);
+    u.hammer = hm;
+    // ---- magazine: along the grip, a wide flat base pad ----
+    const t = -Math.atan2(40, 175), m = magGroup(g, 0, Yp(160), X(419), t);
+    const loc = (x, y) => { const dz = X(x) - X(419), dy = Yp(y) - Yp(160); return [dy * Math.cos(t) + dz * Math.sin(t), -dy * Math.sin(t) + dz * Math.cos(t)]; };
+    const [by, bz] = loc(459, 329), [py, pz] = loc(435, 337);
+    P(m, rbox(0.02, -by, 0.028, 0.002), G.blued, 0, by / 2, bz / 2);
+    P(m, rbox(0.03, L(12), L(104), 0.0025), G.dark, 0, py, pz, -t, 0, 0);
+    topRound(m, 0.032, 0.0056, 0, -0.003);
+    u.mag = m;
+    pistolCommon(u, 0.1);
+    u.grip = V(0, -0.05, 0.01);
+    u.gripTilt = 0.22;
+    u.fore = V(-0.012, -0.062, 0.006);
+    u.charge = V(0, Yp(61), X(470));
+    u.muzzleAt = V(0, Yp(84), X(27));
   },
   tec9(g, u) {
     u.kind = 'pistol';
