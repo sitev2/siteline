@@ -4,8 +4,8 @@
 import { claimDaily } from './accounts.js';
 
 export function dailyAmount(day) {
-  if (day % 7 === 0) return Math.min(250, 50 + 50 * (day / 7));
-  return [0, 10, 15, 20, 25, 30, 40][day % 7];
+  const base = day % 7 === 0 ? Math.min(250, 50 + 50 * (day / 7)) : [0, 10, 15, 20, 25, 30, 40][day % 7];
+  return Math.round(base * 2.5);   // v10.7: x2.5 (owner's request); Postgres round() also rounds .5 up
 }
 const money = (c) => '$' + (c / 100).toFixed(2);
 
