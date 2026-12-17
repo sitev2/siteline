@@ -614,15 +614,18 @@ const BUILD = {
     D(s, cylZ(L(6), L(6), 0.0392, 12), G.steel, 0, Yp(88), X(465), 0, Math.PI / 2, 0);
     u.slide = s;
     // ---- frame: dust cover, beavertail and the grip straps; a slim trigger guard; slide stop, pins, mag release ----
-    P(g, profile('deFrame', pp([[268, 139], [268, 150], [272, 157], [300, 158], [356, 158], [364, 190], [372, 250], [383, 318], [385, 331],
+    P(g, profile('deFrame', pp([[268, 139], [268, 150], [272, 157], [300, 158], [366, 158], [376, 172], [379, 195], [377, 214], [377, 245], [383, 318], [385, 331],
       [516, 331], [520, 322], [518, 296], [507, 254], [488, 200], [484, 166], [492, 158], [520, 155], [548, 155], [556, 151], [553, 144], [522, 140], [508, 139]]), 0.03, 0.002), C);
-    P(g, profile('deGuard', pp([[280, 152], [281, 206], [289, 215], [360, 215], [366, 208], [372, 195], [366, 158]]), 0.016, 0.0015,
-      [pp([[290, 158], [289, 200], [294, 207], [354, 207], [360, 200], [362, 185], [358, 162], [352, 158]])]), C);
-    D(g, profile('deTrigger', pp([[336, 159], [343, 159], [348, 174], [349, 190], [346, 202], [342, 202], [344, 189], [341, 174]]), 0.006, 0.0008), G.steel);   // trigger
+    // trigger guard: rounded front, flat bottom that sweeps back into the front of the grip; the opening runs back behind the trigger
+    P(g, profile('deGuard', pp([[278, 150], [282, 165], [285, 182], [286, 206], [289, 213], [296, 216], [350, 216], [364, 218], [374, 223], [379, 230], [379, 150]]), 0.016, 0.0015,
+      [pp([[294, 156], [293, 166], [294, 204], [298, 209], [350, 209], [358, 207], [364, 198], [372, 186], [374, 174], [369, 162], [362, 157]])]), C);
+    // trigger: a wide black blade that curves forward to a point
+    P(g, profile('deTrigger', pp([[351, 150], [363, 150], [364, 170], [361, 186], [355, 197], [345, 204], [342, 203], [347, 195], [350, 182], [350, 168]]), 0.007, 0.0008), G.dark);
+    D(g, profile('deGuardIn', pp([[362, 156], [369, 162], [374, 174], [372, 186], [364, 198], [359, 204], [362, 190], [365, 174]]), 0.012, 0), G.dark);   // shadowed inside of the guard behind the trigger
     D(g, rbox(0.004, L(8), L(78), 0.001), G.dark, -0.0162, Yp(154), X(396));          // slide stop lever (left side)
     D(g, rbox(0.004, L(14), L(14), 0.0015), G.dark, -0.0165, Yp(150), X(430));        // its thumb pad
     if (HI()) for (const y of [148, 162]) P(g, cylZ(L(4.5), L(4.5), 0.0312, 8), G.steel, 0, Yp(y), X(291), 0, Math.PI / 2, 0);   // pins
-    D(g, cylZ(L(6), L(6), 0.008, 10), G.steel, -0.012, Yp(199), X(369), 0, Math.PI / 2, 0);   // magazine release
+    D(g, cylZ(L(6.5), L(6.5), 0.008, 10), G.steel, -0.012, Yp(202), X(371.5), 0, Math.PI / 2, 0);   // magazine release
     // ---- black rubber grip panels with a medallion and a screw ----
     P(g, profile('deGripP', pp([[384, 160], [462, 160], [478, 200], [500, 255], [511, 312], [507, 323], [403, 323], [397, 300], [389, 240], [384, 190]]), 0.036, 0.003), G.poly);
     D(g, cylZ(L(13), L(13), 0.0372, 16), G.poly, 0, Yp(245), X(440), 0, Math.PI / 2, 0);
