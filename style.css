@@ -1766,3 +1766,17 @@ body.touch .hd-spec { bottom: calc(110px + var(--sab)); }
   .hd-pick-foot .hd-ready { padding-top: 8px; padding-bottom: 8px; }
 }
 @media (max-height: 520px) and (pointer: coarse) { .hd-spec, body.touch .hd-spec { bottom: calc(14px + var(--sab)); } }
+
+/* Daily reward pop-up (dailyreward.js, v10.6) */
+#daily-pop { z-index: 90; }
+.daily-panel { text-align: center; }
+.daily-got { margin: 0; font-size: 1.15rem; }
+.daily-got b { color: var(--accent, #ff8a2a); }
+.daily-track { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.daily-day { display: grid; gap: 2px; padding: 8px 2px; border: 1px solid var(--line); border-radius: 8px; font-size: .78rem; opacity: .75; }
+.daily-day span { font-weight: 700; }
+.daily-day.done { opacity: .45; }
+.daily-day.today { opacity: 1; border-color: var(--accent, #ff8a2a); background: rgba(var(--accent-rgb, 255,138,42), .15); }
+.daily-day.big { border-width: 2px; }
+.daily-day.big span { color: var(--accent, #ff8a2a); }
+@media (max-width: 420px) { .daily-day { font-size: .66rem; } }

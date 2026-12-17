@@ -177,6 +177,17 @@ export async function earnPlay(mode, won, points) {
   return res;
 }
 
+// Daily reward (v10.6): collects today's login-streak money once a UTC day. null if not logged in or the database lacks it.
+export async function claimDaily() {
+  if (!loggedIn()) return null;
+  try {
+    const res = await rpc('claim_daily');
+    if (res && profile && typeof res.balance_cents === 'number') profile.balance_cents = res.balance_cents;
+    emit();
+    return res;
+  } catch (e) { console.warn('Daily reward not available', e); return null; }
+}
+
 // The Backrooms: remember on the account how far this player has got (1 escaped Level 0, 2 escaped Level 1, 3 escaped
 // the Poolrooms), so it follows them to other devices. Quietly does nothing if the database hasn't got it yet (supabase.sql not re-run).
 export async function unlockBrLevel(level) {
