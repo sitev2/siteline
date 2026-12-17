@@ -1320,6 +1320,13 @@ const BUILD = {
     u.fore = V(0, Yp(155.5), X(362)); u.foreKind = 'under';
     u.port = V(0, Yp(156.5), X(283));
     u.muzzleAt = V(0, by, X(569));
+    // ---- the whole gun drawn at the photo's scale came out small next to the other rifles (about 0.88 long against the
+    // AK-47's 1.08, while the real XM1014 is the longer gun), so everything is scaled up by SIZE about the bore line above
+    // the right hand's grip: the bore stays at its height and the grip hand stays where it was, the gun grows around them.
+    const SIZE = 1.4, pv = V(0, by, X(171));
+    for (const ch of g.children) { ch.position.sub(pv).multiplyScalar(SIZE).add(pv); ch.scale.multiplyScalar(SIZE); }
+    for (const k of ['grip', 'fore', 'port', 'muzzleAt', 'charge']) u[k].sub(pv).multiplyScalar(SIZE).add(pv);
+    u.stroke *= SIZE;
   },
   galil(g, u) {
     // Galil ACE, drawn from the owner's side-view photos (Dec 2026): the outlines below are traced in the first photo's
