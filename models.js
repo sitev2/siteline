@@ -67,6 +67,9 @@ const G = {
   barrel: fin('barrel', '#22252b', { metal: 0.55, rough: 0.42 }), // (looks like 'blued': for barrels on guns whose body is blued)
   grip: fin('grip', '#202125', { metal: 0.02, rough: 0.93, bump: () => stippleTex(), bumpScale: 1.6 }),   // stippled grip panels
   dot: fin('dot', '#e8e6df', { rough: 0.6, emissive: '#3a3a36' }),  // white sight dots (never painted, like scope glass)
+  // brushed stainless (Desert Eagle): mid grey with fine lengthwise brush lines; the slide and barrel a shade darker than the frame
+  stainless: fin('stainless', '#93989e', { metal: 0.72, rough: 0.4, bump: () => brushTex(), bumpScale: 0.35 }),
+  stainlessDk: fin('stainlessDk', '#7d8288', { metal: 0.72, rough: 0.42, bump: () => brushTex(), bumpScale: 0.35 }),
 };
 
 // seeded camouflage pattern (tiles seamlessly)
@@ -102,6 +105,25 @@ function camoTex(colors, repeat = 3) {
 }
 // stippled grip texture: a bump map of small round dimples (tiles seamlessly; side profiles take it in metres, so it
 // repeats every 12 mm along the grip)
+// fine brush lines: rows of slightly different height, straight along the gun (High only, as a bump map)
+function brushTex() {
+  if (texCache.has('brush')) return texCache.get('brush');
+  const w = 4, n = 128, d = new Uint8Array(w * n * 4);
+  let seed = 51749, v = 0.5;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let y = 0; y < n; y++) {
+    v = 0.55 * v + 0.45 * rnd();                                    // neighbouring lines a little alike, like real brushing
+    const c = Math.round(255 * (0.35 + 0.65 * v));
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; d[i] = d[i + 1] = d[i + 2] = c; d[i + 3] = 255; }
+  }
+  const t = new THREE.DataTexture(d, w, n);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1 / 0.05, 1 / 0.04);                                // a line about every 0.3 mm
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.needsUpdate = true;
+  texCache.set('brush', t);
+  return t;
+}
 function stippleTex() {
   if (texCache.has('stipple')) return texCache.get('stipple');
   const n = 64, h = new Float32Array(n * n).fill(1);
@@ -367,13 +389,13 @@ function gunMesh(weapon) {
 export const GUN_SKIN_SLOTS = ['body', 'furniture', 'mag', 'metal', 'detail', 'optic', 'suppressor', 'rubber'];
 const FINISH_SLOT = {
   poly: 'furniture', polyLight: 'furniture', wood: 'furniture', woodDark: 'furniture', tan: 'furniture', olive: 'furniture', green: 'furniture',
-  steel: 'metal', blued: 'metal', grey: 'metal', chrome: 'metal', dark: 'detail', red: 'detail', rubber: 'rubber', optic: 'optic',
+  steel: 'metal', blued: 'metal', grey: 'metal', chrome: 'metal', stainless: 'metal', stainlessDk: 'metal', dark: 'detail', red: 'detail', rubber: 'rubber', optic: 'optic',
   glass: 'glass', brass: 'ammo', copper: 'ammo', barrel: 'metal', grip: 'furniture', dot: 'glass',
 };
 // per gun: the finishes that are its main body colour, and any other finish that isn't in its usual slot
 const B = 'body';
 const GUN_FINISH = {
-  glock: { poly: B }, usp: { poly: B, grey: B }, deagle: { blued: B, chrome: B }, tec9: { blued: B }, mac10: { blued: B }, mp9: { poly: B },
+  glock: { poly: B }, usp: { poly: B, grey: B }, deagle: { blued: B, chrome: B, stainless: B, stainlessDk: B }, tec9: { blued: B }, mac10: { blued: B }, mp9: { poly: B },
   mag7: { olive: B }, xm1014: { dark: B }, galil: { steel: B }, ak47: { steel: B }, m4a4: { dark: B }, m4a1s: { dark: B },
   ssg08: { blued: B, grey: 'furniture' }, awp: { blued: B }, spoon: { chrome: B },
 };
@@ -585,7 +607,7 @@ const BUILD = {
     // traced from a side-on photo of the real pistol (pointing left): 1 px = 0.54 mm, slide rear at z 0.04, frame top at y 0.012
     const S = 0.00054, X = x => 0.04 - (507 - x) * S, Yp = y => 0.012 + (138 - y) * S, L = px => px * S;
     const pp = pts => pts.map(([x, y]) => [X(x), Yp(y)]), zc = (a, b) => (X(a) + X(b)) / 2;
-    const C = G.chrome;
+    const C = G.stainlessDk, F = G.stainless;                    // brushed stainless: slide and barrel a shade darker than the frame
     // ---- fixed barrel: polygonal top with a rail milled in it, a ported muzzle and a rail underneath ----
     // the long middle of the barrel is narrower than the slide under it, so the slide's top shows as a ledge along each side
     // heights along the top: muzzle block 62, rail teeth 66 over a deck at 70, rear barrel block 61, slide 59
@@ -625,10 +647,10 @@ const BUILD = {
     u.slide = s;
     // ---- frame: dust cover, beavertail and the grip straps; a slim trigger guard; slide stop, pins, mag release ----
     P(g, profile('deFrame', pp([[268, 139], [268, 150], [272, 157], [300, 158], [366, 158], [376, 172], [379, 195], [377, 214], [377, 245], [383, 318], [385, 331],
-      [516, 331], [520, 322], [518, 296], [507, 254], [488, 200], [494, 185], [499, 170], [505, 161], [513, 156], [525, 153], [540, 152], [554, 152], [558, 149], [553, 146], [538, 143], [520, 140], [508, 139]]), 0.03, 0.002), C);
+      [516, 331], [520, 322], [518, 296], [507, 254], [488, 200], [494, 185], [499, 170], [505, 161], [513, 156], [525, 153], [540, 152], [554, 152], [558, 149], [553, 146], [538, 143], [520, 140], [508, 139]]), 0.03, 0.002), F);
     // trigger guard: rounded front, flat bottom that sweeps back into the front of the grip; the opening runs back behind the trigger
     P(g, profile('deGuard', pp([[278, 150], [282, 165], [285, 182], [286, 206], [289, 213], [296, 216], [350, 216], [364, 218], [374, 223], [379, 230], [379, 150]]), 0.016, 0.0015,
-      [pp([[294, 156], [293, 166], [294, 204], [298, 209], [350, 209], [358, 207], [364, 198], [372, 186], [374, 174], [369, 162], [362, 157]])]), C);
+      [pp([[294, 156], [293, 166], [294, 204], [298, 209], [350, 209], [358, 207], [364, 198], [372, 186], [374, 174], [369, 162], [362, 157]])]), F);
     // trigger: a wide black blade that curves forward to a point
     P(g, profile('deTrigger', pp([[351, 150], [363, 150], [364, 170], [361, 186], [355, 197], [345, 204], [342, 203], [347, 195], [350, 182], [350, 168]]), 0.007, 0.0008), G.dark);
     D(g, profile('deGuardIn', pp([[362, 156], [369, 162], [374, 174], [372, 186], [364, 198], [359, 204], [362, 190], [365, 174]]), 0.012, 0), G.dark);   // shadowed inside of the guard behind the trigger
