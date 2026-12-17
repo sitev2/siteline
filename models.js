@@ -587,17 +587,18 @@ const BUILD = {
     const pp = pts => pts.map(([x, y]) => [X(x), Yp(y)]), zc = (a, b) => (X(a) + X(b)) / 2;
     const C = G.chrome;
     // ---- fixed barrel: polygonal top with a rail milled in it, a ported muzzle and a rail underneath ----
-    const yt = Yp(63), ym = Yp(86), hb = 0.0148, ht = 0.0066;
-    const xsec = yb => [[-hb, yb], [hb, yb], [hb, ym], [ht, yt], [-ht, yt], [-hb, ym]];
-    P(g, prismZ('deBarrel', xsec(Yp(101)), X(334) - X(90)), C, 0, 0, zc(90, 334));
-    P(g, prismZ('deMuzzle', xsec(Yp(144)), X(92) - X(29)), C, 0, 0, zc(29, 92));
+    // the long middle of the barrel is narrower than the slide under it, so the slide's top shows as a ledge along each side
+    const yt = Yp(63), ym = Yp(86), hb = 0.0148, hn = 0.0106, hmz = 0.0162, ht = 0.0066;
+    const xsec = (yb, w) => [[-w, yb], [w, yb], [w, ym], [ht, yt], [-ht, yt], [-w, ym]];
+    P(g, prismZ('deBarrel', xsec(Yp(101), hn), X(272) - X(90)), C, 0, 0, zc(90, 272));
+    P(g, prismZ('deBarrelR', xsec(Yp(101), hb), X(334) - X(272)), C, 0, 0, zc(272, 334));
+    P(g, prismZ('deMuzzle', xsec(Yp(144), hmz), X(92) - X(29)), C, 0, 0, zc(29, 92));
     P(g, cylZ(0.0058, 0.0058, 0.002, 12), G.dark, 0, Yp(84), X(28.6));               // bore
     if (HI()) {
-      const ang = Math.atan2(hb - ht, yt - ym), mx = (hb + ht) / 2 - 0.0003, my = (yt + ym) / 2, sl = Math.hypot(hb - ht, yt - ym) * 0.72;
+      const ang = Math.atan2(hmz - ht, yt - ym), mx = (hmz + ht) / 2 - 0.0003, my = (yt + ym) / 2, sl = Math.hypot(hmz - ht, yt - ym) * 0.72;
       for (const x of [36.5, 48, 60.5, 74]) for (const k of [-1, 1]) P(g, sbox(0.0012, sl, L(6)), G.dark, k * mx, my, X(x), 0, 0, k * ang);   // muzzle ports in the sloped sides
       for (let i = 0; i < 8; i++) P(g, sbox(0.0144, 0.0022, L(8)), G.dark, 0, yt - 0.0007, X(111 + 21 * i));   // top rail slots
-      P(g, sbox(0.002, 0.0016, X(334) - X(92)), G.dark, -hb, Yp(100.5), zc(92, 334));  // seam over the slide
-      P(g, sbox(0.002, 0.0016, X(334) - X(92)), G.dark, hb, Yp(100.5), zc(92, 334));
+      for (const k of [-1, 1]) P(g, sbox(0.0016, 0.0016, X(272) - X(92)), G.dark, k * hn, Yp(100.2), zc(92, 272));   // shadow line where the barrel meets the ledge
     }
     P(g, profile('deFsight', pp([[40, 64], [44, 54], [50, 51.5], [57, 64]]), 0.006, 0.0008), G.dark);   // front sight
     // rail under the barrel
@@ -605,7 +606,7 @@ const BUILD = {
     if (HI()) for (let i = 0; i < 10; i++) P(g, sbox(0.025, L(7), L(9)), G.dark, 0, Yp(154), X(73 + 20.5 * i));
     // ---- slide: the long lower part under the barrel and the tall back end with its serrations, rear sight and safety ----
     const s = new THREE.Group(); g.add(s);
-    P(s, profile('deSlide', pp([[90, 100], [90, 136], [93, 139], [505, 139], [508, 135], [508, 71], [503, 63], [334, 63], [334, 100]]), 0.032, 0.002), C);
+    P(s, profile('deSlide', pp([[90, 100], [90, 136], [93, 139], [505, 139], [509, 135], [500, 104], [491, 76], [484, 65], [480, 63], [334, 63], [334, 100]]), 0.032, 0.002), C);
     if (HI()) for (let i = 0; i < 10; i++) P(s, sbox(0.0338, L(50), L(4)), G.dark, 0, Yp(109), X(354 + 10.6 * i), -0.27, 0, 0);   // slanted serrations
     P(s, profile('deRsight', pp([[436, 64], [440, 51], [447, 48], [461, 57], [465, 64]]), 0.02, 0.0008), G.dark);   // rear sight
     D(s, sbox(0.0204, L(6), L(5)), C, 0, Yp(51), X(447));                     // its notch
@@ -627,9 +628,9 @@ const BUILD = {
     D(g, cylZ(L(13), L(13), 0.0372, 16), G.poly, 0, Yp(245), X(440), 0, Math.PI / 2, 0);
     D(g, cylZ(L(4), L(4), 0.0376, 8), G.steel, 0, Yp(302), X(497), 0, Math.PI / 2, 0);
     // ---- hammer (a group so it cocks with the slide) ----
-    const hy = Yp(101), hz = X(503);
+    const hy = Yp(130), hz = X(505);
     const hm = new THREE.Group(); hm.position.set(0, hy, hz); g.add(hm);
-    P(hm, profile('deHammer', [[498, 104], [510, 104], [514, 92], [520, 80], [516, 76], [510, 80], [503, 90], [498, 97]].map(([x, y]) => [X(x) - hz, Yp(y) - hy]), 0.01, 0.0012), G.steel);
+    P(hm, profile('deHammer', [[498, 138], [512, 138], [514, 118], [517, 98], [521, 82], [524, 76], [519, 75], [510, 83], [502, 95], [497, 110], [496, 125]].map(([x, y]) => [X(x) - hz, Yp(y) - hy]), 0.01, 0.0012), G.steel);
     u.hammer = hm;
     // ---- magazine: along the grip, a wide flat base pad ----
     const t = -Math.atan2(40, 175), m = magGroup(g, 0, Yp(160), X(419), t);
@@ -643,7 +644,7 @@ const BUILD = {
     u.grip = V(0, -0.05, 0.01);
     u.gripTilt = 0.22;
     u.fore = V(-0.012, -0.062, 0.006);
-    u.charge = V(0, Yp(63), X(495));
+    u.charge = V(0, Yp(63), X(482));
     u.muzzleAt = V(0, Yp(84), X(27));
   },
   tec9(g, u) {
