@@ -4,6 +4,7 @@
 // Everyone gets a "Detailed" switch (setPatchDetail, from main.js; it can be limited to some accounts again): it shows PATCH_DETAILS (patchdetails.js, loaded
 // only then) instead of the short lines. Add a detailed entry there too with every update.
 export const PATCH_NOTES = [
+  { v: '10.9', date: '2026-12-17', items: ['The MP9 has a new, more detailed look, drawn from the real gun: a ribbed muzzle cap, a grooved boxy body with a rail on top, the charging handle at the back, an angled front grip, a ribbed pistol grip with the magazine inside, a long straight magazine and a thin folding stock. Your MP9 skins still fit'] },
   { v: '10.8', date: '2026-12-17', items: ['Gambling: fixed betting fast getting stuck, and you can now bet up to 120 times a minute (was 30) before being asked to slow down'] },
   { v: '10.7', date: '2026-12-17', items: ['Daily rewards are now 2.5 times bigger: 25 cents to $1.00 on normal days, and every 7th day in a row pays $2.50, $3.75, $5.00, then $6.25'] },
   { v: '10.6', date: '2026-12-17', items: ['Daily reward: log in every day to collect a little money. Each day in a row pays a bit more, and every 7th day (day 7, 14, 21 and so on) pays a big bonus, up to $2.50. Miss a day and the streak starts again'] },
