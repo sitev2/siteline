@@ -468,9 +468,10 @@ function gunMesh(weapon) {
 // it like a rope of a few points in world space (verlet: it keeps its speed, falls, and is pulled back to length), then
 // turns each segment to match, so it lags behind when the gun moves or turns, flicks on a shot and settles hanging
 // down. holder keeps the state between frames (one per gun). ringW: the ring in the world; qGw: the gun's world turn.
-const SLING_G = 7, SLING_DRAG = 2.2;     // gravity (a little soft, so it swings lazily) and air drag
+const SLING_G = 7, SLING_DRAG = 7;       // gravity (a little soft) and drag (heavy, so it settles in about a second)
+const SLING_MAX = Math.cos(28 * Math.PI / 180), SLING_BEND = Math.cos(14 * Math.PI / 180);   // how far it may swing from straight down, and bend at each joint
 const _slD = new THREE.Vector3(), _slK = new THREE.Vector3(), _slQ = new THREE.Quaternion(), _slQ2 = new THREE.Quaternion(), _slQ3 = new THREE.Quaternion(), _slQi = new THREE.Quaternion();
-const _slDown = new THREE.Vector3(0, -1, 0), _slV = new THREE.Vector3();
+const _slDown = new THREE.Vector3(0, -1, 0), _slV = new THREE.Vector3(), _slPrev = new THREE.Vector3(), _slH = new THREE.Vector3();
 const _slW = new THREE.Matrix4(), _slP = new THREE.Vector3(), _slR = new THREE.Quaternion(), _slS = new THREE.Vector3();
 export function slingStep(u, holder, ringW, qGw, kick, dt) {
   const segs = u.slingSegs, len = u.slingLen, n = segs.length;
@@ -488,14 +489,27 @@ export function slingStep(u, holder, ringW, qGw, kick, dt) {
   for (let i = 1; i <= n; i++) {
     const p = S.p[i], q = S.q[i];
     _slD.subVectors(p, q).sub(_slV).multiplyScalar(drag).add(_slV);       // its speed, damped relative to the ring (so a steady walk doesn't blow it back)
-    if (kick) _slD.add(_slK.set((Math.random() - 0.5) * 0.5, 0.3, -1).multiplyScalar(0.0045 * i / n).applyQuaternion(qGw));   // a shot flicks it forwards
+    if (kick) _slD.add(_slK.set((Math.random() - 0.5) * 0.5, 0.3, -1).multiplyScalar(0.0015 * i / n).applyQuaternion(qGw));   // a shot gives it a small flick forwards
     q.copy(p); p.add(_slD); p.y -= g;
   }
-  // back to length, kept out of the gun (never up into the receiver, not far back under it), then the segments turned to match
+  // back to length; a calm swing (never more than SLING_MAX from straight down, a gentle bend at each joint); kept out of
+  // the gun (never up into the receiver, not far back under it); then the segments turned to match
+  _slPrev.set(0, -1, 0);
   for (let i = 0; i < n; i++) {
-    _slD.subVectors(S.p[i + 1], S.p[i]).applyQuaternion(_slQi);
+    _slD.subVectors(S.p[i + 1], S.p[i]);
     if (_slD.lengthSq() < 1e-12) _slD.set(0, -1, 0);
     _slD.normalize();
+    if (-_slD.y < SLING_MAX) {                                            // swung too far: back to the limit
+      _slH.set(_slD.x, 0, _slD.z).normalize().multiplyScalar(Math.sqrt(1 - SLING_MAX * SLING_MAX));
+      _slD.set(_slH.x, -SLING_MAX, _slH.z);
+    }
+    const c = _slD.dot(_slPrev);
+    if (i && c < SLING_BEND) {                                           // bent too sharply at the joint: straighten it
+      _slH.copy(_slD).addScaledVector(_slPrev, -c).normalize();
+      _slD.copy(_slPrev).multiplyScalar(SLING_BEND).addScaledVector(_slH, Math.sqrt(1 - SLING_BEND * SLING_BEND));
+    }
+    _slPrev.copy(_slD);
+    _slD.applyQuaternion(_slQi);
     if (_slD.y > -0.35) _slD.y = -0.35;
     if (_slD.z > 0.3) _slD.z = 0.3;
     _slD.normalize();
