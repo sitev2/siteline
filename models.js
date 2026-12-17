@@ -153,6 +153,13 @@ function rbox(w, h, d, r = 0.008) {
 }
 // plain sharp box (12 triangles): for small bits where rounded edges would never show
 const sbox = (w, h, d) => cached(`bx|${f4(w)}|${f4(h)}|${f4(d)}`, () => new THREE.BoxGeometry(w, h, d));
+// flat slab h tall with a rounded-rectangle outline seen from above (w across, d along the gun): ribs round a grip
+const slab = (w, d, r, h) => cached(`sl|${f4(w)}|${f4(d)}|${f4(r)}|${f4(h)}`, () => {
+  r = Math.max(0.0005, Math.min(r, w / 2 - 1e-4, d / 2 - 1e-4));
+  const g = new THREE.ExtrudeGeometry(roundedRect(w, d, r), { depth: h, bevelEnabled: false, curveSegments: HI() ? 3 : 1 });
+  g.translate(0, 0, -h / 2); g.rotateX(Math.PI / 2);
+  return g;
+});
 // side profile: points [z, y] (z = forward/back, front is -z), extruded `t` wide (x), rounded edges
 function profile(key, pts, t, b = 0.0025, holes = null) {
   return cached(`pf|${key}|${f4(t)}`, () => {
@@ -622,31 +629,122 @@ const BUILD = {
     u.muzzleAt = V(0, 0.02, -0.182);
   },
   mp9(g, u) {
-    u.kind = 'smg';
-    P(g, profile('mp9rcv', [[0.07, -0.01], [0.075, 0.035], [0.06, 0.05], [-0.18, 0.05], [-0.2, 0.035], [-0.2, 0.0], [-0.17, -0.012]], 0.046, 0.004), G.poly);
-    picatinny(g, 0.2, -0.06, 0.05, 0.022);
-    P(g, profile('mp9lower', [[0.06, -0.01], [-0.12, -0.01], [-0.075, -0.035], [-0.04, -0.045], [-0.025, -0.03], [0.0, -0.03], [0.04, -0.02]], 0.04, 0.003,
-      [[[-0.068, -0.016], [-0.06, -0.032], [-0.042, -0.036], [-0.034, -0.026], [-0.045, -0.016]]]), G.poly);
-    P(g, cylZ(0.011, 0.011, 0.04), G.steel, 0, 0.018, -0.218);
-    const vg = new THREE.Group(); vg.position.set(0, -0.012, -0.16); g.add(vg);   // folding front grip
-    P(vg, rbox(0.026, 0.06, 0.03, 0.008), G.poly, 0, -0.03, 0, 0.1);
-    trigger(g, -0.052, -0.022);
-    // folded stock on the right side
-    D(g, rbox(0.012, 0.03, 0.2, 0.004), G.poly, 0.03, 0.012, 0.13);
-    D(g, rbox(0.02, 0.06, 0.02, 0.005), G.poly, 0.03, -0.0, 0.23);
-    const m = magGroup(g, 0, -0.028, -0.01, -0.12);
-    P(m, rbox(0.026, 0.17, 0.032, 0.004), G.dark, 0, -0.085, 0);
-    P(m, rbox(0.032, 0.012, 0.04, 0.004), G.poly, 0, -0.172, 0);
-    u.mag = m;
-    sightsIron(g, -0.175, 0.055, 0.05, 0.022);
-    chargingHandle(g, u, 0, 0.038, 0.074, 0.035, h => {
-      P(h, rbox(0.044, 0.012, 0.012, 0.004), G.dark, 0, 0, 0.004);
-      P(h, rbox(0.012, 0.01, 0.03, 0.003), G.dark, 0, 0, -0.01);
+    // MP9, drawn from the owner's two MP9 reference pictures (Dec 2026; the shape only, no markings): every outline is
+    // traced in the side picture's pixels and turned into model units by X() / Yp() (true size: about 52 cm with the
+    // stock out), like the other remodelled guns. Boxy polymer receiver with the long grooves down its front half, the
+    // low top rail with a small front sight and the rear sight ears, the T-shaped charging handle at the back (racked by
+    // the left hand), the round muzzle cap, the thin lever under it, the angled front grip with its ribs, the slanted
+    // trigger guard, the pistol grip (ribbed front and back strips) with the long straight magazine inside it, and the
+    // folding stock: two thin arms from the hinge block back to the L-shaped skeleton butt with its pocket and ribbed
+    // back. Skin slots: poly = body (receiver, hinge block), polyLight = furniture (both grips, the butt), dark = detail
+    // (rail, sights, guard, lever, small controls), blued / steel = metal (muzzle cap, stock arms, trigger), rubber = the
+    // butt's ribs, the magazine group = mag. Small bits are detail-only (D), so Low stays light. The bore stays where it
+    // was (y 0.018) and the right hand's grip point at z 0, so the gun sits on screen as before.
+    const S = 0.00154;                                                                 // model units per photo pixel
+    const X = x => (x - 177) * S, Yp = y => 0.018 - (y - 217.5) * S, L = px => px * S;
+    const pp = a => a.map(([x, y]) => [X(x), Yp(y)]);
+    const by = Yp(217.5), W = 0.042;                                                   // bore height, receiver width
+    const side = (fn) => { for (const sx of [-1, 1]) fn(sx); };
+    const knob = (parent, m, x, y, z, r, len, seg = 12) => P(parent, cylZ(r, r, len, seg), m, x, y, z, 0, Math.PI / 2, 0);
+    // a band across a slanted part: from its front edge f(y) to its back edge b(y), h pixels tall (both edges as lines)
+    const lineAt = (a, c, y) => a[0] + (c[0] - a[0]) * (y - a[1]) / (c[1] - a[1]);
+    // a rib round a grip at height y (h pixels tall), from inF pixels behind its front edge to inB in front of its back edge
+    const rib = (f0, f1, b0, b1, y, h, t, r, m, inF = -0.5, inB = -0.5) => {
+      const zf = X(lineAt(f0, f1, y + h / 2) + inF), zb = X(lineAt(b0, b1, y + h / 2) - inB);
+      return P(g, slab(t, zb - zf, r, L(h)), m, 0, Yp(y + h / 2), (zf + zb) / 2);
+    };
+    // receiver: square front under the muzzle cap, flat top, square back, the bottom running over the grips
+    P(g, profile('mp9brcv', pp([[79, 208], [80.5, 204], [82, 201], [84, 199.5], [234, 199.5], [235.5, 201.5], [235.5, 233.5], [233, 236.5], [157, 236.5], [126, 236.5],
+      [121, 240.5], [107, 240.5], [104, 237.5], [80, 237], [76.5, 234.5], [76.5, 228.5], [79, 226]]), W, 0.004), G.poly);
+    if (HI()) {
+      // long grooves down the front half of both sides, the seam above the lower edge
+      for (let i = 0; i < 8; i++) P(g, sbox(W + 0.0016, L(1.3), L(62)), G.poly, 0, Yp(205.5 + i * 2.85), X(114));
+      P(g, sbox(W + 0.001, L(0.9), L(152)), G.dark, 0, Yp(231.5), X(158));
+      side(sx => {
+        P(g, rbox(0.003, L(12), L(4), 0.001), G.dark, (W / 2 + 0.0002) * sx, Yp(222), X(121.5));                // bolt catch slot
+        P(g, rbox(0.005, L(13), L(17), 0.0015), G.poly, (W / 2 + 0.0012) * sx, Yp(218), X(151.5));               // safety block
+        knob(g, G.dark, (W / 2 + 0.0035) * sx, Yp(218), X(149), L(3.2), 0.002, 12);                              // its button
+        knob(g, G.dark, (W / 2 + 0.0004) * sx, Yp(226.5), X(102), L(2.6), 0.0016, 10);                           // front grip pin
+        knob(g, G.dark, (W / 2 + 0.0004) * sx, Yp(228), X(205), L(2.6), 0.0016, 10);                             // rear pin
+      });
+      P(g, rbox(0.002, L(9), L(26), 0.001), G.dark, 0.0212, Yp(209), X(172));                                     // ejection port (right)
+    }
+    // top rail: low base and its cross teeth, the small front sight at its front
+    P(g, rbox(0.021, L(2.4), X(206) - X(91), 0.001), G.dark, 0, Yp(198.6), (X(91) + X(206)) / 2);
+    if (HI()) for (let i = 0; i < 18; i++) P(g, sbox(0.023, L(2.6), L(3.4)), G.dark, 0, Yp(197.2), X(97.5 + i * 6.05));
+    else P(g, sbox(0.022, L(2.4), X(205) - X(96)), G.dark, 0, Yp(196.8), (X(96) + X(205)) / 2);
+    P(g, profile('mp9bfs', pp([[83, 200], [86, 196.5], [89, 195], [92, 196.5], [94, 200]]), 0.016, 0.001), G.dark);
+    // rear sight: the two ears and the aperture between them
+    for (const sx of HI() ? [-1, 1] : [0]) P(g, profile('mp9brs', pp([[205, 200], [208, 195], [211.5, 191], [213.5, 191.5], [215, 196], [216, 200]]), HI() ? 0.0045 : 0.02, 0.0008), G.dark, 0.0085 * sx, 0, 0);
+    D(g, cylZ(L(2.4), L(2.4), 0.012, 10), G.dark, 0, Yp(195), X(212), 0, Math.PI / 2, 0);
+    // charging handle at the back: the wings either side of the rear sight, its stem in the top (moves back when racking)
+    chargingHandle(g, u, 0, Yp(201.5), X(227), 0.035, h => {
+      P(h, rbox(W + (HI() ? 0.002 : 0.01), L(9), L(19), 0.002), G.dark, 0, 0, 0);
+      D(h, rbox(0.012, L(5), L(10), 0.0015), G.dark, 0, L(3.5), L(2));
+      if (HI()) side(sx => {
+        knob(h, G.dark, (W / 2 + 0.0035) * sx, 0, L(3), L(4.2), 0.007, 14);                                       // round knob
+        knob(h, G.dark, (W / 2 + 0.007) * sx, 0, L(3), L(3.2), 0.0012, 14);                                       // its rim
+      });
     });
+    // muzzle cap: ribbed front, a collar, the neck into the receiver, the open bore
+    P(g, cylZ(L(7.2), L(7.2), X(76) - X(53), 18), G.blued, 0, by, (X(53) + X(76)) / 2);
+    D(g, cylZ(L(8.3), L(8.3), L(3), 18), G.blued, 0, by, X(64.5));
+    if (HI()) {
+      for (const x of [55.5, 58.5, 61.5]) P(g, cylZ(L(7.6), L(7.6), L(1.2), 18), G.blued, 0, by, X(x));
+      P(g, cylZ(L(4.3), L(4.3), 0.0016, 12), G.rubber, 0, by, X(53) - 0.0007);
+      P(g, cylZ(L(5.8), L(5.8), X(80) - X(75), 14), G.blued, 0, by, (X(75) + X(80)) / 2);
+    }
+    // thin lever under the muzzle, slanting down and forward
+    P(g, profile('mp9blever', pp([[74, 226], [77.5, 227], [70, 247.5], [66.5, 246.5]]), 0.006, 0.0012), G.dark);
+    // front grip: a neck under the receiver, angled forward at the bottom, ribbed round its top half, a flared end
+    const F0 = [86.3, 244], F1 = [79.8, 293], B0 = [106, 240], B1 = [101.5, 296];
+    P(g, profile('mp9bvg', pp(HI() ? [[87.5, 236], [105, 236], [106, 240], [104.5, 262], [102.5, 285], [102.3, 295], [100, 297.5], [83.5, 296.5], [79.5, 293.5],
+      [80, 285], [83.2, 262], [86.3, 244]] : [[87.5, 236], [105, 236], [102.3, 296], [100, 297.5], [83.5, 296.5], [79.5, 293.5]]), 0.03, 0.007), G.polyLight);
+    if (HI()) {
+      for (let i = 0; i < 9; i++) rib(F0, F1, B0, B1, 248 + i * 3.1, 1.5, 0.0316, 0.0078, G.polyLight, -0.25, -0.25);
+      rib(F0, F1, B0, B1, 288.5, 5.5, 0.0326, 0.008, G.polyLight, -0.7, -0.7);                                    // flared end
+    }
+    // trigger guard: the wide slanted front, the thin loop under the trigger, up into the front of the grip
+    P(g, profile('mp9bguard', pp([[113, 236], [116, 240], [120, 241.5], [125, 247], [130, 252.6], [133, 253.9], [151.5, 253.9], [154.5, 252], [156.8, 247], [157, 233]]), 0.01, 0.0015,
+      [pp([[127, 234], [126.3, 240], [128, 246], [131, 250], [152, 250], [154, 247.5], [154.3, 234]])]), G.dark);
+    P(g, profile('mp9btrig', pp([[140, 234], [145.5, 234], [146.2, 240], [145.6, 246], [143.6, 248.6], [141.5, 246.6], [142.4, 241], [141, 237]]), 0.006, 0.0012), G.steel);
+    // pistol grip: straight back, the front swelling under the guard; ribs across its front and back strips
+    const G0 = [158.8, 256], G1 = [164, 297], H0 = [193.5, 260], H1 = [197, 296];
+    P(g, profile('mp9bgrip', pp(HI() ? [[153, 235.5], [190, 235.5], [191.5, 250], [193.5, 260], [195, 270], [196, 280], [196.6, 290], [197, 296], [195.5, 298.2], [166, 298.2],
+      [164, 297], [163.8, 286], [163, 275], [160.8, 265], [158.8, 256], [157, 248], [155.5, 240]] : [[153, 235.5], [190, 235.5], [197, 296], [195.5, 298.2], [166, 298.2], [164, 297], [160.8, 265], [155.5, 240]]), 0.032, 0.006), G.polyLight);
+    if (HI()) for (let i = 0; i < 8; i++) {
+      const y = 265 + i * 3.6;
+      rib(G0, G1, H0, H1, y, 1.7, 0.0336, 0.0072, G.polyLight, -0.25, lineAt(H0, H1, y) - lineAt(G0, G1, y) - 8);
+      rib(G0, G1, H0, H1, y, 1.7, 0.0336, 0.0072, G.polyLight, lineAt(H0, H1, y) - lineAt(G0, G1, y) - 8, -0.25);
+    }
+    // stock hinge on the back of the receiver
+    P(g, profile('mp9bhinge', pp([[234, 216], [248.5, 216], [250.5, 218.5], [250.5, 231], [246, 234], [241, 236.2], [234, 236.4]]), 0.038, 0.003), G.poly);
+    if (HI()) knob(g, G.dark, 0, Yp(225), X(243), L(3), 0.0395, 12);                                           // hinge pin
+    // folding stock: two thin flat arms, the L-shaped butt (top block, then the slanted plate with its pocket), ribbed back
+    for (const y of [222.6, 227.6]) P(g, rbox(0.0085, L(5), X(347) - X(248), 0.0012), G.blued, 0, Yp(y), (X(248) + X(347)) / 2);
+    D(g, sbox(0.0089, L(0.7), X(342) - X(252)), G.rubber, 0, Yp(225.1), (X(252) + X(342)) / 2);
+    const butt = [[341, 220], [343, 219.5], [388, 219.5], [391, 220.8], [392.5, 224], [392.5, 290], [391.3, 292.3], [389, 293.6], [384, 293.6], [382, 292],
+      [380.2, 282], [378.5, 270], [377, 260], [375.8, 250], [374.8, 244], [372.5, 239.5], [369.5, 236], [366, 233], [362, 231.3], [345, 230.6], [341, 229]];
+    const pocket = [[381.5, 246], [389.6, 241.5], [389.8, 284], [387.5, 288], [385.2, 286], [383.6, 266]];
+    P(g, profile('mp9bbutt', pp(butt), HI() ? 0.02 : 0.026, 0.003), G.polyLight);
+    if (HI()) P(g, profile('mp9bbuttrim', pp(butt), 0.026, 0.003, [pp(pocket)]), G.polyLight);
+    if (HI()) for (let i = 0; i < 9; i++) P(g, sbox(0.021, L(1.7), L(1.6)), G.rubber, 0, Yp(254 + i * 4.3), X(392.6));
+    // magazine: straight, a pivot at the top of the grip; its floor plate and witness marks
+    const m = magGroup(g, 0, Yp(240), X(177.5), 0);
+    const mq = a => a.map(([x, y]) => [X(x) - X(177.5), Yp(y) - Yp(240)]);
+    P(m, profile('mp9bmag', mq([[165.2, 240], [189, 240], [189, 347], [165.2, 347]]), 0.0225, 0.002), G.dark);
+    P(m, profile('mp9bmagfp', mq([[164.4, 346], [189.6, 346], [189.6, 350.5], [187.5, 351.5], [166, 351.5], [164.4, 350]]), 0.026, 0.0015), G.dark);
+    if (HI()) {
+      for (const y of [304, 312, 320, 328, 336]) P(m, sbox(0.0232, L(1.2), L(5)), G.dark, 0, Yp(y) - Yp(240), X(174.5) - X(177.5));
+      P(m, sbox(0.0232, L(38), L(1)), G.dark, 0, Yp(321) - Yp(240), X(172) - X(177.5));
+    }
+    topRound(m, 0.03, 0.0042, 0.0, -0.003);
+    u.mag = m;
+    u.kind = 'smg';
+    u.grip = V(0, Yp(266), X(177)); u.gripTilt = 0.12;
+    u.fore = V(0, Yp(262), X(93)); u.foreKind = 'vgrip';
     u.charge.z += 0.004;
-    u.grip = V(0, -0.075, -0.0); u.gripTilt = 0.12;
-    u.fore = V(0, -0.055, -0.16); u.foreKind = 'vgrip';
-    u.muzzleAt = V(0, 0.018, -0.24);
+    u.muzzleAt = V(0, by, X(52));
   },
   mag7(g, u) {
     u.kind = 'shotgun';
