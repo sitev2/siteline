@@ -453,13 +453,57 @@ function gunMesh(weapon) {
     u.magGrab = V((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2);
   }
   mergeStatic(g);
-  for (const k of ['mag', 'slide', 'bolt', 'pump', 'silencer', 'handle', 'hammer', 'sling']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
+  for (const k of ['mag', 'slide', 'bolt', 'pump', 'silencer', 'handle', 'hammer']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
+  if (u.slingSegs) for (const sg of u.slingSegs) mergeStatic(sg);
   tagSlots(g, weapon, u);
   const mz = new THREE.Object3D();
   mz.position.copy(u.muzzleAt);
   g.add(mz);
   u.muzzle = mz;
   return g;
+}
+
+// ---------- a hanging sling (MAC-10) ----------
+// The strap is a short chain of segment groups (u.slingSegs, lengths u.slingLen) hanging from a ring. slingStep swings
+// it like a rope of a few points in world space (verlet: it keeps its speed, falls, and is pulled back to length), then
+// turns each segment to match, so it lags behind when the gun moves or turns, flicks on a shot and settles hanging
+// down. holder keeps the state between frames (one per gun). ringW: the ring in the world; qGw: the gun's world turn.
+const SLING_G = 7, SLING_DRAG = 2.2;     // gravity (a little soft, so it swings lazily) and air drag
+const _slD = new THREE.Vector3(), _slK = new THREE.Vector3(), _slQ = new THREE.Quaternion(), _slQ2 = new THREE.Quaternion(), _slQ3 = new THREE.Quaternion(), _slQi = new THREE.Quaternion();
+const _slDown = new THREE.Vector3(0, -1, 0), _slV = new THREE.Vector3();
+const _slW = new THREE.Matrix4(), _slP = new THREE.Vector3(), _slR = new THREE.Quaternion(), _slS = new THREE.Vector3();
+export function slingStep(u, holder, ringW, qGw, kick, dt) {
+  const segs = u.slingSegs, len = u.slingLen, n = segs.length;
+  dt = Math.min(0.05, Math.max(0.001, dt));
+  let S = holder.sling;
+  if (!S || S.n !== n || S.p[0].distanceTo(ringW) > 0.6) {             // first frame, or a jump (respawn, teleport): hang straight
+    S = holder.sling = { n, p: [], q: [] };
+    let y = 0;
+    for (let i = 0; i <= n; i++) { if (i) y += len[i - 1]; S.p.push(ringW.clone().setY(ringW.y - y)); S.q.push(S.p[i].clone()); }
+  }
+  _slQi.copy(qGw).invert();
+  const drag = Math.exp(-dt * SLING_DRAG), g = SLING_G * dt * dt;
+  _slV.subVectors(ringW, S.p[0]);                                         // how far the ring moved since last frame
+  S.p[0].copy(ringW); S.q[0].copy(ringW);
+  for (let i = 1; i <= n; i++) {
+    const p = S.p[i], q = S.q[i];
+    _slD.subVectors(p, q).sub(_slV).multiplyScalar(drag).add(_slV);       // its speed, damped relative to the ring (so a steady walk doesn't blow it back)
+    if (kick) _slD.add(_slK.set((Math.random() - 0.5) * 0.5, 0.3, -1).multiplyScalar(0.0045 * i / n).applyQuaternion(qGw));   // a shot flicks it forwards
+    q.copy(p); p.add(_slD); p.y -= g;
+  }
+  // back to length, kept out of the gun (never up into the receiver, not far back under it), then the segments turned to match
+  for (let i = 0; i < n; i++) {
+    _slD.subVectors(S.p[i + 1], S.p[i]).applyQuaternion(_slQi);
+    if (_slD.lengthSq() < 1e-12) _slD.set(0, -1, 0);
+    _slD.normalize();
+    if (_slD.y > -0.35) _slD.y = -0.35;
+    if (_slD.z > 0.3) _slD.z = 0.3;
+    _slD.normalize();
+    _slQ.setFromUnitVectors(_slDown, _slD);                               // this segment's turn in gun space
+    segs[i].quaternion.copy(i ? _slQ2.copy(_slQ3).invert().multiply(_slQ) : _slQ);
+    _slQ3.copy(_slQ);
+    S.p[i + 1].copy(S.p[i]).add(_slD.applyQuaternion(qGw).multiplyScalar(len[i]));
+  }
 }
 
 // ---------- skin slots ----------
@@ -1075,20 +1119,49 @@ const BUILD = {
     } else P(g, profile('m10butt', butt, 0.038, 0), G.steel);
     D(g, cylX(L(5), 0.0405, 14), G.steel, 0, Yp(140.5), X(424.5));
     D(g, cylX(L(4.5), 0.0395, 12), G.steel, 0, Yp(103), X(421));                 // hinge pin
-    // ---- sling: bracket under the front of the receiver, a ring, then (its own group, hanging from the ring so it can
-    // swing down when the gun turns: anim.js) the strap round the ring, the buckle and the doubled strap hanging down ----
+    // ---- sling: bracket under the front of the receiver and a ring (fixed), then the strap as a short chain of
+    // segments hanging from the ring (each its own group, so anim.js can swing them: they lag, sway and settle).
+    // Segment 1: a swivel link and bar, the strap looped round the bar, the buckle and the top of the doubled strap;
+    // the next segments carry the rest of the strap, the last one its folded end. High: 3 segments, Low: 2. ----
     P(g, profile('m10slb', pp([[66, 109], [61, 112], [57.5, 117], [57, 127], [58.5, 136], [60, 146.5], [67, 147], [68.5, 135], [68.5, 124]]), 0.012, 0.0015,
       HI() ? [pp([[61.5, 136], [65, 136], [64.8, 143.5], [62, 143.5]])] : null), G.steel);
     P(g, new THREE.TorusGeometry(L(5.5), L(1.5), HI() ? 6 : 4, HI() ? 14 : 8), G.steel, 0, Yp(150.5), X(66), 0, Math.PI / 2, 0);
-    const sl = new THREE.Group(); sl.position.set(0, Yp(150.5), X(66)); g.add(sl); u.sling = sl;
-    const SL = (geo, m, x, y, rx = 0, ry = 0, rz = 0) => P(sl, geo, m, 0, Yp(y) - Yp(150.5), X(x) - X(66), rx, ry, rz);
-    SL(rbox(0.022, L(10), L(8), 0.001), G.olive, 68.5, 160.5);                      // the strap round the ring
-    SL(rbox(0.024, L(13), L(10.5), 0.0012), G.steel, 70.5, 173);                    // the buckle
-    for (const x of [68.9, 72.1]) SL(rbox(0.021, L(132), L(3), 0.0008), G.olive, x, 243);   // strap (doubled)
-    if (HI()) SL(new THREE.TorusGeometry(L(1.6), L(1.5), 4, 8, Math.PI), G.olive, 70.5, 309, 0, Math.PI / 2, Math.PI);   // the fold at the bottom
+    const SW = 0.021;                                                                // strap width (across the gun)
+    const cuts = HI() ? [150.5, 203, 256, 308] : [150.5, 229, 308];                 // where the segments meet (photo y)
+    const segs = [];
+    let parent = g;
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const sg = new THREE.Group();
+      if (i === 0) sg.position.set(0, Yp(150.5), X(66)); else sg.position.set(0, -L(cuts[i] - cuts[i - 1]), 0);
+      parent.add(sg); segs.push(sg); parent = sg;
+    }
+    const at = (i, geo, m, x, y, rx = 0, ry = 0, rz = 0) => P(segs[i], geo, m, 0, -L(y - cuts[i]), X(x) - X(66), rx, ry, rz);
+    const strap = (i, y0, y1) => {                                                   // the doubled strap, a little long so joints stay closed
+      for (const x of [67, 70]) at(i, rbox(SW, L(y1 - y0) + 0.002, L(2.6), 0.0008), G.olive, x, (y0 + y1) / 2);
+    };
+    // the swivel: a link down from the ring and a bar across it that the strap wraps round
+    at(0, rbox(0.0035, L(9), L(3), 0.001), G.steel, 66, 157.5);
+    at(0, cylX(L(2), SW + 0.004, 10), G.steel, 66.5, 163);
+    D(segs[0], cylX(L(2.8), 0.0028, 10), G.steel, SW / 2 + 0.0026, -L(163 - 150.5), X(66.5) - X(66), 0, 0, 0);   // bar end caps
+    D(segs[0], cylX(L(2.8), 0.0028, 10), G.steel, -SW / 2 - 0.0026, -L(163 - 150.5), X(66.5) - X(66), 0, 0, 0);
+    if (HI()) at(0, new THREE.TorusGeometry(L(4.6), L(1.6), 5, 12, Math.PI), G.olive, 68.5, 163, 0, Math.PI / 2, 0);   // the strap round the bar
+    else at(0, rbox(SW, L(9), L(9), 0.0015), G.olive, 68.5, 164);
+    // the buckle: a flat frame with a centre bar, the strap going through it
+    if (HI()) {
+      for (const [x, y, w, h, d] of [[68.5, 172.5, SW + 0.004, L(2), L(9)], [68.5, 185.5, SW + 0.004, L(2), L(9)], [68.5, 179, SW + 0.004, L(1.6), L(9)]]) at(0, rbox(w, h, d, 0.0006), G.steel, x, y);
+      for (const sx of [-1, 1]) P(segs[0], rbox(L(2), L(15), L(9), 0.0006), G.steel, sx * (SW / 2 + 0.0012), -L(179 - 150.5), X(68.5) - X(66));
+      at(0, rbox(SW - 0.002, L(2.2), L(3.2), 0.0005), G.dark, 68.5, 194);         // a stitched keeper below it
+    } else at(0, rbox(SW + 0.004, L(15), L(8), 0.001), G.steel, 68.5, 179);
+    strap(0, 167, cuts[1]);
+    for (let i = 1; i < segs.length; i++) strap(i, cuts[i], cuts[i + 1] - (i === segs.length - 1 ? 3 : 0));
+    const last = segs.length - 1;
+    at(last, new THREE.TorusGeometry(L(1.6), L(1.3), 4, HI() ? 8 : 4, Math.PI), G.olive, 68.5, 305, 0, Math.PI / 2, Math.PI);   // the fold at the bottom
+    if (HI()) for (const y of [cuts[last] + 14, 292]) at(last, rbox(SW - 0.003, L(1.2), L(6.4), 0.0003), G.dark, 68.5, y);   // stitching
+    u.sling = segs[0]; u.slingSegs = segs;
+    u.slingLen = segs.map((s, i) => L(cuts[i + 1] - cuts[i]));
     // ---- where the hands go ----
     u.grip = V(0, Yp(197), X(268)); u.gripTilt = 0.05;
-    u.fore = V(0, Yp(196), X(70)); u.foreKind = 'vgrip';
+    u.fore = V(-0.012, Yp(197) - 0.012, X(268) - 0.005); u.foreKind = 'cup';   // the left hand cups the right (like a pistol), the strap swings free in front
     u.muzzleAt = V(0, by, X(2) - 0.002);
   },
   mp9(g, u) {
@@ -2767,6 +2840,15 @@ export function animateModel(model, dt, state) {
   const gun = model.gunHolder.children[0];
   if (gun) { gun.updateMatrix(); _gm.multiplyMatrices(model.gunHolder.matrix, gun.matrix); } else _gm.copy(model.gunHolder.matrix);
   _gq.setFromRotationMatrix(_gm);
+  // a hanging sling (MAC-10) swings in the world as the player moves, turns and fires
+  if (gun && gd.slingSegs && model.gunHolder.visible) {
+    model.gunHolder.updateWorldMatrix(true, false);
+    _slW.multiplyMatrices(model.gunHolder.matrixWorld, gun.matrix).decompose(_slP, _slR, _slS);
+    _slP.copy(gd.slingSegs[0].position).applyMatrix4(_slW);
+    const kick = model.kick > (model.slKick || 0) + 0.3;
+    model.slKick = model.kick;
+    slingStep(gd, model, _slP, _slR, kick, dt);
+  }
   const work = Math.sin(model.t * 7) * 0.025;
   for (const right of [true, false]) {
     const arm = right ? model.armR : model.armL;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { slingStep } from './models.js';
 
 // First-person weapon animations: pulling the gun out (draw) and looking it over (inspect).
 // A pose is [x, y, z, pitch, yaw, roll] added to the gun's resting position. Keyframes are
@@ -254,7 +255,21 @@ const RELOAD_POSE = {
   rifle: [-0.09, 0.11, 0.05, 0.35, 0.35, -0.8],
 };
 
-const _qSl = new THREE.Quaternion(), _dnSl = new THREE.Vector3(), _downSl = new THREE.Vector3(0, -1, 0);
+// the hanging strap (MAC-10): swung in world space by slingStep (models.js), so it lags when the player walks,
+// turns, jumps or fires, then settles hanging straight down
+const _qGw = new THREE.Quaternion(), _vSl = new THREE.Vector3(), _mSl = new THREE.Matrix4();
+const _camQ0 = new THREE.Quaternion(), _camP0 = new THREE.Vector3();
+function swingSling(vm, gun, u, A, st, dt) {
+  const cam = st.cam, camQ = cam ? cam.quaternion : _camQ0, camP = cam ? cam.position : _camP0;
+  vm.updateMatrix(); gun.updateMatrix();
+  _mSl.multiplyMatrices(vm.matrix, gun.matrix);
+  const ring = _vSl.copy(u.slingSegs[0].position).applyMatrix4(_mSl).applyQuaternion(camQ).add(camP);   // the ring, in the world
+  _qGw.copy(camQ).multiply(vm.quaternion).multiply(gun.quaternion);                                   // the gun's turn, in the world
+  const kick = st.fireT < (A.slFired ?? 9) && st.fireT < 0.05;                                       // a new shot
+  A.slFired = st.fireT;
+  slingStep(u, A, ring, _qGw, kick, dt);
+}
+
 export function poseViewModel(vm, st) {
   const d = vm.userData, u = d.parts, gun = d.gun;
   if (!u) return;
@@ -453,14 +468,8 @@ export function poseViewModel(vm, st) {
     }
   }
 
-  // ---- a hanging sling (MAC-10): the strap keeps hanging down the screen when the gun turns (reloads), a little behind ----
-  if (u.sling) {
-    _qSl.copy(vm.quaternion).multiply(gun.quaternion).invert();
-    _dnSl.set(0, -1, 0).applyQuaternion(_qSl);
-    if (_dnSl.y > -0.3) _dnSl.y = -0.3;                                  // never swings up into the gun
-    _qSl.setFromUnitVectors(_downSl, _dnSl.normalize());
-    u.sling.quaternion.slerp(_qSl, 1 - Math.exp(-dt * 9));
-  }
+  // ---- a hanging sling (MAC-10): swings and settles (swingSling, above) ----
+  if (u.slingSegs) swingSling(vm, gun, u, A, st, dt);
 
   // ---- hands: position in gun space (jumps soaked up), turned for what they are doing ----
   if (oneHand > 0 && A.L) { A.L.prev.copy(L); } else settle(A, 'L', L, dt);

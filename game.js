@@ -3547,6 +3547,7 @@ export class Game {
         fireT: sinceShot,
         hold: H,
         dt,
+        cam: this.camera,     // (where the view is in the world: a hanging sling swings in world space)
         // the Deagle spin: one-handed, the gun turns forwards round the trigger finger
         trick,
         bolt: w.bolt && sinceShot < w.interval ? sinceShot / w.interval : -1,
