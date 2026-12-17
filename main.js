@@ -43,6 +43,7 @@ import { renderPatchNotes, setPatchDetail } from './patchnotes.js';
 import { UI_DEFAULTS, uiCfg, applyUi, bindAppearance, showUiKit } from './uitheme.js';
 import { initShop, openShop } from './shop.js';
 import { checkDaily } from './dailyreward.js';
+import { initAutoUpdate } from './update.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard', 'shop'];
@@ -1121,6 +1122,38 @@ function updateRejoin() {
   const code = lastRoom(), btn = $('btn-rejoin');
   btn.classList.toggle('hidden', !code);
   if (code) (btn.querySelector('.ui-ml') || btn).textContent = `Rejoin your last game (${code})`;
+}
+
+// ---------- updating by itself (update.js) ----------
+// Where the player is, for update.js: the home screen and a game-server (or direct-room guest) lobby may update
+// (the room is joined again right after); a match, practice or hosting a direct room waits; anything else open
+// (another menu screen, loading, the pause / results / case screens, a friend's invite pop-up) waits quietly.
+function updateSpot() {
+  const open = (id) => { const e = $(id); return !!e && !e.classList.contains('hidden'); };
+  if (app.game || app.starting) return { kind: 'wait', why: 'game' };
+  if (open('loading') || open('game-loading') || open('over') || open('pause') || open('case-open') || open('invite-pop')) return null;
+  if (!app.mode) return open('menu') ? { kind: 'menu' } : null;
+  if (open('lobby')) return app.mode === 'client' && app.code ? { kind: 'room', code: app.code } : { kind: 'wait', why: 'host' };
+  return null;
+}
+
+function startAutoUpdate() {
+  const upd = initAutoUpdate({
+    version: window.SITELINE_NUMBER,
+    spot: updateSpot,
+    // no goodbye to the room: the seat stays held for 35 s and the same name takes it back after the reload
+    beforeReload: () => { app.updating = true; },
+    notice: (text) => {
+      const el = document.createElement('div');
+      el.className = 'toast update-note';
+      el.textContent = text;
+      $('toasts').appendChild(el);
+      return { set: (t) => { el.textContent = t; }, remove: () => el.remove() };
+    },
+    toast,
+  });
+  if (upd.updated) toast(`Updated to version ${upd.updated}`, 4000);
+  if (upd.rejoin) joinGame(upd.rejoin);
 }
 
 function leaveToMenu() {
@@ -2739,9 +2772,10 @@ function init() {
   // notifications for friends' messages and invites when the game is closed (the switch in the lobby and Friends screens)
   initPush({ toast, wake: activityChanged });
   document.addEventListener('pointerdown', () => initAudio(), { once: true });
-  window.addEventListener('beforeunload', () => cleanup());
+  window.addEventListener('beforeunload', () => { if (!app.updating) cleanup(); });
   void playClick;
   show('menu');
+  startAutoUpdate();
 }
 
 window.__debug = new URLSearchParams(location.search).has('debug');
