@@ -1332,36 +1332,161 @@ const BUILD = {
     u.muzzleAt = V(0, 0.038, -0.615);
   },
   awp(g, u) {
+    // AWP, drawn from the owner's four AWP reference pictures (Dec 2026; the shape only, no markings or wear): every outline
+    // is traced in the large clean side picture's pixels and turned into model units by X() / Yp() (about 1.17 m long), like
+    // the other remodelled guns. The olive thumbhole chassis: a long forend with a channel the barrel floats in (side walls,
+    // the long groove down each side, the sling loop at its nose), the bedding under the action, the magazine well, the trigger
+    // guard and pistol grip round the thumbhole, the straight top running back to the squared butt with its raised cheek rest,
+    // the lower rear block and the thick rubber butt pad. The round action under its long rail, the bolt shroud at the back
+    // and the bolt (handle and knob on the right, worked by the right hand), the slanted box magazine, the thin barrel with its
+    // collar and slotted muzzle brake, the folded bipod under the forend (legs, locking sleeves, rubber feet, its spring up to
+    // the forend), and the long scope: objective bell, tube, saddle with the elevation turret on top and the big side knob,
+    // power ring and eyepiece, on two rings. Skin slots: olive / green = furniture (chassis, grip, cheek rest frame), blued =
+    // body (action, bolt shroud), barrel / steel = metal (barrel, bolt, trigger, spring, inner bipod legs), dark = detail
+    // (rail, rings, brake, bipod, screws), optic = the scope, rubber = cheek pad, butt pad and feet, the magazine group = mag.
+    // Small bits are detail-only (D), so Low stays light. The bore stays where it was (y 0.048) and the trigger about where it
+    // was, so the gun sits on screen as before.
     u.kind = 'sniper';
-    // big chassis with a thumbhole and cheek rest, heavy barrel, large scope
-    P(g, profile('awpstock', [[0.44, 0.06], [0.44, -0.12], [0.4, -0.125], [0.22, -0.07], [0.12, -0.07], [0.075, -0.14], [0.035, -0.14], [0.025, -0.035],
-      [-0.33, -0.035], [-0.35, -0.01], [-0.35, 0.03], [0.09, 0.03], [0.16, 0.06]], 0.06, 0.008,
-    [[[0.1, -0.008], [0.18, 0.0], [0.2, -0.05], [0.11, -0.052]]]), G.green);
-    D(g, rbox(0.05, 0.03, 0.14, 0.008), G.dark, 0, 0.075, 0.31);                    // cheek rest
-    P(g, rbox(0.064, 0.18, 0.025, 0.008), G.rubber, 0, -0.03, 0.452);
-    P(g, profile('awprcv', [[0.09, 0.025], [0.09, 0.062], [0.07, 0.07], [-0.16, 0.07], [-0.17, 0.06], [-0.17, 0.025]], 0.044, 0.004), G.blued);
-    P(g, cylZ(0.019, 0.016, 0.44), G.barrel, 0, 0.048, -0.39);
-    P(g, cylZ(0.022, 0.022, 0.07), G.dark, 0, 0.048, -0.64);                        // muzzle brake
-    if (HI()) for (const dz of [-0.62, -0.645]) P(g, rbox(0.05, 0.012, 0.01, 0.003), G.dark, 0, 0.048, dz);
-    scope(g, 0.125, -0.04, 0.26, 0.024, 0.04, 0.033, 0.07);
-    trigger(g, 0.04, -0.045);
-    D(g, profile('awpguard', [[0.07, -0.035], [0.0, -0.035], [-0.006, -0.058], [0.025, -0.072], [0.07, -0.058]], 0.026, 0.002,
-      [[[0.06, -0.039], [0.006, -0.039], [0.004, -0.054], [0.026, -0.064], [0.06, -0.052]]]), G.dark);
-    P(g, rbox(0.05, 0.016, 0.03, 0.005), G.dark, 0, -0.04, -0.17);                   // bipod mount
-    for (const sx of [-0.019, 0.019]) D(g, cylZ(0.006, 0.006, 0.16), G.dark, sx, -0.045, -0.25);   // folded bipod legs
-    const bolt = new THREE.Group(); bolt.position.set(0, 0.048, 0.07); g.add(bolt);
-    P(bolt, cylZ(0.0115, 0.0115, 0.15), G.steel, 0, 0, -0.07);                       // bolt body
-    P(bolt, cylZ(0.0135, 0.0135, 0.018), G.blued, 0, 0, 0.005);                       // bolt shroud
-    P(bolt, cylZ(0.006, 0.006, 0.05), G.steel, 0.03, 0, 0, 0, Math.PI / 2, 0);       // handle
-    P(bolt, sphere(0.012), G.dark, 0.058, -0.005, 0);
+    const S = 0.00068;                                                                 // model units per photo pixel
+    const X = x => (x - 1200) * S, Yp = y => 0.048 - (y - 489) * S, L = px => px * S;
+    const pp = a => a.map(([x, y]) => [X(x), Yp(y)]);
+    const by = Yp(489), W = 0.056;                                                     // bore height, chassis width
+    const side = (fn) => { for (const sx of [-1, 1]) fn(sx); };
+    const knob = (parent, m, x, y, z, r, len, seg = 12) => P(parent, cylZ(r, r, len, seg), m, x, y, z, 0, Math.PI / 2, 0);
+    const tube = (m, x0, x1, r0, r1 = r0, y = by, seg = 18, parent = g) => P(parent, cylZ(L(r1), L(r0), X(x1) - X(x0), seg), m, 0, y, (X(x0) + X(x1)) / 2);
+    // a round part turned about the bore line: points [radius px, x px] from front to back
+    const turned = (key, pts, seg = 24) => cached(`awpla|${key}`, () => {
+      const geo = new THREE.LatheGeometry(pts.map(([r, x]) => new THREE.Vector2(L(r), X(x))), HI() ? seg : 10);
+      geo.rotateX(Math.PI / 2);
+      return geo;
+    });
+    // ---- chassis: forend (its floor; the side walls make the barrel channel), bedding, magazine well, the bar over the thumbhole, butt ----
+    P(g, profile('awpstock', pp([[657, 512], [659, 507], [664, 505], [975, 505], [977, 493], [1238, 493], [1240, 511], [1293, 511], [1297, 507], [1452, 503], [1693, 503],
+      [1693, 670], [1625, 670], [1617, 660], [1611, 642], [1606, 626], [1598, 620], [1513, 620], [1470, 606], [1445, 596], [1439, 592], [1439, 575], [1430, 558], [1410, 550],
+      [1380, 549], [1356, 553], [1300, 557], [1203, 557], [1203, 591], [1180, 591], [1180, 580], [1068, 580], [1060, 578], [1030, 575], [1000, 566], [965, 553], [950, 551],
+      [668, 551], [660, 548], [657, 542]]), W, 0.006), G.olive);
+    side(sx => P(g, profile('awpwall', pp([[657, 503], [659, 496], [664, 493], [977, 493], [977, 508], [657, 508]]), 0.0125, 0.003), G.olive, (W / 2 - 0.00625) * sx, 0, 0));
+    // pistol grip and trigger guard round the thumbhole (narrower than the chassis, so the hole has its step)
+    P(g, profile('awpgrip', pp([[1290, 552], [1300, 552], [1350, 553], [1351, 565], [1351, 585], [1359, 605], [1381, 620], [1404, 623], [1430, 612], [1439, 592], [1470, 604],
+      [1513, 618], [1507, 632], [1484, 650], [1450, 664], [1413, 671], [1384, 678], [1360, 687], [1322, 687], [1317, 683], [1313, 650], [1306, 616], [1300, 602], [1290, 606]]), 0.038, 0.007), G.olive);
+    P(g, profile('awpguard', pp([[1203, 552], [1300, 552], [1300, 602], [1296, 612], [1288, 617], [1222, 617], [1210, 612], [1204, 602], [1203, 591]]), 0.032, 0.0022,
+    [pp([[1207, 559], [1212, 556], [1288, 556], [1293, 561], [1293, 597], [1287, 605.5], [1215, 605.5], [1207, 600]])]), G.olive);
+    P(g, profile('awptrig', pp([[1252, 557], [1258, 557], [1259, 575], [1256, 592], [1250, 601], [1246, 599], [1251, 588], [1253, 572]]), 0.006, 0.0012), G.steel);
+    if (HI()) {
+      side(sx => {
+        // the long groove down each side of the forend, the screws along the chassis
+        P(g, sbox(0.0016, L(14), X(958) - X(668)), G.olive, (W / 2 + 0.0002) * sx, Yp(510.5), (X(668) + X(958)) / 2);
+        P(g, sbox(0.0012, L(1.6), X(956) - X(670)), G.green, (W / 2 + 0.0008) * sx, Yp(504.5), (X(670) + X(956)) / 2);
+        for (const [x, y] of [[717, 532], [867, 532], [1025, 546], [1192, 541], [1361, 527], [1520, 527], [1588, 527], [1609, 527], [1665, 605]]) knob(g, G.dark, (W / 2 + 0.0004) * sx, Yp(y), X(x), L(5), 0.0016, 10);
+        knob(g, G.dark, (0.019 + 0.0004) * sx, Yp(654), X(1349), L(5), 0.0016, 10);
+      });
+      P(g, rbox(W + 0.0012, L(44), L(36), 0.002), G.dark, 0, Yp(529), X(1672));           // the butt's adjuster window
+      P(g, sbox(W + 0.002, L(4), L(10)), G.steel, 0, Yp(522), X(1683));
+      P(g, sbox(0.03, L(4), L(30)), G.dark, 0, Yp(517), X(680));                  // sling loop in the forend's nose
+    }
+    // cheek rest on top of the butt (two slots in its sides), the spacer and the thick rubber butt pad
+    P(g, profile('awpcheek', pp([[1452, 503], [1453, 492], [1459, 483], [1470, 478], [1683, 478], [1691, 483], [1695, 492], [1695, 503]]), 0.046, 0.005), G.rubber);
+    if (HI()) for (const x of [1496, 1634]) P(g, sbox(0.0475, L(5), L(30)), G.dark, 0, Yp(491), X(x));
+    P(g, sbox(0.05, L(178), L(4)), G.dark, 0, Yp(589), X(1695));
+    P(g, profile('awppad', pp([[1696, 487], [1772, 489], [1779, 494], [1783, 505], [1783, 665], [1780, 683], [1696, 683]]), 0.052, 0.007), G.rubber);
+    // ---- action under its long rail, the recoil lug ring where the barrel meets it ----
+    P(g, profile('awprcv', pp([[977, 508], [977, 474], [981, 470], [1236, 470], [1240, 474], [1240, 508]]), 0.034, 0.007), G.blued);
+    if (HI()) tube(G.blued, 968, 978, 16, 16, by, 18);
+    P(g, rbox(0.02, L(9), X(1240) - X(951), 0.0015), G.dark, 0, Yp(461.5), (X(951) + X(1240)) / 2);
+    if (HI()) {
+      for (let i = 0; i < 35; i++) P(g, sbox(0.0225, L(3), L(4)), G.dark, 0, Yp(458), X(956 + i * 8.1));
+      P(g, sbox(0.002, L(12), L(72)), G.dark, 0.0171, Yp(480), X(1160));         // ejection port (right)
+      P(g, sbox(0.003, L(6), L(14)), G.dark, -0.0172, Yp(490), X(1185));          // bolt release (left)
+    }
+    // ---- barrel (thin, a little thicker at the action), its collar and the slotted muzzle brake ----
+    tube(G.barrel, 133, 977, 12.5, 14, by, 18);
+    tube(G.dark, 100, 133, 17, 17, by, 20);
+    tube(G.dark, HI() ? 77 : 56, 100, 12.5, 12.5, by, 18);
+    if (HI()) {
+      tube(G.dark, 68, 77, 9.5, 9.5, by, 16);
+      tube(G.dark, 58, 68, 11, 11, by, 18);
+      tube(G.dark, 55.5, 58, 9.5, 11, by, 18);
+      tube(G.dark, 98, 101, 15, 17, by, 20); tube(G.dark, 132, 135, 17, 14, by, 20);
+      for (const x of [81, 89]) P(g, sbox(L(27), L(5), L(4)), G.rubber, 0, by, X(x));     // ports through the brake
+      knob(g, G.dark, 0, by - L(17), X(116), L(3.5), 0.004, 10).rotation.set(Math.PI / 2, 0, 0);
+      P(g, cylZ(L(6), L(6), 0.0016, 12), G.rubber, 0, by, X(55.5) - 0.0007);
+    }
+    // ---- scope: objective bell, tube, power ring and eyepiece in one turned piece; saddle and turrets; two rings on the rail ----
+    const sy = Yp(410);
+    if (!HI()) P(g, turned('scopeLo', [[33, 889], [39.5, 889], [39.5, 956], [21, 1028], [21, 1236], [27.5, 1238], [27.5, 1352], [23, 1352]]), G.optic, 0, sy, 0);
+    else P(g, turned('scope', [[33, 889], [39.5, 889], [39.5, 904], [38.5, 906], [38.5, 956], [32, 980], [25, 1008], [21, 1028], [21, 1236], [27.5, 1238], [27.5, 1280],
+      [26.5, 1282], [26.5, 1338], [27.5, 1340], [27.5, 1352], [23, 1352]]), G.optic, 0, sy, 0);
+    P(g, cylZ(L(33), L(33), 0.003, 24), G.glass, 0, sy, X(892));
+    P(g, cylZ(L(23), L(23), 0.003, 20), G.glass, 0, sy, X(1349));
+    P(g, rbox(0.034, L(50), L(48), 0.006), G.optic, 0, sy, X(1122));                     // turret saddle
+    P(g, cylY(L(19), L(19), L(36), 20), G.optic, 0, Yp(364), X(1119));                  // elevation turret
+    D(g, cylY(L(15), L(15), L(5), 16), G.optic, 0, Yp(384), X(1119));
+    knob(g, G.optic, -0.0225, sy, X(1122), L(26), 0.011, 24);                            // big side knob (left)
+    D(g, cylZ(L(16), L(16), 0.01, 16), G.optic, 0.0215, sy, X(1122), 0, Math.PI / 2, 0);   // windage knob (right)
+    if (HI()) {
+      for (const y of [352, 362, 372]) P(g, cylY(L(20.5), L(20.5), L(3), 20), G.optic, 0, Yp(y), X(1119));
+      knob(g, G.optic, -0.0285, sy, X(1122), L(20), 0.0016, 20);
+      for (const x of [1247, 1256, 1265, 1274]) P(g, cylZ(L(28.6), L(28.6), L(3.5), 20), G.optic, 0, sy, X(x));
+      P(g, cylZ(L(40.5), L(40.5), L(5), 24), G.optic, 0, sy, X(894));
+    }
+    for (const [x0, x1] of [[1054, 1082], [1164, 1195]]) {
+      const zc = (X(x0) + X(x1)) / 2, len = X(x1) - X(x0);
+      P(g, cylZ(L(25), L(25), len, 20), G.dark, 0, sy, zc);                              // the ring round the tube
+      P(g, rbox(0.022, Yp(432) - Yp(457), len, 0.003), G.dark, 0, (Yp(432) + Yp(457)) / 2, zc);   // its base down to the rail
+      if (HI()) side(sx => {
+        for (const y of [396, 424]) knob(g, G.dark, (L(25) + 0.0006) * sx, Yp(y), zc, L(4), 0.002, 8);
+        knob(g, G.dark, 0.0116 * sx, Yp(449), zc, L(5), 0.002, 10);                      // cross bolt
+      });
+    }
+    // ---- bolt: body inside the action, the shroud at the back, the handle and knob on the right (slides back when worked) ----
+    const bolt = new THREE.Group(); bolt.position.set(0, by, X(1222)); g.add(bolt);
+    const bq = a => a.map(([x, y]) => [X(x) - X(1222), Yp(y) - by]);
+    P(bolt, cylZ(0.0085, 0.0085, 0.14, 14), G.steel, 0, 0, -0.07);
+    P(bolt, profile('awpshroud', bq([[1240, 511], [1240, 474], [1244, 469], [1288, 469], [1293, 474], [1293, 511]]), 0.032, 0.005), G.blued);
+    D(bolt, rbox(0.0326, L(20), L(32), 0.002), G.dark, 0, Yp(489) - by, X(1268) - X(1222));
+    const hx = 0.042, hy = -0.012, hz = 0.003;
+    const hl = Math.hypot(hx - 0.01, hy);
+    P(bolt, cylY(0.0034, 0.0042, hl, 10), G.steel, (0.01 + hx) / 2, hy / 2, hz, 0, 0, Math.atan2(-(hx - 0.01), hy));
+    if (HI()) P(bolt, sphere(0.0095), G.dark, hx, hy, hz);
+    else P(bolt, cylZ(0.0095, 0.0095, 0.016, 8), G.dark, hx, hy, hz);
     u.bolt = bolt; u.stroke = 0.085;
-    const m = magGroup(g, 0, -0.03, -0.02, 0);
-    P(m, rbox(0.04, 0.07, 0.07, 0.006), G.dark, 0, -0.03, 0);
+    // ---- magazine: slanted box in front of the guard (pivot = top of the magazine) ----
+    const m = magGroup(g, 0, Yp(578), X(1124), 0);
+    const mq = a => a.map(([x, y]) => [X(x) - X(1124), Yp(y) - Yp(578)]);
+    P(m, profile('awpmag', mq([[1068, 578], [1180, 578], [1180, 630], [1176, 636], [1072, 618], [1068, 613]]), 0.03, 0.003), G.dark);
+    if (HI()) {
+      P(m, profile('awpmagfp', mq([[1066, 608], [1070, 608], [1072, 618], [1176, 636], [1182, 630], [1182, 637], [1177, 641], [1071, 622], [1066, 618]]), 0.033, 0.0015), G.dark);
+      for (const x of [1095, 1120, 1145]) P(m, sbox(0.0312, L(30), L(1.5)), G.dark, 0, Yp(600) - Yp(578), X(x) - X(1124));
+    }
+    topRound(m, 0.075, 0.0058, 0.004, 0.0045);
     u.mag = m;
-    u.grip = V(0, -0.08, 0.055); u.gripTilt = 0.35;
-    u.fore = V(0, -0.045, -0.24); u.foreKind = 'under';
-    u.charge = V(0.058, 0.043, 0.07);
-    u.muzzleAt = V(0, 0.048, -0.68);
+    // ---- bipod folded under the forend: mount and hinge, two legs (sleeve, lock collar, inner leg, rubber foot), the spring ----
+    const ly = Yp(570);
+    P(g, rbox(0.03, L(12), L(55), 0.003), G.dark, 0, Yp(557), X(717));
+    P(g, rbox(0.034, L(22), L(26), 0.004), G.dark, 0, Yp(570), X(703));
+    side(sx => {
+      const lx = 0.0115 * sx;
+      P(g, cylZ(L(7), L(7), X(700) - X(560), 12), G.dark, lx, ly, (X(560) + X(700)) / 2);
+      P(g, cylZ(L(5), L(5), X(562) - X(450), 10), G.steel, lx, ly, (X(450) + X(562)) / 2);
+      if (HI()) P(g, capsule(L(10), X(450) - X(425), 10), G.rubber, lx, ly, (X(425) + X(450)) / 2).rotation.set(Math.PI / 2, 0, 0);
+      else P(g, cylZ(L(10), L(10), X(450) - X(425), 8), G.rubber, lx, ly, (X(425) + X(450)) / 2);
+      D(g, cylZ(L(9), L(9), X(578) - X(560), 12), G.dark, lx, ly, (X(560) + X(578)) / 2);
+      D(g, sbox(0.008, L(8), L(20)), G.dark, lx, ly + L(9), X(598));
+    });
+    {
+      const [x0, y0, x1, y1] = [625, 577, 776, 548];
+      const dz = X(x1) - X(x0), dy = Yp(y1) - Yp(y0), len = Math.hypot(dz, dy), a = Math.atan2(dy, dz);
+      const sx = -0.019, cz = (X(x0) + X(x1)) / 2, cy = (Yp(y0) + Yp(y1)) / 2;
+      P(g, cylY(L(3.2), L(3.2), len, 8), G.steel, sx, cy, cz, Math.PI / 2 - a, 0, 0);
+      if (HI()) for (let i = 0; i < 14; i++) {
+        const t = (i + 0.5) / 14;
+        P(g, cylY(L(5), L(5), L(2.4), 8), G.steel, sx, Yp(y0) + dy * t, X(x0) + dz * t, Math.PI / 2 - a, 0, 0);
+      }
+    }
+    u.grip = V(0, Yp(640), X(1318)); u.gripTilt = 0.25;
+    u.fore = V(0, Yp(560), X(820)); u.foreKind = 'under';
+    u.charge = V(hx, by + hy, X(1222) + hz);
+    u.muzzleAt = V(0, by, X(55));
   },
   // The secret spoon: a big polished serving spoon held in the fist like a knife.
   // Built standing up (handle along y, the hollow of the bowl facing +z) and tipped forward by u.rot.
