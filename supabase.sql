@@ -179,13 +179,14 @@ grant execute on function public.earn_play(text, boolean, integer) to authentica
 -- ---------- daily reward, a login streak (owner's request, v10.6) ----------
 -- Once a UTC day a logged-in player collects a little money. Coming back the next day adds 1 to the streak; missing a
 -- day starts it again at 1. Days 1-6 of each week pay 10, 15, 20, 25, 30, 40 cents; every 7th day (7, 14, 21...) pays
--- a big one: $1.00 on day 7, $1.50 on day 14, $2.00 on day 21, $2.50 from day 28 on. Earn-only as always.
+-- a big one: $1.00 on day 7, $1.50 on day 14, $2.00 on day 21, $2.50 from day 28 on. v10.7: all x2.5 (owner's request),
+-- rounded to the cent: 25, 38, 50, 63, 75, 100 cents, then $2.50 / $3.75 / $5.00 / $6.25. Earn-only as always.
 alter table public.profiles add column if not exists daily_streak integer not null default 0;
 alter table public.profiles add column if not exists daily_last date;
 create or replace function public.daily_amount(p_day integer) returns integer
 language sql immutable set search_path = public as $$
-  select case when p_day % 7 = 0 then least(250, 50 + 50 * (p_day / 7))
-              else (array[10, 15, 20, 25, 30, 40])[p_day % 7] end
+  select round(2.5 * case when p_day % 7 = 0 then least(250, 50 + 50 * (p_day / 7))
+              else (array[10, 15, 20, 25, 30, 40])[p_day % 7] end)::integer
 $$;
 create or replace function public.claim_daily() returns json
 language plpgsql security definer set search_path = public as $$
