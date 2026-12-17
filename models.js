@@ -855,21 +855,39 @@ const BUILD = {
     const pp = pts => pts.map(([x, y]) => [X(x), Y(y)]);
     const zc = (a, b) => (X(a) + X(b)) / 2, by = Y(97);
     const R = G.grey, W = 0.044;                                      // dark gunmetal receiver
-    // receiver: squared body, front sight hood on top, rising at the back into the folded stock
-    P(g, profile('m7Rcv', pp([[122, 72], [128, 70], [445, 70], [470, 66], [498, 60], [555, 60], [559, 66], [561, 74], [561, 146], [556, 150],
-      [470, 151], [460, 150], [395, 150], [340, 150], [262, 148], [258, 112], [122, 112]]), W, 0.003), R);
-    P(g, profile('m7Hood', pp([[126, 71], [131, 63], [138, 59], [152, 59], [158, 63], [163, 71]]), 0.03, 0.002), R);   // front sight hood
-    D(g, rbox(0.004, L(9), L(5), 0.001), G.dark, 0, Y(66), X(145));                                                      // its post
-    // folded stock: flat top plate with the rear sight notch, and the wire butt looped round the back
-    P(g, profile('m7Stock', pp([[497, 60], [503, 51], [550, 51], [553, 55], [553, 61]]), 0.03, 0.0015), R);
-    D(g, sbox(0.008, L(4), L(6)), G.dark, 0, Y(51.5), X(540));
-    P(g, profile('m7Butt', pp([[557, 74], [571, 74], [578, 82], [579, 122], [572, 129], [557, 129], [557, 124], [570, 124], [574, 119], [574, 85], [569, 79], [557, 79]]), 0.036, 0.0012), G.blued);
+    const slot = (x0, x1, y, h, n = 3) => {                           // a rounded slot outline (for a cut-out)
+      const r = h / 2, out = [];
+      for (let i = 0; i <= n; i++) { const a = Math.PI / 2 + (i / n) * Math.PI; out.push([x0 + r + Math.cos(a) * r, y - Math.sin(a) * r]); }
+      for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + (i / n) * Math.PI; out.push([x1 - r + Math.cos(a) * r, y - Math.sin(a) * r]); }
+      return pp(out);
+    };
+    // side slots, cut right through the receiver wall: [x0, x1, y, height]; the first one is open to the far side
+    const slots = [[156, 204, 84.5, 6], [146, 218, 95, 5], [243, 287, 84.5, 4.5], [312, 356, 84.5, 4.5], [380, 440, 84.5, 4.5],
+      [380, 457, 99, 4], [490, 542, 94, 4.5], [505, 542, 105, 4.5]];
+    // receiver: squared body, flat on top, the back end cut off at an angle underneath
+    P(g, profile('m7Rcv2', pp([[122, 72], [128, 70], [556, 70], [561, 72], [563, 76], [560, 124], [556, 129], [470, 150], [460, 150], [395, 150],
+      [340, 150], [262, 148], [258, 104], [122, 104]]), W, 0.0015, HI() ? slots.map(s => slot(...s)) : null), R);
+    // inside the receiver behind the slots, so they read as real cut-outs with depth (the front slot stays open)
+    D(g, sbox(W - 0.009, Y(78) - Y(110), X(548) - X(212)), G.dark, 0, (Y(78) + Y(110)) / 2, zc(212, 548));
+    D(g, sbox(W - 0.009, L(8), X(222) - X(142)), G.dark, 0, Y(95), zc(142, 222));
+    // front sight: an angled block with a sloped back, its blade in a notch on top
+    P(g, profile('m7FSight', pp([[125, 72], [128, 64], [132, 61], [149, 61], [153, 63], [163, 71], [171, 72]]), 0.024, 0.0015), R);
+    D(g, sbox(0.004, L(4), L(9)), G.dark, 0, Y(60), X(140));
+    // cocking pin and its round head at the front of the receiver
+    for (const k of [-1, 1]) D(g, cylX(L(5), 0.003, 14), G.chrome, k * (W / 2 + 0.0012), Y(92), X(138));
+    // rear sight: a long low ramp rising to a flat-topped fin, with a window through it
+    P(g, profile('m7RSight', pp([[450, 72], [478, 66], [503, 57], [511, 52], [554, 52], [556, 54], [556, 72]]), 0.016, 0.0012,
+      HI() ? [pp([[506, 66], [513, 59.5], [546, 59.5], [546, 66]])] : null), R);
+    D(g, sbox(0.017, L(2), L(5)), G.dark, 0, Y(52), X(540));                                  // notch
+    // sling loop: a small wire ring on a swivel at the very back, leaning back at the top
+    D(g, rbox(0.012, L(10), L(5), 0.0015), G.blued, 0, Y(106), X(563));
+    {
+      const pts = []; for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; pts.push(new THREE.Vector3(0, Math.sin(a) * L(18), Math.cos(a) * L(5.5))); }
+      const ring = cached('m7ring', () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), HI() ? 32 : 12, L(1.8), HI() ? 6 : 4, true));
+      P(g, ring, G.chrome, 0, Y(108), X(569), 0.3, 0, 0);
+    }
     if (HI()) {
-      // slots and grooves down each side (cut into the receiver, so they read dark)
-      const slots = [[152, 205, 84, 4], [150, 215, 96, 3], [242, 300, 91, 2.5], [315, 348, 91, 2.5], [380, 442, 91, 2.5], [462, 526, 92, 2.5],
-        [468, 526, 104, 2.5], [300, 380, 122, 1.5]];
-      for (const [x0, x1, y, h] of slots) for (const k of [-1, 1]) P(g, sbox(0.0012, L(h), X(x1) - X(x0)), G.dark, k * (W / 2 + 0.0002), Y(y), zc(x0, x1));
-      for (const [x, y] of [[336, 131], [406, 127], [436, 131], [300, 104]]) for (const k of [-1, 1]) P(g, cylX(L(3.2), 0.002), G.blued, k * (W / 2 + 0.0008), Y(y), X(x));   // pins and screws
+      for (const [x, y] of [[336, 131], [406, 127], [436, 131], [300, 108]]) for (const k of [-1, 1]) P(g, cylX(L(3.2), 0.002), G.blued, k * (W / 2 + 0.0008), Y(y), X(x));   // pins and screws
       P(g, cylX(L(6), 0.003), G.dark, -(W / 2 + 0.0012), Y(114), X(430));                     // safety on the left
       P(g, rbox(0.002, L(4), L(10), 0.0006), G.dark, -(W / 2 + 0.0022), Y(110), X(436));
     }
@@ -883,24 +901,35 @@ const BUILD = {
       const a = (i / 8) * Math.PI * 2, r = L(14.7);
       P(g, sbox(0.002, 0.002, X(116) - X(72)), G.dark, Math.cos(a) * r, by + Math.sin(a) * r, zc(72, 116), 0, 0, a);
     }
-    // pump forend under the barrel, with the hooked grip at its back
+    // pump forend under the barrel: a deep block, straight along the bottom, then curving down into the hook at its back
     const pz = X(190), pr = pts => pts.map(([x, y]) => [X(x) - pz, Y(y)]);
     const pump = new THREE.Group(); pump.position.set(0, 0, pz); g.add(pump);
-    P(pump, profile('m7Pump', pr([[124, 113], [124, 140], [176, 141], [198, 146], [214, 155], [222, 166], [229, 173], [255, 174], [258, 166],
-      [258, 140], [251, 126], [242, 113]]), 0.05, 0.004), G.poly);
-    if (HI()) for (let i = 0; i < 4; i++) for (const k of [-1, 1]) P(pump, sbox(0.0012, L(16), L(2.5)), G.dark, k * 0.0252, Y(128), X(136 + i * 9) - pz);
+    P(pump, profile('m7Pump2', pr([[124, 104], [124, 141], [168, 141], [184, 142], [196, 145], [206, 150], [214, 156], [220, 163], [226, 170],
+      [232, 173], [252, 174], [257, 171], [258, 128], [257, 108], [254, 104]]), 0.05, 0.003), G.poly);
+    if (HI()) for (const k of [-1, 1]) {
+      P(pump, rbox(0.0012, L(1.6), L(88), 0.0004), G.polyLight, k * 0.0251, Y(122), zc(142, 224) - pz, 0.11, 0, 0);   // the facet along each side
+      P(pump, rbox(0.002, L(13), L(12), 0.001), R, k * 0.0251, Y(127), X(133) - pz);                                        // small plate at the front
+    }
     u.pump = pump; u.stroke = 0.055;
-    // trigger guard loop and trigger
-    P(g, profile('m7Guard', pp([[328, 146], [329, 168], [336, 180], [350, 183], [368, 182], [377, 172], [379, 146]]), 0.016, 0.0012,
-      [pp([[334, 155], [334, 168], [340, 176], [352, 178], [366, 176], [371, 168], [370, 155]])]), R);
-    P(g, profile('m7Trig', pp([[361, 151], [367, 151], [370, 162], [368, 170], [361, 176], [353, 177], [353, 175], [359, 171], [363, 163]]), 0.006, 0.0006), G.dark);
-    // pistol grip: the magazine housing, raked back and open at the bottom so the magazine shows
-    P(g, profile('m7Grip', pp([[376, 148], [452, 148], [454, 168], [481, 224], [482, 247], [452, 247], [447, 218], [425, 218], [420, 247], [405, 246],
-      [400, 236], [379, 181], [376, 170]]), 0.04, 0.003), G.poly);
-    const m = magGroup(g, 0, Y(233), X(436), -0.42);                                       // magazine, up inside the grip
-    P(m, rbox(0.032, 0.09, 0.026, 0.004), G.poly, 0, 0.025, 0);
-    D(m, rbox(0.0335, 0.02, 0.018, 0.002), G.polyLight, 0, -0.004, 0);                       // window into the magazine
-    P(m, rbox(0.042, 0.018, 0.058, 0.004), G.dark, 0, -0.025, 0.003);                        // floor plate
+    // trigger guard: a rounded loop, and the thin curved trigger inside it
+    const oval = (cx, cy, rx, ry, n = 14) => { const o = []; for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; o.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); } return pp(o); };
+    P(g, profile('m7Guard2', pp([[326, 146], [327, 166], [330, 175], [337, 181], [347, 184], [362, 184], [372, 180], [378, 173], [380, 160], [380, 146]]), 0.016, 0.0012,
+      [oval(354, 164.5, 20.5, 12.5)]), G.poly);
+    P(g, profile('m7Trig2', pp([[360.5, 150], [364.5, 153], [367, 159], [367, 165], [364.5, 171], [359.5, 175.5], [352.5, 178], [347.5, 178.5], [348.5, 176.5],
+      [354.5, 173.5], [358.5, 169], [361, 163], [361, 157], [358.5, 152]]), 0.005, 0.0006), G.chrome);
+    // pistol grip: the magazine housing, raked back and closed at the bottom
+    P(g, profile('m7Grip2', pp([[376, 148], [452, 148], [454, 168], [482, 224], [484, 247], [404, 247], [402, 240], [400, 234], [379, 181], [376, 170]]), 0.04, 0.003), G.poly);
+    // magazine: its ribbed side plate shows in the grip, and the bottom stands out under it with a thin base plate
+    const tilt = -0.36, m = magGroup(g, 0, Y(240), X(446), tilt);
+    const mi = new THREE.Group(); mi.rotation.x = -tilt; m.add(mi);                         // inside: the same units as the rest of the gun
+    mi.position.copy(new THREE.Vector3(0, -Y(240), -X(446)).applyEuler(new THREE.Euler(-tilt, 0, 0)));
+    P(mi, profile('m7Mag', pp([[404, 165], [448, 165], [484, 246], [487, 263], [484, 266], [425, 266], [415, 250], [412, 240]]), 0.034, 0.003), G.polyLight);
+    P(mi, profile('m7MagBase', pp([[422, 264], [487, 264], [489, 266.5], [487, 269.5], [426, 269.5]]), 0.037, 0.001), R);
+    P(mi, profile('m7MagSide', pp([[424, 217], [455, 217], [466, 247], [435, 247]]), 0.0425, 0.0008), R);
+    if (HI()) for (const k of [-1, 1]) {
+      for (let i = 0; i < 5; i++) { const yy = 222 + i * 5, xs = 424 + (yy - 217) * 0.37; P(mi, sbox(0.0008, L(1.2), L(26)), G.poly, k * 0.0216, Y(yy), zc(xs + 3, xs + 29)); }
+      P(mi, sbox(0.0016, L(18), L(3)), G.polyLight, k * 0.0175, Y(257), X(465), -0.3, 0, 0);                          // rib down the side of the bottom
+    }
     u.mag = m;
     u.grip = V(0, Y(200), X(428)); u.gripTilt = 0.35;
     u.fore = V(0, Y(160), X(240)); u.foreKind = 'pump';
