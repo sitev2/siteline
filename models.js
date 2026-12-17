@@ -29,11 +29,12 @@ const HI = () => DETAIL !== 'low';
 
 // ---------- materials ----------
 const matCache = new Map();
-function mat(color, { metal = 0, rough = 0.85, map = null, emissive = null, tag = '' } = {}) {
-  const key = `${color}|${metal}|${rough}|${map ? map.uuid : ''}|${emissive}|${tag}|${DETAIL}`;
+function mat(color, { metal = 0, rough = 0.85, map = null, emissive = null, tag = '', bump = null, bumpScale = 1 } = {}) {
+  if (bump && !HI()) bump = null;                                   // fine surface texture: High detail only
+  const key = `${color}|${metal}|${rough}|${map ? map.uuid : ''}|${emissive}|${tag}|${bump ? bump().uuid + bumpScale : ''}|${DETAIL}`;
   if (!matCache.has(key)) {
     const opts = { color, map, emissive: emissive || '#000000' };
-    const m = HI() ? new THREE.MeshStandardMaterial({ ...opts, metalness: metal, roughness: rough })
+    const m = HI() ? new THREE.MeshStandardMaterial({ ...opts, metalness: metal, roughness: rough, ...(bump ? { bumpMap: bump(), bumpScale } : {}) })
       : new THREE.MeshLambertMaterial(opts);
     if (tag) m.userData.finish = tag;
     matCache.set(key, m);
@@ -64,6 +65,8 @@ const G = {
   rubber: fin('rubber', '#141416', { rough: 0.95 }),
   optic: fin('optic', '#1b1c20', { metal: 0.3, rough: 0.55 }),    // (looks like 'dark': its own name so a skin can paint the scope)
   barrel: fin('barrel', '#22252b', { metal: 0.55, rough: 0.42 }), // (looks like 'blued': for barrels on guns whose body is blued)
+  grip: fin('grip', '#202125', { metal: 0.02, rough: 0.93, bump: () => stippleTex(), bumpScale: 1.6 }),   // stippled grip panels
+  dot: fin('dot', '#e8e6df', { rough: 0.6, emissive: '#3a3a36' }),  // white sight dots (never painted, like scope glass)
 };
 
 // seeded camouflage pattern (tiles seamlessly)
@@ -95,6 +98,32 @@ function camoTex(colors, repeat = 3) {
   t.repeat.set(repeat, repeat);
   t.colorSpace = THREE.SRGBColorSpace;
   texCache.set(key, t);
+  return t;
+}
+// stippled grip texture: a bump map of small round dimples (tiles seamlessly; side profiles take it in metres, so it
+// repeats every 12 mm along the grip)
+function stippleTex() {
+  if (texCache.has('stipple')) return texCache.get('stipple');
+  const n = 64, h = new Float32Array(n * n).fill(1);
+  let seed = 90127;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let k = 0; k < 150; k++) {
+    const cx = rnd() * n, cy = rnd() * n, r = 1.8 + rnd() * 1.3;
+    for (let y = Math.floor(cy - r) - 1; y <= cy + r + 1; y++) for (let x = Math.floor(cx - r) - 1; x <= cx + r + 1; x++) {
+      const d2 = ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) / (r * r);
+      if (d2 >= 1) continue;
+      const i = ((y + n) % n) * n + ((x + n) % n);
+      h[i] = Math.min(h[i], d2);                                      // round-bottomed dimple
+    }
+  }
+  const d = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) { const v = Math.round(255 * Math.sqrt(h[i])); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  const t = new THREE.DataTexture(d, n, n);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1 / 0.012, 1 / 0.012);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.needsUpdate = true;
+  texCache.set('stipple', t);
   return t;
 }
 const fabric = (c, which = 'camo', rep = 3) => mat('#ffffff', { rough: 0.95, map: camoTex(which === 'camo' ? c.camo : [c.pants, c.camo[1], c.pants, c.camo[3]], rep) });
@@ -142,6 +171,32 @@ function profile(key, pts, t, b = 0.0025, holes = null) {
       : { depth: t, bevelEnabled: false, curveSegments: 4 });
     g.translate(0, 0, bev ? -(t - 2 * b) / 2 : -t / 2);
     g.rotateY(-Math.PI / 2);   // shape x → world z, extrusion → world x
+    return g;
+  });
+}
+// side profile with straight (crisp) edges whose width changes with height: points [z, y], the width runs from wA at
+// height yA to wB at yB (in a straight line, so each side stays flat), e.g. a pistol slide's sloped top flats
+function tprism(key, pts, yA, wA, yB, wB) {
+  return cached(`tp|${key}|${f4(yA)}|${f4(wA)}|${f4(yB)}|${f4(wB)}`, () => {
+    const hw = y => (yA === yB ? wA : wA + (wB - wA) * (y - yA) / (yB - yA)) / 2;
+    const c = pts.map(([z, y]) => new THREE.Vector2(z, y));
+    if (THREE.ShapeUtils.isClockWise(c)) c.reverse();
+    const pos = [], uv = [], A = new THREE.Vector3(), Bv = new THREE.Vector3(), N = new THREE.Vector3();
+    const tri = (p, q, r, want) => {
+      A.subVectors(q, p); Bv.subVectors(r, p); N.crossVectors(A, Bv);
+      for (const v of N.dot(want) >= 0 ? [p, q, r] : [p, r, q]) { pos.push(v.x, v.y, v.z); uv.push(v.z, v.y); }
+    };
+    const at = (i, s) => new THREE.Vector3(s * hw(c[i].y), c[i].y, c[i].x);
+    for (const [a, b, d] of THREE.ShapeUtils.triangulateShape(c, [])) for (const s of [1, -1]) tri(at(a, s), at(b, s), at(d, s), V(s, 0, 0));
+    for (let i = 0; i < c.length; i++) {
+      const j = (i + 1) % c.length, dz = c[j].x - c[i].x, dy = c[j].y - c[i].y, out = V(0, -dz, dy);   // outward (CCW outline)
+      const p = at(i, 1), q = at(j, 1), r = at(j, -1), s = at(i, -1);
+      tri(p, q, r, out); tri(p, r, s, out);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.computeVertexNormals();
     return g;
   });
 }
@@ -305,7 +360,7 @@ export const GUN_SKIN_SLOTS = ['body', 'furniture', 'mag', 'metal', 'detail', 'o
 const FINISH_SLOT = {
   poly: 'furniture', polyLight: 'furniture', wood: 'furniture', woodDark: 'furniture', tan: 'furniture', olive: 'furniture', green: 'furniture',
   steel: 'metal', blued: 'metal', grey: 'metal', chrome: 'metal', dark: 'detail', red: 'detail', rubber: 'rubber', optic: 'optic',
-  glass: 'glass', brass: 'ammo', copper: 'ammo', barrel: 'metal',
+  glass: 'glass', brass: 'ammo', copper: 'ammo', barrel: 'metal', grip: 'furniture', dot: 'glass',
 };
 // per gun: the finishes that are its main body colour, and any other finish that isn't in its usual slot
 const B = 'body';
@@ -407,14 +462,116 @@ const BUILD = {
     pistolCommon(u, 0.12);
   },
   usp(g, u) {
-    pistolFrame(g, 'usp', { len: 0.16, gripH: 0.122, color: G.poly });
-    pistolSlide(g, u, 'usp', { len: 0.175, h: 0.039, color: G.grey });
-    hammer(g, u, 0.032);
-    P(g, cylZ(0.008, 0.008, 0.022), G.blued, 0, 0.0315, -0.186);                     // threaded barrel
-    u.silencer = silencer(g, 0.018, 0.13, 0.0315, -0.262);
-    pistolMag(g, u, 0.122);
-    pistolCommon(u, 0.122);
-    u.muzzleAt = V(0, 0.0315, -0.329);                                                // end of the silencer
+    // USP-S, traced from the owner's side photo (Dec 2026; the shape only, no markings): every outline is in the photo's
+    // pixels (left side of the gun, muzzle to the left) and turned into model units by X() / Yp(). Slide with its sloped
+    // top flats, the ejection port and the barrel hood showing through it, rear cocking serrations, the square front sight
+    // and the wide rear sight with its notch (three white dots for the sight picture); the frame with the dust cover and
+    // its rail grooves, the big squared trigger guard, the curved trigger, slide stop and decocking lever on the left, the
+    // magazine release paddles behind the guard, the hammer (hidden by the slide until it cocks), the grip with its
+    // stippled side panels (smooth where the logo plate is) and the arch at the bottom, the magazine with its floor plate,
+    // and the long two-part silencer with the ring between its sections and its knurled mount. Skin slots: grey / poly =
+    // body (slide, frame), grip = furniture (stippled panels), blued / steel = metal, dark = detail, silencer group =
+    // suppressor, magazine group = mag. Small bits are detail-only (D), so Low stays light.
+    const S = 0.0009, by = 0.0315;                                                    // model units per photo pixel; bore height
+    const X = x => 0.009 + (x - 484.5) * S, Yp = y => by - (y - 107.5) * S, L = px => px * S;
+    const pp = a => a.map(([x, y]) => [X(x), Yp(y)]);
+    const mid = (x0, x1) => (X(x0) + X(x1)) / 2;
+    // ---- slide (moves): the lower part straight-sided, the top band narrowing to a flat top, the port cut in the top ----
+    const s = new THREE.Group(); g.add(s);
+    P(s, tprism('uspSlideLo', pp([[279.5, 103.5], [523, 103.5], [524.8, 104.4], [525.5, 106], [525.5, 117.5], [279.5, 117.5]]), 0, 0.026, 0, 0.026), G.grey);
+    P(s, tprism('uspSlideBot', pp([[279.5, 117.5], [525.5, 117.5], [525.5, 127], [524.5, 128.5], [282, 128.5], [280.2, 127.4], [279.5, 125.5]]), Yp(117.5), 0.026, Yp(128.5), 0.0246), G.grey);
+    P(s, tprism('uspSlideTop', pp([[279.5, 103.5], [279.5, 92.5], [280.3, 90.8], [282, 90], [372, 90], [372, 94.5], [413, 94.5], [413, 90], [515, 90], [520.5, 103.5]]), Yp(103.5), 0.026, Yp(90), 0.016), G.grey);
+    // ejection port on the right side (the opening, with the barrel hood inside it)
+    D(s, sbox(0.0008, L(8.5), L(39)), G.dark, 0.0131, Yp(108), X(392.5));
+    D(s, sbox(0.0008, L(5.5), L(35)), G.steel, 0.01335, Yp(106.8), X(393));
+    // rear cocking serrations: nine slanted grooves a side
+    if (HI()) for (const sd of [-1, 1]) for (let i = 0; i < 9; i++) P(s, sbox(0.0012, L(23.6), L(2.1)), G.dark, sd * 0.01305, Yp(116), X(470 + i * 6.35), -0.255, 0, 0);
+    // front sight (white dot facing you), rear sight: two blocks round the notch, a dot each side of it
+    P(s, profile('uspFS', pp([[284, 90.5], [284, 85], [285.4, 83.3], [297.8, 83.3], [299, 84.6], [299, 90.5]]), 0.0045, 0.0008), G.dark);
+    for (const sd of [-1, 1]) P(s, profile('uspRS', pp([[486.5, 90.5], [486.5, 86.8], [487.6, 85.8], [497.4, 85.8], [498.4, 86.8], [500, 90.5]]), 0.0088, 0.0008), G.dark).position.x = sd * 0.00615;
+    P(s, sbox(0.0035, L(2.2), L(11)), G.dark, 0, Yp(89.4), X(493));                  // under the notch
+    D(s, cylZ(0.00085, 0.00085, 0.0006, 8), G.dot, 0, Yp(86.3), X(299) + 0.0002);
+    for (const sd of [-1, 1]) D(s, cylZ(0.00085, 0.00085, 0.0006, 8), G.dot, sd * 0.0062, Yp(87.4), X(500) - 0.0013);
+    D(s, cylZ(0.0035, 0.0035, 0.0008, 12), G.dark, 0, Yp(121), X(279.5) - 0.0003);     // recoil spring guide in the slide's nose
+    D(s, sbox(0.0005, L(15), L(134)), G.grey, -0.01325, Yp(108.8), mid(281, 415));    // the raised flat on the left of the slide
+    u.slide = s;
+    u.charge = V(0, Yp(90), X(525.5) - 0.012);
+    // ---- barrel (fixed): the tube under the slide and the hood that shows through the port ----
+    P(g, cylZ(0.0064, 0.0064, X(372) - X(276), 14), G.blued, 0, by, mid(276, 372));
+    P(g, sbox(0.0165, L(13.5), L(40)), G.steel, 0, Yp(97.4), X(392.5));
+    // ---- frame: dust cover, the body over the trigger guard, the beavertail ----
+    P(g, profile('uspFrame', pp([[279.5, 128.3], [526, 128.3], [527, 135], [528.5, 142], [530.5, 147], [529, 149.6], [524, 150.6], [515, 155], [509.5, 161],
+      [505, 163.5], [447, 163.5], [441, 154], [436.5, 148.6], [430, 147.3], [368, 147.3], [358.5, 145.5], [349, 144.3], [283.5, 144.3], [280.8, 143], [279.5, 140.8]]), 0.029, 0.0022), G.poly);
+    // the rail slot along both sides of the dust cover (shadowed top edge, thin lower edge), and the slanted edge
+    // where the frame steps out behind it
+    if (HI()) for (const sd of [-1, 1]) {
+      P(g, sbox(0.0006, L(1.6), L(82)), G.dark, sd * 0.01455, Yp(134.6), X(333.5));
+      P(g, sbox(0.0006, L(0.9), L(82)), G.dark, sd * 0.01455, Yp(140.2), X(333.5));
+      P(g, sbox(0.0006, L(6.6), L(1.6)), G.dark, sd * 0.01455, Yp(137.4), X(374.6));
+      P(g, sbox(0.0006, L(13.5), L(0.9)), G.dark, sd * 0.01455, Yp(137.5), X(385), -0.43, 0, 0);
+    }
+    // trigger guard (thinner than the frame), trigger
+    P(g, profile('uspGuard', pp([[352, 144.5], [354.5, 146.3], [357.3, 150.5], [363, 162], [369, 175], [372.2, 181.5], [376, 185], [382, 186.4], [393, 186.6], [420, 185.6],
+      [431, 183.3], [438, 184], [444, 183], [449, 178], [452, 160], [450, 143], [372, 141.5], [356, 141.5]]), 0.0125, 0.0009,
+      [pp([[365, 150.6], [366.8, 147.6], [431, 147.4], [437, 150.4], [440.3, 156], [441, 162], [438.6, 170], [433.2, 176.6], [424, 181], [410, 182], [380, 182.2], [376.3, 181.2], [374.6, 178.6]])]), G.poly);
+    P(g, profile('uspTrig', pp([[402.5, 146.5], [410.5, 146.5], [413, 153], [414.3, 161], [413.8, 168], [411.5, 174], [407, 178.5], [400, 181.2], [394.6, 181],
+      [393.8, 179.2], [399, 177.3], [404.4, 173.8], [407.7, 168], [408.4, 160], [407, 153], [403.4, 149]]), 0.0058, 0.0012), G.steel);
+    // grip: front strap, back strap down to the heel, the arch over the magazine's floor plate
+    P(g, profile('uspGrip', pp([[446, 149], [507, 149], [508.5, 160], [508, 166], [510, 172], [512.8, 180], [516, 190], [519, 200], [522, 210], [524.5, 220], [526.4, 230],
+      [527.6, 240], [528.4, 250], [528.6, 258], [528.2, 263.5], [527, 266.5], [524, 267], [516.8, 267], [516.2, 258.6], [504.6, 258.6], [503, 255.2], [500.2, 252.2],
+      [496.4, 250.6], [492.5, 250.2], [488.6, 250.6], [484.8, 252.2], [482, 255.2], [480.4, 258.6], [459.6, 258.6], [458, 252], [456.6, 245], [454.7, 233], [451.9, 215],
+      [448.9, 200], [446.4, 190], [444.4, 183], [442.8, 176], [441.6, 168], [441.6, 160], [443.4, 153]]), 0.0315, 0.0045), G.poly);
+    // stippled grip panels (both sides at once), smooth where the logo plate is
+    P(g, HI() ? profile('uspGripTex', pp([[452, 152], [502.5, 152], [505.5, 158], [505.8, 170], [507.6, 180], [510.3, 190], [513.3, 200], [516.3, 210], [518.8, 220], [520.8, 230],
+      [522.1, 240], [522.6, 248], [522.4, 254], [506.2, 254], [503.8, 251.4], [500.2, 248.6], [496.2, 247.2], [492.5, 246.9], [488.8, 247.2], [484.8, 248.6], [481.2, 251.4],
+      [478.8, 254], [469.6, 254], [468.2, 246], [467.4, 240.6], [508.6, 240.6], [510.8, 239.2], [511.4, 235.6], [510.4, 232], [508.2, 230.5], [466, 230.5], [464.6, 224],
+      [462.6, 214], [460.6, 204], [458.2, 193], [455.7, 182], [453.6, 170], [452.4, 160]]), 0.0331, 0.001)
+      : profile('uspGripTexLo', pp([[452, 152], [502.5, 152], [505.8, 170], [513.3, 200], [520.8, 230], [522.4, 254], [506.2, 254], [496.2, 247.2], [488.8, 247.2],
+        [478.8, 254], [469.6, 254], [464.6, 224], [458.2, 193], [452.4, 160]]), 0.0331, 0), G.grip);
+    // controls: slide stop (left) with its pivot and the pin end on the right, decocking lever (left), the pin behind it,
+    // magazine release paddles behind the trigger guard (both sides)
+    P(g, profile('uspStop', pp([[394.5, 135], [396.5, 131.3], [400, 130.3], [466, 129.8], [466.3, 140.6], [462, 141.6], [440, 142.6], [414, 143.3], [404, 143.5], [398, 142.2], [395, 139.5]]), 0.0024, 0.0006), G.dark).position.x = -0.0154;
+    D(g, cylZ(L(4.2), L(4.2), 0.0024, 12), G.dark, -0.0165, Yp(137), X(404), 0, Math.PI / 2, 0);
+    D(g, sbox(0.0006, L(9.5), L(1)), G.blued, -0.01675, Yp(136.4), X(431.8));            // the step in the lever
+    D(g, cylZ(L(2.4), L(2.4), 0.0012, 10), G.blued, 0.0148, Yp(137), X(404), 0, Math.PI / 2, 0);
+    P(g, profile('uspDecock', pp([[481.5, 137.6], [482.8, 134.6], [486, 133.7], [509, 133.7], [513.5, 135], [515, 137.6], [513, 140.6], [509, 141.8], [486, 141.8], [482.8, 140.6]]), 0.0026, 0.0007), G.dark).position.x = -0.0156;
+    if (HI()) for (const sd of [-1, 1]) P(g, cylZ(L(1.6), L(1.6), 0.001, 8), G.steel, sd < 0 ? -0.0171 : 0.0147, Yp(136.2), X(512.8), 0, Math.PI / 2, 0);   // its pin
+    P(g, profile('uspMagRel', pp([[422, 183.8], [427, 180.6], [434, 176.5], [440, 173.5], [444.5, 175], [445.5, 180], [444, 184.2], [432, 185.4], [424, 185.3]]), 0.0165, 0.0012), G.dark);
+    // hammer: sits down inside the back of the slide; cocks back out of it when the slide moves
+    const hm = new THREE.Group(); hm.position.set(0, Yp(132.5), X(517)); g.add(hm);
+    P(hm, profile('uspHammer', [[-0.0045, -0.003], [0.0045, -0.004], [0.0068, 0.004], [0.0075, 0.0125], [0.0055, 0.0158], [0.0012, 0.016], [-0.002, 0.012], [-0.0045, 0.004]], 0.0085, 0.0012), G.blued);
+    if (HI()) for (let i = 0; i < 3; i++) P(hm, sbox(0.0089, 0.0006, 0.0016), G.dark, 0, 0.0145 - i * 0.0022, 0.0062 - i * 0.0003);
+    u.hammer = hm;
+    // ---- magazine: body leaning with the grip, floor plate with its front lip (drawn in the photo, turned into the
+    // magazine's own frame so it slides out along its length) ----
+    const t = 0.15, pz = X(465), py = Yp(150), ct = Math.cos(t), st = Math.sin(t);
+    const rel = a => a.map(([x, y]) => { const dz = X(x) - pz, dy = Yp(y) - py; return [dy * st + dz * ct, dy * ct - dz * st]; });
+    const m = magGroup(g, 0, py, pz, -t);
+    P(m, profile('uspMag', rel([[447, 147], [487, 147], [506, 259], [461.5, 259]]), 0.0215, 0.002), G.blued);
+    P(m, profile('uspMagBase', rel([[455.6, 260.2], [457, 257.6], [460.5, 257.2], [462.5, 258.6], [516.4, 258.6], [516.9, 266.8], [461, 266.8], [457.3, 265.6], [455.4, 263]]), 0.0298, 0.0024), G.dark);
+    const [tz, ty] = rel([[466, 147]])[0];
+    topRound(m, 0.026, 0.0045, tz, ty - 0.002);
+    u.mag = m;
+    // ---- silencer: one turned outline, front section, the shallow joint, the middle section, the ring, the rear
+    // section and the knurled mount that screws onto the barrel ----
+    const sil = new THREE.Group(); g.add(sil);
+    const r = L(17.6);
+    const can = [[0.0042, 40.2], [0.0044, 38], [0.0104, 38], [0.0131, 38.4], [0.0146, 39.3], [0.0154, 40.6], [r, 42.6], [r, 144.6], [0.0148, 146.6], [0.0148, 148.6], [r, 150.6],
+      [r, 225.4], [0.017, 227.8], [0.0172, 230], [0.0166, 230.8], [0.0166, 231.8], [0.0172, 232.6], [0.017, 234.2], [r, 236], [r, 265.2], [0.015, 267.2], [0.0138, 268.5],
+      [0.0108, 268.6], [0.0108, 279.2], [0.0066, 279.4]];
+    P(sil, cached('uspCan', () => {
+      const pts = HI() ? can : [[0.0001, 38], [0.0104, 38], [0.0146, 39.3], [r, 42.6], [r, 265.2], [0.0138, 268.5], [0.0108, 268.6], [0.0108, 279.2], [0.0066, 279.4]];
+      const lg = new THREE.LatheGeometry(pts.map(([rr, x]) => new THREE.Vector2(rr, X(x))), HI() ? 28 : 8);
+      lg.rotateX(Math.PI / 2);
+      return lg;
+    }), G.dark, 0, by, 0);
+    D(sil, cylZ(0.0046, 0.0046, 0.0006, 12), G.rubber, 0, by, X(40.4));                // the bore, dark
+    if (HI()) for (let i = 0; i < 6; i++) P(sil, cylZ(0.0113, 0.0113, L(0.7), 16), G.dark, 0, by, X(270.4 + i * 1.55));   // knurling on the mount
+    u.silencer = sil;
+    pistolCommon(u, L(106));
+    u.grip = V(0, Yp(201), X(484.5)); u.gripTilt = 0.2;
+    u.fore = V(-0.012, Yp(201) - 0.012, X(484.5) - 0.005);
+    u.muzzleAt = V(0, by, X(37.5));                                                    // end of the silencer
   },
   deagle(g, u) {
     pistolFrame(g, 'deagle', { len: 0.19, gripH: 0.13, color: G.blued, w: 0.034 });
