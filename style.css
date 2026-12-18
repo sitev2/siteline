@@ -2098,3 +2098,9 @@ body.touch .tut:not(.tut-end) .tut-foot button { padding: 5px 14px; font-size: .
 #btn-tutorial .tut-badge { display: none; margin-left: 10px; padding: 2px 7px; border-radius: 4px; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase;
   color: #1b1307; background: var(--accent); vertical-align: middle; }
 #btn-tutorial.tut-new .tut-badge { display: inline-block; }
+
+/* admin panel in the pause menu (adminpanel.js; only shown to the admin account once the host has confirmed it) */
+.pause-admin { text-align: left; margin: 10px 0 14px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 6px; }
+.pause-admin .eyebrow { display: block; margin-bottom: 6px; }
+.pause-admin .check { display: block; margin: 6px 0; }
+.pause-admin .check small { display: block; margin-left: 24px; opacity: 0.7; font-size: 12px; }

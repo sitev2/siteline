@@ -165,7 +165,7 @@ The only folder is `server/` (the optional home game server).
   (empty = guest only). Username + password only, no real email (owner's choice): `loginEmail()` turns a username into
   `name@players.siteline.invalid` (Supabase "Confirm email" must be OFF; input with '@' = an older email account). No email resets:
   "Forgot password?" tells players to ask the owner, who runs `select public.owner_reset_password('Name', 'temp')` in the SQL Editor
-  (revoked from everyone else); players then use Change password (`setNewPassword`). Admin accounts get NO powers, stats only. Stats only change through the `report_match` SQL function; practice / bot games never report (since v10.5 they still pay money through `earn_play`, never stats).
+  (revoked from everyone else); players then use Change password (`setNewPassword`). Admin accounts get the Admin screen (stats only) and the in-game admin panel (`adminpanel.js`, below); no power over money, cases, trades or other players' accounts. Stats only change through the `report_match` SQL function; practice / bot games never report (since v10.5 they still pay money through `earn_play`, never stats).
 - `friends.js` — Friends screen (logged-in only): add by username + accept, online dot + activity (`activityText()` in `main.js`), friends'
   stats, Invite button (sends `app.code`) → friend gets the `#invite-pop` "Join" pop-up. `heartbeat(activity, room)` also saves your room
   code (`profiles.room`, only shown to friends via `friend_list`) → friends see a Join button and can join mid-match (joining in buy time
@@ -199,6 +199,17 @@ The only folder is `server/` (the optional home game server).
   (click a row; `admin_player(name)`: playtime per day, friends' names, request counts). Logged-in players only.
   Admins = `public.admins`, filled by `supabase.sql` from the username `test123` only (owner's test account; others are removed from `admins`) at the time it's run.
   `admin_overview()` / `admin_players()` check `is_admin()`. Never expose emails, passwords or chat text (owner agreed).
+- `adminpanel.js` — the in-game admin panel (owner's request, v13.2: "give the account test123 an admin panel that gives wall hacks, aim
+  hacks…"): a section `#pause-admin` in the pause menu with `CHEATS` wall (red see-through figures over enemies, `Game.updateXray`), aim
+  (`Game.adminAim`: nearest enemy head within 25° that no wall hides, recoil allowed for), ammo (`fireOnce` keeps the mag), recoil (no spread /
+  pattern / kick), god (host-side: `p.god` in `Server.damage` and `explode`), speed (`SPEED_K` 1.6 on the wish speed). Only for `public.admins`
+  (test123), checked server-side, never by name: `Server.addPlayer` sends that seat alone `{t:'admNonce', n}` (24 random chars); main.js
+  `adminClaim` (only when `acct.isAdmin()`) registers it with `admin_claim` (admins only) and sends `{t:'adm'}`; the host calls
+  `admin_check(nonce)` (anon, single use, 10 min; `checkAdminNonce` in server.js, fetch to Supabase, works on the home server too) and only then
+  sets `p.admin` and sends `{t:'admOk'}` → `adminp.setVerified(true)`; `cheat(k)` is false until then; every `welcome` resets it.
+  `{t:'cheat', god}` only counts when `p.admin`. Fair play (owner's default, v13.2): a game in which any cheat was on (`adminp.usedThisGame()`,
+  set in `beginGame` → `newGame()` and on each switch) pays no coins and reports no stats (`reportToAccount` returns at once with a toast).
+  `node check_admin.mjs` (real server.js, pretend database).
 - `icons.js` — white line icons (SVG drawn in code) used INSTEAD of emojis everywhere (owner's choice): `<i data-icon="cart">` in HTML
   (`fillIcons()` at start-up), `[[cart]]` tokens in hint / centre / toast text (`iconHTML()` escapes the rest), `icon(name)` in code.
   Don't add emojis to the UI; add an icon to `PATHS` instead. New game .js files must also go in the `files` list in `index.html`. Plain text marks (✓ ✕ → arrows) are fine.

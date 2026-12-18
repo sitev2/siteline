@@ -47,6 +47,7 @@ import { initShop, openShop } from './shop.js';
 import { checkDaily } from './dailyreward.js';
 import { initAutoUpdate } from './update.js';
 import { Tutorial, tutorialDone } from './tutorial.js';
+import * as adminp from './adminpanel.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard', 'shop'];
@@ -343,6 +344,7 @@ function deliver(msg) {
   if (app.tutorial) app.tutorial.onMessage(msg);
   switch (msg.t) {
     case 'welcome':
+      adminp.resetRoom();      // (admin panel: a new room's host has to confirm the account again)
       if (app.mode === 'client') rememberRoom();
       app.myId = msg.id;
       app.roster = msg.roster;
@@ -379,8 +381,54 @@ function deliver(msg) {
     case 'ping':
       sendToServer({ t: 'pong', ts: msg.ts });
       return;
+    case 'admNonce':
+      adminClaim(msg.n);
+      return;
+    case 'admOk':
+      adminp.setVerified(true);
+      syncAdminPanel();
+      toast('Admin panel ready: open it from the pause menu (Esc)');
+      return;
     default:
       if (app.game) app.game.onMessage(msg);
+  }
+}
+
+// Admin panel (adminpanel.js): only an admin account (supabase.sql public.admins) registers the host's one-time code
+// for its seat; the host checks it in the database and answers admOk. Everyone else does nothing here.
+async function adminClaim(nonce) {
+  if (!acct.loggedIn() || typeof nonce !== 'string') return;
+  try {
+    if (!(await acct.isAdmin())) return;
+    await acct.adminClaim(nonce);
+    sendToServer({ t: 'adm' });
+  } catch (e) { /* not an admin, or the database hasn't got the admin panel yet (re-run supabase.sql) */ }
+}
+
+// the pause menu's admin section: shown only once the host has confirmed the account
+function syncAdminPanel() {
+  const box = $('pause-admin');
+  if (!box) return;
+  box.classList.toggle('hidden', !adminp.isVerified());
+  for (const [k] of adminp.CHEATS) { const c = $(`adm-${k}`); if (c) c.checked = adminp.isOn(k); }
+}
+
+function bindAdminPanel() {
+  adminp.setSender(sendToServer);
+  const list = $('pause-admin-list');
+  if (!list) return;
+  for (const [k, label, hint] of adminp.CHEATS) {
+    const row = document.createElement('label');
+    row.className = 'check';
+    row.title = hint;
+    const c = document.createElement('input');
+    c.type = 'checkbox'; c.id = `adm-${k}`;
+    c.addEventListener('change', () => adminp.set(k, c.checked));
+    row.append(c, ` ${label}`);
+    const small = document.createElement('small');
+    small.className = 'note'; small.textContent = ` ${hint}`;
+    row.append(small);
+    list.append(row);
   }
 }
 
@@ -1662,6 +1710,7 @@ function gameLoading(step, frac, msg = null) {
   $('gl-fill').style.width = `${Math.round(frac * 100)}%`;
 }
 async function beginGame(msg) {
+  adminp.newGame();      // (admin panel: this game counts as cheated if a cheat is on during it)
   const queue = app.starting = [];
   gameLoading(msg.mode === 'hx' ? 'Raising the island…' : msg.mode === 'es' ? 'Laying out the board…' : msg.mode === 'bg' ? 'Setting up the table…' : msg.map === 'pool' || msg.map === 'arena' ? 'Filling the pools…' : msg.map === 'garage' ? 'Pouring the concrete…' : msg.mode === 'br' ? 'Building the maze…' : 'Building the map…', 0.15, msg);
   await nextPaint(); await nextPaint();
@@ -1832,6 +1881,7 @@ function showPause(first = false) {
     : (app.botGame === 'range' ? 'Bots respawn after 3 seconds. Bots marked (armour) wear a vest and helmet. Everything in the buy menu is free.'
       : 'The match keeps running while you\'re in this menu.');
   updatePauseInvite();
+  syncAdminPanel();
   $('btn-resume').textContent = first === true ? 'Play' : 'Resume';
   $('btn-fullscreen').classList.toggle('hidden', !(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen));
   $('pause').classList.remove('hidden');
@@ -2592,6 +2642,8 @@ function onLogin() {
 // the balance through earn_play (playReward below), without touching any stats.
 async function reportToAccount(msg) {
   if (!acct.loggedIn()) return;
+  // admin panel: a game with any cheat switched on pays no coins and saves no stats
+  if (adminp.usedThisGame()) { toast('No coins or stats for this game: admin cheats were on', 5000); return; }
   const real = !app.botGame && app.mode !== 'practice';
   const full = real && (msg.mode === 'hd' ? !!msg.online : msg.mode === 'fpv' && msg.cd ? !!msg.online
     : !!app.game && !['br', 'mg', 'vb', 'fpv', 'dr', 'kd', 'bg', 'es', 'hx'].includes(msg.mode));
@@ -2833,6 +2885,7 @@ function init() {
   $('btn-start').addEventListener('click', () => { initAudio(); tryFullscreen(); sendToServer({ t: 'startMatch' }); });
 
   $('btn-resume').addEventListener('click', resume);
+  bindAdminPanel();
   $('btn-fullscreen').addEventListener('click', () => {
     const el = document.documentElement;
     const req = el.requestFullscreen || el.webkitRequestFullscreen;

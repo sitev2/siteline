@@ -702,6 +702,44 @@ begin
   end loop;
 end $$;
 
+-- ---------- admin cheat panel (owner's request, v13.2) ----------
+-- The in-game admin panel (adminpanel.js: wall hack, aim assist, infinite ammo, no recoil, god mode, speed) is only for
+-- the accounts in public.admins above. When someone joins a room, the room's host gives their seat a random one-time code.
+-- Only an admin can register that code here (admin_claim); the host then asks admin_check, which answers true once for
+-- a code an admin registered in the last 10 minutes, and deletes it. Nothing a player's page says about itself counts.
+create table if not exists public.admin_proofs (
+  nonce   text primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  at      timestamptz not null default now()
+);
+alter table public.admin_proofs enable row level security;
+revoke all on public.admin_proofs from anon, authenticated;
+
+create or replace function public.admin_claim(p_nonce text) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Admins only.'; end if;
+  if p_nonce is null or p_nonce !~ '^[a-z0-9]{24}$' then raise exception 'bad code'; end if;
+  delete from public.admin_proofs where at < now() - interval '10 minutes';
+  insert into public.admin_proofs (nonce, user_id) values (p_nonce, auth.uid()) on conflict (nonce) do nothing;
+  return true;
+end $$;
+revoke all on function public.admin_claim(text) from public, anon;
+grant execute on function public.admin_claim(text) to authenticated;
+
+create or replace function public.admin_check(p_nonce text) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare ok boolean;
+begin
+  if p_nonce is null or p_nonce !~ '^[a-z0-9]{24}$' then return false; end if;
+  with d as (
+    delete from public.admin_proofs where nonce = p_nonce and at > now() - interval '10 minutes' returning user_id
+  ) select exists (select 1 from d join public.admins a on a.user_id = d.user_id) into ok;
+  return coalesce(ok, false);
+end $$;
+revoke all on function public.admin_check(text) from public;
+grant execute on function public.admin_check(text) to anon, authenticated;
+
 -- ---------- username-only accounts + owner password reset ----------
 -- Players sign up with a username and password only; the game gives Supabase a made-up email
 -- (name@players.siteline.invalid) that never receives mail, so "Confirm email" must be OFF.

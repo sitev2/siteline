@@ -48,6 +48,29 @@ const PICK_USE = 2.2;    // how far away you can swap for a gun with E / ✋
 const REJOIN_WAIT = 60;   // seconds a match waits for a team that left before it is forfeited
 const eyeOf = p => p.y + EYE;
 
+// Admin cheat panel (adminpanel.js, owner's request v13.2): a one-time code per seat that only an admin account can
+// register in the database (supabase.sql admin_claim); the host asks the database (admin_check, single use) before it
+// trusts the seat as admin. Works the same in a host's browser and on the home server (Node 18+ has fetch).
+function adminNonce() {
+  const abc = 'abcdefghijklmnopqrstuvwxyz0123456789', b = new Uint8Array(24);
+  if (globalThis.crypto && globalThis.crypto.getRandomValues) globalThis.crypto.getRandomValues(b);
+  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+  let s = '';
+  for (const v of b) s += abc[v % abc.length];
+  return s;
+}
+export async function checkAdminNonce(nonce) {
+  if (!CONFIG.supabaseUrl || !CONFIG.supabaseAnonKey || typeof fetch !== 'function') return false;
+  const key = CONFIG.supabaseAnonKey;
+  const res = await fetch(CONFIG.supabaseUrl.replace(/\/$/, '') + '/rest/v1/rpc/admin_check', {
+    method: 'POST',
+    headers: { apikey: key, ...(/^sb_/.test(key) ? {} : { Authorization: `Bearer ${key}` }), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_nonce: nonce }),
+  });
+  if (!res.ok) return false;
+  return (await res.json()) === true;
+}
+
 export function cleanName(n) {
   const s = String(n || '').replace(/[^\p{L}\p{N} _.\-!?]/gu, '').trim().slice(0, 16);
   return s || 'Player';
@@ -176,6 +199,7 @@ export class Server {
     const back = this.phase !== 'lobby' && this.phase !== 'over' && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es && !this.hx ? this.restoreLeaver(p) : false;
     if (this.botCfg && this.phase !== 'lobby' && !this.br && !this.mg && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es && !this.hx) this.replaceBotWith(p);
     this.send(id, { t: 'welcome', id, settings: this.settings, phase: this.phase, roster: this.roster(), practice: this.practice });
+    if (!p.dummy) { p.admNonce = adminNonce(); this.send(id, { t: 'admNonce', n: p.admNonce }); }      // (admin panel: only to this seat)
     if (this.practice && this.phase === 'practice') {
       // practice range: start shooting straight away
       this.send(id, this.startMsg());
@@ -360,6 +384,20 @@ export class Server {
   receive(id, msg) {
     const p = this.players.get(id);
     if (!p || !msg || typeof msg !== 'object') return;
+    // admin panel: the seat says it registered its code; the database decides (once per seat)
+    if (msg.t === 'adm') {
+      if (p.admin || p.admChecking || !p.admNonce) return;
+      p.admChecking = true;
+      const nonce = p.admNonce;
+      p.admNonce = null;
+      checkAdminNonce(nonce).then(ok => {
+        if (!ok || this.players.get(id) !== p) return;
+        p.admin = true;
+        this.send(id, { t: 'admOk' });
+      }).catch(() => {}).finally(() => { p.admChecking = false; });
+      return;
+    }
+    if (msg.t === 'cheat') { if (p.admin) p.god = !!msg.god; return; }      // (the only cheat the host applies)
     // the Minigames: no guns, nothing to buy or drop; E and fire go to the minigames' host (mghost.js)
     if (this.mg && ['shot', 'melee', 'buy', 'refund', 'drop', 'pick', 'note', 'door', 'switch', 'boost', 'fell', 'slide', 'valve', 'drain'].includes(msg.t)) return;
     if (this.mg && (msg.t === 'ring' || msg.t === 'throw')) { if (this.phase === 'mg' && this.mgHost) this.mgHost.msg(p, msg); return; }
@@ -968,6 +1006,7 @@ export class Server {
   // t: { hp, armor, head, part, armored, helm (a headshot the helmet took) }. from: where the attack came from (for the ragdoll push)
   damage(tgt, attacker, t, weapon, from) {
     if (!tgt || !tgt.alive) return;
+    if (tgt.god && tgt.admin) return;      // admin panel's god mode
     const before = tgt.hp;
     const hpLoss = Math.max(0, Math.round(t.hp));
     tgt.hp = Math.max(0, tgt.hp - hpLoss);
@@ -3330,7 +3369,7 @@ export class Server {
     const bf = blastField(this.world, b.x, b.y, b.z, RULES.blastMax * 1.6);
     // the shockwave travels outwards, so people further away are hit a moment later
     for (const p of this.players.values()) {
-      if (!p.alive) continue;
+      if (!p.alive || (p.god && p.admin)) continue;
       const dmg = blastDamage(bf, p.x, p.y, p.z, p.armor, RULES);
       if (dmg < 1) continue;
       const delay = Math.min(0.6, Math.hypot(p.x - b.x, p.z - b.z) / 45);
