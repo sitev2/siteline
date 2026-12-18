@@ -244,16 +244,13 @@ const Q_MAG = rollZ(0.55);                 // holding a magazine from below, pal
 // (rolled onto the top-left of the slide so the forearm comes in from the left)
 const Q_OVER = new THREE.Quaternion().setFromAxisAngle(ZAX, 0.7).multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
   new V3(0, -1, 0), new V3(0.777, 0, 0.629), new V3(-0.629, 0, 0.777))));
-// over the top to a charging handle on the right side: palm on the top, fingers down the right side
-const qOverAt = (a) => new THREE.Quaternion().setFromAxisAngle(ZAX, a).multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-  new V3(0, -1, 0), new V3(0.777, 0, 0.629), new V3(-0.629, 0, 0.777))));
-const Q_HOOK = qOverAt(-0.9);
 const Q_PRESS = rollZ(-1.25);              // palm flat against the left side of the gun
 // slapping the bolt release: palm on the left side, fingers pointing up and forward, so the forearm comes from below
 const Q_CATCH = new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), 1.4).multiply(Q_PRESS);
 const Q_CUP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-tilt, 0, 0.35));
 const Q_VGRIP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-tilt, 0, 0));
 const Q_BOLT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.15, 0.55, 0.95));   // right hand pinching the bolt knob
+const Q_RACKR = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.2, 0, 0));   // right hand on a charging handle on the right
 
 // ---- fitting the hands to the gun ----
 // Once per gun (and detail level): each hand, at its normal hold, is closed round the parts of the gun there (hands.js):
@@ -314,21 +311,21 @@ function fitHands(d, u, gun, R0, qR, L0, qL) {
     const M = gunInv.clone().multiply(m.matrixWorld), p = m.geometry.attributes.position, v = new V3();
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(M); pts.push(v.x, v.y, v.z); }
   }
-  // where the curled first two fingers of the over-the-top hand sit, from the hand's hold point (gun space), so a
-  // charging handle on the right side is hooked by the fingers rather than reached for with the palm
-  let hook = null;
+  // where the right hand pinches a charging handle on the right side (between the tips of the thumb and first
+  // finger), from the hand's hold point (gun space), so the right-hand rack takes the knob in the fingers
+  let pinch = null;
   if (u.charge && !u.slide && !u.pump && !u.bolt && u.charge.x > 0.02) {
-    const rig = d.handL.userData.rig; rig.apply(PRESET.over); d.handL.updateMatrixWorld(true);
-    const handInv = new THREE.Matrix4().copy(d.handL.matrixWorld).invert(), H = hold(_O, Q_HOOK, true);
+    const rig = d.handR.userData.rig; rig.apply(PRESET.bolt); d.handR.updateMatrixWorld(true);
+    const handInv = new THREE.Matrix4().copy(d.handR.matrixWorld).invert(), H = hold(_O, Q_RACKR, false);
     const m = rig.mesh, p = m.geometry.attributes.position, si = m.geometry.attributes.skinIndex, v = new V3();
     const sum = new V3(); let n = 0;
     for (let i = 0; i < p.count; i++) {
-      const b = si.getX(i); if (b !== 2 && b !== 3 && b !== 5 && b !== 6) continue;
+      const b = si.getX(i); if (b !== 3 && b !== 15) continue;
       v.fromBufferAttribute(p, i); m.applyBoneTransform(i, v); v.applyMatrix4(m.matrixWorld).applyMatrix4(handInv).applyMatrix4(H); sum.add(v); n++;
     }
-    if (n) hook = sum.divideScalar(n);
+    if (n) pinch = sum.divideScalar(n);
   }
-  const F = { right, left, mag, magRel, magPar, hook, pts: Float32Array.from(pts) };
+  const F = { right, left, mag, magRel, magPar, pinch, pts: Float32Array.from(pts) };
   FITS.set(key, F);
   return F;
 }
@@ -402,7 +399,7 @@ const RELOAD_POSE = {
 // towards you (handle on the right: rolled right; on the left: rolled left; on top / a slide: rolled left a touch)
 const RACK_TILT = {
   top: [-0.03, 0.03, 0.0, 0.1, 0.22, -0.2],
-  right: [0.035, -0.035, -0.03, 0.08, -0.08, 0.45],
+  right: [-0.03, -0.01, 0.01, 0.02, 0.18, 0.3],
   left: [-0.04, 0.03, 0.0, 0.06, 0.26, -0.3],
   pump: [-0.02, 0.02, 0.0, 0.05, 0.16, -0.16],
 };
@@ -451,7 +448,7 @@ export function poseViewModel(vm, st) {
   const qR = _qR.setFromEuler(_e.set(-(u.gripTilt || 0), 0, 0));
   const qR0 = _qR0.copy(qR);
   const fit = d.fit || (d.fit = fitHands(d, u, gun, R0, qR, L0, qHold));
-  let wMag = 0, wOver = 0, wBolt = 0, wHook = 0;     // how far each hand has turned from its normal hold
+  let wMag = 0, wOver = 0, wBolt = 0, wRackR = 0;     // how far each hand has turned from its normal hold
   let slideBack = 0;
 
   // ---- firing: pistol slides blow back (and lock open on an empty magazine) ----
@@ -505,7 +502,6 @@ export function poseViewModel(vm, st) {
     }
     const C = u.charge.clone();
     if (u.slide) { C.z += 0.024; C.y -= 0.012; }               // pinch the back of the slide, over the top
-    else if (side === 'right' && fit.hook) C.sub(fit.hook).z -= 0.014;   // the fingers hook in front of the knob
     const pull = sm((k - 0.34) / 0.14);
     const full = depth >= 1, t0 = full ? 0.5 : 0.7;
     const back = (full ? (k < 0.48 ? pull : 1 - sm((k - 0.48) / 0.035)) : pull * (1 - sm((k - 0.56) / 0.12))) * stroke;
@@ -537,7 +533,7 @@ export function poseViewModel(vm, st) {
     partBack = back;
     const w = under ? sm(k / 0.26) * (1 - sm((k - t0 - 0.02) / Math.min(0.3, 0.8 - t0)))   // (turned back while still below)
       : sm(k / 0.26) * (1 - sm((k - t0 - 0.04) / Math.min(0.32, 0.9 - t0)));   // (fully back on the hold before it ends)
-    if (left) wSide = Math.max(wSide, w); else if (side === 'right' && fit.hook) wHook = Math.max(wHook, w); else wOver = Math.max(wOver, w);
+    if (left) wSide = Math.max(wSide, w); else wOver = Math.max(wOver, w);
     wElbow = Math.max(wElbow, left ? 0.4 * w : w);
   };
   // ---- the right hand works a bolt: to the knob, lift, pull, push, down, back to the grip. depth below 1: a
@@ -560,6 +556,27 @@ export function poseViewModel(vm, st) {
     gr.z += 0.16 * w; gr.x -= 0.05 * w; gp.y -= 0.02 * w; gp.x += 0.01 * w;
     gp.z += 0.004 * depth * bump(k, 0.36, 0.48);          // the bolt hits the back
   };
+  // ---- the right hand racks a charging handle on the right side (AK-47, XM1014), the way it is done on a real
+  // one: off the grip, up to the knob, pull it back and let it go (it slams forward), back to the grip. The left hand
+  // keeps the handguard, so no forearm crosses the gun. depth below 1: a chamber check (pull it a little, ease it
+  // home) ----
+  const rackRight = (k, depth = 1) => {
+    const stroke = (u.stroke || 0.05) * depth, full = depth >= 1, t0 = full ? 0.5 : 0.7;
+    const pull = sm((k - 0.34) / 0.14);
+    const back = (full ? (k < 0.48 ? pull : 1 - sm((k - 0.48) / 0.035)) : pull * (1 - sm((k - 0.56) / 0.12))) * stroke;
+    const hand = full && k >= 0.48 ? stroke : back;            // a full rack: the hand stays back as the handle slams home
+    const C = fit.pinch ? u.charge.clone().sub(fit.pinch) : u.charge.clone().add(RACK_R_OFF);
+    const mid = R0.clone().lerp(C, 0.5).add(_rr.set(0.05, -0.015, 0.02));
+    if (k < 0.34) curveV(R, [[0, R0, 1], [0.17, mid], [0.34, C, 1]], k);
+    else if (k < t0) { R.copy(C); R.z += hand; }
+    else {
+      const Ce = C.clone(); Ce.z += hand;
+      // (onto the grip from its right side, so the fingers close round it rather than sweep into it)
+      curveV(R, [[t0, Ce, 1], [t0 + (1 - t0) * 0.45, mid.clone().setZ((Ce.z + R0.z) / 2)], [t0 + (1 - t0) * 0.82, R0.clone().add(_rr.set(0.022, -0.004, 0.004))], [1, R0, 1]], k);
+    }
+    partBack = back;
+    wRackR = Math.max(wRackR, sm(k / 0.26) * (1 - sm((k - t0 - 0.02) / Math.min(0.28, 0.84 - t0))));   // (turned back before it reaches the grip)
+  };
   // how the gun turns for a rack: in, hold, out
   const tiltRack = (k, amt = 1) => {
     const T = RACK_TILT[side];
@@ -581,11 +598,13 @@ export function poseViewModel(vm, st) {
   const drawRk = side && idle && st.drawRack && st.draw >= 0 ? (st.draw - DRAW_RACK[0]) / (DRAW_RACK[1] - DRAW_RACK[0]) : -1;
   if (drawRk > 0 && drawRk < 1) {
     if (side === 'bolt') workBolt(drawRk);
+    else if (side === 'right') { tiltRack(drawRk); rackRight(drawRk); }
     else { tiltRack(drawRk); rackLeft(drawRk, L0.clone(), 1, true); }
   }
   // ---- the chamber check during an inspect: pull it back a little, look, let it go ----
   if (side && idle && st.check > 0 && st.check < 1) {
     if (side === 'bolt') workBolt(st.check, 0.35);
+    else if (side === 'right') { rackRight(st.check, 0.4); gp.z -= 0.6 * reach * sm(st.check / 0.2) * (1 - sm((st.check - 0.75) / 0.25)); }
     else { rackLeft(st.check, L0.clone(), 0.4, true); gp.z -= 0.6 * reach * sm(st.check / 0.2) * (1 - sm((st.check - 0.75) / 0.25)); }
   }
 
@@ -644,7 +663,7 @@ export function poseViewModel(vm, st) {
         // slap the bolt release on the left side; the bolt slams home
         const bc = u.boltCatch, near = bc.clone().add(new V3(-0.035, -0.01, 0.015));
         curveV(L, [[0.64, slap, 1], [0.7, near], [0.735, bc, 1], [0.765, near], [0.9, L0, 1]], k);
-        wOver = 0; wHook = 0; wMag = 0;
+        wOver = 0; wMag = 0;
         A.wPress = sm((k - 0.64) / 0.06) * (1 - sm((k - 0.77) / 0.08));
         gp.z += 0.005 * bump(k, 0.735, 0.78); gr.x += 0.03 * bump(k, 0.735, 0.79);
       } else if (rack && side === 'bolt') {
@@ -652,6 +671,12 @@ export function poseViewModel(vm, st) {
         curveV(L, [[0.64, slap, 1], [0.74, slap.clone().lerp(L0, 0.5).add(new V3(-0.03, -0.04, 0.02))], [0.86, L0, 1]], k);
         const bk = (k - 0.66) / 0.29;
         if (bk > 0 && bk < 1) workBolt(bk);
+      } else if (rack && side === 'right') {
+        // the left hand goes back to the handguard while the right hand comes off the grip to the handle
+        curveV(L, [[0.64, slap, 1], [0.71, slap.clone().lerp(L0, 0.5).add(new V3(-0.03, -0.04, 0.02))], [0.79, L0, 1]], k);
+        const rk = (k - RELOAD_RACK[0]) / (RELOAD_RACK[1] - RELOAD_RACK[0]);
+        rackRight(rk);
+        gp.z += 0.005 * bump(rk, 0.48, 0.62);      // it slams home
       } else if (rack) {
         // rack the slide / charging handle / pump: the slide is locked open until it is pulled
         const rk = (k - RELOAD_RACK[0]) / (RELOAD_RACK[1] - RELOAD_RACK[0]);
@@ -659,7 +684,8 @@ export function poseViewModel(vm, st) {
         if (u.slide && rk < 0.48) partBack = Math.max(partBack, 0.026);
         gp.z += 0.005 * bump(rk, 0.48, 0.62);      // it slams home
       } else curveV(L, [[0.64, slap, 1], [0.68, slap.clone().addScaledVector(axis, 0.035).add(new V3(-0.015, 0, 0.01))], [0.76, slap.clone().lerp(L0, 0.55).add(new V3(-0.07, -0.03, 0.02))], [0.86, L0, 1]], k);   // down off the magazine's base first
-      if (!rack || side === 'bolt') wOpen = Math.max(wOpen, sm((k - 0.7) / 0.05) * (1 - sm((k - 0.82) / 0.04)));   // fingers open to take the hold again
+      if (rack && side === 'right') wOpen = Math.max(wOpen, sm((k - 0.69) / 0.04) * (1 - sm((k - 0.78) / 0.04)));   // (back on the handguard sooner)
+      else if (!rack || side === 'bolt') wOpen = Math.max(wOpen, sm((k - 0.7) / 0.05) * (1 - sm((k - 0.82) / 0.04)));   // fingers open to take the hold again
     }
     magHeld = carried;
     if (carried) {
@@ -743,18 +769,18 @@ export function poseViewModel(vm, st) {
   const qL = _qL.copy(qHold);
   if (wMag > 0) qL.slerp(Q_MAG, wMag);
   if (wOver > 0) qL.slerp(Q_OVER, wOver);
-  if (wHook > 0) qL.slerp(Q_HOOK, wHook);
   const wPress = Math.max(wSide, reloading && st.reloadEmpty && u.boltCatch ? (A.wPress || 0) : 0);
   if (wPress > 0) qL.slerp(wSide > 0 ? Q_PRESS : Q_CATCH, wPress);
   if (wBolt > 0) qR.slerp(Q_BOLT, wBolt);
+  if (wRackR > 0) qR.slerp(Q_RACKR, wRackR);
   settleQ(A, 'qL', qL, dt, 0.03);   // (the left hand's turns are paced already: a long lag leaves it turned on its hold)
   settleQ(A, 'qR', qR, dt);
   // fingers: the fitted grip, blended into the shape for whatever the hand is doing
   const PR = A.PR || (A.PR = new Float32Array(POSE_N)), PL = A.PL || (A.PL = new Float32Array(POSE_N));
   lerpPose(PR, fit.right, PRESET.bolt, wBolt);
+  if (wRackR > 0) lerpPose(PR, PR, PRESET.bolt, wRackR);
   lerpPose(PL, fit.left, st.shell < 0 && fit.mag ? fit.mag : PRESET.mag, wMag);
   if (wOver > 0) lerpPose(PL, PL, PRESET.over, wOver);
-  if (wHook > 0) lerpPose(PL, PL, PRESET.over, wHook);
   if (wPress > 0) lerpPose(PL, PL, wSide > 0 ? PRESET.over : PRESET.press, wPress);
   if (wOpen > 0) lerpPose(PL, PL, PRESET.open, wOpen);
   d.handR.userData.rig.apply(PR); d.handL.userData.rig.apply(PL);
@@ -795,7 +821,7 @@ export function poseViewModel(vm, st) {
     if (shellAt) shellAt.add(movedL);
   }
   if (magHeld && fit.magRel) attachMag(d, u, fit, base, wFree);
-  if (moving || wBolt > 0 || trick || qR.angleTo(qR0) > 0.005 || off(R, PR, R0, fit.right)) keepHandOut(d.keep, d.handR, PR, !keptL || magHeld, null, _homeR.subVectors(R0, R).applyMatrix3(_m3.setFromMatrix4(frameR)));
+  if (moving || wBolt > 0 || wRackR > 0 || trick || qR.angleTo(qR0) > 0.005 || off(R, PR, R0, fit.right)) keepHandOut(d.keep, d.handR, PR, !keptL || magHeld, null, _homeR.subVectors(R0, R).applyMatrix3(_m3.setFromMatrix4(frameR)));
 
   // a shell in the left hand while loading
   if (shellAt) {
@@ -891,6 +917,7 @@ function clampWrist(hand, wrist, elbow) {
 }
 const _mg = new THREE.Matrix4(), _mg2 = new THREE.Matrix4(), _mp = new V3(), _mq = new THREE.Quaternion(), _msc = new V3();
 const ELBOW_OUT = new V3(-0.42, -0.58, -0.3), _anc = new V3(), _wr2 = new V3();
+const RACK_R_OFF = new V3(0.012, -0.022, 0.028), _rr = new V3();   // the right hand's place by the knob (as on a bolt)
 const _inv = new THREE.Matrix4(), _base = new THREE.Matrix4(), _bp = new V3(), _bq = new THREE.Quaternion(), _bs = new V3();
 const _shift = new V3(), _elR = new V3(), _elL = new V3(), _wr = new V3(), _dir = new V3(), _gm4 = new THREE.Matrix4(), _one = new V3(1, 1, 1);
 
