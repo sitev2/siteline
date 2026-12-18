@@ -4,6 +4,9 @@
 import * as THREE from 'three';
 import { CELL, hash2 } from './world.js';
 import { makeTexture } from './textures.js';
+import { styledFace, doorLamp } from './housestyles.js';
+// furniture and other small things standing in front of a wall (their collision materials; see world.js FURN)
+const FURN_M = /^_(furn|fountain|jar|pot|bike|hearth|sacks|crate)/;
 
 const col = (hex, l = 0) => { const c = new THREE.Color(hex); if (l) c.offsetHSL(0, 0, l); return c; };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -186,7 +189,8 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
   const { box, cyl, glow, half, halfGlow } = I;
   const W = world.width, D = world.depth;
   const R = new Soup(), U = new Soup();
-  const gables = { stucco: new Soup(), stone: new Soup(), brick: new Soup() };
+  const gables = { stucco: new Soup(), stone: new Soup(), brick: new Soup(), rubble: new Soup() };
+  const furnished = !!(world.def && world.def.village && world.def.village.variety);
   const lamps = [];
   const glass = col('#20262c'), litWarm = col('#ffcf7a'), trim = col('#e6dac2');
   const hh = (a, b) => hash2(Math.floor(a * 7.3) + 211, Math.floor(b * 5.1) + 97);
@@ -214,7 +218,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
         let t = 0, pt = 0;
         if (out) t = Infinity;
         else for (const s of world.cellSpans(nx, nz)) {
-          if (s.prop >= 0) { pt = Math.max(pt, s.y1); continue; }      // barrels, crates… stand in front of the wall
+          if (s.prop >= 0 || (furnished && FURN_M.test(s.m))) { pt = Math.max(pt, s.y1); continue; }      // barrels, crates, furniture… stand in front of the wall
           if (s.m[0] === '_') continue;
           if (s.y1 > t && !(s.y0 > 2.5 && s.m === 'slab')) t = s.y1;
         }
@@ -245,6 +249,14 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
     let doorDone = 0, lampDone = false, balconyDone = !hs.balcony, plantsLeft = hs.plants ? 2 : 0;
     // the longest face seen from the street is the front
     const front = sides.reduce((best, sd) => { const v = sd.nbTop.filter(t => t < 0.5).length; return v > best.v ? { sd, v } : best; }, { sd: null, v: 0 }).sd;
+    // what the building types (housestyles.js) draw with
+    const C = {
+      hs, nF, fH, put, arch, seen, propIn, solid, hh, lowDetail, night, front, trim, stoneTrim, glass, litWarm, lamps, group,
+      box, cyl, glow, half, halfGlow,
+      at: (sd, s, out) => [sd.x + sd.dir[0] * s + sd.n[0] * out, 0, sd.z + sd.dir[1] * s + sd.n[1] * out],
+      doorLamp: (sd, s, S) => doorLamp(C, sd, s, S),
+      signLamp: (sd, s) => doorLamp(C, sd, s, 'shop'),
+    };
 
     for (const sd of sides) {
       const len = sd.len, Nk = sd.nbTop.length;
@@ -264,7 +276,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
           if (sd.nbTop[k] > h - 0.4) { k++; continue; }
           let e = k;
           while (e < Nk && sd.nbTop[e] <= h - 0.4) e++;
-          put(sd, (k + e) / 2 * CELL, h - 0.12, (e - k) * CELL + 0.1, 0.22, 0.14, stoneTrim);
+          if (!hs.style) put(sd, (k + e) / 2 * CELL, h - 0.12, (e - k) * CELL + 0.1, 0.22, 0.14, stoneTrim);
           if (hs.kind === 'tower' || hs.kind === 'church') put(sd, (k + e) / 2 * CELL, h - 0.42, (e - k) * CELL + 0.06, 0.12, 0.08, stoneTrim);
           k = e;
         }
@@ -303,6 +315,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
       }
 
       // ---------- windows and doors ----------
+      if (hs.style) { styledFace(C, sd); continue; }
       if (hs.kind === 'church' || hs.kind === 'tower' || hs.plain) continue;
       const sp = hs.spacing || 2.8;
       const n = len < 1.6 ? 0 : Math.floor((len - 1.4) / sp) + 1;
@@ -449,7 +462,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
     }
 
     // ---------- the roof ----------
-    addRoof(hs, W, D, R, U, gables, box, hcol, lowDetail);
+    addRoof(hs, W, D, R, U, gables, box, hcol, lowDetail, front, cyl);
 
     // ---------- drainpipes and TV aerials (themes that ask for them) ----------
     if (theme.pipes && !lowDetail && !hs.kind) {
@@ -478,7 +491,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
   const tileMat = new THREE.MeshLambertMaterial({ map: tiles(), vertexColors: true });
   const roof = R.mesh(tileMat, shadows); if (roof) group.add(roof);
   const under = U.mesh(new THREE.MeshLambertMaterial({ vertexColors: true }), false); if (under) group.add(under);
-  const texFor = { stucco: ['plaster', 4], stone: ['blocks', 5], brick: ['brick', 6] };
+  const texFor = { stucco: ['plaster', 4], stone: ['blocks', 5], brick: ['brick', 6], rubble: ['rubble', 7] };
   for (const [m, soup] of Object.entries(gables)) {
     const mesh = soup.mesh(new THREE.MeshLambertMaterial({ map: makeTexture(texFor[m][0], '#ffffff', null, texFor[m][1]), vertexColors: true }), shadows);
     if (mesh) group.add(mesh);
@@ -488,7 +501,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
 
 // Pitched roofs of clay tiles: gable (ridge along x or z), hip, a steep tower roof, or flat with a parapet.
 // Houses on the map's edge carry on outside it, so their roofs are made deeper there.
-function addRoof(hs, W, D, R, U, gables, box, hcol, lowDetail) {
+function addRoof(hs, W, D, R, U, gables, box, hcol, lowDetail, front = null, cyl = null) {
   const h = hs.h;
   let x0 = hs.x0, x1 = hs.x1, z0 = hs.z0, z1 = hs.z1;
   const ext = 4, edge = x0 <= 0 || x1 >= W || z0 <= 0 || z1 >= D;
@@ -496,6 +509,50 @@ function addRoof(hs, W, D, R, U, gables, box, hcol, lowDetail) {
   let type = hs.roof || 'gable-x';
   if (type === 'hip' && edge) type = x1 - x0 >= z1 - z0 ? 'gable-x' : 'gable-z';
   const rc = col(hs.roofColor || '#b5532f'), uc = col('#4a3426'), capC = col(hs.roofColor || '#b5532f', -0.06);
+  if (type === 'shed' && !front) type = x1 - x0 >= z1 - z0 ? 'gable-x' : 'gable-z';
+  if (type === 'terrace') {
+    // a flat roof terrace: parapet, a pergola of timber on posts, pots, a little stair hut with its own roof
+    type = 'flat';
+    if (!lowDetail && cyl) {
+      const cx = (hs.x0 + hs.x1) / 2, cz = (hs.z0 + hs.z1) / 2, w = Math.min(hs.x1 - hs.x0 - 1.2, 3.6), d = Math.min(hs.z1 - hs.z0 - 1.2, 3.0);
+      for (const [px, pz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box.add(cx + px * w / 2, h + 1.15, cz + pz * d / 2, 0.12, 2.3, 0.12, '#6a4a30');
+      for (const pz of [-1, 1]) box.add(cx, h + 2.33, cz + pz * d / 2, w + 0.4, 0.14, 0.12, '#6a4a30');
+      for (let k = 0; k <= 6; k++) box.add(cx - w / 2 + k * w / 6, h + 2.45, cz, 0.08, 0.1, d + 0.4, '#7a5a3e');
+      for (let k = 0; k < 5; k++) { const a = k / 5; box.add(cx - w / 2 + 0.3 + a * (w - 0.6), h + 2.53, cz + (k % 2 ? 0.4 : -0.5), 0.7, 0.12, 0.6, '#5d8a3e'); }
+      for (const [px, pz] of [[-1, -1], [1, 1]]) { cyl.add(cx + px * (w / 2 - 0.3), h + 0.25, cz + pz * (d / 2 + 0.3), 0.22, 0.5, 0.22, '#b5653f'); box.add(cx + px * (w / 2 - 0.3), h + 0.65, cz + pz * (d / 2 + 0.3), 0.5, 0.4, 0.5, '#4f7a3a'); }
+      box.add(cx, h + 0.4, cz, 1.0, 0.06, 0.6, '#7a5a3e'); box.add(cx, h + 0.2, cz, 0.1, 0.4, 0.1, '#6a4a30');
+      const hx = hs.x0 + 0.9, hz = hs.z0 + 0.9;
+      box.add(hx, h + 1.1, hz, 1.4, 2.2, 1.4, col(hs.color, -0.04));
+      box.add(hx, h + 2.25, hz, 1.7, 0.12, 1.7, rc);
+    }
+  }
+  if (type === 'shed') {
+    // a lean-to roof: one slope falling towards the street, walls closing the sides
+    const [fnx, fnz] = front.n, alongX = fnx === 0, sg = alongX ? -fnz : -fnx;          // sg: which way the roof rises
+    const A0 = alongX ? x0 : z0, A1 = alongX ? x1 : z1, B0 = alongX ? z0 : x0, B1 = alongX ? z1 : x1;
+    const p = 0.3, o = 0.45, og = 0.25;
+    const toW = alongX ? (a, y, b) => [a, y, b] : (a, y, b) => [b, y, a];
+    const yAt = b => h + (sg > 0 ? b - B0 : B1 - b) * p;
+    const bl = sg > 0 ? B0 - o : B1 + o, bh = sg > 0 ? B1 + o : B0 - o;
+    const pts = [[A0 - og, yAt(bl), bl], [A1 + og, yAt(bl), bl], [A1 + og, yAt(bh), bh], [A0 - og, yAt(bh), bh]];
+    const w = pts.map(q => toW(...q)), up = alongX ? V(0, 1, -sg * p) : V(-sg * p, 1, 0);
+    const uv = pts.map(q => [q[0] / 2, (q[2] - bl) * sg / 1.6]);
+    R.quad(...w, ...uv, rc, up);
+    U.quad(...w.map(q => [q[0], q[1] - 0.1, q[2]]), ...uv, uc, up.clone().negate());
+    const gable = gables[hs.mat] || gables.stucco, gUV = q => [(alongX ? q[2] : q[0]) / 3, q[1] / 3];
+    const hi = sg > 0 ? B1 : B0, lo = sg > 0 ? B0 : B1, yh = yAt(hi);
+    for (const [a, sa] of [[alongX ? hs.x0 : hs.z0, -1], [alongX ? hs.x1 : hs.z1, 1]]) {
+      const q = [toW(a, h, lo), toW(a, h, hi), toW(a, yh, hi)];
+      gable.tri(...q, ...q.map(gUV), hcol, alongX ? V(sa, 0, 0) : V(0, 0, sa));
+    }
+    const ah0 = alongX ? hs.x0 : hs.z0, ah1 = alongX ? hs.x1 : hs.z1;
+    const q = [toW(ah0, h, hi), toW(ah1, h, hi), toW(ah1, yh, hi), toW(ah0, yh, hi)];
+    gable.quad(...q, ...q.map(gUV), hcol, alongX ? V(0, 0, sg) : V(sg, 0, 0));
+    // a timber fascia board along the low edge
+    const [fx, , fz] = toW((A0 + A1) / 2, 0, bl);
+    box.add(fx, yAt(bl) - 0.06, fz, alongX ? A1 - A0 + 2 * og : 0.06, 0.18, alongX ? 0.06 : A1 - A0 + 2 * og, '#6a4a30');
+    return;
+  }
   if (type === 'flat') {
     // a low parapet with clay coping round the edges you can see
     const pc = col(hs.color, 0.04);
@@ -510,8 +567,10 @@ function addRoof(hs, W, D, R, U, gables, box, hcol, lowDetail) {
     return;
   }
   const tower = type === 'tower';
-  const p = tower ? 1.1 : Math.min(x1 - x0, z1 - z0) < 3.2 ? 0.56 : 0.46;     // rise per metre
-  const o = tower ? 0.35 : 0.42, slopeK = Math.sqrt(1 + p * p) / 1.6;
+  // rise per metre and overhang: a farmhouse's roof is low with deep eaves, a townhouse's steeper, a loggia's eaves deep
+  const pk = { rustic: 0.8, townhouse: 1.12, palazzo: 0.86, loggia: 0.8, tower: 1.0 }[hs.style] || 1;
+  const p = tower ? (hs.style === 'tower' ? 0.8 : 1.1) : (Math.min(x1 - x0, z1 - z0) < 3.2 ? 0.56 : 0.46) * pk;
+  const o = tower ? 0.35 : hs.style === 'loggia' ? 0.8 : hs.style === 'rustic' ? 0.6 : 0.42, slopeK = Math.sqrt(1 + p * p) / 1.6;
   // local frame: a = along the ridge, b = across it
   const alongX = type === 'gable-x' || ((type === 'hip' || tower) && x1 - x0 >= z1 - z0);
   const toW = alongX ? (a, y, b) => [a, y, b] : (a, y, b) => [b, y, a];
@@ -561,7 +620,7 @@ function addRoof(hs, W, D, R, U, gables, box, hcol, lowDetail) {
 }
 function chimney(box, toW, a, b, base, ridge, hs) {
   const [x, , z] = toW(a, 0, b), top = ridge + 0.9;
-  const c = hs.mat === 'stucco' ? col(hs.color, -0.03) : col('#c9b48f');
+  const c = hs.mat === 'stucco' ? col(hs.color, -0.03) : hs.mat === 'rubble' ? col('#b9b1a3') : col('#c9b48f');
   box.add(x, (base - 0.3 + top) / 2, z, 0.55, top - base + 0.3, 0.55, c);
   box.add(x, top + 0.05, z, 0.75, 0.1, 0.75, col('#a5512f'));
   box.add(x, top + 0.3, z, 0.4, 0.06, 0.4, col('#9c4a2e'));

@@ -602,6 +602,11 @@ export const MAPS = {
       stone: ['#d3ccc0', '#cbc4b8', '#d9d2c6'],
       roofs: ['#cf9064', '#c9855a', '#d69a6e', '#c27c52', '#d38c60'],
       shutters: ['#6f9a52', '#7a5a3e', '#6a8f4c', '#8a6446', '#5f7a4a'],
+      woodShutters: ['#7a5a3e', '#6b4a32', '#8a6446'],
+      // every house its own building type (palazzo, shop, townhouse, stone farmhouse, loggia, workshop, tower house),
+      // never the same as the house next door, and furnished rooms (see dress below)
+      variety: true,
+      brick: ['#b5785a', '#a8664a', '#bf8a68'],
     },
     checkPoints: {
       'upstairs corridor': [30, 49.2, 3.2],
@@ -618,10 +623,15 @@ export const MAPS = {
       const H = 3.2;          // upstairs floor (and both balconies)
       const C = H + 2.8;      // upstairs ceiling
       // ---------- buildings drawn in black (solid, out of bounds) placed by hand ----------
-      b.house(16, 30, 24.5, 59.5, { h: 6.8, roof: 'gable-z', balcony: false });              // the two-storey building
-      b.house(24.5, 44, 44, 51, { h: 6.8, roof: 'gable-x', balcony: false });                // its wing along the truck yard
-      b.house(30.5, 15.5, 37.5, 37, { h: 7.5, mat: 'stone', roof: 'gable-z', balcony: false }); // L-shaped block round the site
-      b.house(37.5, 15.5, 47, 20, { h: 7, roof: 'gable-x', balcony: false });
+      // (each building is its own type: see `variety` above; the joins don't cross any room)
+      b.house(16, 30, 24.5, 39.5, { h: 7.6, roof: 'hip', balcony: false, style: 'townhouse' });          // the two-storey building: north end…
+      b.house(16, 39.5, 24.5, 50.5, { h: 8.2, roof: 'gable-x', balcony: false, style: 'palazzo' });      // …middle, with the upstairs room…
+      b.house(16, 50.5, 24.5, 59.5, { h: 6.8, roof: 'gable-z', balcony: false, style: 'rustic' });       // …and the south end with the stairs
+      b.house(24.5, 44, 34, 51, { h: 7.4, roof: 'gable-x', balcony: false, style: 'loggia' });          // its wing along the truck yard
+      b.house(34, 44, 44, 51, { h: 6.8, roof: 'shed', balcony: false, style: 'workshop' });
+      b.house(30.5, 15.5, 37.5, 26, { h: 8.6, mat: 'stone', roof: 'hip', balcony: false, style: 'palazzo' });   // L-shaped block round the site
+      b.house(30.5, 26, 37.5, 37, { h: 7.5, roof: 'gable-z', balcony: false, style: 'rustic' });
+      b.house(37.5, 15.5, 47, 20, { h: 7, roof: 'gable-x', balcony: false, style: 'shop', shop: 'BAR CENTRALE' });
       b.house(39.5, 20, 47, 22.5, { h: 7, mat: 'stone', roof: 'gable-x', balcony: false, plain: true, quoins: false });   // the cantina
 
       // ---------- ground the players walk on ----------
@@ -750,6 +760,86 @@ export const MAPS = {
       b.deco('painta', 34, 2.4, 43.95, Math.PI, 'left');
       b.deco('painta', 30.55, 2.4, 29, -Math.PI / 2, 'right');
       b.deco('gate', 36, 40, 1.15);                                 // iron gate at the end of the roofed passage
+      // ---------- furnishings (furnish.js draws them; b.furn adds each one's collision) ----------
+      // upstairs room: a sitting room off the corridor (the way from the balcony door across to the corridor,
+      // z 40.5–43, stays clear)
+      b.furn('sideboard', 18, 40, 20.5, 40.5, H, '+z', 2);
+      b.furn('bookcase', 16.5, 44, 17, 46, H, '+x', 3);
+      b.furn('sofa', 17.5, 45, 20, 46, H, '-z', 4);
+      b.furn('coffee', 18, 43.5, 19.5, 44, H, '+z', 5);
+      b.furn('plant', 20.5, 45.5, 21, 46, H, '-z', 6);
+      b.deco('rug', 17.4, 42.6, 20.1, 44.8, H, 3);
+      b.deco('wallart', 'painting', 19.25, H + 1.65, 40, '+z', 1);
+      b.deco('wallart', 'painting', 18.75, H + 1.75, 46, '-z', 2);
+      b.deco('wallart', 'clock', 16.5, H + 2.0, 43.5, '+x', 1);
+      b.deco('beams', 16.5, 40, 21, 46, C, 'x', 1.0);
+      b.deco('pendant', 18.75, C, 43);
+      // the corridors: pictures, wall lamps and runners only (nothing to walk round, the sightlines stay open)
+      b.deco('wallart', 'painting', 24, H + 1.6, 41.5, '-x', 3);
+      b.deco('wallart', 'sconce', 24, H + 1.75, 43.6, '-x');
+      b.deco('wallart', 'mirror', 24, H + 1.5, 45.6, '-x');
+      b.deco('wallart', 'hooks', 21, H + 1.7, 47, '+x', 2);
+      b.deco('rug', 21.8, 40.2, 23.2, 47.2, H, 5);
+      b.deco('beams', 21, 39.5, 24, 48, C, 'x', 1.1);
+      b.deco('pendant', 22.5, C, 42); b.deco('pendant', 22.5, C, 45.5);
+      for (const [x, k, sd] of [[25.2, 'sconce', 0], [27.3, 'painting', 4], [30.5, 'sconce', 0], [33.3, 'painting', 6], [36.2, 'sconce', 0]]) b.deco('wallart', k, x, H + 1.65, 48, '+z', sd);
+      b.deco('wallart', 'plates', 28.8, H + 1.6, 50.5, '-z', 3);
+      b.deco('wallart', 'painting', 34.6, H + 1.6, 50.5, '-z', 7);
+      b.deco('rug', 24.6, 48.7, 37.4, 49.8, H, 7);
+      b.deco('beams', 24, 48, 38, 50.5, C, 'z', 1.4);
+      for (const x of [27, 31, 35]) b.deco('pendant', x, C, 49.25);
+      // the workshop's store room at the east end: a workbench and shelving against the walls
+      b.furn('workbench', 38, 44.5, 39, 46.5, H, '+x', 3);
+      b.furn('rack', 40.5, 47.5, 41, 50.5, H, '-x', 4);
+      b.deco('wallart', 'tools', 38, H + 1.55, 45.5, '+x', 2);
+      b.deco('pendant', 39.5, C, 47.5);
+      // the east stairs: a hall at the foot with a plant, hooks and a clock, pictures up the stair wall
+      b.furn('plant', 21, 32, 21.5, 32.5, 0, '+z', 2);
+      b.deco('wallart', 'hooks', 21, 1.7, 33.2, '+x', 5);
+      b.deco('wallart', 'clock', 22.6, 2.3, 32, '+z', 2);
+      b.deco('wallart', 'painting', 21, 2.9, 36.4, '+x', 5);
+      b.deco('wallart', 'painting', 24, 4.1, 38.3, '-x', 8);
+      b.deco('pendant', 22.5, C, 33.5);
+      // the south stairs: a picture over the half landing
+      b.deco('wallart', 'painting', 21.6, H / 2 + 1.6, 59, '-z', 9);
+      b.deco('wallart', 'sconce', 24, H / 2 + 1.8, 57.8, '-x');
+      // roofed hall: the wine and oil store (the deathmatch spawn at 55, 11 and the doorway stay clear)
+      b.furn('casks', 50, 1, 56, 2, 0, '+z', 1);
+      b.furn('jars', 57, 1.5, 58, 5.5, 0, '-x', 2);
+      b.furn('dining', 50.5, 3.5, 53.5, 5.5, 0, '+z', 3);
+      b.furn('sacks', 58.5, 13, 60, 15, 0, '-x', 4);
+      b.furn('rack', 59.5, 7.5, 60, 10.5, 0, '-x', 5);
+      b.deco('beams', 49.5, 1, 58, 7.5, 3.6, 'z', 1.3);
+      b.deco('beams', 54, 7.5, 60, 15, 3.6, 'x', 1.3);
+      b.deco('pendant', 52, 3.6, 4.5); b.deco('pendant', 57, 3.6, 11.5);
+      // roofed passage: a bench, a bicycle and two plants
+      b.furn('bench', 36, 4, 36.5, 6, 0, '+x', 1);
+      b.furn('bike', 39.5, 5, 40, 7, 0, '-x', 2);
+      b.furn('plant', 36, 1.5, 36.5, 2, 0, '+z', 3);
+      b.furn('plant', 39.5, 1.5, 40, 2, 0, '+z', 4);
+      b.deco('pendant', 38, 3.4, 5);
+      b.furn('plant', 23.5, 9, 24, 9.5, 0, '+z', 5);                // roofed corner
+      // bottom-left courtyard: a wall fountain, a stone bench, plants and a washing line
+      b.furn('fountain', 12.5, 60, 14, 60.5, 0, '-z', 1);
+      b.furn('bench', 11.5, 54.5, 12, 56.5, 0, '+x', 2);
+      b.furn('plant', 11.5, 52, 12, 52.5, 0, '+z', 7);
+      b.furn('plant', 15.5, 60, 16, 60.5, 0, '-z', 8);
+      b.deco('laundry', 11.5, 58.2, 16, 58.2, 4.4, 1);
+      // the streets: café tables outside the bar, a wall fountain, a bench, bicycles and washing lines overhead
+      b.furn('cafe', 39.5, 13.5, 41, 15, 0, '-z', 1);
+      b.furn('cafe', 43.5, 13.5, 45, 15, 0, '-z', 2);
+      b.furn('fountain', 46, 9, 47.5, 9.5, 0, '+z', 2);
+      b.furn('bench', 29.5, 9, 31.5, 9.5, 0, '+z', 4);
+      b.furn('bike', 41, 9, 43, 9.5, 0, '+z', 3);
+      b.furn('bike', 53, 26.5, 53.5, 28.5, 0, '-x', 5);              // defender lane
+      b.furn('bike', 9.5, 44, 10, 46, 0, '+x', 6);                   // west corridor
+      b.furn('plant', 1, 29.5, 1.5, 30, 0, '+z', 9);                 // attacker spawn
+      b.furn('plant', 58.5, 44, 59, 44.5, 0, '-z', 10);              // south-east yard
+      b.deco('laundry', 33, 9, 33, 15.5, 5.0, 2);
+      b.deco('laundry', 35.6, 9, 35.6, 15.5, 5.3, 3);
+      b.deco('laundry', 24.5, 35, 30.5, 35, 5.2, 4);
+      b.deco('laundry', 32, 37, 32, 44, 5.3, 5);
+
       b.spawn('atk', 6.2, 25.6, EAST);
       b.spawn('atk', 6.1, 28.2, EAST);
       b.spawn('atk', 9, 27, EAST);
