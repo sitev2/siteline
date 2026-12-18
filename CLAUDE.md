@@ -200,6 +200,7 @@ The only folder is `server/` (the optional home game server).
   Admins = `public.admins`, filled by `supabase.sql` from the username `test123` only (owner's test account; others are removed from `admins`) at the time it's run.
   `admin_overview()` / `admin_players()` check `is_admin()`. Never expose emails, passwords or chat text (owner agreed).
 - `adminpanel.js` — the in-game admin panel (owner's request, v13.2: "give the account test123 an admin panel that gives wall hacks, aim
+  Hidden since v13.3 (owner, Dec 18: "dont show ANYTHING REVEALING it"): never mention it in patch notes, patch details or anything other players see; its pause-menu section is built in main.js only after the host confirms the admin account.
   hacks…"): a section `#pause-admin` in the pause menu with `CHEATS` wall (red see-through figures over enemies, `Game.updateXray`), aim
   (`Game.adminAim`: nearest enemy head within 25° that no wall hides, recoil allowed for), ammo (`fireOnce` keeps the mag), recoil (no spread /
   pattern / kick), god (host-side: `p.god` in `Server.damage` and `explode`), speed (`SPEED_K` 1.6 on the wish speed). Only for `public.admins`

@@ -27,7 +27,7 @@
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '13.2';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '13.3';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       window.SITELINE_NUMBER = NUMBER;   // update.js compares it with the published page's NUMBER (keep this line's form: var NUMBER = '…';)
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
@@ -779,7 +779,6 @@
           <button id="btn-pause-invite" class="secondary">Copy invite link</button>
         </div>
         <div id="pause-fpv" class="hidden"><label id="pause-fpvgame-row" class="field"><span>Game</span><select id="pause-fpvgame"><option value="lz">Laser drones (rounds, shoot each other)</option><option value="fpv">FPV drones (free flight and races)</option></select></label><label id="pause-fly-row" class="field"><span>Flight mode</span><select id="pause-fly"><option value="easy">Casual: levels itself, holds its height and stops when you let go</option><option value="angle">Angle: levels itself, you hold the throttle</option><option value="acro">Acro: full manual, like a real FPV drone</option></select></label><label id="pause-fpvmap-row" class="field"><span>Map</span><select id="pause-fpvmap"></select></label></div>
-        <div id="pause-admin" class="pause-admin hidden"><span class="eyebrow">Admin panel</span><div id="pause-admin-list"></div></div>
         <button id="btn-resume" class="primary">Resume</button>
         <button id="btn-fullscreen" class="secondary">Full screen</button>
         <button id="btn-pause-settings" class="ghost">Settings</button>

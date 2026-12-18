@@ -405,18 +405,27 @@ async function adminClaim(nonce) {
   } catch (e) { /* not an admin, or the database hasn't got the admin panel yet (re-run supabase.sql) */ }
 }
 
-// the pause menu's admin section: shown only once the host has confirmed the account
+// the pause menu's admin section: built only once the host has confirmed the account, so no one else's page has it
 function syncAdminPanel() {
-  const box = $('pause-admin');
-  if (!box) return;
-  box.classList.toggle('hidden', !adminp.isVerified());
+  if (!adminp.isVerified()) { $('pause-admin')?.remove(); return; }
+  if (!$('pause-admin')) buildAdminPanel();
   for (const [k] of adminp.CHEATS) { const c = $(`adm-${k}`); if (c) c.checked = adminp.isOn(k); }
 }
 
 function bindAdminPanel() {
   adminp.setSender(sendToServer);
-  const list = $('pause-admin-list');
-  if (!list) return;
+}
+
+function buildAdminPanel() {
+  const resume = $('btn-resume');
+  if (!resume) return;
+  const box = document.createElement('div');
+  box.id = 'pause-admin'; box.className = 'pause-admin';
+  const head = document.createElement('span');
+  head.className = 'eyebrow'; head.textContent = 'Admin panel';
+  const list = document.createElement('div');
+  box.append(head, list);
+  resume.before(box);
   for (const [k, label, hint] of adminp.CHEATS) {
     const row = document.createElement('label');
     row.className = 'check';
