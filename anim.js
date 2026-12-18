@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { slingStep } from './models.js';
-import { fitHold, trianglesOf, PRESET, lerpPose, POSE_N } from './hands.js';
+import { fitHold, clearHold, trianglesOf, PRESET, lerpPose, POSE_N } from './hands.js';
 
 // First-person weapon animations: pulling the gun out (draw), racking it, looking it over (inspect), recoil.
 // A pose is [x, y, z, pitch, yaw, roll] added to the gun's resting position. Keyframes are
@@ -267,7 +267,8 @@ function fitHands(d, u, gun, R0, qR, L0, qL) {
   const HR = hold(R0, qR, false);
   const trig = u.trig ? u.trig.clone().applyMatrix4(HR.clone().invert()).toArray() : null;
   const one = u.kind === 'melee' || u.kind === 'bomb';
-  const right = fitHold(trianglesOf(meshes, toFrame(HR), _O), one ? 'wrap' : 'grip', one ? null : trig);
+  // (each fit is then checked in 3D, and any finger or thumb in the gun bent out of it)
+  const right = clearHold(fitHold(trianglesOf(meshes, toFrame(HR), _O), one ? 'wrap' : 'grip', one ? null : trig), trianglesOf(meshes, toFrame(HR), _O, 100));
   let left = PRESET.rest;
   if (u.kind !== 'melee') {
     const HL = hold(L0, qL, true), k = u.foreKind;
@@ -279,7 +280,7 @@ function fitHands(d, u, gun, R0, qR, L0, qL) {
       rig.apply(right); d.handR.updateMatrixWorld(true);
       items.push([rig.mesh, gun.matrixWorld.clone().multiply(HR)]);
     }
-    left = fitHold(trianglesOf(items, toFrame(HL), _O), role, null);
+    left = clearHold(fitHold(trianglesOf(items, toFrame(HL), _O), role, null), trianglesOf(items, toFrame(HL), _O, 100));
   }
   const F = { right, left };
   FITS.set(key, F);
@@ -412,6 +413,9 @@ export function poseViewModel(vm, st) {
   const side = u.pump ? 'pump' : u.bolt ? 'bolt' : u.slide ? 'top' : !u.charge || u.kind === 'melee' || u.kind === 'bomb' ? null
     : u.charge.x > 0.02 ? 'right' : u.charge.x < -0.02 ? 'left' : 'top';
   let partBack = 0, wSide = 0, wElbow = 0;
+  // the gun is pushed out a little while it is racked, so a handle near the back (pistol slides, M4s) and the hand
+  // pulling it are not right in front of your eye
+  const reach = side && side !== 'bolt' && side !== 'pump' ? 0.03 + 0.6 * Math.max(0, u.charge.z + (u.slide ? 0.054 : (u.stroke || 0.05))) : 0;
 
   // ---- the left hand racks the slide / charging handle / pump: reach, pull, let go (it slams forward), back to
   // the hold. k: 0–1 through it; from: where the hand starts; depth below 1: a chamber check (pull it a little,
@@ -469,7 +473,7 @@ export function poseViewModel(vm, st) {
     const T = RACK_TILT[side];
     if (!T) return 0;
     const w = amt * sm(k / 0.22) * (1 - sm((k - 0.72) / 0.26));
-    gp.x += T[0] * w; gp.y += T[1] * w; gp.z += T[2] * w; gr.x += T[3] * w; gr.y += T[4] * w; gr.z += T[5] * w;
+    gp.x += T[0] * w; gp.y += T[1] * w; gp.z += T[2] * w - reach * w; gr.x += T[3] * w; gr.y += T[4] * w; gr.z += T[5] * w;
     return w;
   };
   const idle = st.reload < 0 && st.shell < 0;
@@ -490,7 +494,7 @@ export function poseViewModel(vm, st) {
   // ---- the chamber check during an inspect: pull it back a little, look, let it go ----
   if (side && idle && st.check > 0 && st.check < 1) {
     if (side === 'bolt') workBolt(st.check, 0.35);
-    else rackLeft(st.check, L0.clone(), 0.4);
+    else { rackLeft(st.check, L0.clone(), 0.4); gp.z -= 0.6 * reach * sm(st.check / 0.2) * (1 - sm((st.check - 0.75) / 0.25)); }
   }
 
   // ---- magazine reload ----
@@ -503,6 +507,7 @@ export function poseViewModel(vm, st) {
     const RK = RACK_TILT[u.boltCatch ? 'left' : side];
     const wRack = st.reloadEmpty && RK ? sm((k - 0.62) / 0.1) * (1 - sm((k - (u.boltCatch ? 0.8 : 0.86)) / 0.1)) : 0;
     const RP = (RELOAD_POSE[kind] || RELOAD_POSE.rifle).map((v, i) => v + ((RK ? RK[i] : v) - v) * wRack);
+    gp.z -= reach * wRack * (u.boltCatch ? 0 : 1);
     gp.x += RP[0] * tilt; gp.y += RP[1] * tilt; gp.z += RP[2] * tilt; gr.x += RP[3] * tilt; gr.y += RP[4] * tilt; gr.z += RP[5] * tilt;
     gp.y -= 0.008 * bump(k, 0.17, 0.32);           // tug as the magazine comes out
     gr.x += 0.07 * bump(k, 0.615, 0.7);            // jolt as the new one is slapped home
@@ -680,7 +685,7 @@ export function poseViewModel(vm, st) {
   const anchorL = wElbow > 0 ? _anc.copy(d.elbowL).lerp(ELBOW_OUT, wElbow) : d.elbowL;
   aimForearm(d.armL, d.handL, elbow(d.handL, L0, anchorL, _elL));
 }
-const ELBOW_OUT = new V3(-0.5, -0.5, -0.15), _anc = new V3();
+const ELBOW_OUT = new V3(-0.42, -0.58, -0.3), _anc = new V3();
 const _inv = new THREE.Matrix4(), _base = new THREE.Matrix4(), _bp = new V3(), _bq = new THREE.Quaternion(), _bs = new V3();
 const _shift = new V3(), _elR = new V3(), _elL = new V3(), _wr = new V3(), _dir = new V3(), _gm4 = new THREE.Matrix4(), _one = new V3(1, 1, 1);
 
