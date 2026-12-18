@@ -228,9 +228,6 @@ export const PRESET = {
   // fingers loose and open: letting go of a hold, or about to take one
   open: pose(NOMINAL, [0, 0, 0], [[0.06, 0.25, 0.25, 0.12], [0, 0.25, 0.25, 0.12], [-0.05, 0.28, 0.25, 0.12], [-0.1, 0.3, 0.28, 0.14]], [[0.3, 0.6, 0.1], [0, -0.3, 0], [0, -0.15, 0]]),
   press: pose([0.012, 0, -0.03], [0, 0, 0], [[0.08, 0.12, 0.08, 0.05], [0, 0.1, 0.08, 0.05], [-0.06, 0.12, 0.1, 0.06], [-0.13, 0.16, 0.12, 0.08]], [[0.35, 0.55, 0.15], [0, -0.25, 0], [0, -0.1, 0]]),
-  // fingers hooked round a knob (a charging handle or a bolt knob) with the palm against it, the thumb lying along
-  // the side below them (not pressed into the fingers)
-  hook: pose(NOMINAL, [0, 0, 0], [[0.05, 1.0, 1.05, 0.65], [0, 1.05, 1.1, 0.7], [-0.04, 1.1, 1.15, 0.75], [-0.08, 1.15, 1.2, 0.8]], [[0.3, 0.6, 0.1], [0, -0.3, 0], [0, -0.15, 0]]),
   // pinching a bolt knob between thumb and index, the other fingers tucked
   bolt: pose(NOMINAL, [0, 0, 0], [[0.05, 0.85, 0.8, 0.45], [0, 1.35, 1.45, 0.9], [-0.04, 1.4, 1.5, 0.95], [-0.08, 1.45, 1.55, 1.0]], [[0.3, 0.75, 0], [0, -0.35, 0], [0, -0.2, 0]]),
 };
@@ -428,24 +425,6 @@ export function fitHold(tris, role, trig) {
   P[1] = c * y - s * z; P[2] = s * y + c * z; P[3] = th;
   return P;
 }
-// a knob (a charging handle, a bolt knob) held in a closed hand: fitted once, round a ball of about a bolt knob's size
-// set between the index and middle fingers, so the index and middle fingers wrap round it with the palm against its end
-// and the thumb behind it, and the ring and little fingers curl closed below it (not clenched hard into the palm).
-// KNOB_AT: where that knob's centre is in the hand's frame (owner: "the palm of the hand should always be facing the gun
-// while racking"; "fingers closed round the knob")
-export const KNOB_AT = [0, 0.02, 0];
-PRESET.knob = (() => {
-  const r = 0.0095, T = [], n = 16, m = 10;
-  const p = (i, j) => { const th = Math.PI * i / m, ph = 2 * Math.PI * j / n; return [r * Math.sin(th) * Math.cos(ph), KNOB_AT[1] + r * Math.cos(th), r * Math.sin(th) * Math.sin(ph)]; };
-  for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { const a = p(i, j), b = p(i + 1, j), c = p(i + 1, j + 1), d = p(i, j + 1); T.push(...a, ...b, ...c, ...a, ...c, ...d); }
-  const P = fitHold(Float32Array.from(T), 'wrap', null);
-  // the two fingers below the knob: a relaxed curl, not a clenched fist
-  [[1.2, 1.35, 0.85], [1.25, 1.4, 0.9]].forEach((c, k) => { const o = 6 + (k + 2) * 4; for (let j = 0; j < 3; j++) P[o + 1 + j] = Math.min(P[o + 1 + j], c[j]); });
-  // the thumb round the back of the knob, opposite the fingers, its tip turned a little off the index finger
-  P.set([0.08, 1.02, 0.15, 0, -1.0, 0, 0, -0.05, 0], 22);
-  return P;
-})();
-
 function solveHold(tris, role, trig, thumb) {
   const P = new Float32Array(POSE_N);
   // ---- how the palm sits ----
@@ -835,7 +814,7 @@ let _pad = KEEP_PAD;
 // only its fingers are kept out of it
 // home: the move (vm space) that would put the hand back on its fitted hold, which is clear of the gun: tried as a way
 // out too, when the pushes of the parts it is in cancel out (fingers wrapped round a part from the wrong side)
-export function keepHandOut(K, hand, P, frame = true, held = null, home = null, thumbFree = false) {
+export function keepHandOut(K, hand, P, frame = true, held = null, home = null) {
   _pad = held ? 0 : home ? Math.min(KEEP_PAD, home.length() * 0.25) : KEEP_PAD;
   if (frame) refresh(K);
   const heldItem = held ? new Set(K.items.filter(it => it.chain.includes(held))) : null;
@@ -928,9 +907,7 @@ export function keepHandOut(K, hand, P, frame = true, held = null, home = null, 
   }
   // the thumb: its joints moved no more than about 30 degrees each from the shape it was given, and kept off the
   // fingers as well as out of the gun
-  // (thumbFree: a hand closed round a knob leaves its thumb as it is, lying along the side: bent away from a touch it
-  // folds into the fingers, and a hand that looks crumpled is worse than a thumb touching the gun (owner))
-  if (!thumbFree && pen(4)[1] >= 0.0012) {
+  if (pen(4)[1] >= 0.0012) {
     const idx = [22, 23, 24, 25, 26, 27, 28, 29, 30], was = idx.map(i => P[i]), m0 = memo[4];
     const self = () => thumbOnFingers(P);
     const J = () => {
