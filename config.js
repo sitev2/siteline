@@ -94,6 +94,7 @@ export const RULES = {
   bg: { minPlayers: 2, maxPlayers: 6 },
   // Estates (eshost.js): 2–6 players online, no bots online (alone, from Practice against 1–5 bots)
   es: { minPlayers: 2, maxPlayers: 6 },
+  hx: { minPlayers: 2, maxPlayers: 6 },     // Hexlands (hxhost.js): 2–4 the island, 5–6 the big island with a builders' round
   // Blend In (hdhost.js): 2–8 players online, one hunter a round (everyone takes turns), the rest hide among the NPCs.
   // No bots online (alone, from Practice: bots hunt and hide). Its round rules are HD in hdlogic.js
   hd: { minPlayers: 2, maxPlayers: 8 },

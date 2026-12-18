@@ -246,7 +246,7 @@ function paintCorner(g, i, x0, y0, w, h, u) {
 }
 
 // ---------- the world: sky, island, sea, board ----------
-function skyTexture() {
+export function skyTexture() {
   const cv = document.createElement('canvas'); cv.width = 4; cv.height = 256;
   const g = cv.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
   gr.addColorStop(0, '#7fc8ff'); gr.addColorStop(0.55, '#bfe6ff'); gr.addColorStop(1, '#ffe9f2');
@@ -254,7 +254,7 @@ function skyTexture() {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-function cloud(seed) {
+export function cloud(seed) {
   const g = new THREE.Group(), m = toyMat('#ffffff', { rough: 1 });
   const r = (n) => { const x = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453; return x - Math.floor(x); };
   const n = 4 + Math.floor(r(0) * 3);

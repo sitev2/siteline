@@ -34,6 +34,8 @@ import { HD, HD_MODES } from './hdlogic.js';
 import { KingdomsGame } from './kdgame.js';
 import { BoardGame, BG_NAMES, BG_SETTINGS_DEFAULTS } from './bggame.js';
 import { EstatesGame } from './esgame.js';
+import { HexlandsGame } from './hxgame.js';
+import { HX_REASONS } from './hxhost.js';
 import { ES_REASONS } from './eshost.js';
 import { BG_CARDS, paintBgCard } from './bgpics.js';
 import { BG_GAMES, BG_REASONS } from './bghost.js';
@@ -171,6 +173,16 @@ function estatesAllowed() {
   if (ESTATES_OPEN) return true;
   const p = acct.loggedIn() && acct.currentProfile();
   return !!(p && ESTATES_TESTERS.includes(String(p.username || '').toLowerCase()));
+}
+// Hexlands (owner's request, v12.9): the island trading game, our own names and look (hxrules.js, hxhost.js, hxgame.js,
+// hxview.js, hxmodels.js). Its own mode, 2–6 players (5–6: the big island). Open to everyone; set HEXLANDS_OPEN to false to
+// limit it to HEXLANDS_TESTERS (the host's game tells its room, settings.hxOk).
+const HEXLANDS_OPEN = true;
+const HEXLANDS_TESTERS = ['test123'];
+function hexlandsAllowed() {
+  if (HEXLANDS_OPEN) return true;
+  const p = acct.loggedIn() && acct.currentProfile();
+  return !!(p && HEXLANDS_TESTERS.includes(String(p.username || '').toLowerCase()));
 }
 // Board Games (v8.5): chess, checkers and Connect 4 at a 3D table (bggame.js / bghost.js); Battleship since v8.6.
 // Open to everyone; set BOARDGAMES_OPEN to false to limit it to BOARDGAMES_TESTERS (friends who join their
@@ -806,6 +818,10 @@ function hideBackrooms() {
   const esOk = estatesAllowed();
   for (const el of document.querySelectorAll('[data-mode="es"], [data-pmode="es"]')) el.classList.toggle('hidden', !esOk);
   if (!esOk && settings.practice.kind === 'es') settings.practice.kind = 'range';
+  // Hexlands: open to everyone (HEXLANDS_OPEN)
+  const hxOk = hexlandsAllowed();
+  for (const el of document.querySelectorAll('[data-mode="hx"], [data-pmode="hx"]')) el.classList.toggle('hidden', !hxOk);
+  if (!hxOk && settings.practice.kind === 'hx') settings.practice.kind = 'range';
   for (const el of document.querySelectorAll('[data-mode="br"], [data-pmode="br"]')) el.classList.toggle('hidden', !ok);
   // Minigames + Volleyball: test account only (for now)
   for (const el of document.querySelectorAll('[data-mode="mg"], [data-pmode="mg"], [data-mode="vb"], [data-pmode="vb"]')) el.classList.toggle('hidden', !party);
@@ -851,7 +867,7 @@ function fillHdMaps(sel) {
 function renderPracticeMenu() {
   const P = settings.practice;
   const el = $('practice');
-  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz', 'm-cd', 'm-kd', 'm-bg', 'm-es', 'm-hd');
+  el.classList.remove('m-range', 'm-match', 'm-dm', 'm-br', 'm-mg', 'm-vb', 'm-fpv', 'm-dr', 'm-lz', 'm-cd', 'm-kd', 'm-bg', 'm-es', 'm-hx', 'm-hd');
   // Estates: how many bots, how good, the game's length, the short game, the Picnic Park house rule
   if (P.kind === 'es' && !estatesAllowed()) P.kind = 'range';
   $('p-esbots').value = String(Math.max(1, Math.min(5, P.esBots || 3)));
@@ -859,6 +875,11 @@ function renderPracticeMenu() {
   $('p-estime').value = String([0, 30, 60].includes(P.esTime) ? P.esTime : 0);
   $('p-esshort').checked = !!P.esShort;
   $('p-espark').checked = !!P.esPark;
+  // Hexlands: how many bots (4–5 bots: the big island), how good, the turn timer
+  if (P.kind === 'hx' && !hexlandsAllowed()) P.kind = 'range';
+  $('p-hxbots').value = String(Math.max(1, Math.min(5, P.hxBots || 3)));
+  $('p-hxlevel').value = ['easy', 'normal', 'hard'].includes(P.hxLevel) ? P.hxLevel : 'normal';
+  $('p-hxturn').value = String([0, 60, 120].includes(P.hxTurn) ? P.hxTurn : 0);
   // Board Games: which game, the bot's level, the clock / move timer for the games that have one
   if (P.kind === 'bg' && !boardgamesAllowed()) P.kind = 'range';
   if (!BG_GAMES[P.bgGame]) P.bgGame = 'chess';
@@ -998,6 +1019,9 @@ function bindPracticeMenu() {
   $('p-estime').addEventListener('change', e => { P().esTime = Number(e.target.value) || 0; save(); });
   $('p-esshort').addEventListener('change', e => { P().esShort = e.target.checked; save(); });
   $('p-espark').addEventListener('change', e => { P().esPark = e.target.checked; save(); });
+  $('p-hxbots').addEventListener('change', e => { P().hxBots = Number(e.target.value) || 3; save(); });
+  $('p-hxlevel').addEventListener('change', e => { P().hxLevel = e.target.value; save(); });
+  $('p-hxturn').addEventListener('change', e => { P().hxTurn = Number(e.target.value) || 0; save(); });
   $('p-fpvlaps').addEventListener('change', e => { P().fpvLaps = Number(e.target.value) || 3; save(); });
   $('p-lzbots').addEventListener('change', e => { P().lzBots = Number(e.target.value) || 3; save(); });
   $('p-lzrounds').addEventListener('change', e => { P().lzRounds = Number(e.target.value) || 5; save(); });
@@ -1035,6 +1059,11 @@ function bindPracticeMenu() {
     if (p.kind === 'es') {
       if (!estatesAllowed()) return;
       practice({ kind: 'es', bots: Math.max(1, Math.min(5, p.esBots || 3)), level: ['easy', 'normal', 'hard'].includes(p.esLevel) ? p.esLevel : 'normal', time: [0, 30, 60].includes(p.esTime) ? p.esTime : 0, short: !!p.esShort, park: !!p.esPark });
+      return;
+    }
+    if (p.kind === 'hx') {
+      if (!hexlandsAllowed()) return;
+      practice({ kind: 'hx', bots: Math.max(1, Math.min(5, p.hxBots || 3)), level: ['easy', 'normal', 'hard'].includes(p.hxLevel) ? p.hxLevel : 'normal', turn: [0, 60, 120].includes(p.hxTurn) ? p.hxTurn : 0 });
       return;
     }
     if (p.kind === 'kd') {
@@ -1182,6 +1211,7 @@ function activityText() {
   if (app.game && app.game.hdMode) return 'Playing Blend In';
   if (app.game && app.game.kdMode) return 'Playing Kingdoms';
   if (app.game && app.game.esMode) return 'Playing Estates';
+  if (app.game && app.game.hxMode) return 'Playing Hexlands';
   if (app.game && app.game.bgMode) return `Playing ${(BG_NAMES[app.game.game] || 'a board game').replace(/^(Chess|Checkers|Battleship)$/, m => m.toLowerCase())}`;
   if (app.mode === 'practice') return app.botGame === 'range' ? 'At the practice range' : app.botGame === 'br' ? 'In the Backrooms' : app.botGame === 'mg' ? 'Playing minigames' : app.botGame === 'vb' ? 'Playing volleyball' : 'Playing against bots';
   if (app.game) return app.lobby.mode === 'dm' ? 'In a deathmatch' : app.lobby.mode === 'br' ? 'In the Backrooms' : app.lobby.mode === 'mg' ? 'Playing minigames' : app.lobby.mode === 'vb' ? 'Playing volleyball' : 'In a 2v2 match';
@@ -1299,11 +1329,16 @@ function renderLobby() {
     $('lobby-espark').checked = !!app.lobby.esPark;
     for (const id of ['lobby-estime', 'lobby-esturn', 'lobby-esshort', 'lobby-espark']) $(id).disabled = !isLeader();
   }
+  // Hexlands: the same, with its turn timer
+  const hxl = app.lobby.mode === 'hx';
+  if (isLeader() && !!app.lobby.hxOk !== hexlandsAllowed()) sendToServer({ t: 'settings', hxOk: hexlandsAllowed() });
+  $('lobby').classList.toggle('hx', hxl);
+  if (hxl) { $('lobby-hxturn').value = String(app.lobby.hxTurn || 0); $('lobby-hxturn').disabled = !isLeader(); }
   // Board Games: the host's game tells the room it may play them; the leader picks the game and its options
   const bg = app.lobby.mode === 'bg';
   if (isLeader() && !!app.lobby.bgOk !== boardgamesAllowed()) sendToServer({ t: 'settings', bgOk: boardgamesAllowed() });
   $('lobby').classList.toggle('bg', bg);
-  document.querySelector('#lobby .lobby-settings .eyebrow').textContent = bg ? 'Game' : es ? 'Estates' : 'Map';
+  document.querySelector('#lobby .lobby-settings .eyebrow').textContent = bg ? 'Game' : es ? 'Estates' : hxl ? 'Hexlands' : 'Map';
   if (bg) {
     const g = BG_GAMES[app.lobby.bgGame] ? app.lobby.bgGame : 'chess';
     renderBgPick($('bg-pick'), g, isLeader(), (id) => sendToServer({ t: 'settings', bgGame: id }));
@@ -1437,7 +1472,9 @@ function renderLobby() {
   const sets = app.lobby.vbSets || 3;
   const fk = droneKind(app.lobby.fpvMap || 'meadow');
   const bgG = BG_GAMES[app.lobby.bgGame] || BG_GAMES.chess, bgSeats = bgG.seats[1];
-  $('match-rules').innerHTML = app.lobby.mode === 'es'
+  $('match-rules').innerHTML = app.lobby.mode === 'hx'
+    ? `<b>Hexlands</b> · ${RULES.hx.minPlayers}–${RULES.hx.maxPlayers} players · settle, trade and build · first to 10 points wins · 5–6 players: the big island and builders' rounds${app.lobby.hxTurn ? ` · ${app.lobby.hxTurn} s a turn` : ''}`
+    : app.lobby.mode === 'es'
     ? `<b>Estates</b> · ${RULES.es.minPlayers}–${RULES.es.maxPlayers} players · $1,500 each · buy, build and trade · ${app.lobby.esTime ? `after ${app.lobby.esTime} minutes the richest wins` : 'the last one with money wins'}${app.lobby.esTurn ? ` · ${app.lobby.esTurn} s a turn` : ''}${app.lobby.esShort ? ' · short game' : ''}`
     : app.lobby.mode === 'bg'
     ? `<b>Board Games: ${BG_NAMES[app.lobby.bgGame] || 'Chess'}</b> · ${bgSeats} play, up to ${RULES.bg.maxPlayers - bgSeats} more watch · ${bgG.clock && app.lobby.bgClock ? `${app.lobby.bgClock / 60} minutes each on the clock` : bgG.move && app.lobby.bgMove ? `${app.lobby.bgMove} s a move` : 'no clock'} · chat and quick messages for everyone`
@@ -1466,7 +1503,13 @@ function renderLobby() {
     : dm ? `<b>Deathmatch</b> · everyone for themselves · first to <b>${D.killLimit}</b> kills or <b>${D.timeLimit / 60}</b> minutes · ${n === 3 ? 'played on a 2v2 map with 3 players' : `small map for 2, large for 4 to ${D.maxPlayers}`}`
     : '<b>2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw';
   let note, ready;
-  if (app.lobby.mode === 'es') {
+  if (app.lobby.mode === 'hx') {
+    const E = RULES.hx;
+    ready = n >= E.minPlayers && n <= E.maxPlayers && !!app.lobby.hxOk;
+    note = !isLeader() ? (n < E.minPlayers ? 'Hexlands needs at least 2 players. Waiting for one more…' : 'Waiting for the host to start…')
+      : n < E.minPlayers ? 'Hexlands needs at least 2 players online. Share the room code or invite link (alone, play bots from Practice).'
+        : n > E.maxPlayers ? `Hexlands takes ${E.maxPlayers} players at most.` : `${n} players ready${n >= 5 ? ': the big island' : ''}. Friends who join once it has started watch.`;
+  } else if (app.lobby.mode === 'es') {
     const E = RULES.es;
     ready = n >= E.minPlayers && n <= E.maxPlayers && !!app.lobby.esOk;
     note = !isLeader() ? (n < E.minPlayers ? 'Estates needs at least 2 players. Waiting for one more…' : 'Waiting for the host to start…')
@@ -1574,7 +1617,7 @@ async function shareInvite() {
 // ---------- game ----------
 // The loading screen: building a map (and baking the Backrooms' lighting) can take a moment, so the
 // screen says what is loading and the bar moves on as each step is done.
-const MODE_NAMES = { es: 'Estates', bg: 'Board Games', kd: 'Kingdoms', wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones', cd: 'Carts vs Drones', hd: 'Blend In' };
+const MODE_NAMES = { hx: 'Hexlands', es: 'Estates', bg: 'Board Games', kd: 'Kingdoms', wingman: '2v2 Bomb', dm: 'Deathmatch', br: 'Co-op escape', mg: 'Minigames', vb: 'Volleyball', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones', cd: 'Carts vs Drones', hd: 'Blend In' };
 const nextPaint = () => new Promise(r => {
   let done = false;
   const go = () => { if (!done) { done = true; setTimeout(r, 0); } };
@@ -1590,7 +1633,7 @@ function gameLoading(step, frac, msg = null) {
     return;
   }
   if (msg) {
-    const def = msg.mode === 'es' ? { name: 'Estates' } : msg.mode === 'bg' ? { name: BG_NAMES[msg.bg && msg.bg.g] || 'Board Games' } : msg.mode === 'kd' ? { name: kdMapName(msg.map) } : msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'hd' ? { name: hdMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
+    const def = msg.mode === 'hx' ? { name: 'Hexlands' } : msg.mode === 'es' ? { name: 'Estates' } : msg.mode === 'bg' ? { name: BG_NAMES[msg.bg && msg.bg.g] || 'Board Games' } : msg.mode === 'kd' ? { name: kdMapName(msg.map) } : msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'hd' ? { name: hdMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
     const lv = msg.mode === 'br' && typeof msg.variant === 'string' ? msg.variant.split(':').pop() : '';
     $('gl-title').textContent = def ? def.name : 'Loading';
     $('gl-sub').textContent = [msg.practice ? 'Practice' : '', MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : droneKind(msg.map) === 'cart' ? 'cd' : 'fpv') : isVbMap(msg.map) ? 'vb' : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : droneKind(msg.map) === 'cart' ? `${(msg.fpv && msg.fpv.rounds) || 4} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
@@ -1606,7 +1649,7 @@ function gameLoading(step, frac, msg = null) {
 }
 async function beginGame(msg) {
   const queue = app.starting = [];
-  gameLoading(msg.mode === 'es' ? 'Laying out the board…' : msg.mode === 'bg' ? 'Setting up the table…' : msg.map === 'pool' || msg.map === 'arena' ? 'Filling the pools…' : msg.map === 'garage' ? 'Pouring the concrete…' : msg.mode === 'br' ? 'Building the maze…' : 'Building the map…', 0.15, msg);
+  gameLoading(msg.mode === 'hx' ? 'Raising the island…' : msg.mode === 'es' ? 'Laying out the board…' : msg.mode === 'bg' ? 'Setting up the table…' : msg.map === 'pool' || msg.map === 'arena' ? 'Filling the pools…' : msg.map === 'garage' ? 'Pouring the concrete…' : msg.mode === 'br' ? 'Building the maze…' : 'Building the map…', 0.15, msg);
   await nextPaint(); await nextPaint();
   if (app.starting !== queue) return;            // left before it was ready
   try {
@@ -1636,6 +1679,13 @@ function startGame(msg) {
   if (msg.mode === 'bg') {
     // Board Games: its own game (bggame.js), a table seen from above: no mouse lock, no "Ready?" menu
     app.game = new BoardGame({ transport: { send: sendToServer }, myId: app.myId, roster: msg.roster, practice: !!msg.practice, settings, quality: resolvedQuality(), onPause: showPause, bg: msg.bg });
+    if (window.__debug) window.__game = app.game;
+    activityChanged();
+    return;
+  }
+  if (msg.mode === 'hx') {
+    // Hexlands: its own game (hxgame.js), an island seen from above: no mouse lock, no "Ready?" menu
+    app.game = new HexlandsGame({ transport: { send: sendToServer }, myId: app.myId, roster: msg.roster, practice: !!msg.practice, settings, quality: resolvedQuality(), onPause: showPause, hx: msg.hx });
     if (window.__debug) window.__game = app.game;
     activityChanged();
     return;
@@ -1738,10 +1788,11 @@ function showPause(first = false) {
   $('pause-fpvmap-row').classList.toggle('hidden', !canMap || lz);
   if (canMap) { fillDroneMaps($('pause-fpvmap')); $('pause-fpvmap').value = app.game.mapId || app.lobby.fpvMap || 'meadow'; }
   $('pause-title').textContent = first === true ? (titles[app.botGame] || 'Ready?') : 'Paused';
-  const bgm = !!app.game.bgMode, esm = !!app.game.esMode;
-  $('btn-bg-resign').classList.toggle('hidden', !((bgm || esm) && app.game.canResign()));
-  $('btn-bg-resign').textContent = esm ? 'Give up' : 'Resign';
-  $('pause-sub').textContent = esm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap a square for its card. The big buttons roll, buy and end your turn; My properties builds, sells and mortgages; Trade makes an offer.' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Click a square for its card. Space rolls / ends your turn, B buys, N sends it to auction, P your properties, T trade, G quick messages, Enter chat.')
+  const bgm = !!app.game.bgMode, esm = !!app.game.esMode, hxm = !!app.game.hxMode;
+  $('btn-bg-resign').classList.toggle('hidden', !((bgm || esm || hxm) && app.game.canResign()));
+  $('btn-bg-resign').textContent = esm || hxm ? 'Give up' : 'Resign';
+  $('pause-sub').textContent = hxm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap Road, Village or Town, then tap a glowing spot twice to build there. Trade makes offers to the others or trades with the bank and your harbours; tap a charter to play it.' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Space rolls / ends your turn; 1 road, 2 village, 3 town (then click a glowing spot), 4 buys a charter, T trade, G quick messages, Enter chat.')
+    : esm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap a square for its card. The big buttons roll, buy and end your turn; My properties builds, sells and mortgages; Trade makes an offer.' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Click a square for its card. Space rolls / ends your turn, B buys, N sends it to auction, P your properties, T trade, G quick messages, Enter chat.')
     : bgm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap a piece, then where it goes (Connect 4: tap a column; Battleship: tap a ship, then your sea, then fire at theirs).' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Click a piece, then where it goes (Connect 4: click a column; Battleship: click a ship, then your sea, R turns it, then fire at theirs). G quick messages, Enter chat, M the move list.')
     : app.game.kdMode ? (settings.touch ? 'The match keeps going while you\'re in this menu. One finger moves the map, two fingers zoom and turn. Tap a troop to select it (the box button selects several, the swords button your army), then tap the ground to send them, an enemy to attack it, a tree, rock or building to put workers to work, or your boat to board it. The hammer builds, the flask researches.' : 'The match keeps going while you\'re in this menu. Left click selects (drag a box, double click for every one of a kind, F for your army); right click sends them, attacks an enemy, puts workers to work, boards your boat (or, with a boat selected, lands its troops). B builds (R turns, Shift keeps building), U researches, right drag or W A S D moves the map, wheel zooms, Q / E turn, Space goes home, C your castle, X stop, V home, G quick messages, Enter chat.')
     : app.game.hdMode ? (first === true ? (settings.touch ? 'Left side of the screen: move. Right side: look. Hiding: the hand button does a job or grabs a gem, the run button runs (it gives you away), the wave button gestures, the ability button uses your ability. Hunting: the fire button shoots.'
@@ -1782,6 +1833,7 @@ function showOver(msg) {
   if (msg.mode === 'kd') return showKdOver(msg);
   if (msg.mode === 'bg') return showBgOver(msg);
   if (msg.mode === 'es') return showEsOver(msg);
+  if (msg.mode === 'hx') return showHxOver(msg);
   $('over-title').textContent = msg.reason === 'draw' ? 'Draw — 8 rounds each'
     : msg.reason === 'forfeit' ? `${names[msg.winner]} win — the other team left` : `${names[msg.winner]} win the match`;
   $('over-title').style.color = msg.winner === 'atk' ? 'var(--atk)' : msg.winner === 'def' ? 'var(--def)' : 'var(--text)';
@@ -1910,6 +1962,30 @@ function showBgOver(msg) {
   moves.className = 'note';
   moves.textContent = msg.game === 'ships' ? `${msg.moves || 0} shots fired` : `${Math.ceil((msg.moves || 0) / (msg.game === 'c4' ? 1 : 2))} ${msg.game === 'c4' ? 'discs dropped' : 'moves'}`;
   $('over-stats').replaceChildren(table, moves);
+  finishOver();
+}
+
+// Hexlands: everyone by place (points), why it ended
+function showHxOver(msg) {
+  const list = (msg.standings || []).slice().sort((a, b) => a.place - b.place);
+  const won = msg.winner && msg.winner === app.myId;
+  $('over-title').textContent = won ? 'You win!' : msg.winnerName ? `${msg.winnerName} wins` : 'Game over';
+  $('over-title').style.color = won ? 'var(--accent)' : 'var(--text)';
+  $('over-score').innerHTML = `<span style="font-size:.42em">Hexlands${HX_REASONS[msg.reason] ? ` · ${HX_REASONS[msg.reason]}` : ''}${msg.big ? ' · the big island' : ''}</span>`;
+  const table = document.createElement('table');
+  table.innerHTML = '<tr><th>#</th><th>Player</th><th>Points</th><th></th></tr>';
+  for (const r of list) {
+    const tr = document.createElement('tr');
+    const notes = [r.place === 1 && !r.out ? 'winner' : '', r.road ? 'Great Road' : '', r.army ? 'Ranger Corps' : '', r.mon ? `${r.mon} Monument${r.mon > 1 ? 's' : ''}` : '', r.out ? 'left' : ''].filter(Boolean).join(', ');
+    for (const v of [r.place, r.name + (r.bot ? ' (bot)' : ''), r.out ? '-' : r.vp, notes]) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }
+    if (r.col) tr.firstChild.style.color = r.col;
+    if (r.id === app.myId) tr.style.color = 'var(--accent)';
+    table.appendChild(tr);
+  }
+  const info = document.createElement('p');
+  info.className = 'note';
+  { const t = msg.turns || 0, m = Math.max(1, Math.round((msg.time || 0) / 60)); info.textContent = `${t} turn${t === 1 ? '' : 's'} in ${m} minute${m === 1 ? '' : 's'}`; }
+  $('over-stats').replaceChildren(table, info);
   finishOver();
 }
 
@@ -2493,7 +2569,7 @@ async function reportToAccount(msg) {
   if (!acct.loggedIn()) return;
   const real = !app.botGame && app.mode !== 'practice';
   const full = real && (msg.mode === 'hd' ? !!msg.online : msg.mode === 'fpv' && msg.cd ? !!msg.online
-    : !!app.game && !['br', 'mg', 'vb', 'fpv', 'dr', 'kd', 'bg', 'es'].includes(msg.mode));
+    : !!app.game && !['br', 'mg', 'vb', 'fpv', 'dr', 'kd', 'bg', 'es', 'hx'].includes(msg.mode));
   if (!full) return earnForPlay(msg);
   // Blend In: online matches only; pays like a match (catches as kills, rounds survived as rounds won), no shooter stats
   if (msg.mode === 'hd') {
@@ -2507,7 +2583,7 @@ async function reportToAccount(msg) {
     return;
   }
   if (msg.mode === 'fpv' && msg.cd) return reportCd(msg);
-  if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !app.game || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || msg.mode === 'fpv' || msg.mode === 'dr' || msg.mode === 'kd' || msg.mode === 'bg' || msg.mode === 'es') return;
+  if (!acct.loggedIn() || app.botGame || app.mode === 'practice' || !app.game || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || msg.mode === 'fpv' || msg.mode === 'dr' || msg.mode === 'kd' || msg.mode === 'bg' || msg.mode === 'es' || msg.mode === 'hx') return;
   const me = msg.stats.find(s => s.id === app.myId);
   if (!me) return;
   const dm = msg.mode === 'dm';
@@ -2549,6 +2625,8 @@ function playReward(msg) {
   }
   if (msg.mode === 'bg') { if (!(msg.seats || []).includes(me)) return null; return { mode: 'bg', won: msg.winner === me, points: msg.draw ? 12 : 4 }; }
   if (msg.mode === 'es') { const r = row(msg.standings); return r && { mode: 'es', won: msg.winner === me, points: cap(25 - (r.place - 1) * 6) }; }
+  // Hexlands: paid like a board game (earn_play knows 'bg'; money only, no stats), more for a better place
+  if (msg.mode === 'hx') { const r = row(msg.standings); return r && { mode: 'bg', won: msg.winner === me, points: cap(20 - (r.place - 1) * 5) }; }
   if (msg.mode === 'dm') { const r = (msg.stats || []).find(s => s.id === me); return r && { mode: 'dm', won: msg.winner === me, points: cap(r.kills * 2) }; }
   if (msg.stats) { const r = msg.stats.find(s => s.id === me); return r && { mode: 'wingman', won: msg.winner === r.team, points: cap(r.kills * 2 + ((msg.score && msg.score[r.team]) || 0)) }; }
   return null;
@@ -2685,7 +2763,7 @@ function init() {
   $('btn-leave-lobby').addEventListener('click', leaveToMenu);
   for (const b of document.querySelectorAll('.team-join')) b.addEventListener('click', () => sendToServer({ t: 'team', team: b.dataset.team }));
   $('btn-shuffle').addEventListener('click', () => sendToServer({ t: 'shuffle' }));
-  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' || b.dataset.mode === 'cd' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : b.dataset.mode === 'hd' ? { t: 'settings', hdOk: hideAllowed(), mode: 'hd' } : b.dataset.mode === 'kd' ? { t: 'settings', kdOk: kingdomsAllowed(), mode: 'kd' } : b.dataset.mode === 'bg' ? { t: 'settings', bgOk: boardgamesAllowed(), mode: 'bg' } : b.dataset.mode === 'es' ? { t: 'settings', esOk: estatesAllowed(), mode: 'es' } : { t: 'settings', mode: b.dataset.mode }));
+  for (const b of document.querySelectorAll('.mode-btn[data-mode]')) b.addEventListener('click', () => sendToServer(b.dataset.mode === 'fpv' || b.dataset.mode === 'lz' || b.dataset.mode === 'cd' ? { t: 'settings', fpvOk: dronesAllowed(), mode: b.dataset.mode } : b.dataset.mode === 'dr' ? { t: 'settings', drOk: deathrunAllowed(), mode: 'dr' } : b.dataset.mode === 'hd' ? { t: 'settings', hdOk: hideAllowed(), mode: 'hd' } : b.dataset.mode === 'kd' ? { t: 'settings', kdOk: kingdomsAllowed(), mode: 'kd' } : b.dataset.mode === 'bg' ? { t: 'settings', bgOk: boardgamesAllowed(), mode: 'bg' } : b.dataset.mode === 'es' ? { t: 'settings', esOk: estatesAllowed(), mode: 'es' } : b.dataset.mode === 'hx' ? { t: 'settings', hxOk: hexlandsAllowed(), mode: 'hx' } : { t: 'settings', mode: b.dataset.mode }));
   $('lobby-hdmode').addEventListener('change', e => sendToServer({ t: 'settings', hdMode: e.target.value }));
   $('lobby-hdmap').addEventListener('change', e => sendToServer({ t: 'settings', hdMap: e.target.value }));
   $('lobby-hdrounds').addEventListener('change', e => sendToServer({ t: 'settings', hdRounds: Number(e.target.value) || 8 }));
@@ -2698,15 +2776,16 @@ function init() {
   $('lobby-bgcolor').addEventListener('change', e => sendToServer({ t: 'settings', bgColor: e.target.value }));
   $('lobby-estime').addEventListener('change', e => sendToServer({ t: 'settings', esTime: Number(e.target.value) || 0 }));
   $('lobby-esturn').addEventListener('change', e => sendToServer({ t: 'settings', esTurn: Number(e.target.value) || 0 }));
+  $('lobby-hxturn').addEventListener('change', e => sendToServer({ t: 'settings', hxTurn: Number(e.target.value) || 0 }));
   $('lobby-esshort').addEventListener('change', e => sendToServer({ t: 'settings', esShort: e.target.checked }));
   $('lobby-espark').addEventListener('change', e => sendToServer({ t: 'settings', esPark: e.target.checked }));
   // Board Games: resign from the pause menu (asks "Sure?" first)
   $('btn-bg-resign').addEventListener('click', () => {
     const b = $('btn-bg-resign');
-    if (!app.game || !(app.game.bgMode || app.game.esMode)) return;
-    const sure = `Sure? Tap again to ${app.game.esMode ? 'give up' : 'resign'}`;
+    if (!app.game || !(app.game.bgMode || app.game.esMode || app.game.hxMode)) return;
+    const sure = `Sure? Tap again to ${app.game.esMode || app.game.hxMode ? 'give up' : 'resign'}`;
     if (b.textContent !== sure) { b.textContent = sure; return; }
-    if (app.game.esMode) app.game.quit(); else app.game.resign();
+    if (app.game.esMode || app.game.hxMode) app.game.quit(); else app.game.resign();
     resume();
   });
   // the pause menu: switch between Laser drones and the normal FPV drones (the leader, or you in Practice)
