@@ -358,14 +358,11 @@ The only folder is `server/` (the optional home game server).
   Upstairs floor H 3.2 m; barrel → truck (bed 1.3, cab 2.4) → balcony jump route (tested in game).
   Flame's village has `variety: true` (Flame only; other village maps build exactly as before, keep it that way):
   `World.fillHouses` makes narrower houses and splits deep blocks back to back, and `styleHouse` gives each house a
-  building type (palazzo/shop/townhouse/rustic/loggia/workshop/tower/plain, never the same as a house it touches)
-  that `housestyles.js` draws (own facades, shopfronts, signs, awnings, doors, windows, lamps). Interiors: `mapview.js`
-  draws cream room walls with skirting, plank or cotto floors and pale ceilings (`inwall/infloor/incotto/inceil`).
-  Furniture: `b.furn(kind, x0, z0, x1, z1, y, face, seed)` (kinds in `FURN` in world.js: sofa, dining, bookcase,
-  casks, jars, rack, workbench, bench, plant, fountain, bike, cafe…) adds a collision box of the piece's height
-  (wood/metal/stone hit sounds via its '_' material) plus a 'furn' deco drawn by `furnish.js`; also visual-only deco
-  'wallart' (painting/mirror/clock/sconce/shelf/plates/tools/hooks), 'rug', 'beams', 'pendant', 'laundry'.
-  Low quality drops wall art and small clutter, keeps furniture.
+  building type (palazzo/townhouse/rustic/loggia/workshop/tower/plain, never the same as a house it touches)
+  that `housestyles.js` draws (own facades, doors, windows, cornices, lamps). Interiors: `mapview.js` draws cream
+  room walls with skirting, plank or cotto floors and pale ceilings (`inwall/infloor/incotto/inceil`); visual-only
+  deco 'beams' (timber ceilings) and 'laundry' (washing lines) in `houses.js` villageDeco.
+  The owner does NOT want furniture inside the buildings or shops/shopfronts on Flame (Dec 2026): don't add them back.
 - Maps: 2v2 `outpost`, `foundry`, `frostline`, `canal`, `flame` (one bomb site each, plus `dm` spawns for 3-player deathmatch);
   deathmatch `quarry`, `railyard` (`mode: 'dm'`, small/large variants via `build(b, size)`; `resolveMap()` in `maps.js`)
 - `backroomsdm` = "Backrooms" deathmatch map (owner's request, v2.5): `brdm.js` (`brDmPlan(size)` / `brDmDef`; MAPS entry has

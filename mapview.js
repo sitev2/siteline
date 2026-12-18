@@ -189,13 +189,13 @@ function meshSpans(world, theme = {}) {
   // what hides a wall face: other walls only. Props (barrels, crates, carts…) are drawn as their own
   // smaller shapes, and '_' spans are invisible, so the wall behind them must still be drawn.
   const solidOnly = (spans) => spans.filter(o => o.prop < 0 && o.m[0] !== '_');
-  // furnished maps (village.variety): rooms carved out of a house get their own finish — smooth painted
+  // village.variety maps (Flame): rooms carved out of a house get their own finish — smooth painted
   // plaster walls in a pale colour per house with a dark skirting, wooden or terracotta floors, pale ceilings
   const rooms = !!(world.def && world.def.village && world.def.village.variety);
   const ROOM_WALLS = ['#f1e7d3', '#e9dcc4', '#e2e4d6', '#ecd9cc', '#e6dfcf', '#dde2e0', '#efe0c0'];
   const roomCol = (id) => { const c = new THREE.Color(ROOM_WALLS[(id * 5 + 3) % ROOM_WALLS.length]); return [c.r, c.g, c.b]; };
   const SKIRT = [0.42, 0.3, 0.2];
-  const floorKind = (id) => { const st = world.houses[id] && world.houses[id].style; return st === 'rustic' || st === 'loggia' || st === 'shop' ? 'incotto' : 'infloor'; };
+  const floorKind = (id) => { const st = world.houses[id] && world.houses[id].style; return st === 'rustic' || st === 'loggia' ? 'incotto' : 'infloor'; };
   const roofed = (spans, s, above) => spans.some(o => o !== s && o.house != null && (above ? o.y0 > s.y1 + 0.5 : o.y1 < s.y0 - 0.5));
   for (let iz = 0; iz < world.h; iz++) {
     for (let ix = 0; ix < world.w; ix++) {

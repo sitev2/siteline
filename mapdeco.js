@@ -9,8 +9,6 @@
 import * as THREE from 'three';
 import { CELL, hash2 } from './world.js';
 import { dressHouses, villageDeco } from './houses.js';
-import { furnishDeco } from './furnish.js';
-const FURNISH = new Set(['furn', 'wallart', 'rug', 'beams', 'pendant', 'laundry']);
 
 // what each theme adds
 const DRESS = {
@@ -562,10 +560,7 @@ export function decorateMap(world, theme, group, { gfx = {}, night = false, shad
   if (world.houses && world.houses.length) {
     const I = { box, cyl, glow, half, halfGlow };
     for (const l of dressHouses(world, theme, group, I, { night, lowDetail, shadows })) { lamps.push(l); lampCount++; }
-    for (const d of world.deco || []) {
-      if (FURNISH.has(d.type)) for (const l of furnishDeco(d, I, group, { night, shadows, lowDetail })) { lamps.push(l); lampCount++; }
-      else villageDeco(world, d, I, group, { night, shadows });
-    }
+    for (const d of world.deco || []) villageDeco(world, d, I, group, { night, shadows, lowDetail });
   }
   box.build(group, shadows); cyl.build(group, shadows); glow.build(group);
   half.build(group, shadows); halfGlow.build(group);

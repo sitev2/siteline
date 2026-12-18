@@ -5,8 +5,6 @@ import * as THREE from 'three';
 import { CELL, hash2 } from './world.js';
 import { makeTexture } from './textures.js';
 import { styledFace, doorLamp } from './housestyles.js';
-// furniture and other small things standing in front of a wall (their collision materials; see world.js FURN)
-const FURN_M = /^_(furn|fountain|jar|pot|bike|hearth|sacks|crate)/;
 
 const col = (hex, l = 0) => { const c = new THREE.Color(hex); if (l) c.offsetHSL(0, 0, l); return c; };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -190,7 +188,6 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
   const W = world.width, D = world.depth;
   const R = new Soup(), U = new Soup();
   const gables = { stucco: new Soup(), stone: new Soup(), brick: new Soup(), rubble: new Soup() };
-  const furnished = !!(world.def && world.def.village && world.def.village.variety);
   const lamps = [];
   const glass = col('#20262c'), litWarm = col('#ffcf7a'), trim = col('#e6dac2');
   const hh = (a, b) => hash2(Math.floor(a * 7.3) + 211, Math.floor(b * 5.1) + 97);
@@ -218,7 +215,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
         let t = 0, pt = 0;
         if (out) t = Infinity;
         else for (const s of world.cellSpans(nx, nz)) {
-          if (s.prop >= 0 || (furnished && FURN_M.test(s.m))) { pt = Math.max(pt, s.y1); continue; }      // barrels, crates, furniture… stand in front of the wall
+          if (s.prop >= 0) { pt = Math.max(pt, s.y1); continue; }      // barrels, crates… stand in front of the wall
           if (s.m[0] === '_') continue;
           if (s.y1 > t && !(s.y0 > 2.5 && s.m === 'slab')) t = s.y1;
         }
@@ -255,7 +252,6 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
       box, cyl, glow, half, halfGlow,
       at: (sd, s, out) => [sd.x + sd.dir[0] * s + sd.n[0] * out, 0, sd.z + sd.dir[1] * s + sd.n[1] * out],
       doorLamp: (sd, s, S) => doorLamp(C, sd, s, S),
-      signLamp: (sd, s) => doorLamp(C, sd, s, 'shop'),
     };
 
     for (const sd of sides) {
@@ -629,10 +625,34 @@ function chimney(box, toW, a, b, base, ridge, hs) {
 }
 
 // village extras from world.deco: humped bridge parapets over the canal, vaulted archways, piazza paving
-export function villageDeco(world, d, I, group, { night = false, shadows = false } = {}) {
+export function villageDeco(world, d, I, group, { night = false, shadows = false, lowDetail = false } = {}) {
   const { box, half, cyl, glow } = I;
   const a = d.args;
-  if (d.type === 'canalbridge') {
+  if (d.type === 'beams') {
+    // wooden beams under a ceiling: [x0, z0, x1, z1, y (ceiling), axis 'x' | 'z' (which way they run), step]
+    const [x0, z0, x1, z1, y, axis = 'x', step = 0.9] = a;
+    const len = axis === 'x' ? x1 - x0 : z1 - z0, span = axis === 'x' ? z1 - z0 : x1 - x0;
+    for (let s = step / 2; s < span; s += step) {
+      if (axis === 'x') box.add((x0 + x1) / 2, y - 0.1, z0 + s, len, 0.2, 0.16, '#5a3e28');
+      else box.add(x0 + s, y - 0.1, (z0 + z1) / 2, 0.16, 0.2, len, '#5a3e28');
+    }
+  } else if (d.type === 'laundry') {
+    // a washing line strung between two walls high over a street, with clothes pegged on it: [x0, z0, x1, z1, y, seed]
+    const [x0, z0, x1, z1, y, seed = 1] = a;
+    let rs = (seed * 23 + 5) * 2654435761 >>> 0;
+    const r = () => ((rs = (rs * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz), ry = Math.atan2(-dz, dx);
+    box.add((x0 + x1) / 2, y, (z0 + z1) / 2, len, 0.012, 0.012, '#d8d2c6', ry);
+    if (!lowDetail) {
+      const cloth = ['#f2efe8', '#e8d8b0', '#b8463a', '#4a6a8a', '#e2c0c8', '#9ab0a0', '#f2efe8'];
+      let s = 0.4 + r() * 0.4;
+      while (s < len - 0.5) {
+        const w = 0.3 + r() * 0.5, h = 0.3 + r() * 0.5, t = (s + w / 2) / len;
+        box.add(x0 + dx * t, y - h / 2 - 0.02, z0 + dz * t, w, h, 0.015, cloth[Math.floor(r() * cloth.length)], ry);
+        s += w + 0.15 + r() * 0.6;
+      }
+    }
+  } else if (d.type === 'canalbridge') {
     // [x0, x1, z (the face over the water), dir (+1 / -1: which way the water lies), deck height]
     const [x0, x1, z, dir, top] = a;
     const zc = z - dir * 0.25, len = x1 - x0, xc = (x0 + x1) / 2;

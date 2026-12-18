@@ -117,15 +117,6 @@ class Builder {
   cart(x0, z0, x1, z1, facing = '+x') { this.prop('cart', x0, z0, x1, z1, 1.25, { pen: true, facing }); }
   // purely visual extras for the 3D scene (bridges, arches, paving…): no collision
   deco(type, ...args) { this.wd.deco.push({ type, args }); }
-  // a piece of furniture (drawn by furnish.js) standing in whole cells on the floor at height y, its front facing
-  // `face`; the collision box covers the cells up to the piece's height, so nothing walks or shoots through it unseen
-  furn(kind, x0, z0, x1, z1, y = 0, face = '+z', seed = 1) {
-    const f = FURN[kind];
-    const w = face === '+x' || face === '-x' ? z1 - z0 : x1 - x0, d = face === '+x' || face === '-x' ? x1 - x0 : z1 - z0;
-    const h = typeof f.h === 'function' ? f.h(w, d) : f.h;
-    this.add(x0, z0, x1, z1, y, y + h, f.m || '_furn', f.pen !== false);
-    this.deco('furn', kind, x0, z0, x1, z1, y, face, seed);
-  }
   // a solid house: one block with its own height, wall finish and style (colour, roof, windows…).
   // opts: h, mat ('stucco' | 'stone' | 'brick'), color, roof ('gable' | 'gable-x' | 'gable-z' | 'hip' | 'flat' | 'tower'),
   // kind ('church' | 'tower' | 'inn'), shutters, quoins, balcony, plants. Missing ones are picked for you.
@@ -185,11 +176,11 @@ function colourGap(a, b) {
   return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]);
 }
 
-// Village maps with `variety`: each house gets a building type of its own (a palazzo, a shop, a narrow townhouse,
+// Village maps with `variety`: each house gets a building type of its own (a palazzo, a narrow townhouse,
 // a rough stone farmhouse, a house with an open loggia on top, a brick workshop, a tall tower house), never the same
 // as a house it touches. The type picks what it's built of, its windows, roof and height (only its look: the rest
 // of the map treats it as the same solid block). Explicit choices in the map win.
-const STYLES = ['palazzo', 'shop', 'townhouse', 'rustic', 'loggia', 'workshop', 'tower'];
+const STYLES = ['palazzo', 'townhouse', 'rustic', 'loggia', 'workshop', 'tower'];
 function styleHouse(houses, hs, r, cfg) {
   const w = hs.x1 - hs.x0, d = hs.z1 - hs.z0, lo = Math.min(w, d), hi = Math.max(w, d);
   if (hs.auto) { hs.mat = undefined; hs.roof = undefined; }
@@ -198,7 +189,7 @@ function styleHouse(houses, hs, r, cfg) {
     else {
       const fits = {
         palazzo: lo >= 5.5 && hi >= 7, tower: hi <= 7.5 && lo >= 3, loggia: lo >= 4.5 && hi >= 5,
-        shop: hi >= 4 && lo >= 2.4, townhouse: true, rustic: lo >= 2.4, workshop: hi >= 4.5 && lo >= 3,
+        townhouse: true, rustic: lo >= 2.4, workshop: hi >= 4.5 && lo >= 3,
       };
       const near = houses.filter(o => o !== hs && o.style && housesTouch(o, hs)).map(o => o.style);
       let cand = (cfg.styles || STYLES).filter(k => fits[k] && !near.includes(k));
@@ -214,24 +205,13 @@ function styleHouse(houses, hs, r, cfg) {
   const set = (k, v) => { if (hs[k] === undefined || hs[k] === null) hs[k] = v; };
   const S = hs.style;
   if (S === 'palazzo') { set('mat', r() < 0.7 ? 'stucco' : 'stone'); set('win', 'tall'); set('quoins', true); set('roof', hs.auto && hi / lo < 1.6 ? 'hip' : undefined); set('spacing', 2.9 + r() * 0.4); if (hs.auto) hs.h = Math.max(hs.h, 7.5); }
-  else if (S === 'shop') { set('mat', 'stucco'); set('win', 'square'); set('quoins', false); set('spacing', 2.6 + r() * 0.4); if (hs.auto) set('roof', lo >= 4 && r() < 0.5 ? 'terrace' : w >= d ? 'gable-x' : 'gable-z'); }
-  else if (S === 'townhouse') { set('mat', 'stucco'); set('win', 'tall'); set('quoins', false); set('spacing', 2.0 + r() * 0.3); set('roof', hs.auto ? (w >= d ? 'gable-x' : 'gable-z') : undefined); }
+  else if (S === 'townhouse') { set('mat', 'stucco'); set('win', 'tall'); set('quoins', false); set('spacing', 2.0 + r() * 0.3); set('roof', hs.auto ? (lo >= 4 && r() < 0.4 ? 'terrace' : w >= d ? 'gable-x' : 'gable-z') : undefined); }
   else if (S === 'rustic') { set('mat', 'rubble'); set('win', 'small'); set('quoins', false); set('shutters', cfg.woodShutters ? cfg.woodShutters[Math.floor(r() * cfg.woodShutters.length)] : '#7a5a3e'); set('spacing', 2.4 + r() * 0.8); if (hs.auto) set('roof', w >= d ? 'gable-x' : 'gable-z'); if (hs.auto) hs.h = Math.max(cfg.hMin, Math.min(hs.h, 7)); }
   else if (S === 'loggia') { set('mat', 'stucco'); set('win', 'arch'); set('quoins', r() < 0.5); set('roof', hs.auto ? 'hip' : undefined); set('spacing', 2.6 + r() * 0.3); if (hs.auto) hs.h = Math.max(hs.h, 7.5); }
   else if (S === 'workshop') { set('mat', 'brick'); set('win', 'wide'); set('quoins', false); set('roof', hs.auto ? 'shed' : undefined); set('spacing', 3.0); set('shutters', null); if (hs.auto) hs.h = Math.max(cfg.hMin, Math.min(hs.h, 7)); }
   else if (S === 'tower') { set('mat', r() < 0.5 ? 'stone' : 'stucco'); set('win', 'arch'); set('quoins', true); set('roof', hs.auto ? 'tower' : undefined); set('spacing', 2.2); if (hs.auto) hs.h = Math.max(hs.h + 2.5, 10); }
   else { set('plain', true); if (hs.auto) set('roof', w >= d ? 'gable-x' : 'gable-z'); }
 }
-
-// furniture heights (m) and what a bullet makes of each piece ('_furn…' = wood; see game.js impactSurface)
-const FURN = {
-  sofa: { h: 0.86 }, armchair: { h: 0.86 }, table: { h: 0.78 }, dining: { h: 0.95 }, coffee: { h: 0.42 },
-  cafe: { h: 0.92 }, bed: { h: 1.0 }, bookcase: { h: 2.0 }, wardrobe: { h: 2.3 }, dresser: { h: 1.0 },
-  sideboard: { h: 0.9 }, casks: { h: (w, d) => (d >= 0.9 && w >= 1.9 ? 1.75 : 1.0), m: '_furn_cask' },
-  jars: { h: 1.15, m: '_jar' }, rack: { h: 1.95 }, crates: { h: 0.9, m: '_crate' }, desk: { h: 0.8 },
-  workbench: { h: 0.95 }, bench: { h: 0.86 }, plant: { h: 1.4, m: '_pot' }, fountain: { h: 2.0, m: '_fountain', pen: false },
-  bike: { h: 1.0, m: '_bike_metal' }, fireplace: { h: 1.16, m: '_hearth', pen: false }, counter: { h: 1.1 }, sacks: { h: 0.75, m: '_sacks' },
-};
 
 export class World {
   constructor(mapDef) {

@@ -1,5 +1,5 @@
 // Building types for village maps with `variety` (Flame): each house is drawn as its own kind of building —
-// a palazzo, a shop, a narrow townhouse, a rough stone farmhouse, a house with an open loggia on top, a brick
+// a palazzo, a narrow townhouse, a rough stone farmhouse, a house with an open loggia on top, a brick
 // workshop or a tall tower house — with its own ground floor, windows, cornice or eaves, lamps and wall details.
 // Visual only (collision is the plain house block). Called from houses.js for each face you can see.
 import * as THREE from 'three';
@@ -8,49 +8,7 @@ import { CELL } from './world.js';
 const col = (hex, l = 0) => { const c = new THREE.Color(hex); if (l) c.offsetHSL(0, 0, l); return c; };
 const IRON = '#2a2a2a';
 
-// shop names and painted wall signs: plain Italian trade words, our own lettering
-const SHOPS = ['PANIFICIO', 'ALIMENTARI', 'FERRAMENTA', 'TABACCHI', 'OSTERIA', 'MERCERIA', 'FARMACIA', 'GELATERIA', 'BARBIERE', 'LIBRERIA', 'CALZOLAIO', 'FRUTTA E VERDURA'];
-const TRADES = ['OFFICINA', 'FALEGNAMERIA', 'VINI E OLI', 'MAGAZZINO', 'BOTTEGA', 'TIPOGRAFIA'];
-const BOARDS = [['#2f4a3a', '#efe2c8'], ['#7a2a26', '#f3e7cf'], ['#253246', '#efe6d2'], ['#1f1d1b', '#e9c878'], ['#e8dcc0', '#3a2a1c'], ['#5a3a5a', '#f1e3c4']];
-const AWNINGS = [['#b23a32', '#efe6d6'], ['#2f6a4a', '#efe6d6'], ['#2c4f7a', '#efe6d6'], ['#c88a2a', '#f2e8d4'], ['#6a3a2a', '#e9dcc4']];
 const DOORS = ['#5a3a26', '#3f5a3a', '#6b4a30', '#4a3a2e', '#2f4250', '#6a2f2a', '#55462f'];
-
-function signTexture(text, bg, fg, painted = false) {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 96;
-  const g = c.getContext('2d');
-  if (painted) g.clearRect(0, 0, 512, 96);
-  else {
-    g.fillStyle = bg; g.fillRect(0, 0, 512, 96);
-    g.strokeStyle = fg; g.globalAlpha = 0.7; g.lineWidth = 3; g.strokeRect(9, 9, 494, 78); g.globalAlpha = 1;
-  }
-  const size = text.length > 12 ? 40 : text.length > 9 ? 46 : 54;
-  g.font = `bold ${size}px ${painted ? 'Impact, "Arial Black", sans-serif' : 'Georgia, serif'}`;
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = fg; g.globalAlpha = painted ? 0.62 : 1;
-  g.fillText(text, 256, 51);
-  g.globalAlpha = 1;
-  if (painted) {
-    // flaked away in patches
-    g.globalCompositeOperation = 'destination-out';
-    let s = text.length * 97;
-    const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-    for (let i = 0; i < 260; i++) { g.globalAlpha = 0.3 + r() * 0.7; g.fillRect(r() * 512, r() * 96, 3 + r() * 14, 2 + r() * 6); }
-    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-  } else for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.07})`; g.fillRect(Math.random() * 512, Math.random() * 96, 2, 2); }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-// a flat sign on a face (a plane just in front of it)
-function plaque(C, sd, s, y, w, hgt, tex, out, transparent = false) {
-  const [ux, uz] = sd.dir, [nx, nz] = sd.n;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, hgt), new THREE.MeshLambertMaterial({ map: tex, transparent, depthWrite: !transparent, polygonOffset: true, polygonOffsetFactor: -2 }));
-  m.position.set(sd.x + ux * s + nx * out, y, sd.z + uz * s + nz * out);
-  m.rotation.y = Math.atan2(nx, nz);
-  C.group.add(m);
-}
 
 // the stretches of a face you can see at height y (the wall there is this house's, nothing stands in front)
 function runs(C, sd, y0, y1 = y0) {
@@ -119,8 +77,6 @@ export function styledFace(C, sd) {
     } else if (S === 'tower') {
       put(sd, m, h - 0.12, w + 0.1, 0.24, 0.26, stoneTrim);
       for (let s = a + 0.3; s < b - 0.15; s += 0.6) { put(sd, s, h - 0.42, 0.22, 0.34, 0.2, stoneTrim); put(sd, s, h - 0.62, 0.16, 0.08, 0.12, stoneTrim); }
-    } else if (S === 'shop') {
-      put(sd, m, h - 0.12, w, 0.22, 0.16, trim); put(sd, m, h - 0.32, w, 0.06, 0.08, trim);
     } else put(sd, m, h - 0.12, w, 0.22, 0.14, stoneTrim);
   }
   if (S !== 'rustic' && S !== 'plain') {
@@ -146,50 +102,8 @@ export function styledFace(C, sd) {
 
   // ---------- ground floor ----------
   let doorAt = null;
-  const shopFront = S === 'shop' && front && len >= 3.4;
-  if (shopFront) {
-    // a painted wooden shopfront: two display windows, a glazed door, a name board and a striped awning
-    let w = Math.min(len - 1.0, 7.5), c = len / 2;
-    let tries = 0;
-    while (tries++ < 6 && !free(c, w, 0.05, 3.2)) w -= 0.8;
-    if (w >= 2.6 && free(c, w, 0.05, 3.2)) {
-      const [bg, fg] = BOARDS[(hs.id * 5) % BOARDS.length], paint = col(bg);
-      put(sd, c, 1.55, w, 3.1, 0.04, col(bg, -0.05));                                 // the painted surround
-      put(sd, c, 2.9, w, 0.5, 0.1, paint);                                            // fascia (name board)
-      put(sd, c, 3.2, w + 0.14, 0.1, 0.16, paint);
-      for (const e of [-1, 1]) put(sd, c + e * (w / 2 - 0.12), 1.3, 0.24, 2.6, 0.1, paint);   // pilasters
-      const dw = 0.95, win = (w - 0.48 - dw) / 2;
-      put(sd, c, 1.15, dw, 2.3, 0.06, col(bg, -0.1));                                  // door
-      put(sd, c, 1.45, dw - 0.24, 1.4, 0.075, glassCol(R(1), 1), night);
-      put(sd, c + 0.3, 1.05, 0.05, 0.16, 0.1, '#c8b060');
-      for (const e of [-1, 1]) {
-        const wc = c + e * (dw / 2 + win / 2);
-        put(sd, wc, 0.35, win, 0.7, 0.08, paint);                                     // stall riser under the window
-        put(sd, wc, 1.62, win - 0.1, 1.75, 0.06, night ? C.litWarm : col('#2c3740'), night);
-        if (!lowDetail) {
-          put(sd, wc, 1.62, 0.05, 1.75, 0.08, paint);                                // glazing bar
-          put(sd, wc, 2.12, win - 0.1, 0.04, 0.08, paint);
-          // goods on shelves behind the glass
-          for (let k = 0; k < 6; k++) put(sd, wc - win / 2 + 0.2 + k * (win - 0.4) / 5, 0.85 + (k % 2) * 0.03, 0.16, 0.22 + (k % 3) * 0.05, 0.02, ['#d8b860', '#b04a3a', '#e8e0d0', '#5a7a4a', '#c87a40', '#4a5a7a'][(k + hs.id) % 6], false, 0.058);
-          put(sd, wc, 0.73, win - 0.12, 0.03, 0.03, '#d9cfb8', false, 0.06);
-        }
-      }
-      const name = hs.shop || SHOPS[(hs.id * 7 + 3) % SHOPS.length];
-      plaque(C, sd, c, 2.9, Math.min(w - 0.3, 4.2), 0.42, signTexture(name, bg, fg), 0.106);
-      if (!lowDetail) {
-        const [a1, a2] = AWNINGS[(hs.id * 3) % AWNINGS.length], st = 0.28;
-        for (let s = c - w / 2 + 0.1, k = 0; s < c + w / 2 - 0.1; s += st, k++) putT(Math.min(s + st / 2, c + w / 2 - 0.1 - st / 2), 3.42, st, 1.05, 0.45, 0.03, k % 2 ? a1 : a2);
-        // a scalloped valance along the front edge
-        for (let s = c - w / 2 + 0.1, k = 0; s < c + w / 2 - 0.1; s += st, k++) put(sd, s + st / 2, 2.86, st - 0.02, 0.2, 0.02, k % 2 ? a1 : a2, false, 1.04);
-        for (const e of [-1, 1]) put(sd, c + e * (w / 2 - 0.1), 3.2, 0.03, 0.03, 1.0, IRON, false, 0.05);
-      }
-      doorAt = c;
-      C.signLamp(sd, c - w / 2 - 0.35);
-    }
-  }
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i], r = R(s, 0);
-    if (shopFront && doorAt !== null) break;
     // one door on the street side, in the slot nearest the middle (a palazzo's big portone, a workshop's carriage door)
     const wantDoor = doorAt === null && (front || (!C.front && i === 0)) && i === Math.floor((slots.length - 1) / 2);
     if (wantDoor) {
@@ -337,7 +251,7 @@ export function styledFace(C, sd) {
       else if (S === 'workshop') { ww = Math.min(1.7, sp - 0.6); wh = 1.0; kind = 'grid'; }
       else if (S === 'tower') { ww = top ? 0.9 : 0.55; wh = top ? 1.4 : 0.9; kind = 'archwin'; }
       else if (S === 'loggia') { ww = 0.85; wh = 1.3; kind = 'archwin'; }
-      else { ww = 0.9; wh = 1.25; kind = 'shop'; }
+      else { ww = 0.9; wh = 1.25; kind = 'square'; }
       const wy = kind === 'mezz' ? f * fH + fH * 0.5 : f * fH + Math.max(0.3 + wh / 2, fH * 0.55) + (kind === 'pedi' || kind === 'seg' ? 0.05 : 0);
       const extraTop = kind === 'pedi' ? 0.5 : kind === 'seg' ? 0.35 : kind === 'archwin' ? ww / 2 + 0.1 : 0.2;
       if (wy + wh / 2 + extraTop > h - 0.35 || !free(s, ww + 0.5, wy - wh / 2 - 0.15, wy + wh / 2 + extraTop)) continue;
@@ -449,16 +363,8 @@ export function styledFace(C, sd) {
     }
   }
 
-  // ---------- painted trade sign high on a workshop, a shrine or a street name on a corner ----------
+  // ---------- a shrine or a street name on a corner ----------
   if (!lowDetail && front) {
-    if (S === 'workshop' && len >= 5) {
-      const y = Math.min(h - 0.9, fH + 0.1 + 0.5);
-      const name = TRADES[hs.id % TRADES.length];
-      if (runs(C, sd, y - 0.4, y + 0.4).some(([a, b]) => b - a > 4.5)) {
-        // between the windows: find a stretch without one
-        plaque(C, sd, len / 2, nF > 1 ? fH - 0.35 : y, Math.min(len - 1, 4.4), 0.62, signTexture(name, null, '#f1e9d8', true), 0.02, true);
-      }
-    }
     if ((S === 'rustic' || S === 'townhouse') && R(11) < 0.5 && len >= 4) {
       // a little shrine in an arched niche
       const s = R(12) < 0.5 ? 0.9 : len - 0.9, y = Math.min(fH + 0.3, 3.4);
@@ -471,7 +377,7 @@ export function styledFace(C, sd) {
       }
     }
   }
-  if (!lowDetail && (S === 'palazzo' || S === 'shop' || S === 'loggia') && len >= 3) {
+  if (!lowDetail && (S === 'palazzo' || S === 'loggia') && len >= 3) {
     // a marble street-name plate near one corner
     const s = R(13) < 0.5 ? 0.75 : len - 0.75;
     if (free(s, 0.7, 2.6, 3.0)) { put(sd, s, 2.8, 0.62, 0.3, 0.02, '#f2efe8'); put(sd, s, 2.8, 0.5, 0.05, 0.025, '#3a3a3a'); }
@@ -485,7 +391,7 @@ export function doorLamp(C, sd, ls, S) {
   const lc = night ? '#ffe3a0' : '#efe2bc';
   const [ux, uz] = sd.dir, [nx, nz] = sd.n;
   let out = 0.4, y = 2.65;
-  if (S === 'townhouse' || S === 'shop') {
+  if (S === 'townhouse') {
     // a gooseneck arm with an enamel shade
     put(sd, ls, 3.1, 0.035, 0.035, 0.5, IRON);
     put(sd, ls, 2.98, 0.035, 0.24, 0.035, IRON, false, 0.48);
