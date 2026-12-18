@@ -645,7 +645,7 @@ export function reloadSequence(weaponId, empty) {
     if (m === 'slide') ev.push([0.745 * R, 'slideBack', { gain: 0.5 }], [0.79 * R, 'slideSlam', { gain: 0.65 }]);
     else if (m === 'ar') ev.push([0.73 * R, 'slap', { gain: 0.4 }], [0.737 * R, 'handleRelease', { gain: 0.6 }]);
     else if (m === 'pump') ev.push([0.75 * R, 'pumpBack', { gain: 0.6 }], [0.83 * R, 'pumpForward', { gain: 0.65 }]);
-    else if (m === 'bolt') ev.push([0.703 * R, 'boltLift', { gain: 0.5 }], [0.755 * R, 'boltBack', { gain: 0.5 }], [0.815 * R, 'boltForward', { gain: 0.5 }], [0.86 * R, 'boltLock', { gain: 0.6 }]);
+    else if (m === 'bolt') ev.push([0.745 * R, 'boltLift', { gain: 0.5 }], [0.765 * R, 'boltBack', { gain: 0.5 }], [0.8 * R, 'boltForward', { gain: 0.5 }], [0.83 * R, 'boltLock', { gain: 0.6 }]);
     else ev.push([0.745 * R, 'handlePull', { gain: 0.55 }], [0.79 * R, 'handleRelease', { gain: 0.65 }]);
   }
   return sequence(ev);
@@ -667,12 +667,10 @@ export function playEquip(weaponId) {
   if (weaponId === 'spoon') { sequence([[0, 'rustle', { gain: 0.2 }], [0.16, 'spoonWall', { gain: 0.16 }]]); return; }
   const m = MECH[weaponId];
   if (weaponId) warmGun(weaponId);
-  // the gun is racked as it comes up (anim.js: DRAW_RACK, a share of the draw time)
-  const D = (WEAPONS[weaponId] && WEAPONS[weaponId].deploy) || 1;
-  if (m === 'slide') sequence([[0, 'rustle', { gain: 0.15 }], [0.51 * D, 'slideBack', { gain: 0.35 }], [0.572 * D, 'slideSlam', { gain: 0.4 }]]);
-  else if (m === 'bolt') sequence([[0, 'rustle', { gain: 0.2 }], [0.43 * D, 'boltLift', { gain: 0.35 }], [0.5 * D, 'boltBack', { gain: 0.35 }], [0.6 * D, 'boltForward', { gain: 0.35 }], [0.66 * D, 'boltLock', { gain: 0.4 }]]);
-  else if (m === 'pump') sequence([[0, 'rustle', { gain: 0.2 }], [0.52 * D, 'pumpBack', { gain: 0.32 }], [0.645 * D, 'pumpForward', { gain: 0.35 }]]);
-  else if (m) sequence([[0, 'rustle', { gain: 0.2 }], [0.51 * D, 'handlePull', { gain: 0.3 }], [0.572 * D, 'handleRelease', { gain: 0.35 }]]);
+  if (m === 'slide') sequence([[0, 'rustle', { gain: 0.15 }], [0.25, 'slideBack', { gain: 0.35 }], [0.32, 'slideSlam', { gain: 0.4 }]]);
+  else if (m === 'bolt') sequence([[0, 'rustle', { gain: 0.2 }], [0.3, 'boltLock', { gain: 0.4 }]]);
+  else if (m === 'pump') sequence([[0, 'rustle', { gain: 0.2 }], [0.3, 'pumpForward', { gain: 0.35 }]]);
+  else if (m) sequence([[0, 'rustle', { gain: 0.2 }], [0.3, 'handleRelease', { gain: 0.35 }]]);
   else sequence([[0, 'rustle', { gain: 0.25 }]]);
 }
 // the spoon. opts: { pos (null for your own), occ }

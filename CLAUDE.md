@@ -213,12 +213,6 @@ The only folder is `server/` (the optional home game server).
   small hand sway; an inspect cut short blends out over 0.13 s (`vmInspect` in `game.js`). The Deagle spins FORWARDS round the trigger finger
   (`inspectTrick`: wrist cock, ~0.3 s full turn, catch; the gun turns about `pivot`, the hand only flicks; left hand lets go). `settle` (jump
   soaking) is an exactly-solved spring: a step-by-step one froze below ~32 fps and left the gun turned a bit more after every reload.
-- Racking (`anim.js`, v12.5): on every draw (`DRAW_RACK`) and after an empty reload (`RELOAD_RACK`), plus a small chamber check in the
-  inspect. Slides and handles on top / the left (`rackLeft`): the left hand; a handle on the right (AK-47, XM1014, `rackRight`): the RIGHT
-  hand comes off the grip and pinches the knob (`fit.pinch`), the left stays on the handguard, so no forearm crosses the gun (owner);
-  bolts (AWP, SSG 08, `workBolt`): the right hand; the MAG-7: the pump. M4s slap the bolt release instead (`u.boltCatch`). Wrists are
-  kept in natural ranges (`WRIST_LIM`, `clampWrist`, `swingArm`). Checks (offline, not in the repo): every frame of every action for
-  hands / magazines / parts going 2 mm+ into anything.
 - Switching who you watch while dead (v2.3; it didn't work on phones): click / mouse wheel down = next, right-click / wheel up = the one
   before, and a `#spec-bar` (`prev` icon, name, `next` icon — icons, not ◀ ▶ characters, which phones draw as emojis; outside `#touch`, z-index above it, plain click handlers) under the death text on every device
   (`Game.spectatable()` / `cycleSpectate(dir)`; not on the practice range or in deathmatch, which respawn you).
