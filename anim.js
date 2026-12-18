@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { slingStep } from './models.js';
+import { fitHold, trianglesOf, PRESET, lerpPose, POSE_N } from './hands.js';
 
 // First-person weapon animations: pulling the gun out (draw) and looking it over (inspect).
 // A pose is [x, y, z, pitch, yaw, roll] added to the gun's resting position. Keyframes are
@@ -204,6 +205,51 @@ const Q_CUP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-til
 const Q_VGRIP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-tilt, 0, 0));
 const Q_BOLT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.15, 0.55, 0.95));   // right hand pinching the bolt knob
 
+// ---- fitting the hands to the gun ----
+// Once per gun (and detail level): each hand, at its normal hold, is closed round the parts of the gun there (hands.js):
+// the right hand round the grip with its index finger on the trigger, the left round the handguard, pump, foregrip or
+// the right hand (pistols). Poses for the other moments (magazine, over the top, bolt…) are set shapes blended in.
+const FITS = new Map();
+const _ONE = new V3(1, 1, 1), _MIR = new V3(-1, 1, 1), _O = new V3(0, 0, 0);
+function fitHands(d, u, gun, R0, qR, L0, qL) {
+  const key = `${d.weapon}|${d.detail}`;
+  if (FITS.has(key)) return FITS.get(key);
+  gun.updateWorldMatrix(true, true);
+  const gunInv = new THREE.Matrix4().copy(gun.matrixWorld).invert();
+  const skip = new Set(); if (u.slingSegs) for (const s of u.slingSegs) s.traverse(o => skip.add(o));
+  const meshes = []; gun.traverse(o => { if (o.isMesh && o.visible && !skip.has(o)) meshes.push(o); });
+  const hold = (p, q, mirror) => new THREE.Matrix4().compose(p, q, mirror ? _MIR : _ONE);
+  const toFrame = (H) => H.clone().invert().multiply(gunInv);
+  const HR = hold(R0, qR, false);
+  const trig = u.trig ? u.trig.clone().applyMatrix4(HR.clone().invert()).toArray() : null;
+  const one = u.kind === 'melee' || u.kind === 'bomb';
+  const right = fitHold(trianglesOf(meshes, toFrame(HR), _O), one ? 'wrap' : 'grip', one ? null : trig);
+  let left = PRESET.rest;
+  if (u.kind !== 'melee') {
+    const HL = hold(L0, qL, true), k = u.foreKind;
+    const role = u.kind === 'bomb' ? 'wrap' : k === 'under' || k === 'pump' ? 'under' : k === 'cup' ? 'cup' : 'wrap';
+    const items = meshes.slice();
+    if (role === 'cup') {
+      // the support hand closes round the shooting hand, so pose that first
+      const rig = d.handR.userData.rig;
+      rig.apply(right); d.handR.updateMatrixWorld(true);
+      items.push([rig.mesh, gun.matrixWorld.clone().multiply(HR)]);
+    }
+    left = fitHold(trianglesOf(items, toFrame(HL), _O), role, null);
+  }
+  const F = { right, left };
+  FITS.set(key, F);
+  return F;
+}
+export function clearHandFits() { FITS.clear(); }
+// where each hand normally holds the gun (gun space): { R0, qR, L0, qL }
+export function restHolds(u) {
+  const R0 = u.grip.clone(), L0 = (u.fore || u.grip).clone();
+  if (u.foreKind === 'under' || u.foreKind === 'pump') L0.y += 0.026;
+  if (u.foreKind === 'under') L0.z -= 0.03;
+  return { R0, qR: new THREE.Quaternion().setFromEuler(new THREE.Euler(-(u.gripTilt || 0), 0, 0)), L0, qL: holdQuat(u) };
+}
+
 function holdQuat(u) {
   const k = u.foreKind;
   if (k === 'under') return Q_UNDER.clone();
@@ -292,6 +338,7 @@ export function poseViewModel(vm, st) {
   const R = _R.copy(R0), L = _L.copy(L0);
   const qHold = holdQuat(u);
   const qR = _qR.setFromEuler(_e.set(-(u.gripTilt || 0), 0, 0));
+  const fit = d.fit || (d.fit = fitHands(d, u, gun, R0, qR, L0, qHold));
   let wMag = 0, wOver = 0, wBolt = 0;     // how far each hand has turned from its normal hold
   let slideBack = 0;
 
@@ -481,6 +528,13 @@ export function poseViewModel(vm, st) {
   if (wPress > 0) qL.slerp(Q_PRESS, wPress);
   if (wBolt > 0) qR.slerp(Q_BOLT, wBolt);
   settleQ(A, 'qL', qL, dt); settleQ(A, 'qR', qR, dt);
+  // fingers: the fitted grip, blended into the shape for whatever the hand is doing
+  const PR = A.PR || (A.PR = new Float32Array(POSE_N)), PL = A.PL || (A.PL = new Float32Array(POSE_N));
+  lerpPose(PR, fit.right, PRESET.bolt, wBolt);
+  lerpPose(PL, fit.left, PRESET.mag, wMag);
+  if (wOver > 0) lerpPose(PL, PL, PRESET.over, wOver);
+  if (wPress > 0) lerpPose(PL, PL, PRESET.press, wPress);
+  d.handR.userData.rig.apply(PR); d.handL.userData.rig.apply(PL);
   placeHand(d.handR, R, qR, frameR, qFrameR);
   placeHand(d.handL, L, qL, base, baseQ);
 
