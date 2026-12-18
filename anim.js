@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { slingStep, FOREARM } from './models.js';
-import { fitHold, clearHold, wrapHold, keeper, keepHandOut, keepArmOut, armPen, heldOff, trianglesOf, PRESET, lerpPose, POSE_N } from './hands.js';
+import { fitHold, clearHold, wrapHold, keeper, keepHandOut, keepArmOut, armPen, heldOff, trianglesOf, PRESET, KNOB_AT, lerpPose, POSE_N } from './hands.js';
 
 // First-person weapon animations: pulling the gun out (draw), racking it, looking it over (inspect), recoil.
 // A pose is [x, y, z, pitch, yaw, roll] added to the gun's resting position. Keyframes are
@@ -257,9 +257,9 @@ const qFace = (n, f, left) => {
   const X = left ? N : N.clone().negate(), Z = F.negate(), Y = new V3().crossVectors(Z, X);
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
 };
-// where a knob sits in a hand hooked round it (PRESET.hook), in the hand's frame: just in front of the palm, under the
-// first joints of the index and middle fingers; onKnob gives the hand's place for a knob at K with the hand turned q
-const HOOK_AT = new V3(-0.01, 0.025, -0.035);
+// where a knob sits in a hand closed round it (PRESET.knob), in the hand's frame: between the index and middle fingers,
+// against the palm; onKnob gives the hand's place for a knob at K with the hand turned q
+const HOOK_AT = new V3(...KNOB_AT);
 const onKnob = (K, q, left, out = new V3()) => out.set(left ? -HOOK_AT.x : HOOK_AT.x, HOOK_AT.y, HOOK_AT.z).applyQuaternion(q).negate().add(K);
 // hand orientations (left hand), built from a palm-up hold under a handguard:
 // palm up, fingers wrapping up the far side, thumb forward
@@ -282,7 +282,8 @@ const Q_CATCH = new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), 1.4).mu
 const Q_CUP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-tilt, 0, 0.35));
 const Q_VGRIP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-tilt, 0, 0));
 // right hand on a bolt knob (AWP, SSG 08): palm in towards the gun, fingers forward, hooked round the knob from above
-const Q_BOLT = qFace([-1, -0.15, 0], [0, 0, -1]);
+const Q_BOLT = qFace([-1, -0.15, 0], [0, 0, -1]), BOLT_FOLLOW = 0.6, _qB = new THREE.Quaternion(), _zAx = new V3(0, 0, 1);
+const Q_BOLT0 = new THREE.Quaternion().setFromAxisAngle(_zAx, 0.25).multiply(Q_BOLT);   // (as it is on the knob before the lift)
 // right hand on a charging handle on the right (AK-47, XM1014): the same, palm in against the receiver
 const Q_RACKR = qFace([-1, -0.1, 0], [0, 0, -1]);
 
@@ -488,7 +489,7 @@ export function poseViewModel(vm, st) {
   const qR = _qR.setFromEuler(_e.set(-(u.gripTilt || 0), 0, 0));
   const qR0 = _qR0.copy(qR);
   const fit = d.fit || (d.fit = fitHands(d, u, gun, R0, qR, L0, qHold));
-  let wMag = 0, wOver = 0, wBolt = 0, wRackR = 0, heldKnob = null, heldKnobL = null;   // how far each hand has turned from its normal hold; a knob in the hand (the keep lets the fingers close round it)
+  let wMag = 0, wOver = 0, wBolt = 0, wRackR = 0, heldKnob = null, heldKnobL = null, boltTurn = 0;   // how far each hand has turned from its normal hold; a knob in the hand (the keep lets the fingers close round it)
   let slideBack = 0;
 
   // ---- firing: pistol slides blow back (and lock open on an empty magazine) ----
@@ -597,10 +598,14 @@ export function poseViewModel(vm, st) {
     u.bolt.position.z += pull * (u.stroke || 0.075);
     u.bolt.updateMatrix();
     const knob = _tmp.copy(u.charge).sub(d.rest.bolt.p).applyMatrix4(u.bolt.matrix);   // where the knob is now
-    const knob0 = onKnob(u.charge, Q_BOLT, false), mid = R0.clone().lerp(knob0, 0.5).add(new V3(0.03, -0.02, 0.02));
+    const knob0 = onKnob(u.charge, Q_BOLT0, false), mid = R0.clone().lerp(knob0, 0.5).add(new V3(0.03, -0.02, 0.02));
     const midB = R0.clone().lerp(knob0, 0.5).add(new V3(0.08, -0.01, 0.01));
+    // the hand turns with the knob as it lifts (part of the way: the wrist can't follow it all), so the fingers keep
+    // wrapping it from the outside towards the bolt rather than reaching across into the scope
+    boltTurn = lift * 1.15 * BOLT_FOLLOW + 0.25 * (1 - lift);   // (and starts a little turned, round the knob's down-and-out lean)
+    const qb = _qB.setFromAxisAngle(_zAx, boltTurn).multiply(Q_BOLT);
     if (k < 0.14) curveV(R, [[0, R0], [0.07, mid], [0.14, knob0, 1]], k);
-    else if (k < 0.76) { onKnob(knob, Q_BOLT, false, R); heldKnob = u.bolt; }   // (holding the knob: the bolt is the hand's own)
+    else if (k < 0.76) { onKnob(knob, qb, false, R); heldKnob = u.bolt; }   // (holding the knob: the bolt is the hand's own)
     else curveV(R, [[0.76, knob0, 1], [0.86, midB], [0.94, R0.clone().add(_tmp3.set(0.035, -0.015, 0.005))], [1, R0, 1]], k);   // (back onto the grip from its right)
     const w = sm(k / 0.12) * (1 - sm((k - 0.8) / 0.18));
     wBolt = Math.max(wBolt, w);
@@ -864,18 +869,18 @@ export function poseViewModel(vm, st) {
   if (wOver > 0) qL.slerp(Q_OVER, wOver);
   const wPress = Math.max(wSide, reloading && st.reloadEmpty && u.boltCatch ? (A.wPress || 0) : 0);
   if (wPress > 0) qL.slerp(wSide > 0 ? Q_KNOB_L : Q_CATCH, wPress);
-  if (wBolt > 0) qR.slerp(Q_BOLT, wBolt);
+  if (wBolt > 0) qR.slerp(_qB.setFromAxisAngle(_zAx, boltTurn).multiply(Q_BOLT), wBolt);
   if (wRackR > 0) qR.slerp(Q_RACKR, wRackR);
   A.rackW = [Math.max(wOver, wPress), Math.max(wBolt, wRackR)];   // how far each hand is turned onto a rack (read by check_anim)
   settleQ(A, 'qL', qL, dt, 0.03);   // (the left hand's turns are paced already: a long lag leaves it turned on its hold)
   settleQ(A, 'qR', qR, dt);
   // fingers: the fitted grip, blended into the shape for whatever the hand is doing
   const PR = A.PR || (A.PR = new Float32Array(POSE_N)), PL = A.PL || (A.PL = new Float32Array(POSE_N));
-  lerpPose(PR, fit.right, PRESET.hook, wBolt);
-  if (wRackR > 0) lerpPose(PR, PR, PRESET.hook, wRackR);
+  lerpPose(PR, fit.right, PRESET.knob, wBolt);
+  if (wRackR > 0) lerpPose(PR, PR, PRESET.knob, wRackR);
   lerpPose(PL, fit.left, st.shell < 0 && fit.mag ? fit.mag : PRESET.mag, wMag);
   if (wOver > 0) lerpPose(PL, PL, PRESET.over, wOver);
-  if (wPress > 0) lerpPose(PL, PL, wSide > 0 ? PRESET.hook : PRESET.press, wPress);
+  if (wPress > 0) lerpPose(PL, PL, wSide > 0 ? PRESET.knob : PRESET.press, wPress);
   if (wOpen > 0) lerpPose(PL, PL, PRESET.open, wOpen);
   d.handR.userData.rig.apply(PR); d.handL.userData.rig.apply(PL);
   placeHand(d.handR, R, qR, frameR, qFrameR);
@@ -923,7 +928,7 @@ export function poseViewModel(vm, st) {
   }
   if (magHeld && fit.magRel) attachMag(d, u, fit, base, wFree);
   _kb.copy(d.handR.position);
-  if (moving || wBolt > 0 || wRackR > 0 || trick || qR.angleTo(qR0) > 0.005 || off(R, PR, R0, fit.right)) keepHandOut(d.keep, d.handR, PR, !keptL || magHeld, heldKnob, _homeR.subVectors(R0, R).applyMatrix3(_m3.setFromMatrix4(frameR)));
+  if (moving || wBolt > 0 || wRackR > 0 || trick || qR.angleTo(qR0) > 0.005 || off(R, PR, R0, fit.right)) keepHandOut(d.keep, d.handR, PR, !keptL || magHeld, heldKnob, _homeR.subVectors(R0, R).applyMatrix3(_m3.setFromMatrix4(frameR)), wBolt > 0.5 || wRackR > 0.5);
   smoothKeep(A, 'kR', d.handR, _kb, dt);
 
   // a shell in the left hand while loading

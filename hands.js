@@ -428,6 +428,24 @@ export function fitHold(tris, role, trig) {
   P[1] = c * y - s * z; P[2] = s * y + c * z; P[3] = th;
   return P;
 }
+// a knob (a charging handle, a bolt knob) held in a closed hand: fitted once, round a ball of about a bolt knob's size
+// set between the index and middle fingers, so the index and middle fingers wrap round it with the palm against its end
+// and the thumb behind it, and the ring and little fingers curl closed below it (not clenched hard into the palm).
+// KNOB_AT: where that knob's centre is in the hand's frame (owner: "the palm of the hand should always be facing the gun
+// while racking"; "fingers closed round the knob")
+export const KNOB_AT = [0, 0.02, 0];
+PRESET.knob = (() => {
+  const r = 0.0095, T = [], n = 16, m = 10;
+  const p = (i, j) => { const th = Math.PI * i / m, ph = 2 * Math.PI * j / n; return [r * Math.sin(th) * Math.cos(ph), KNOB_AT[1] + r * Math.cos(th), r * Math.sin(th) * Math.sin(ph)]; };
+  for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { const a = p(i, j), b = p(i + 1, j), c = p(i + 1, j + 1), d = p(i, j + 1); T.push(...a, ...b, ...c, ...a, ...c, ...d); }
+  const P = fitHold(Float32Array.from(T), 'wrap', null);
+  // the two fingers below the knob: a relaxed curl, not a clenched fist
+  [[1.2, 1.35, 0.85], [1.25, 1.4, 0.9]].forEach((c, k) => { const o = 6 + (k + 2) * 4; for (let j = 0; j < 3; j++) P[o + 1 + j] = Math.min(P[o + 1 + j], c[j]); });
+  // the thumb round the back of the knob, opposite the fingers, its tip turned a little off the index finger
+  P.set([0.08, 1.02, 0.15, 0, -1.0, 0, 0, -0.05, 0], 22);
+  return P;
+})();
+
 function solveHold(tris, role, trig, thumb) {
   const P = new Float32Array(POSE_N);
   // ---- how the palm sits ----
@@ -817,7 +835,7 @@ let _pad = KEEP_PAD;
 // only its fingers are kept out of it
 // home: the move (vm space) that would put the hand back on its fitted hold, which is clear of the gun: tried as a way
 // out too, when the pushes of the parts it is in cancel out (fingers wrapped round a part from the wrong side)
-export function keepHandOut(K, hand, P, frame = true, held = null, home = null) {
+export function keepHandOut(K, hand, P, frame = true, held = null, home = null, thumbFree = false) {
   _pad = held ? 0 : home ? Math.min(KEEP_PAD, home.length() * 0.25) : KEEP_PAD;
   if (frame) refresh(K);
   const heldItem = held ? new Set(K.items.filter(it => it.chain.includes(held))) : null;
@@ -910,7 +928,9 @@ export function keepHandOut(K, hand, P, frame = true, held = null, home = null) 
   }
   // the thumb: its joints moved no more than about 30 degrees each from the shape it was given, and kept off the
   // fingers as well as out of the gun
-  if (pen(4)[1] >= 0.0012) {
+  // (thumbFree: a hand closed round a knob leaves its thumb as it is, lying along the side: bent away from a touch it
+  // folds into the fingers, and a hand that looks crumpled is worse than a thumb touching the gun (owner))
+  if (!thumbFree && pen(4)[1] >= 0.0012) {
     const idx = [22, 23, 24, 25, 26, 27, 28, 29, 30], was = idx.map(i => P[i]), m0 = memo[4];
     const self = () => thumbOnFingers(P);
     const J = () => {

@@ -230,15 +230,18 @@ The only folder is `server/` (the optional home game server).
   to the trigger (v12.7; the 1.4x size had put its trigger out of reach).
   No arm may ever come down from the top of the screen (owner: the Galil's arm was "literally coming from the sky"):
   the Galil's charging handle is on the LEFT, so the left hand grips it with the palm in against the receiver and the fingers hooked
-  forward round it (`Q_KNOB_L`, `PRESET.hook`), with the gun pushed out and down (`RACK_TILT.left`, also on the empty reload); a palm flat on the side
+  forward round it (`Q_KNOB_L`, `PRESET.knob`), with the gun pushed out and down (`RACK_TILT.left`, also on the empty reload); a palm flat on the side
   (`Q_PRESS`) points the forearm up. `check_anim.mjs` fails if any arm reaches above 0.9 of the screen height (`SKY`).
 - Racking (`anim.js`, v12.5): on every draw (`DRAW_RACK`) and after an empty reload (`RELOAD_RACK`), plus a small chamber check in the
   inspect. Slides and handles on top / the left (`rackLeft`): the left hand; a handle on the right (AK-47, XM1014, `rackRight`): the RIGHT
   hand comes off the grip, the left stays on the handguard, so no forearm crosses the gun (owner);
   bolts (AWP, SSG 08, `workBolt`): the right hand. While racking, the PALM ALWAYS FACES THE GUN (owner): a racking hand on a side
-  handle or bolt is turned with `qFace(palm normal, finger direction)` and placed with `onKnob` so the knob sits at `HOOK_AT` in a hand
-  hooked round it (`PRESET.hook`, thumb along the side, not pressed into the fingers); the held part (`heldKnob`) is passed to
-  `keepHandOut` so the fingers may close on it. Overhand racks (slides, top handles: `Q_OVER`) are palm down on the part.
+  handle or bolt is turned with `qFace(palm normal, finger direction)` and placed with `onKnob` so the knob sits at `KNOB_AT` in a hand
+  CLOSED round it (`PRESET.knob`, fitted once with `fitHold` round a knob-sized ball: index and middle wrap it, thumb behind it,
+  ring and little curled; owner: "fingers closed round the knob"); the held part (`heldKnob`) is passed to `keepHandOut` so the
+  fingers may close on it, and the thumb is left as it is there (`thumbFree`: pushed off a touch it folds into the fingers, and a
+  crumpled hand is worse than a small touch, owner). On a bolt the hand also turns with the knob as it lifts (`BOLT_FOLLOW` of
+  the lift, `Q_BOLT0` before it), or the fingers wrapping the knob reach across into the scope. Overhand racks (slides, top handles: `Q_OVER`) are palm down on the part.
   Fingers close like real ones (`curlFinger`, owner: "fix the fingers"): the knuckle until the first bone meets the part, then the last
   two joints together (end joint ~0.68 of the middle) until either touches, then the end joint; never a hard bend at one joint; the MAG-7: the pump. M4s slap the bolt release instead (`u.boltCatch`). Wrists are
   kept in natural ranges (`WRIST_LIM`, `clampWrist`, `swingArm`). Checks (offline, not in the repo): every frame of every action for
