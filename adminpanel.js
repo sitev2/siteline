@@ -1,4 +1,4 @@
-// Admin cheat panel (owner's request, v13.2): wall hack, aim assist and other cheats, ONLY for the admin account
+// Admin cheat panel (owner's request): wall hack, aim assist and other cheats, ONLY for the admin account
 // (public.admins in supabase.sql, filled from the username test123).
 // How the account is checked: when you join a room, the host gives your seat a one-time code (`admNonce`). Only an admin
 // account can register that code in the database (`admin_claim`); the host then asks the database whether the code
