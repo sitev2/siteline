@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { paintPattern, tickSkins } from './skinfx.js';
 import { labelTexture } from './textures.js';
+import { buildHand } from './hands.js';
 
 export const TEAM_COLORS = {
   atk: {
@@ -193,6 +194,7 @@ function profile(key, pts, t, b = 0.0025, holes = null) {
       : { depth: t, bevelEnabled: false, curveSegments: 4 });
     g.translate(0, 0, bev ? -(t - 2 * b) / 2 : -t / 2);
     g.rotateY(-Math.PI / 2);   // shape x → world z, extrusion → world x
+    g.userData.pfKey = key;    // (findTrigger looks for the trigger by this)
     return g;
   });
 }
@@ -379,7 +381,31 @@ function picatinny(g, len, z, y, w = 0.024) {
   P(g, rbox(w, 0.008, len, 0.002), G.dark, 0, y + 0.004, z);
   if (HI()) for (let i = 0; i < Math.floor(len / 0.012); i++) P(g, rbox(w + 0.006, 0.005, 0.006, 0.0015), G.dark, 0, y + 0.0085, z - len / 2 + 0.006 + i * 0.012);
 }
-function trigger(g, z, y) { D(g, rbox(0.005, 0.02, 0.006, 0.002), G.steel, 0, y, z, -0.25); }
+function trigger(g, z, y) {
+  D(g, rbox(0.005, 0.02, 0.006, 0.002), G.steel, 0, y, z, -0.25);
+  g.userData.trig = V(0, y - 0.003, z - 0.0045);     // where the trigger finger's pad rests (kept on low detail too)
+}
+// where the trigger finger rests on a trigger built from a side profile (its key has "trig" in it): the front of the
+// blade a little below its middle, in the gun's own space
+function findTrigger(g) {
+  g.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3();
+  let best = null;
+  g.traverse(o => {
+    const k = o.isMesh && o.geometry.userData.pfKey;
+    if (best || !k || !/trig/i.test(k) || /blade/i.test(k)) return;
+    m.multiplyMatrices(inv, o.matrixWorld);
+    const p = o.geometry.attributes.position, pts = [];
+    let y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); pts.push(v.clone()); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+    // the blade's front edge between 35 % and 60 % of its height
+    let z = Infinity, ys = 0, n = 0;
+    for (const q of pts) if (q.y > y0 + 0.35 * (y1 - y0) && q.y < y0 + 0.6 * (y1 - y0)) { z = Math.min(z, q.z); }
+    for (const q of pts) if (q.y > y0 + 0.35 * (y1 - y0) && q.y < y0 + 0.6 * (y1 - y0) && q.z < z + 0.002) { ys += q.y; n++; }
+    if (n) best = V(0, ys / n, z);
+  });
+  return best;
+}
 function serrations(g, z0, z1, y, h, w, n = 6) {
   if (!HI()) return;
   for (let i = 0; i < n; i++) {
@@ -445,6 +471,7 @@ function gunMesh(weapon) {
   const u = g.userData = { kind: 'rifle', grip: V(0, -0.06, 0.02), gripTilt: 0.25, fore: V(0, -0.04, -0.25), foreKind: 'under', charge: V(0, 0.05, 0.02), muzzleAt: V(0, 0.02, -0.6), silencer: null };
   const B = BUILD[weapon];
   if (B) B(g, u); else P(g, rbox(0.05, 0.08, 0.5), G.steel, 0, 0, -0.1);
+  if (!u.trig && u.kind !== 'melee') u.trig = findTrigger(g);
   if (u.rot) g.rotation.set(u.rot.x, u.rot.y, u.rot.z);     // how a melee weapon sits in the fist
   // merge the fixed parts (moving parts — magazine, slide, bolt, pump, silencer — are groups)
   if (u.mag) {
@@ -2319,7 +2346,11 @@ function m4Mag(g, u, S, zp, yp) {
 }
 
 // ---------- hands and arms ----------
-// A gloved hand built around a grip that runs along its local y axis. side: +1 right, -1 left.
+// First-person hands: a skinned glove with jointed fingers (hands.js), closed round each gun by poseViewModel (anim.js)
+function makeFpHand(c, side) {
+  return buildHand(side, [mat(c.glove, { rough: 0.85 }), mat(c.gloveTrim || '#3a3a3c', { rough: 0.75 })], HI());
+}
+// Third-person hand (characters): a gloved hand built around a grip that runs along its local y axis. side: +1 right, -1 left.
 // Gloved hand, posed as if wrapped round a pistol grip: the grip runs along y through the
 // curl of the fingers, the fingers wrap round the front (-z) and the back of the hand faces
 // +x for the right hand (side = 1) or -x for the left hand (side = -1).
@@ -2367,14 +2398,14 @@ export function makeViewModel(weapon, team) {
   const g = new THREE.Group();
   const gun = weapon === 'c4' ? bombInHand() : gunMesh(weapon);
   g.add(gun);
-  const handR = makeHand(c, 1), handL = makeHand(c, -1);
+  const handR = makeFpHand(c, 1), handL = makeFpHand(c, -1);
   const armR = makeForearm(c, skin), armL = makeForearm(c, skin);
   g.add(handR, handL, armR, armL);
   gun.traverse(o => { o.castShadow = false; });
   const u = gun.userData;
   if (u.kind === 'melee') handL.visible = armL.visible = false;      // held in one hand
   g.userData = {
-    gun, handR, handL, armR, armL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u,
+    gun, handR, handL, armR, armL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u, weapon, detail: DETAIL,
     elbowR: V(0.22, -0.28, 0.3), elbowL: V(-0.3, -0.5, -0.05),
     rest: { mag: u.mag && { p: u.mag.position.clone(), r: u.mag.rotation.clone() }, slide: u.slide && u.slide.position.clone(), pump: u.pump && u.pump.position.clone(), bolt: u.bolt && { p: u.bolt.position.clone(), r: u.bolt.rotation.clone() }, handle: u.handle && u.handle.position.clone() },
   };
