@@ -77,6 +77,30 @@ export function makeTexture(kind, base, renderer, seed = 1) {
       const off = (row % 2) * bw / 2;
       for (let col = -1; col * bw < size; col++) ctx.fillRect(col * bw + off, row * bh, 2, bh);
     }
+  } else if (kind === 'rubble') {
+    // rough field stone laid in uneven courses: rounded lumps of different sizes and tones in pale mortar
+    ctx.fillStyle = shade(base, -0.06); ctx.fillRect(0, 0, size, size);
+    speckle(ctx, size, shade(base, -0.06), 0.12, 2500, r);
+    const rows = []; let tot = 0;
+    while (tot < size - 20) { const v = 18 + r() * 16; rows.push(v); tot += v; }
+    let y = 0;
+    for (const rv of rows) {
+      const ch = rv * size / tot;
+      let x = -r() * 20;
+      while (x < size) {
+        const w = 22 + r() * 34, hgt = ch - 3 - r() * 5;
+        const tone = shade(base, (r() - 0.55) * 0.22);
+        for (const dx of [0, -size, size]) for (const dy of [0, -size]) {
+          ctx.fillStyle = tone;
+          ctx.beginPath(); ctx.ellipse(x + dx + w / 2, y + dy + ch / 2, w / 2 - 1.5, hgt / 2, (r() - 0.5) * 0.25, 0, 7); ctx.fill();
+          ctx.fillStyle = 'rgba(255,250,240,0.10)';
+          ctx.beginPath(); ctx.ellipse(x + dx + w / 2 - 2, y + dy + ch / 2 - 3, w / 2 - 5, hgt / 2 - 4, 0, 0, 7); ctx.fill();
+        }
+        x += w;
+      }
+      y += ch;
+    }
+    speckle(ctx, size, base, 0.2, 2500, r);
   } else if (kind === 'cobble') {
     // rounded setts in loose rows with dark joints between them
     ctx.fillStyle = shade(base, -0.2);
@@ -236,6 +260,39 @@ export function makeTexture(kind, base, renderer, seed = 1) {
       ctx.fillStyle = g; ctx.fillRect(x, 0, 16, size);
     }
     speckle(ctx, size, '#6b5040', 0.2, 900, r);
+  } else if (kind === 'planks') {
+    // floorboards (3 m a tile): 16 boards across, each made of lengths with staggered butt joints and a little grain
+    const n = 16, bw = size / n;
+    for (let i = 0; i < n; i++) {
+      let x = -r() * size;
+      while (x < size) {
+        const len = size * (0.35 + r() * 0.5);
+        ctx.fillStyle = shade(base, (r() - 0.5) * 0.12);
+        ctx.fillRect(x, i * bw, len, bw);
+        ctx.globalAlpha = 0.25;
+        for (let k = 0; k < 3; k++) { ctx.fillStyle = shade(base, -0.08 - r() * 0.06); ctx.fillRect(x, i * bw + 2 + r() * (bw - 4), len, 1); }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = shade(base, -0.28);
+        ctx.fillRect(x + len - 1, i * bw, 1.5, bw);
+        x += len;
+      }
+      ctx.fillStyle = shade(base, -0.3);
+      ctx.fillRect(0, i * bw + bw - 1, size, 1);
+    }
+    speckle(ctx, size, base, 0.12, 1500, r);
+  } else if (kind === 'cotto') {
+    // terracotta floor tiles, 30 cm square, laid in a grid with pale grout and a mottled fired colour
+    const n = 10, t = size / n;
+    ctx.fillStyle = shade(base, 0.22); ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      ctx.fillStyle = shade(base, (r() - 0.5) * 0.12);
+      ctx.fillRect(i * t + 1, j * t + 1, t - 2, t - 2);
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = shade(base, -0.15);
+      ctx.beginPath(); ctx.ellipse(i * t + r() * t, j * t + r() * t, 3 + r() * 6, 2 + r() * 5, r() * 3, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    speckle(ctx, size, base, 0.14, 1800, r);
   } else if (kind === 'plaster') {
     speckle(ctx, size, base, 0.08, 7000, r);
     for (let i = 0; i < 5; i++) {

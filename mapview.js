@@ -114,7 +114,8 @@ export const THEMES = {
     sun: '#fff1da', sunIntensity: 2.8, hemiSky: '#dbe9ff', hemiGround: '#cdb592', hemiIntensity: 1.3,
     floor: ['setts', '#c7bca6'], floorTile: 2.6,
     mats: {
-      stucco: ['oldplaster', '#ffffff'], stone: ['blocks', '#ffffff'], brick: ['brick', '#ffffff'],
+      stucco: ['oldplaster', '#ffffff'], stone: ['blocks', '#ffffff'], brick: ['brick', '#ffffff'], rubble: ['rubble', '#ffffff'],
+      inwall: ['plaster', '#ffffff'], inceil: ['plaster', '#f4f0e8'], infloor: ['planks', '#a87a52'], incotto: ['cotto', '#c0704a'],
       mass: ['oldplaster', '#e3a35a'], wall: ['blocks', '#d6cfc3'], building: ['oldplaster', '#e9c27a'],
       pillar: ['blocks', '#d8d1c5'], low: ['blocks', '#d4cdc1'], slab: ['blocks', '#d9d3c8'], beams: ['crate', '#6a4a2e'],
       roof: ['crate', '#c98a5c'], stairs: ['blocks', '#d2cbbf'], platform: ['blocks', '#cdc6ba'],
@@ -188,6 +189,14 @@ function meshSpans(world, theme = {}) {
   // what hides a wall face: other walls only. Props (barrels, crates, carts…) are drawn as their own
   // smaller shapes, and '_' spans are invisible, so the wall behind them must still be drawn.
   const solidOnly = (spans) => spans.filter(o => o.prop < 0 && o.m[0] !== '_');
+  // village.variety maps (Flame): rooms carved out of a house get their own finish — smooth painted
+  // plaster walls in a pale colour per house with a dark skirting, wooden or terracotta floors, pale ceilings
+  const rooms = !!(world.def && world.def.village && world.def.village.variety);
+  const ROOM_WALLS = ['#f1e7d3', '#e9dcc4', '#e2e4d6', '#ecd9cc', '#e6dfcf', '#dde2e0', '#efe0c0'];
+  const roomCol = (id) => { const c = new THREE.Color(ROOM_WALLS[(id * 5 + 3) % ROOM_WALLS.length]); return [c.r, c.g, c.b]; };
+  const SKIRT = [0.42, 0.3, 0.2];
+  const floorKind = (id) => { const st = world.houses[id] && world.houses[id].style; return st === 'rustic' || st === 'loggia' ? 'incotto' : 'infloor'; };
+  const roofed = (spans, s, above) => spans.some(o => o !== s && o.house != null && (above ? o.y0 > s.y1 + 0.5 : o.y1 < s.y0 - 0.5));
   for (let iz = 0; iz < world.h; iz++) {
     for (let ix = 0; ix < world.w; ix++) {
       const spans = world.cellSpans(ix, iz);
@@ -210,13 +219,16 @@ function meshSpans(world, theme = {}) {
         // used to hide it too, which left the top of the wall see-through, e.g. under Flame's railings)
         const solid = solidOnly(spans);
         if (!solid.some(o => o !== s && o.y0 <= s.y1 + 0.001 && o.y1 > s.y1 + 0.001)) {
-          quad(G, [x0, s.y1, z0], [x0, s.y1, z1], [x1, s.y1, z1], [x1, s.y1, z0], [0, 1, 0],
-            [[x0 / tile, z0 / tile], [x0 / tile, z1 / tile], [x1 / tile, z1 / tile], [x1 / tile, z0 / tile]], [top, top, top, top]);
+          const fl = rooms && s.house != null && roofed(spans, s, true);
+          const ft = fl ? [v * 0.96, v * 0.96, v * 0.96] : top;
+          quad(fl ? g(floorKind(s.house)) : G, [x0, s.y1, z0], [x0, s.y1, z1], [x1, s.y1, z1], [x1, s.y1, z0], [0, 1, 0],
+            [[x0 / tile, z0 / tile], [x0 / tile, z1 / tile], [x1 / tile, z1 / tile], [x1 / tile, z0 / tile]], [ft, ft, ft, ft]);
         }
         // underside (balconies, upper floors, roofs)
         if (s.y0 > 0.01 && !solid.some(o => o !== s && o.y1 >= s.y0 - 0.001 && o.y0 < s.y0 - 0.001)) {
-          const u = [v * 0.72, v * 0.72, v * 0.72];
-          quad(G, [x0, s.y0, z0], [x1, s.y0, z0], [x1, s.y0, z1], [x0, s.y0, z1], [0, -1, 0],
+          const cl = rooms && s.house != null;
+          const u = cl ? [0.93, 0.91, 0.87] : [v * 0.72, v * 0.72, v * 0.72];
+          quad(cl ? g('inceil') : G, [x0, s.y0, z0], [x1, s.y0, z0], [x1, s.y0, z1], [x0, s.y0, z1], [0, -1, 0],
             [[x0 / tile, z0 / tile], [x1 / tile, z0 / tile], [x1 / tile, z1 / tile], [x0 / tile, z1 / tile]], [u, u, u, u]);
         }
         // sides: expose only the parts not covered by the neighbour's spans
@@ -248,8 +260,27 @@ function meshSpans(world, theme = {}) {
           for (const [p0, p1] of parts) {
             if (p0 < SHADE_TOP && p1 > SHADE_TOP) pieces.push([p0, SHADE_TOP], [SHADE_TOP, p1]); else pieces.push([p0, p1]);
           }
-          for (const [p0, p1] of pieces) {
+          const nHouse = rooms && s.house != null ? world.houseAt(nx, nz) : -1;
+          for (const [q0, p1] of pieces) {
+            let p0 = q0;
             if (p1 - p0 < 0.005) continue;
+            // a room's wall (the cell in front has the house above this piece: it is under a ceiling)
+            if (nHouse >= 0 && nspans.some(o => o.house != null && o.y0 >= p1 - 0.001)) {
+              const rc = roomCol(nHouse), W2 = g('inwall');
+              const floor = p0 < 0.001 || nspans.some(o => Math.abs(o.y1 - p0) < 0.001);
+              if (floor && p1 - p0 > 0.3) {
+                const k0 = SKIRT.map(q => q * 0.9);
+                quad(W2, [a[0], p0, a[1]], [b[0], p0, b[1]], [b[0], p0 + 0.14, b[1]], [a[0], p0 + 0.14, a[1]], n,
+                  [[ua, p0 / tile], [ub, p0 / tile], [ub, (p0 + 0.14) / tile], [ua, (p0 + 0.14) / tile]], [k0, k0, SKIRT, SKIRT]);
+                p0 += 0.14;
+              }
+              const fb = Math.max(0, ...nspans.filter(o => o.y1 <= q0 + 0.001).map(o => o.y1));
+              const s0 = Math.min(1, 0.86 + 0.14 * Math.max(0, p0 - fb) / 2), s1 = Math.min(1, 0.86 + 0.14 * Math.max(0, p1 - fb) / 2);
+              const c0 = rc.map(q => q * s0), c1 = rc.map(q => q * s1);
+              quad(W2, [a[0], p0, a[1]], [b[0], p0, b[1]], [b[0], p1, b[1]], [a[0], p1, a[1]], n,
+                [[ua, p0 / tile], [ub, p0 / tile], [ub, p1 / tile], [ua, p1 / tile]], [c0, c0, c1, c1]);
+              continue;
+            }
             let c0 = shadeAt(p0, vv), c1 = shadeAt(p1, vv);
             if (inside) { c0 = c0.map((q, k) => q * INSIDE[k]); c1 = c1.map((q, k) => q * INSIDE[k]); }
             else if (tint) { c0 = c0.map((q, k) => q * tint[k]); c1 = c1.map((q, k) => q * tint[k]); }

@@ -176,6 +176,43 @@ function colourGap(a, b) {
   return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]);
 }
 
+// Village maps with `variety`: each house gets a building type of its own (a palazzo, a narrow townhouse,
+// a rough stone farmhouse, a house with an open loggia on top, a brick workshop, a tall tower house), never the same
+// as a house it touches. The type picks what it's built of, its windows, roof and height (only its look: the rest
+// of the map treats it as the same solid block). Explicit choices in the map win.
+const STYLES = ['palazzo', 'townhouse', 'rustic', 'loggia', 'workshop', 'tower'];
+function styleHouse(houses, hs, r, cfg) {
+  const w = hs.x1 - hs.x0, d = hs.z1 - hs.z0, lo = Math.min(w, d), hi = Math.max(w, d);
+  if (hs.auto) { hs.mat = undefined; hs.roof = undefined; }
+  if (!hs.style) {
+    if (lo < 1.6 || hi < 3) hs.style = 'plain';
+    else {
+      const fits = {
+        palazzo: lo >= 5.5 && hi >= 7, tower: hi <= 7.5 && lo >= 3, loggia: lo >= 4.5 && hi >= 5,
+        townhouse: true, rustic: lo >= 2.4, workshop: hi >= 4.5 && lo >= 3,
+      };
+      const near = houses.filter(o => o !== hs && o.style && housesTouch(o, hs)).map(o => o.style);
+      let cand = (cfg.styles || STYLES).filter(k => fits[k] && !near.includes(k));
+      if (!cand.length) cand = (cfg.styles || STYLES).filter(k => !near.includes(k));
+      if (!cand.length) cand = ['townhouse'];
+      // the least used types first, so the village gets a good mix
+      const used = k => houses.filter(o => o.style === k).length;
+      const least = Math.min(...cand.map(used));
+      cand = cand.filter(k => used(k) <= least + 1);
+      hs.style = cand[Math.floor(r() * cand.length)];
+    }
+  }
+  const set = (k, v) => { if (hs[k] === undefined || hs[k] === null) hs[k] = v; };
+  const S = hs.style;
+  if (S === 'palazzo') { set('mat', r() < 0.7 ? 'stucco' : 'stone'); set('win', 'tall'); set('quoins', true); set('roof', hs.auto && hi / lo < 1.6 ? 'hip' : undefined); set('spacing', 2.9 + r() * 0.4); if (hs.auto) hs.h = Math.max(hs.h, 7.5); }
+  else if (S === 'townhouse') { set('mat', 'stucco'); set('win', 'tall'); set('quoins', false); set('spacing', 2.0 + r() * 0.3); set('roof', hs.auto ? (lo >= 4 && r() < 0.4 ? 'terrace' : w >= d ? 'gable-x' : 'gable-z') : undefined); }
+  else if (S === 'rustic') { set('mat', 'rubble'); set('win', 'small'); set('quoins', false); set('shutters', cfg.woodShutters ? cfg.woodShutters[Math.floor(r() * cfg.woodShutters.length)] : '#7a5a3e'); set('spacing', 2.4 + r() * 0.8); if (hs.auto) set('roof', w >= d ? 'gable-x' : 'gable-z'); if (hs.auto) hs.h = Math.max(cfg.hMin, Math.min(hs.h, 7)); }
+  else if (S === 'loggia') { set('mat', 'stucco'); set('win', 'arch'); set('quoins', r() < 0.5); set('roof', hs.auto ? 'hip' : undefined); set('spacing', 2.6 + r() * 0.3); if (hs.auto) hs.h = Math.max(hs.h, 7.5); }
+  else if (S === 'workshop') { set('mat', 'brick'); set('win', 'wide'); set('quoins', false); set('roof', hs.auto ? 'shed' : undefined); set('spacing', 3.0); set('shutters', null); if (hs.auto) hs.h = Math.max(cfg.hMin, Math.min(hs.h, 7)); }
+  else if (S === 'tower') { set('mat', r() < 0.5 ? 'stone' : 'stucco'); set('win', 'arch'); set('quoins', true); set('roof', hs.auto ? 'tower' : undefined); set('spacing', 2.2); if (hs.auto) hs.h = Math.max(hs.h + 2.5, 10); }
+  else { set('plain', true); if (hs.auto) set('roof', w >= d ? 'gable-x' : 'gable-z'); }
+}
+
 export class World {
   constructor(mapDef) {
     this.def = mapDef;
@@ -260,15 +297,41 @@ export class World {
       }
       return best;
     };
-    for (let blk = biggest(); blk; blk = biggest()) {
-      const { x0: ix, x1, z0: iz, z1 } = blk;
-      const along = x1 - ix >= z1 - iz, len = along ? x1 - ix : z1 - iz;
-      const n = Math.max(1, Math.round(len * CELL / (6 + rnd() * 5)));
+    // (variety: narrower houses, and deep blocks cut in two front to back, so no house is one huge flat box)
+    const V = !!cfg.variety, pieceMin = 4.5, pieceVar = 4;
+    const split = (lo, hi, minC) => {
+      const len = hi - lo, n = Math.max(1, Math.round(len * CELL / (pieceMin + rnd() * pieceVar))), cuts = [lo];
       let a = 0;
       for (let k = 0; k < n; k++) {
-        const b = k === n - 1 ? len : Math.max(a + 6, Math.min(len - 6 * (n - k - 1), Math.round(len * (k + 1) / n + (rnd() - 0.5) * 3)));
-        if (along) add(ix + a, iz, ix + b, z1); else add(ix, iz + a, x1, iz + b);
-        a = b;
+        const b = k === n - 1 ? len : Math.max(a + minC, Math.min(len - minC * (n - k - 1), Math.round(len * (k + 1) / n + (rnd() - 0.5) * 3)));
+        cuts.push(lo + b); a = b;
+      }
+      return cuts;
+    };
+    for (let blk = biggest(); blk; blk = biggest()) {
+      const { x0: ix, x1, z0: iz, z1 } = blk;
+      const along = x1 - ix >= z1 - iz;
+      if (!V) {
+        // other village maps: exactly as before (add() draws from the same random stream, so keep the order)
+        const len = along ? x1 - ix : z1 - iz;
+        const n = Math.max(1, Math.round(len * CELL / (6 + rnd() * 5)));
+        let a = 0;
+        for (let k = 0; k < n; k++) {
+          const b = k === n - 1 ? len : Math.max(a + 6, Math.min(len - 6 * (n - k - 1), Math.round(len * (k + 1) / n + (rnd() - 0.5) * 3)));
+          if (along) add(ix + a, iz, ix + b, z1); else add(ix, iz + a, x1, iz + b);
+          a = b;
+        }
+        continue;
+      }
+      const cuts = along ? split(ix, x1, 8) : split(iz, z1, 8);
+      for (let k = 0; k < cuts.length - 1; k++) {
+        const a = cuts[k], b = cuts[k + 1];
+        const deep = along ? z1 - iz : x1 - ix;
+        if (deep * CELL > 11) {
+          // too deep: two houses back to back
+          const m = Math.round(deep * (0.4 + rnd() * 0.2));
+          if (along) { add(a, iz, b, iz + m); add(a, iz + m, b, z1); } else { add(ix, a, ix + m, b); add(ix + m, a, x1, b); }
+        } else if (along) add(a, iz, b, z1); else add(ix, a, x1, b);
       }
     }
     // fill in each house's look (explicit choices in the map win)
@@ -278,7 +341,22 @@ export class World {
     for (const hs of this.houses) {
       const r = () => hash2(hs.id * 13 + 7, Math.floor(rnd() * 1e6));
       const w = hs.x1 - hs.x0, d = hs.z1 - hs.z0;
+      if (V) {
+        styleHouse(this.houses, hs, r, cfg);
+        // the type can change what the block is built of (and an auto house's height): keep its cells in step
+        for (let iz = Math.round(hs.z0 / CELL); iz < Math.round(hs.z1 / CELL); iz++) for (let ix = Math.round(hs.x0 / CELL); ix < Math.round(hs.x1 / CELL); ix++) {
+          for (const sp of this.spans[iz * W + ix]) if (sp.house === hs.id) { sp.m = hs.mat || 'stucco'; if (hs.auto) sp.y1 = hs.h; }
+        }
+      }
       hs.mat = hs.mat || 'stucco';
+      if (!hs.color && V) {
+        // every house gets a colour clearly unlike each of its neighbours' (whatever they're built of)
+        const list = hs.mat === 'stone' || hs.mat === 'rubble' ? stones : hs.mat === 'brick' ? bricks : pal;
+        const near = this.houses.filter(o => o !== hs && o.color && housesTouch(o, hs)).map(o => o.color);
+        const gap = c => near.length ? Math.min(...near.map(n => colourGap(c, n))) : 999;
+        const ok = list.filter(c => gap(c) >= 40);
+        hs.color = ok.length ? ok[Math.floor(r() * ok.length)] : list.reduce((a, c) => gap(c) > gap(a) ? c : a, list[0]);
+      }
       if (!hs.color) {
         // next-door houses of the same finish get clearly different colours (or exactly the same one),
         // never two nearly-matching shades that look like a mistake
