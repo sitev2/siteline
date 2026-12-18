@@ -977,8 +977,8 @@ export class Game {
 
   placeMe(x, y, z, yaw) {
     this.spawnedAt = this.clock;
-    // the practice range: a spray wall in front of where you first start (see spraywall.js)
-    if (this.practice && !this.dm && !this.br && !this.water && !this.sprayWall && this.world.def.mode !== 'dm') {
+    // the practice range: a spray wall in front of where you first start (see spraywall.js; not in the tutorial)
+    if (this.practice && !this.dm && !this.br && !this.water && !this.sprayWall && !this.noSprayWall && this.world.def.mode !== 'dm') {
       try { this.sprayWall = new SprayWall(this.scene, this.world, x, y, z, yaw); } catch (e) { this.sprayWall = null; }
     }
     Object.assign(this.me, {
