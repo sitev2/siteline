@@ -1909,6 +1909,15 @@ The only folder is `server/` (the optional home game server).
   "Rejoin your last game (CODE)". The host remembers leavers by name (`rememberLeaver` / `restoreLeaver` in `server.js`): team,
   score and money come back. If a whole team leaves a 2v2, the clocks stop for `REJOIN_WAIT` (60 s, `this.hold`) and the round is
   replayed when they are back; after that it is a forfeit. A host who leaves a peer-to-peer room closes it (no rejoin).
+- Tutorial (`tutorial.js`, home button `#btn-tutorial` with a "New? Start here" tag until `localStorage['siteline-tutorial']` is '1'):
+  a hands-on run on the Outpost practice range, offline and alone (no invite room, no spray wall: `game.noSprayWall`), instead of a
+  "How to play" screen. A coach card (`#tut`, top centre; `body.tut-mode` hides `#topbar`) asks for one thing at a time and moves on by
+  itself: look, move, jump ×3, walk quietly, shoot 3 still targets (added to the local server in front of you, `spawnTargets`), reload,
+  buy a rifle, switch weapons, plant at A (a column of light over the site), defuse; then a centred card with the match rules (from
+  RULES / MONEY) and Play a bot match / Stay here / Main menu. Enter (desktop) or Skip (phones) skips a step; ✕ jumps to the last
+  card. It only reads `app.game` / `app.server` and gets the server's messages from `deliver()`: no server.js change, nothing online.
+  Phones get a one-row header so the card stays clear of the crosshair and the buttons. Test-only modes are never mentioned in it.
+  `node check_tutorial.mjs` checks the host side (empty range, still targets count as your kills, planting at A).
 - Menus: no "How to play" screen and no tagline under the logo (owner removed both). Loading screen while a game is built
   (`#game-loading`, `beginGame()` in `main.js`: map name, mode, steps on a bar, fades out after the first frames are drawn); messages
   that arrive meanwhile wait in `app.starting` and are handled in order once the game exists (so your spawn is never lost).

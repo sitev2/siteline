@@ -104,6 +104,10 @@ On iPhone, use Safari's **Share → Add to Home Screen** and launch from the ico
 
 The host measures each player's round-trip time every 2 seconds. Under 80 ms is green, under 160 ms is yellow, anything higher is red. The host's own ping shows as **HOST** (they *are* the server). High ping usually means a player is far from the host or on a weak connection — pick the player with the best internet as host.
 
+## Tutorial
+
+New to SITELINE? **Tutorial** on the main menu walks you through the basics on the practice range, one step at a time: looking around, moving, jumping, walking quietly, shooting, reloading, buying a gun, switching weapons, planting the bomb and defusing it. It works offline, on a computer or a phone. Each step moves on by itself once you've done it (press Enter or tap Skip to skip one), and the last card explains how a real match works and starts a bot match if you like.
+
 ## Practice and bots
 
 **Practice & bots** on the main menu has three ways to play against computer players (bots only ever appear here, never in normal matches):

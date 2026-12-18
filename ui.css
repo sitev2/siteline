@@ -600,3 +600,13 @@ html[data-ui="classic"] .ui-mi, html[data-ui="classic"] .ui-ms, .ui-ms { display
 :where(html[data-ui="modern"]) .hd-card.selected { border-color: var(--accent); background: var(--ui-accent-soft); box-shadow: var(--ui-glow); }
 :where(html[data-ui="modern"]) .hd-task .ui-progress { border-radius: 0; }
 :where(html[data-ui="modern"]) .hd-blind b { text-transform: uppercase; letter-spacing: .14em; }
+/* the tutorial (tutorial.js) in the new style: square corners, flat HUD panel, caps labels */
+:where(html[data-ui="modern"]) .tut { background: var(--ui-hud); border-color: var(--ui-line); border-top-color: var(--accent); border-radius: var(--ui-radius-m); box-shadow: var(--ui-shadow-2); }
+:where(html[data-ui="modern"]) .tut.tut-end { background: var(--ui-surface-1); }
+:where(html[data-ui="modern"]) .tut-title, :where(html[data-ui="modern"]) .tut-name { font-family: var(--ui-font-display); text-transform: uppercase; letter-spacing: .06em; }
+:where(html[data-ui="modern"]) .tut-bar { border-radius: 0; }
+:where(html[data-ui="modern"]) .tut-done .tut-bar i { background: var(--ui-good); }
+:where(html[data-ui="modern"]) .tut-done { border-top-color: var(--ui-good); }
+:where(html[data-ui="modern"]) .tut kbd { border-radius: var(--ui-radius-s); font-family: var(--ui-font-mono); font-size: .74rem; }
+:where(html[data-ui="modern"]) #btn-tutorial { color: var(--ui-text); }
+:where(html[data-ui="modern"]) #btn-tutorial .tut-badge { border-radius: var(--ui-radius-s); color: var(--accent-ink); font-family: var(--ui-font-display); }
