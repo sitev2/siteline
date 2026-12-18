@@ -480,7 +480,7 @@ function gunMesh(weapon) {
     u.magGrab = V((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2);
   }
   mergeStatic(g);
-  for (const k of ['mag', 'slide', 'bolt', 'pump', 'silencer', 'handle', 'hammer']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
+  for (const k of ['mag', 'slide', 'bolt', 'shroud', 'pump', 'silencer', 'handle', 'hammer']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
   if (u.slingSegs) for (const sg of u.slingSegs) mergeStatic(sg);
   tagSlots(g, weapon, u);
   const mz = new THREE.Object3D();
@@ -2098,7 +2098,8 @@ const BUILD = {
     const bolt = new THREE.Group(); bolt.position.set(0, by, X(742)); g.add(bolt);
     const bq = a => a.map(([x, y]) => [X(x) - X(742), Yp(y) - by]);
     D(bolt, cylZ(0.0085, 0.0085, 0.12, 14), G.steel, 0, Yp(331) - by, -0.06);
-    P(bolt, profile('ssgshroud', bq([[742, 345], [742, 321], [752, 322], [762, 326], [770, 332], [775, 339], [776, 345]]), 0.022, 0.004), G.blued);
+    const shroud = new THREE.Group(); shroud.position.copy(bolt.position); g.add(shroud); u.shroud = shroud;
+    P(shroud, profile('ssgshroud', bq([[742, 345], [742, 321], [752, 322], [762, 326], [770, 332], [775, 339], [776, 345]]), 0.022, 0.004), G.blued);
     const hx = 0.036, hy = -0.016, hz = -0.006;
     const hl = Math.hypot(hx - 0.008, hy);
     P(bolt, cylY(0.0032, 0.004, hl, 10), G.steel, (0.008 + hx) / 2, hy / 2, hz, 0, 0, Math.atan2(-(hx - 0.008), hy));
@@ -2247,8 +2248,10 @@ const BUILD = {
     const bolt = new THREE.Group(); bolt.position.set(0, by, X(1222)); g.add(bolt);
     const bq = a => a.map(([x, y]) => [X(x) - X(1222), Yp(y) - by]);
     P(bolt, cylZ(0.0085, 0.0085, 0.14, 14), G.steel, 0, 0, -0.07);
-    P(bolt, profile('awpshroud', bq([[1240, 511], [1240, 474], [1244, 469], [1288, 469], [1293, 474], [1293, 511]]), 0.032, 0.005), G.blued);
-    D(bolt, rbox(0.0326, L(20), L(32), 0.002), G.dark, 0, Yp(489) - by, X(1268) - X(1222));
+    // (the shroud slides back with the bolt but doesn't turn with the handle)
+    const shroud = new THREE.Group(); shroud.position.copy(bolt.position); g.add(shroud); u.shroud = shroud;
+    P(shroud, profile('awpshroud', bq([[1240, 511], [1240, 474], [1244, 469], [1288, 469], [1293, 474], [1293, 511]]), 0.032, 0.005), G.blued);
+    D(shroud, rbox(0.0326, L(20), L(32), 0.002), G.dark, 0, Yp(489) - by, X(1268) - X(1222));
     const hx = 0.042, hy = -0.012, hz = 0.003;
     const hl = Math.hypot(hx - 0.01, hy);
     P(bolt, cylY(0.0034, 0.0042, hl, 10), G.steel, (0.01 + hx) / 2, hy / 2, hz, 0, 0, Math.atan2(-(hx - 0.01), hy));

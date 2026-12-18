@@ -562,6 +562,30 @@ export function trianglesOf(items, toFrame, centre, radius = 0.11) {
 // bone's own radius, counts as in it). A finger or thumb that sinks in (the thumb laid along a handguard, a fingertip
 // past a rail) has its joints moved, a little at a time, to the nearest pose that keeps it out.
 // tris: as from trianglesOf, in the hand's frame. Changes P in place.
+// coordinate descent on the parameters idx of chain c, cutting J(); the thumb also tries starting from a few set
+// shapes (one laid deep in a fat handguard has no short way out)
+function descend(P, c, idx, step0, J, steps = [0.48, 0.24, 0.12, 0.06, 0.03], rounds = 8, shapes = true) {
+  let best = J();
+  if (c === 4 && shapes) {
+    let from = Float32Array.from(P);
+    for (const pr of [PRESET.rest, PRESET.press, PRESET.over, PRESET.mag]) {
+      for (const i of idx) P[i] = pr[i];
+      const j = J(); if (j < best) { best = j; from = Float32Array.from(P); }
+    }
+    P.set(from);
+  }
+  for (const step of steps) {
+    for (let it = 0, better = true; better && it < rounds; it++) {
+      better = false;
+      for (const i of idx) for (const sg of [1, -1]) {
+        const was = P[i]; P[i] = c === 5 ? was + sg * step * step0 : Math.max(-1.2, Math.min(2.2, was + sg * step));
+        const j = J();
+        if (j < best - 1e-6) { best = j; better = true; } else P[i] = was;
+      }
+    }
+  }
+  return best;
+}
 export function clearHold(P, tris) {
   const S = surface(tris);
   if (!S) return P;
@@ -572,72 +596,231 @@ export function clearHold(P, tris) {
     const step0 = c === 5 ? 0.05 : 1;
     const pen = () => chainPen(P, c, S);
     let [sum, max] = pen();
-    if (globalThis.HOLD_DEBUG) { globalThis.HOLD_BALLS = globalThis.HOLD_DEBUG === 2; console.log("chain", c, (pen()[1] * 1000).toFixed(1)); globalThis.HOLD_BALLS = 0; }
     if (max < 0.0005) continue;
     const J = () => { const [a, b] = pen(); let dev = 0; for (const i of idx) dev += Math.abs(P[i] - P0[i]) / step0; return 1000 * a + 2000 * b + 0.4 * dev; };
-    // (the thumb also tries starting from a few set shapes: one laid deep in a fat handguard has no short way out)
-    let best = J();
-    if (c === 4) {
-      const keep = Float32Array.from(P);
-      let from = keep;
-      for (const pr of [PRESET.rest, PRESET.press, PRESET.over, PRESET.mag]) {
-        for (const i of idx) P[i] = pr[i];
-        const j = J(); if (j < best) { best = j; from = Float32Array.from(P); }
-      }
-      P.set(from);
-    }
-    for (const step of [0.48, 0.24, 0.12, 0.06, 0.03]) {
-      for (let it = 0, better = true; better && it < 8; it++) {
-        better = false;
-        for (const i of idx) for (const sg of [1, -1]) {
-          const was = P[i]; P[i] = c === 5 ? was + sg * step * step0 : Math.max(-1.2, Math.min(2.2, was + sg * step));
-          const j = J();
-          if (j < best - 1e-6) { best = j; better = true; } else P[i] = was;
-        }
-      }
-    }
-    if (globalThis.HOLD_DEBUG) { globalThis.HOLD_BALLS = c === 4; const [a, b] = pen(); globalThis.HOLD_BALLS = 0; console.log("  after", c, (b * 1000).toFixed(1), Array.from(idx, i => P[i].toFixed(2)).join(' '), 'was', Array.from(idx, i => P0[i].toFixed(2)).join(' ')); }
+    descend(P, c, idx, step0, J);
   }
   return P;
 }
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _M = new THREE.Matrix4(), _M2 = new THREE.Matrix4(), _p = V(0, 0, 0), _one = V(1, 1, 1);
 const local = (out, x, y, z, rx, ry, rz) => out.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _one);
-// how far a finger (c = 0…3) or the thumb (4) is in the part: [sum, deepest] over the balls along its bones
-function chainPen(P, c, S) {
+// the balls standing for a finger (c = 0…3), the thumb (4) or the palm and cuff (5), in the hand's frame:
+// ball(x, y, z, r) for each
+function chainBalls(P, c, ball) {
   const M = local(_M, P[0], P[1], P[2], P[3], P[4], P[5]);
-  let sum = 0, max = 0;
-  const ball = (x, y, z, r) => { _a.set(x, y, z).applyMatrix4(_M2); const d = S.pen(_a.x, _a.y, _a.z, r); if (globalThis.HOLD_BALLS) console.log("   ball", _a.toArray().map(v => v.toFixed(3)).join(","), (d * 1000).toFixed(1)); sum += d; if (d > max) max = d; };
+  const at = (x, y, z, r) => { _b.set(x, y, z).applyMatrix4(_M2); ball(_b.x, _b.y, _b.z, r); };
   if (c === 5) {
-    // the palm: a slab from the knuckles back to the wrist
+    // the palm: a slab from the knuckles back to the wrist, and the cuff round the wrist
     _M2.copy(M);
-    for (const y of [-0.022, 0, 0.022]) for (const z of [0.014, 0.04, 0.066]) ball(0.0125, y, z, 0.0115);
-    // …and the cuff round the wrist
-    for (const z of [0.076, 0.096]) for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; ball(WRIST[0] + 0.025 * Math.cos(a), WRIST[1] + 0.025 * Math.sin(a), z, 0.0085); }
+    for (const y of [-0.022, 0, 0.022]) for (const z of [0.014, 0.04, 0.066]) at(0.0125, y, z, 0.0115);
+    for (const y of [-0.024, 0, 0.024]) at(0.012, y, -0.004, 0.0105);
+    for (const z of [0.076, 0.096]) for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; at(WRIST[0] + 0.023 * Math.cos(a), WRIST[1] + 0.023 * Math.sin(a), z, 0.0105); }
   } else if (c < 4) {
     const F = FINGERS[c], o = 6 + c * 4;
-    _M2.copy(M).multiply(local(new THREE.Matrix4(), F.at[0], F.at[1], F.at[2], P[o], P[o + 1], 0));
+    _M2.copy(M).multiply(local(_M3, F.at[0], F.at[1], F.at[2], P[o], P[o + 1], 0));
     for (let j = 0; j < 3; j++) {
-      if (j > 0) _M2.multiply(local(new THREE.Matrix4(), 0, 0, -F.L[j - 1], 0, P[o + 1 + j], 0));
+      if (j > 0) _M2.multiply(local(_M3, 0, 0, -F.L[j - 1], 0, P[o + 1 + j], 0));
       const len = F.L[j] - (j === 2 ? F.r[3] * 0.4 : 0);
-      for (const f of [0.25, 0.6, 0.95]) ball(0, 0, -len * f, 0.95 * (F.r[j] + (F.r[j + 1] - F.r[j]) * f));
+      for (const f of [0.25, 0.6, 0.95]) at(0, 0, -len * f, 0.95 * (F.r[j] + (F.r[j + 1] - F.r[j]) * f));
     }
   } else {
     const T = THUMB;
-    _M2.copy(M).multiply(local(new THREE.Matrix4(), T.at[0], T.at[1], T.at[2], P[22], P[23], P[24]));
+    _M2.copy(M).multiply(local(_M3, T.at[0], T.at[1], T.at[2], P[22], P[23], P[24]));
     // the ball of the thumb
-    ball(-0.002, -0.006, -0.016, 0.0145); for (const dz of [-0.004, -0.028]) ball(-0.002, -0.006, dz, 0.011);
+    at(-0.002, -0.006, -0.016, 0.0145); for (const dz of [-0.004, -0.028]) at(-0.002, -0.006, dz, 0.011);
     for (let j = 0; j < 3; j++) {
-      if (j > 0) _M2.multiply(local(new THREE.Matrix4(), 0, 0, -T.L[j - 1], P[22 + j * 3], P[23 + j * 3], P[24 + j * 3]));
+      if (j > 0) _M2.multiply(local(_M3, 0, 0, -T.L[j - 1], P[22 + j * 3], P[23 + j * 3], P[24 + j * 3]));
       const len = T.L[j] - (j === 2 ? T.r[3] * 0.4 : 0);
-      for (const f of [0.25, 0.6, 0.95]) ball(0, 0, -len * f, 0.93 * (T.r[j] + (T.r[j + 1] - T.r[j]) * f));
+      for (const f of [0.25, 0.6, 0.95]) at(0, 0, -len * f, 0.93 * (T.r[j] + (T.r[j + 1] - T.r[j]) * f));
     }
   }
+}
+const _b = V(0, 0, 0), _M3 = new THREE.Matrix4();
+// how far a chain (as chainBalls) is in the part: [sum, deepest] over its balls
+function chainPen(P, c, S) {
+  let sum = 0, max = 0;
+  chainBalls(P, c, (x, y, z, r) => { const d = S.pen(x, y, z, r); sum += d; if (d > max) max = d; });
   return [sum, max];
 }
+
+// ---------- keeping the hands out of the gun while they move ----------
+// Reloads, racks and inspects move the hands round the gun along set paths; this keeps them on its surface rather
+// than through it. Each frame: the palm (and cuff) are tested against every visible part of the gun, and the hand is
+// moved out by the shortest way if any is in it; then a finger or the thumb still in it is straightened until it
+// is clear. keeper(vm, gun, skip) is made once per view model; keepHandOut(K, hand, P) returns how far the hand was
+// moved (vm space), and keepArmOut(K, wrist, elbow) moves an elbow so its forearm clears the gun.
+const SURF = new WeakMap();
+export function keeper(vm, gun, skip) {
+  const items = [];
+  gun.traverse(o => {
+    if (!o.isMesh || o.isSkinnedMesh || skip.has(o)) return;
+    let S = SURF.get(o.geometry);
+    if (S === undefined) {
+      const g = o.geometry, p = g.attributes.position, ix = g.index, n = ix ? ix.count : p.count, t = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { const j = ix ? ix.getX(i) : i; t[i * 3] = p.getX(j); t[i * 3 + 1] = p.getY(j); t[i * 3 + 2] = p.getZ(j); }
+      S = surface(t, true); SURF.set(g, S);
+    }
+    if (!S) return;
+    const chain = []; for (let q = o; q && q !== vm; q = q.parent) chain.push(q);
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    items.push({ o, S, chain, M: new THREE.Matrix4(), inv: new THREE.Matrix4(), k: 1, on: true, sphere: o.geometry.boundingSphere, c: V(0, 0, 0), R: 0 });
+  });
+  return { items, n: 0 };
+}
+// the parts where they are now (vm space)
+function refresh(K) {
+  for (const it of K.items) {
+    it.on = true;
+    for (const q of it.chain) if (!q.visible) { it.on = false; break; }
+    if (!it.on) continue;
+    it.M.identity();
+    for (const q of it.chain) { q.updateMatrix(); it.M.premultiply(q.matrix); }
+    it.inv.copy(it.M).invert();
+    it.k = Math.cbrt(Math.abs(it.inv.determinant()));    // vm lengths to the part's own
+    it.c.copy(it.sphere.center).applyMatrix4(it.M); it.R = it.sphere.radius / it.k;
+  }
+}
+let _held = null, _only = null;
+const _pv2 = V(0, 0, 0), _pl = [0, 0, 0], _mv = V(0, 0, 0), _best = V(0, 0, 0), _hm = new THREE.Matrix4();
+// the shortest move (vm space, into out) that takes a ball at p (vm space), radius r, clear of every part; its length
+function ballOut(K, p, r, out) {
+  let best = 0; out.set(0, 0, 0);
+  for (const it of K.items) {
+    if (!it.on || (_held && _held.has(it)) || (_only && !_only.has(it)) || p.distanceToSquared(it.c) > (it.R + r) ** 2) continue;
+    _pv2.copy(p).applyMatrix4(it.inv);
+    const d = it.S.push(_pv2.x, _pv2.y, _pv2.z, r * it.k, _pl);
+    if (d / it.k > best) { best = d / it.k; _mv.set(_pl[0], _pl[1], _pl[2]).transformDirection(it.M).multiplyScalar(best); out.copy(_mv); }
+  }
+  return best;
+}
+// held: a part the hand is carrying (a magazine), which goes where the hand goes: the hand is not moved off it,
+// only its fingers are kept out of it
+export function keepHandOut(K, hand, P, frame = true, held = null) {
+  if (frame) refresh(K);
+  const heldItem = held ? new Set(K.items.filter(it => it.chain.includes(held))) : null;
+  hand.updateMatrix();
+  const total = _best.set(0, 0, 0), mv = V(0, 0, 0), p = V(0, 0, 0);
+  // the hand moved out: each try is the push of the ball furthest in, or the sum of all the pushes, taken whole, by
+  // half or by half again; one is kept only if it leaves the hand less far in overall
+  const sy = Math.abs(hand.scale.y);
+  const all = V(0, 0, 0), one = V(0, 0, 0);
+  const score = (chains) => {
+    let sum = 0, max = 0; all.set(0, 0, 0); one.set(0, 0, 0);
+    for (const c of chains) chainBalls(P, c, (x, y, z, r) => {
+      p.set(x, y, z).applyMatrix4(hand.matrix);
+      const d = ballOut(K, p, r * sy, mv);
+      if (d <= 0) return;
+      sum += d; all.add(mv); if (d > max) { max = d; one.copy(mv); }
+    });
+    return [sum + 2 * max, max];
+  };
+  const moveOut = (chains, tries) => {
+    _held = heldItem;
+    let [best, max] = score(chains);
+    for (let it = 0; it < tries && max > 0.0008; it++) {
+      const cand = [one.clone(), all.clone()];
+      let got = null;
+      for (const v of cand) for (const k of [1, 0.5, 1.5, 0.25]) {
+        const st = v.clone().multiplyScalar(k);
+        if (st.lengthSq() > 0.0036) st.setLength(0.06);
+        hand.position.add(st); hand.updateMatrix();
+        const [j, m] = score(chains);
+        hand.position.sub(st); hand.updateMatrix();
+        if (j < best - 1e-5) { best = j; max = m; got = st; }
+      }
+      if (!got) break;
+      hand.position.add(got); hand.updateMatrix(); total.add(got);
+      score(chains);
+    }
+    _held = null;
+    return max;
+  };
+  // start from last frame's move out, if it still helps
+  const lastMove = hand.userData.keepMove || (hand.userData.keepMove = V(0, 0, 0));
+  if (lastMove.lengthSq() > 0) {
+    const [b0] = score([0, 1, 2, 3, 4, 5]);
+    hand.position.add(lastMove); hand.updateMatrix();
+    if (score([0, 1, 2, 3, 4, 5])[0] < b0 - 1e-5) total.add(lastMove);
+    else { hand.position.sub(lastMove); hand.updateMatrix(); }
+  }
+  const palmLeft = moveOut([5], 3);
+  // fingers and thumb: bent (or straightened, or spread) the least that takes them out
+  const pen = (c) => { let sum = 0, max = 0; chainBalls(P, c, (x, y, z, r) => { p.set(x, y, z).applyMatrix4(hand.matrix); const d = ballOut(K, p, r * sy, mv); sum += d; if (d > max) max = d; }); return [sum, max]; };
+  // last frame's bend of each finger is where this frame's search starts (cheaper, and the fingers don't flick
+  // between two ways out from one frame to the next), as long as the pose it was found for hasn't moved on much
+  const memo = hand.userData.keepMemo || (hand.userData.keepMemo = []);
+  let changed = false, left = palmLeft;
+  for (let c = 0; c < 5; c++) {
+    const idx = c < 4 ? [6 + c * 4, 7 + c * 4, 8 + c * 4, 9 + c * 4] : [22, 23, 24, 25, 26, 27, 28, 29, 30];
+    const was = idx.map(i => P[i]), m0 = memo[c];
+    if (pen(c)[1] < 0.0012) { memo[c] = null; continue; }
+    const J = () => { const [a, m] = pen(c); let dev = 0; idx.forEach((i, j) => { dev += Math.abs(P[i] - was[j]); }); return 1000 * a + 2000 * m + 0.4 * dev; };
+    const warm = m0 && idx.every((i, j) => Math.abs(was[j] - m0.was[j]) < 0.25);
+    if (warm) {
+      idx.forEach((i, j) => { P[i] = Math.max(-1.2, Math.min(2.2, was[j] + m0.d[j])); });
+      if (pen(c)[1] >= 0.0012) descend(P, c, idx, 1, J, [0.1, 0.05], 2, false);
+    } else descend(P, c, idx, 1, J, [0.4, 0.2, 0.1, 0.05], 4);
+    memo[c] = { was, d: idx.map((i, j) => P[i] - was[j]) };
+    left = Math.max(left, pen(c)[1]);
+    changed = true;
+  }
+  // still in: the whole hand out
+  if (left > 0.0015) moveOut([0, 1, 2, 3, 4, 5], 3);
+  lastMove.copy(total);
+  if (changed) hand.userData.rig.apply(P);
+  // and the part it carries out of the hand: how far the hand would have to move off it is how far the part moves
+  // the other way (returned in heldOff, vm space)
+  heldOff.set(0, 0, 0);
+  if (heldItem && heldItem.size) {
+    // (the part will also have followed the hand's own move: so the hand, as seen from the part, is where it was)
+    const keepAt = hand.position.clone(), before = total.clone();
+    hand.position.sub(before); hand.updateMatrix();
+    _only = heldItem;
+    total.set(0, 0, 0);
+    // (only the parts of the hand that touch it count: the rest can't change the answer much)
+    const touch = [5, 0, 1, 2, 3, 4].filter(c => score([c])[1] > 0);
+    let [best, max] = touch.length ? score(touch) : [0, 0];
+    for (let it = 0; it < 3 && max > 0.0008; it++) {
+      let got = null;
+      for (const v of [one.clone(), all.clone()]) for (const k of [1, 0.5, 1.5]) {
+        const st = v.clone().multiplyScalar(k); if (st.lengthSq() > 0.0016) st.setLength(0.04);
+        hand.position.add(st); hand.updateMatrix();
+        const [j, m] = score(touch);
+        hand.position.sub(st); hand.updateMatrix();
+        if (j < best - 1e-5) { best = j; max = m; got = st; }
+      }
+      if (!got) break;
+      hand.position.add(got); hand.updateMatrix(); total.add(got); score(touch);
+    }
+    _only = null;
+    heldOff.copy(total).negate();
+    if (heldOff.lengthSq() > 0.015 * 0.015) heldOff.setLength(0.015);    // (a nudge, never a jump)
+    hand.position.copy(keepAt); hand.updateMatrix();
+    total.copy(before);
+  }
+  return total;
+}
+export const heldOff = V(0, 0, 0);
+export function keepArmOut(K, wrist, elbow) {
+  const p = V(0, 0, 0), mv = V(0, 0, 0);
+  for (let it = 0; it < 4; it++) {
+    let worst = 0; const step = V(0, 0, 0);
+    for (const [y, r] of [[0.08, 0.028], [0.16, 0.03], [0.26, 0.035], [0.4, 0.052], [0.55, 0.053]]) {
+      p.copy(wrist).lerp(elbow, y);
+      const d = ballOut(K, p, r, mv);
+      if (d > worst) { worst = d; step.copy(mv).multiplyScalar(Math.min(1 / y, 3)); }
+    }
+    if (worst < 0.0005) break;
+    if (step.length() > 0.12) step.setLength(0.12);
+    elbow.add(step);
+  }
+  return elbow;
+}
+
 // the part's triangles made quick to test: pen(x, y, z, r) is how far a ball of radius r is in it. tris holds whole
 // meshes (inside or out is told by counting the faces a ray crosses, so none may be cut short); each mesh has a
 // coarse grid per axis for those rays, and the faces near the hand are kept apart for the distances
-function surface(tris) {
+function surface(tris, whole = false) {
   const n = tris.length / 9;
   if (!n) return null;
   const starts = [...(tris.starts || [0]), n];
@@ -650,7 +833,7 @@ function surface(tris) {
     }
   }
   const nearT = [];
-  for (let t = 0; t < n; t++) { let d = 0; for (let i = 0; i < 3; i++) { const e = Math.max(bb[t * 6 + i], 0, -bb[t * 6 + 3 + i]); d += e * e; } if (d < 0.16 * 0.16) nearT.push(t); }
+  for (let t = 0; t < n; t++) { let d = 0; for (let i = 0; i < 3; i++) { const e = Math.max(bb[t * 6 + i], 0, -bb[t * 6 + 3 + i]); d += e * e; } if (whole || d < 0.16 * 0.16) nearT.push(t); }
   const CS = 0.008, meshes = [];
   for (let m = 0; m + 1 < starts.length; m++) {
     const a = starts[m], b = starts[m + 1]; if (b <= a) continue;
@@ -693,7 +876,8 @@ function surface(tris) {
     const b = m.box; for (let i = 0; i < 3; i++) if (q[i] < b[i] || q[i] > b[3 + i]) return false;
     return cross(m, 0) + cross(m, 1) + cross(m, 2) >= 2;
   };
-  // nearest face within reach (squared), over the faces listed
+  // nearest face within reach (squared), over the faces listed (its closest point left in cp)
+  const cp = [0, 0, 0];
   const near2 = (x, y, z, list, reach2) => {
     let d2 = reach2;
     for (const t of list) {
@@ -701,18 +885,77 @@ function surface(tris) {
       const dx = Math.max(bb[o] - x, 0, x - bb[o + 3]), dy = Math.max(bb[o + 1] - y, 0, y - bb[o + 4]), dz = Math.max(bb[o + 2] - z, 0, z - bb[o + 5]);
       if (dx * dx + dy * dy + dz * dz >= d2) continue;
       const e = triDist2(tris, t * 9, x, y, z);
-      if (e < d2) d2 = e;
+      if (e < d2) { d2 = e; cp[0] = _cp[0]; cp[1] = _cp[1]; cp[2] = _cp[2]; }
     }
     return d2;
+  };
+  // the faces near the hand, sorted into 1 cm cells, so a ball only looks at the faces round it
+  const NB = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const t of nearT) for (let i = 0; i < 3; i++) { NB[i] = Math.min(NB[i], bb[t * 6 + i]); NB[3 + i] = Math.max(NB[3 + i], bb[t * 6 + 3 + i]); }
+  const NC = 0.01, nd = [0, 1, 2].map(i => Math.max(1, Math.min(48, Math.ceil((NB[3 + i] - NB[i]) / NC) + 1)));
+  const nci = (v, i) => Math.max(0, Math.min(nd[i] - 1, Math.floor((v - NB[i]) / NC)));
+  const ncell = Array.from({ length: nd[0] * nd[1] * nd[2] }, () => []);
+  for (const t of nearT) { const o = t * 6; for (let a = nci(bb[o], 0); a <= nci(bb[o + 3], 0); a++) for (let b = nci(bb[o + 1], 1); b <= nci(bb[o + 4], 1); b++) for (let c = nci(bb[o + 2], 2); c <= nci(bb[o + 5], 2); c++) ncell[(a * nd[1] + b) * nd[2] + c].push(t); }
+  const nseen = new Int32Array(n), nlist = [];
+  let nstamp = 0;
+  const nearBy = (x, y, z, reach) => {
+    nlist.length = 0; nstamp++;
+    if (x < NB[0] - reach || y < NB[1] - reach || z < NB[2] - reach || x > NB[3] + reach || y > NB[4] + reach || z > NB[5] + reach) return nlist;
+    for (let i = nci(x - reach, 0); i <= nci(x + reach, 0); i++) for (let j = nci(y - reach, 1); j <= nci(y + reach, 1); j++) for (let k = nci(z - reach, 2); k <= nci(z + reach, 2); k++)
+      for (const t of ncell[(i * nd[1] + j) * nd[2] + k]) if (nseen[t] !== nstamp) { nseen[t] = nstamp; nlist.push(t); }
+    return nlist;
   };
   const pen = (x, y, z, r) => {
     q[0] = x; q[1] = y; q[2] = z;
     // inside a mesh: the ball's radius plus how deep it is (so the search can tell which way is out)
     for (const m of meshes) if (inside(m)) return r + Math.sqrt(near2(x, y, z, m.near, 0.01));
-    const reach2 = (r + 0.001) ** 2, d2 = near2(x, y, z, nearT, reach2);
+    const reach2 = (r + 0.001) ** 2, d2 = near2(x, y, z, nearBy(x, y, z, r + 0.001), reach2);
     return d2 < reach2 ? Math.max(0, r - Math.sqrt(d2) - 0.0003) : 0;
   };
-  return { pen };
+  if (!whole) return { pen };
+  // (a whole part, for hands on the move: the faces near any point come from a 3D grid)
+  const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const m of meshes) for (let i = 0; i < 3; i++) { box[i] = Math.min(box[i], m.box[i]); box[3 + i] = Math.max(box[3 + i], m.box[3 + i]); }
+  const C = 0.02, dim = [0, 1, 2].map(i => Math.min(64, Math.ceil((box[3 + i] - box[i]) / C) + 1));
+  const seen = new Int32Array(n), list = [];
+  const ci = (v, i) => Math.max(0, Math.min(dim[i] - 1, Math.floor((v - box[i]) / C)));
+  // cells as one flat list: the faces of cell k are idx[off[k] … off[k + 1])
+  const nc = dim[0] * dim[1] * dim[2], off = new Int32Array(nc + 1);
+  const each = (t, fn) => { const o = t * 6; for (let a = ci(bb[o], 0); a <= ci(bb[o + 3], 0); a++) for (let b = ci(bb[o + 1], 1); b <= ci(bb[o + 4], 1); b++) for (let c = ci(bb[o + 2], 2); c <= ci(bb[o + 5], 2); c++) fn((a * dim[1] + b) * dim[2] + c); };
+  for (let t = 0; t < n; t++) each(t, k => off[k + 1]++);
+  for (let k = 0; k < nc; k++) off[k + 1] += off[k];
+  const idx = new Int32Array(off[nc]), fill = off.slice(0, nc);
+  for (let t = 0; t < n; t++) each(t, k => { idx[fill[k]++] = t; });
+  let stamp = 0;
+  const around = (x, y, z, reach, a = 0, b = n) => {
+    list.length = 0; stamp++;
+    if (x < box[0] - reach || y < box[1] - reach || z < box[2] - reach || x > box[3] + reach || y > box[4] + reach || z > box[5] + reach) return list;
+    for (let i = ci(x - reach, 0); i <= ci(x + reach, 0); i++) for (let j = ci(y - reach, 1); j <= ci(y + reach, 1); j++) for (let k = ci(z - reach, 2); k <= ci(z + reach, 2); k++) {
+      const c = (i * dim[1] + j) * dim[2] + k;
+      for (let e = off[c], e1 = off[c + 1]; e < e1; e++) { const t = idx[e]; if (seen[t] !== stamp && t >= a && t < b) { seen[t] = stamp; list.push(t); } }
+    }
+    return list;
+  };
+  // how far a ball is in the part, and the shortest move (out[0…2]) that takes it clear; 0 if it is clear
+  const push = (x, y, z, r, out) => {
+    q[0] = x; q[1] = y; q[2] = z;
+    let inM = null;
+    for (const m of meshes) if (inside(m)) { inM = m; break; }
+    if (inM) {
+      let d2 = Infinity;
+      for (let reach = r + 0.01, k = 0; k < 4 && d2 === Infinity; k++, reach *= 2.5) d2 = near2(x, y, z, around(x, y, z, reach, inM.a, inM.b), Infinity);
+      if (d2 === Infinity) return 0;
+      const d = Math.sqrt(d2) || 1e-6, f = (d + r) / d;
+      out[0] = (cp[0] - x) * f; out[1] = (cp[1] - y) * f; out[2] = (cp[2] - z) * f;
+      return d + r;
+    }
+    const d2 = near2(x, y, z, around(x, y, z, r), r * r);
+    if (d2 >= r * r) return 0;
+    const d = Math.sqrt(d2) || 1e-6, f = (r - d) / d;
+    out[0] = (x - cp[0]) * f; out[1] = (y - cp[1]) * f; out[2] = (z - cp[2]) * f;
+    return r - d;
+  };
+  return { pen, push };
 }
 // squared distance from (x, y, z) to the triangle at tris[k…k+8] (closest point by regions, as in Ericson)
 function triDist2(T, k, x, y, z) {
@@ -736,5 +979,7 @@ function triDist2(T, k, x, y, z) {
     else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const w = (d4 - d3) / ((d4 - d3) + (d5 - d6)); cx = T[k + 3] + (T[k + 6] - T[k + 3]) * w; cy = T[k + 4] + (T[k + 7] - T[k + 4]) * w; cz = T[k + 5] + (T[k + 8] - T[k + 5]) * w; }
     else { const den = 1 / (va + vb + vc); at(vb * den, vc * den); }
   }
+  _cp[0] = cx; _cp[1] = cy; _cp[2] = cz;
   return (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2;
 }
+const _cp = [0, 0, 0];
