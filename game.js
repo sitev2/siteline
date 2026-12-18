@@ -21,7 +21,7 @@ import { radialTexture } from './textures.js';
 import { resolveGraphics } from './graphics.js';
 import { skyEnv } from './envmap.js';
 import { PostFX } from './post.js';
-import { inspectPose, inspectTrick, drawPose, swingPose, poseViewModel } from './anim.js';
+import { inspectPose, inspectTrick, inspectCheck, drawPose, swingPose, poseViewModel, recoilKick } from './anim.js';
 import * as sfx from './audio.js';
 import { Input } from './input.js';
 import { Hud, TEAM_NAMES } from './hud.js';
@@ -1153,8 +1153,7 @@ export class Game {
       { const w = WEAPONS[m.w]; r.sprayIdx = w.auto ? Math.min(w.mag, (r.sprayW === m.w ? r.sprayIdx || 0 : 0) + 1) : 0; r.sprayW = m.w; r.sprayAt = this.clock; }
       if (r === this.specTarget) {
         const w = WEAPONS[m.w], R = this.vmRec || (this.vmRec = { z: 0, zv: 0, p: 0, pv: 0, r: 0, rv: 0 });
-        const k = Math.min(1.7, 0.45 + (w.damage * w.pellets) / 70);
-        R.zv += 0.65 * k; R.pv += 0.3 * k; R.rv += (Math.random() - 0.5) * 1.6 * k;
+        recoilKick(R, w, Math.min(1.7, 0.45 + (w.damage * w.pellets) / 70));
         this.vmKick = 1;
         this.vmFlash.visible = !r.zm && !m.s;
         this.vmFlash.material.rotation = Math.random() * Math.PI;
@@ -2651,7 +2650,7 @@ export class Game {
     // springy view-model recoil: harder-hitting guns kick more
     const R = this.vmRec || (this.vmRec = { z: 0, zv: 0, p: 0, pv: 0, r: 0, rv: 0 });
     const s = Math.min(1.7, 0.45 + (w.damage * w.pellets) / 70);
-    R.zv += 0.65 * s; R.pv += 0.3 * s; R.rv += (Math.random() - 0.5) * 1.6 * s;   // mostly a push back; the climb comes from the real recoil
+    recoilKick(R, w, s);      // by kind of gun: mostly a push back; the climb comes from the real recoil
     this.vmKick = 1;
     this.vmFlash.visible = !me.zoom && !silenced;
     this.vmFlash.material.rotation = Math.random() * Math.PI;
@@ -3473,10 +3472,14 @@ export class Game {
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
       const dPitch = V.pitch - (this.vmPrevPitch == null ? V.pitch : this.vmPrevPitch);
       this.vmPrevYaw = V.yaw; this.vmPrevPitch = V.pitch;
-      const SW = this.vmSway || (this.vmSway = { x: 0, y: 0 });
-      const sk = Math.min(1, dt * 9), rate = dt > 0 ? 1 / dt : 0;
-      SW.x += (Math.max(-0.07, Math.min(0.07, dYaw * rate * 0.012)) - SW.x) * sk;
-      SW.y += (Math.max(-0.05, Math.min(0.05, dPitch * rate * 0.01)) - SW.y) * sk;
+      // (a soft spring: it trails a turn, then settles back with a small overshoot instead of stopping dead)
+      const SW = this.vmSway || (this.vmSway = { x: 0, y: 0, vx: 0, vy: 0 });
+      const rate = dt > 0 ? 1 / dt : 0;
+      const tx = Math.max(-0.07, Math.min(0.07, dYaw * rate * 0.012)), ty = Math.max(-0.05, Math.min(0.05, dPitch * rate * 0.01));
+      for (let n = Math.ceil(dt / 0.01), h = dt / n; n > 0; n--) {
+        SW.vx += ((tx - SW.x) * 140 - SW.vx * 17) * h; SW.x += SW.vx * h;
+        SW.vy += ((ty - SW.y) * 140 - SW.vy * 17) * h; SW.y += SW.vy * h;
+      }
       this.vmLand = Math.max(0, this.vmLand - dt * 4);
       const hs = Math.hypot(V.vel.x, V.vel.z);
       const bobAmt = Math.min(1, hs / 5);
@@ -3484,8 +3487,11 @@ export class Game {
       if (V.reloading > 0 && WEAPONS[V.weapon]) rel = w.reloadType === 'shell' ? 0.35 : Math.sin(Math.PI * (1 - V.reloading / w.reload));
       const draw = Math.max(0, Math.min(1, (V.deployUntil - this.clock) / w.deploy));
       const drawK = draw;
+      // guns are racked as they come up (a slide, charging handle, pump or bolt)
+      const parts = vm.userData.parts || {};
+      const rackable = !!parts.charge && parts.kind !== 'melee' && parts.kind !== 'bomb';
       // pull-out (draw) and inspect poses for this weapon
-      const dp = drawPose(w.type, drawK);
+      const dp = drawPose(w.type, drawK, rackable);
       let ip = null, trick = null;
       if (V.inspectAt >= 0) {
         ip = inspectPose(V.weapon, w.type, this.clock - V.inspectAt);
@@ -3532,9 +3538,9 @@ export class Game {
       // next bullet goes (converted between the two cameras' fields of view)
       const fovK = Math.tan(this.vmCamera.fov * Math.PI / 360) / Math.tan(this.camera.fov * Math.PI / 360);
       const aimP = Math.atan(Math.tan(V.recP * 0.5) * fovK), aimY = Math.atan(Math.tan(-V.recY * 0.5) * fovK);
-      vm.rotation.set(R.p + aimP + P[3] + Math.sin(t * 1.1) * 0.003 * breathe - SW.y * 0.8,
+      vm.rotation.set(R.p + aimP + P[3] + Math.sin(t * 1.1) * 0.003 * breathe - SW.y * 0.8 - Math.abs(Math.cos(b)) * 0.008 * bobAmt,
         aimY + P[4] + Math.sin(t * 0.7) * 0.004 * breathe - SW.x * 1.1,
-        R.r + P[5] + Math.sin(b) * 0.022 * bobAmt - strafe * 0.006);
+        R.r + P[5] + Math.sin(b) * 0.022 * bobAmt - strafe * 0.006 - SW.x * 0.35);
       // hands and moving parts: holding, reloading, slides, bolts and pumps
       const am = V === me && WEAPONS[me.weapon] ? this.ammoOf(me.weapon) : null;
       const canRel = V !== me || !!am;
@@ -3551,6 +3557,11 @@ export class Game {
         // the Deagle spin: one-handed, the gun turns forwards round the trigger finger
         trick,
         bolt: w.bolt && sinceShot < w.interval ? sinceShot / w.interval : -1,
+        // racking while drawing: how far through the draw (0–1), or -1
+        draw: draw > 0 ? 1 - draw : -1,
+        drawRack: rackable,
+        // the chamber check during an inspect: 0–1, or -1
+        check: V.inspectAt >= 0 && ip ? inspectCheck(V.weapon, w.type, this.clock - V.inspectAt, Math.sign((parts.charge && parts.charge.x) || 0)) : -1,
         pump: V.weapon === 'mag7' && sinceShot > 0.12 && sinceShot < 0.12 + w.interval * 0.7 ? (sinceShot - 0.12) / (w.interval * 0.7) : -1,
       });
     }

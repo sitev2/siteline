@@ -480,7 +480,7 @@ function gunMesh(weapon) {
     u.magGrab = V((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2);
   }
   mergeStatic(g);
-  for (const k of ['mag', 'slide', 'bolt', 'pump', 'silencer', 'handle', 'hammer']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
+  for (const k of ['mag', 'slide', 'bolt', 'shroud', 'pump', 'silencer', 'handle', 'hammer']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
   if (u.slingSegs) for (const sg of u.slingSegs) mergeStatic(sg);
   tagSlots(g, weapon, u);
   const mz = new THREE.Object3D();
@@ -1394,8 +1394,8 @@ const BUILD = {
       [oval(354, 164.5, 20.5, 12.5)]), G.poly);
     P(g, profile('m7Trig2', pp([[360.5, 147], [364.5, 153], [367, 159], [367, 165], [364.5, 171], [359.5, 175.5], [352.5, 178], [347.5, 178.5], [348.5, 176.5],
       [354.5, 173.5], [358.5, 169], [361, 163], [361, 157], [358.5, 147]]), 0.005, 0.0006), G.chrome);
-    // pistol grip: the magazine housing, raked back and closed at the bottom
-    P(g, profile('m7Grip2', pp([[376, 148], [452, 148], [454, 168], [482, 224], [484, 247], [404, 247], [402, 240], [400, 234], [379, 181], [376, 170]]), 0.04, 0.003), G.poly);
+    // pistol grip: the magazine housing, raked back and closed at the bottom (the back strap's bend kept soft, under the palm's heel)
+    P(g, profile('m7Grip2', pp([[376, 148], [452, 148], [454, 168], [478, 224], [484, 247], [404, 247], [402, 240], [400, 234], [379, 181], [376, 170]]), 0.04, 0.003), G.poly);
     // magazine: its ribbed side plate shows in the grip, and the bottom stands out under it with a thin base plate
     const tilt = -0.36, m = magGroup(g, 0, Y(240), X(446), tilt);
     const mi = new THREE.Group(); mi.rotation.x = -tilt; m.add(mi);                         // inside: the same units as the rest of the gun
@@ -2098,7 +2098,8 @@ const BUILD = {
     const bolt = new THREE.Group(); bolt.position.set(0, by, X(742)); g.add(bolt);
     const bq = a => a.map(([x, y]) => [X(x) - X(742), Yp(y) - by]);
     D(bolt, cylZ(0.0085, 0.0085, 0.12, 14), G.steel, 0, Yp(331) - by, -0.06);
-    P(bolt, profile('ssgshroud', bq([[742, 345], [742, 321], [752, 322], [762, 326], [770, 332], [775, 339], [776, 345]]), 0.022, 0.004), G.blued);
+    const shroud = new THREE.Group(); shroud.position.copy(bolt.position); g.add(shroud); u.shroud = shroud;
+    P(shroud, profile('ssgshroud', bq([[742, 345], [742, 321], [752, 322], [762, 326], [770, 332], [775, 339], [776, 345]]), 0.022, 0.004), G.blued);
     const hx = 0.036, hy = -0.016, hz = -0.006;
     const hl = Math.hypot(hx - 0.008, hy);
     P(bolt, cylY(0.0032, 0.004, hl, 10), G.steel, (0.008 + hx) / 2, hy / 2, hz, 0, 0, Math.atan2(-(hx - 0.008), hy));
@@ -2247,8 +2248,10 @@ const BUILD = {
     const bolt = new THREE.Group(); bolt.position.set(0, by, X(1222)); g.add(bolt);
     const bq = a => a.map(([x, y]) => [X(x) - X(1222), Yp(y) - by]);
     P(bolt, cylZ(0.0085, 0.0085, 0.14, 14), G.steel, 0, 0, -0.07);
-    P(bolt, profile('awpshroud', bq([[1240, 511], [1240, 474], [1244, 469], [1288, 469], [1293, 474], [1293, 511]]), 0.032, 0.005), G.blued);
-    D(bolt, rbox(0.0326, L(20), L(32), 0.002), G.dark, 0, Yp(489) - by, X(1268) - X(1222));
+    // (the shroud slides back with the bolt but doesn't turn with the handle)
+    const shroud = new THREE.Group(); shroud.position.copy(bolt.position); g.add(shroud); u.shroud = shroud;
+    P(shroud, profile('awpshroud', bq([[1240, 511], [1240, 474], [1244, 469], [1288, 469], [1293, 474], [1293, 511]]), 0.032, 0.005), G.blued);
+    D(shroud, rbox(0.0326, L(20), L(32), 0.002), G.dark, 0, Yp(489) - by, X(1268) - X(1222));
     const hx = 0.042, hy = -0.012, hz = 0.003;
     const hl = Math.hypot(hx - 0.01, hy);
     P(bolt, cylY(0.0034, 0.0042, hl, 10), G.steel, (0.01 + hx) / 2, hy / 2, hz, 0, 0, Math.atan2(-(hx - 0.01), hy));
