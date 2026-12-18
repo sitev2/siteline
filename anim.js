@@ -2,63 +2,85 @@ import * as THREE from 'three';
 import { slingStep } from './models.js';
 import { fitHold, trianglesOf, PRESET, lerpPose, POSE_N } from './hands.js';
 
-// First-person weapon animations: pulling the gun out (draw) and looking it over (inspect).
+// First-person weapon animations: pulling the gun out (draw), racking it, looking it over (inspect), recoil.
 // A pose is [x, y, z, pitch, yaw, roll] added to the gun's resting position. Keyframes are
 // [time 0–1, pose]; poses in between are smoothed.
+//
+// Nothing turns far (owner: "don't over-rotate"): every pose the gun goes through while you can see it stays within
+// LIMIT (radians: pitch, yaw, roll), so it never flips or spins round, only tilts enough to show its side.
+// (The one exception is the Deagle's trick spin, a flourish round the trigger finger.) check_anim.mjs checks this.
+export const LIMIT = { pitch: 0.4, yaw: 0.55, roll: 0.45 };
 
 const Z = [0, 0, 0, 0, 0, 0];
 
-// where the gun starts when you pull it out, by weapon type
+// where the gun starts when you pull it out (below the screen), by weapon type
 const DRAW_FROM = {
-  pistol: [0.05, -0.3, 0.05, -1.1, 0.3, 0.6],
-  smg: [0.1, -0.28, 0.05, -0.8, 0.6, 0.4],
-  shotgun: [0.12, -0.3, 0.08, -0.7, 0.7, 0.3],
-  rifle: [0.15, -0.32, 0.1, -0.6, 0.9, 0.5],
-  sniper: [0.18, -0.35, 0.12, -0.5, 1.0, 0.4],
-  bomb: [0, -0.3, 0.05, -0.9, 0, 0],
-  melee: [0.06, -0.3, 0.06, -1.3, 0.2, 0.9],
+  pistol: [0.04, -0.22, 0.04, -0.5, 0.25, 0.35],
+  smg: [0.08, -0.24, 0.05, -0.45, 0.32, 0.3],
+  shotgun: [0.1, -0.26, 0.06, -0.42, 0.36, 0.28],
+  rifle: [0.12, -0.28, 0.07, -0.4, 0.4, 0.3],
+  sniper: [0.14, -0.3, 0.08, -0.38, 0.42, 0.26],
+  bomb: [0, -0.3, 0.05, -0.5, 0, 0],
+  melee: [0.06, -0.3, 0.06, -0.5, 0.2, 0.45],
 };
+// A gun is up by DRAW_RISE of its draw, racked during DRAW_RACK (see `rackLeft` / `workBolt`; the equip sound in
+// audio.js plays in time with it), then settles; the bomb and the spoon just come up.
+export const DRAW_RISE = 0.36, DRAW_RACK = [0.36, 0.8];
 
 // Looking the gun over. Each inspect is a few poses the hands move the gun through: it eases
 // into each pose, drifts a little while you look, then flows on to the next (see `curve`; the
-// curve never swings past a pose and back). Keys: [time 0–1, pose].
+// curve never swings past a pose and back). Keys: [time 0–1, pose]. `check`: the part of it where
+// the left hand checks the chamber (pulls the slide / charging handle / pump back a little and lets
+// it forward again; bolt guns lift the bolt and ease it back), `checkL` for a charging handle on the
+// LEFT side (seen when the gun shows its left side). Every turn is kept within LIMIT (`tame`).
 const INSPECT = {
-  // left side, lift it over, right side, a glance down the sights, back
-  pistol: { dur: 2.7, keys: [[0, Z], [0.15, [-0.05, 0.045, 0.02, 0.14, 0.86, 0.5]], [0.38, [-0.055, 0.05, 0.02, 0.17, 0.93, 0.56]],
-    [0.46, [-0.045, 0.07, 0.0, 0.3, -0.1, 0.0]], [0.54, [-0.07, 0.035, -0.01, 0.1, -1.2, -0.3]], [0.74, [-0.072, 0.04, -0.01, 0.12, -1.26, -0.33]],
-    [0.86, [0.0, 0.03, -0.005, 0.2, -0.05, -0.08]], [1, Z]] },
-  smg: { dur: 2.9, keys: [[0, Z], [0.16, [-0.055, 0.05, 0.03, 0.2, 0.74, 0.6]], [0.4, [-0.06, 0.058, 0.03, 0.24, 0.8, 0.66]],
-    [0.5, [-0.07, 0.075, 0.01, 0.4, 0.05, 0.4]], [0.6, [-0.08, 0.055, 0.0, 0.42, -0.72, 0.38]], [0.8, [-0.082, 0.06, 0.0, 0.45, -0.77, 0.42]], [1, Z]] },
-  shotgun: { dur: 3.1, keys: [[0, Z], [0.17, [-0.065, 0.05, 0.03, 0.15, 0.78, 0.52]], [0.4, [-0.07, 0.058, 0.03, 0.19, 0.84, 0.58]],
-    [0.5, [-0.08, 0.075, 0.01, 0.38, 0.05, 0.4]], [0.6, [-0.09, 0.055, 0.0, 0.4, -0.68, 0.35]], [0.8, [-0.092, 0.06, 0.0, 0.43, -0.72, 0.38]], [1, Z]] },
+  // left side, lift it over, right side (a press check), a glance down the sights, back
+  pistol: { dur: 2.7, check: [0.58, 0.78], keys: [[0, Z], [0.15, [-0.05, 0.045, 0.02, 0.14, 0.86, 0.5]], [0.38, [-0.055, 0.05, 0.02, 0.17, 0.93, 0.56]],
+    [0.46, [-0.045, 0.07, 0.0, 0.3, -0.1, 0.0]], [0.54, [-0.07, 0.035, -0.01, 0.1, -1.2, -0.3]], [0.8, [-0.072, 0.04, -0.01, 0.12, -1.26, -0.33]],
+    [0.9, [0.0, 0.03, -0.005, 0.2, -0.05, -0.08]], [1, Z]] },
+  smg: { dur: 2.9, check: [0.62, 0.8], checkL: [0.18, 0.38], keys: [[0, Z], [0.16, [-0.055, 0.05, 0.03, 0.2, 0.74, 0.6]], [0.4, [-0.06, 0.058, 0.03, 0.24, 0.8, 0.66]],
+    [0.5, [-0.07, 0.075, 0.01, 0.4, 0.05, 0.4]], [0.6, [-0.08, 0.055, 0.0, 0.42, -0.72, 0.38]], [0.82, [-0.082, 0.06, 0.0, 0.45, -0.77, 0.42]], [1, Z]] },
+  shotgun: { dur: 3.1, check: [0.62, 0.8], keys: [[0, Z], [0.17, [-0.065, 0.05, 0.03, 0.15, 0.78, 0.52]], [0.4, [-0.07, 0.058, 0.03, 0.19, 0.84, 0.58]],
+    [0.5, [-0.08, 0.075, 0.01, 0.38, 0.05, 0.4]], [0.6, [-0.09, 0.055, 0.0, 0.4, -0.68, 0.35]], [0.82, [-0.092, 0.06, 0.0, 0.43, -0.72, 0.38]], [1, Z]] },
   // across the body showing the left side, then raised muzzle-up to the right to show the right
   // side and the magazine (SMGs, shotguns and snipers do the same)
-  rifle: { dur: 3.3, keys: [[0, Z], [0.16, [-0.07, 0.06, 0.04, 0.18, 0.78, 0.48]], [0.4, [-0.075, 0.07, 0.04, 0.24, 0.85, 0.53]],
-    [0.5, [-0.08, 0.08, 0.01, 0.4, 0.05, 0.42]], [0.6, [-0.09, 0.06, 0.0, 0.42, -0.7, 0.35]], [0.8, [-0.092, 0.065, 0.0, 0.45, -0.74, 0.38]], [1, Z]] },
-  sniper: { dur: 3.5, keys: [[0, Z], [0.18, [-0.07, 0.04, -0.04, 0.22, 0.88, 0.3]], [0.42, [-0.075, 0.047, -0.04, 0.26, 0.94, 0.33]],
-    [0.52, [-0.07, 0.065, -0.05, 0.36, 0.1, 0.2]], [0.62, [-0.09, 0.045, -0.04, 0.38, -0.65, 0.3]], [0.82, [-0.092, 0.05, -0.04, 0.41, -0.7, 0.33]], [1, Z]] },
+  rifle: { dur: 3.3, check: [0.62, 0.8], checkL: [0.18, 0.38], keys: [[0, Z], [0.16, [-0.07, 0.06, 0.04, 0.18, 0.78, 0.48]], [0.4, [-0.075, 0.07, 0.04, 0.24, 0.85, 0.53]],
+    [0.5, [-0.08, 0.08, 0.01, 0.4, 0.05, 0.42]], [0.6, [-0.09, 0.06, 0.0, 0.42, -0.7, 0.35]], [0.82, [-0.092, 0.065, 0.0, 0.45, -0.74, 0.38]], [1, Z]] },
+  sniper: { dur: 3.5, check: [0.63, 0.81], keys: [[0, Z], [0.18, [-0.07, 0.04, -0.04, 0.22, 0.88, 0.3]], [0.42, [-0.075, 0.047, -0.04, 0.26, 0.94, 0.33]],
+    [0.52, [-0.07, 0.065, -0.05, 0.36, 0.1, 0.2]], [0.62, [-0.09, 0.045, -0.04, 0.38, -0.65, 0.3]], [0.84, [-0.092, 0.05, -0.04, 0.41, -0.7, 0.33]], [1, Z]] },
   bomb: { dur: 2.4, keys: [[0, Z], [0.25, [0, 0.06, 0.06, 0.8, 0.25, 0.05]], [0.45, [0, 0.065, 0.06, 0.84, 0.3, 0.08]], [0.65, [0, 0.06, 0.06, 0.8, -0.3, 0.2]], [0.8, [0, 0.062, 0.06, 0.82, -0.34, 0.22]], [1, Z]] },
-  // the spoon: hold it up, admire both sides, give it a twirl
-  melee: { dur: 2.8, keys: [[0, Z], [0.16, [-0.1, 0.09, 0.02, 0.75, 0.5, 0.2]], [0.36, [-0.1, 0.1, 0.02, 0.8, 0.55, 0.25]], [0.5, [-0.09, 0.1, 0.02, 0.8, -2.3, 0.1]], [0.68, [-0.09, 0.1, 0.02, 0.82, -2.4, 0.1]], [0.8, [-0.05, 0.07, 0, 0.5, -0.6, 0]], [1, [0, 0, 0, 0, 0, -6.2832]]] },
+  // the spoon: hold it up, look at the bowl, turn it to the other side, back (no twirl any more)
+  melee: { dur: 2.6, keys: [[0, Z], [0.18, [-0.08, 0.08, 0.02, 0.6, 0.5, 0.2]], [0.4, [-0.08, 0.085, 0.02, 0.64, 0.56, 0.24]], [0.55, [-0.075, 0.085, 0.02, 0.62, -0.5, -0.1]], [0.76, [-0.075, 0.087, 0.02, 0.64, -0.56, -0.12]], [1, Z]] },
 };
 
 // a few guns get their own flourish
 const SPECIAL = {
   // left side, right side, then the left hand lets go and the gun is spun forwards round the
   // trigger finger (see `spin`) and caught
-  deagle: { dur: 3.1, keys: [[0, Z], [0.12, [-0.05, 0.045, 0.02, 0.14, 0.86, 0.5]], [0.29, [-0.055, 0.05, 0.02, 0.17, 0.93, 0.56]],
+  deagle: { dur: 3.1, check: [0.13, 0.28], keys: [[0, Z], [0.12, [-0.05, 0.045, 0.02, 0.14, 0.86, 0.5]], [0.29, [-0.055, 0.05, 0.02, 0.17, 0.93, 0.56]],
     [0.37, [-0.045, 0.07, 0.0, 0.3, -0.1, 0.0]], [0.44, [-0.07, 0.035, -0.01, 0.1, -1.2, -0.3]], [0.53, [-0.072, 0.04, -0.01, 0.12, -1.26, -0.33]],
     [0.65, [-0.025, 0.03, -0.035, 0.04, 0.75, 0.12]], [0.86, [-0.025, 0.03, -0.035, 0.03, 0.72, 0.1]], [1, Z]],
     spin: { at: 2.16, windup: 0.12, dur: 0.3, settle: 0.14, hand: [0.57, 0.97], pivot: [0, -0.028, -0.05] } },
-  glock: { dur: 2.6, keys: [[0, Z], [0.15, [-0.045, 0.05, 0.02, 0.24, 0.72, 0.85]], [0.38, [-0.05, 0.056, 0.02, 0.28, 0.77, 0.92]],
+  glock: { dur: 2.6, check: [0.57, 0.77], keys: [[0, Z], [0.15, [-0.045, 0.05, 0.02, 0.24, 0.72, 0.85]], [0.38, [-0.05, 0.056, 0.02, 0.28, 0.77, 0.92]],
     [0.46, [-0.045, 0.07, 0.0, 0.32, -0.05, 0.1]], [0.55, [-0.065, 0.03, -0.01, 0.0, -1.15, -0.55]], [0.78, [-0.068, 0.035, -0.01, -0.02, -1.2, -0.58]], [1, Z]] },
-  ak47: { dur: 3.3, keys: [[0, Z], [0.16, [-0.07, 0.065, 0.04, 0.2, 0.8, 0.62]], [0.4, [-0.075, 0.075, 0.04, 0.26, 0.86, 0.68]],
+  ak47: { dur: 3.3, check: [0.62, 0.8], keys: [[0, Z], [0.16, [-0.07, 0.065, 0.04, 0.2, 0.8, 0.62]], [0.4, [-0.075, 0.075, 0.04, 0.26, 0.86, 0.68]],
     [0.5, [-0.08, 0.085, 0.01, 0.42, 0.05, 0.45]], [0.6, [-0.09, 0.06, 0.0, 0.45, -0.72, 0.4]], [0.8, [-0.092, 0.065, 0.0, 0.48, -0.76, 0.44]], [1, Z]] },
-  awp: { dur: 3.6, keys: [[0, Z], [0.18, [-0.075, 0.045, -0.045, 0.3, 0.98, 0.2]], [0.42, [-0.08, 0.052, -0.045, 0.34, 1.04, 0.23]],
+  awp: { dur: 3.6, check: [0.63, 0.81], keys: [[0, Z], [0.18, [-0.075, 0.045, -0.045, 0.3, 0.98, 0.2]], [0.42, [-0.08, 0.052, -0.045, 0.34, 1.04, 0.23]],
     [0.52, [-0.075, 0.068, -0.055, 0.4, 0.15, 0.15]], [0.62, [-0.095, 0.045, -0.045, 0.4, -0.68, 0.28]], [0.82, [-0.097, 0.05, -0.045, 0.43, -0.73, 0.31]], [1, Z]] },
-  mag7: { dur: 3.0, keys: [[0, Z], [0.17, [-0.055, 0.06, 0.03, 0.42, 0.62, 0.5]], [0.4, [-0.06, 0.068, 0.03, 0.47, 0.66, 0.55]],
-    [0.5, [-0.075, 0.08, 0.01, 0.48, 0.05, 0.4]], [0.6, [-0.085, 0.055, 0.0, 0.42, -0.68, 0.35]], [0.8, [-0.087, 0.06, 0.0, 0.45, -0.72, 0.38]], [1, Z]] },
+  mag7: { dur: 3.0, check: [0.62, 0.8], keys: [[0, Z], [0.17, [-0.055, 0.06, 0.03, 0.42, 0.62, 0.36]], [0.4, [-0.06, 0.068, 0.03, 0.47, 0.66, 0.4]],
+    [0.5, [-0.075, 0.08, 0.01, 0.48, 0.05, 0.29]], [0.6, [-0.085, 0.055, 0.0, 0.42, -0.68, 0.26]], [0.8, [-0.087, 0.06, 0.0, 0.45, -0.72, 0.28]], [1, Z]] },
 };
+
+// Keep every inspect within LIMIT: each turn (pitch, yaw, roll) of a def is scaled down as a whole, so the shape of
+// the move stays the same, only smaller. The bomb looks down at its keypad within the same pitch.
+function tame(def) {
+  for (const [j, lim] of [[3, LIMIT.pitch], [4, LIMIT.yaw], [5, LIMIT.roll]]) {
+    const top = Math.max(...def.keys.map(([, p]) => Math.abs(p[j])));
+    if (top > lim * 0.95) for (const [, p] of def.keys) p[j] *= lim * 0.95 / top;
+  }
+  return def;
+}
+for (const d of [...Object.values(INSPECT), ...Object.values(SPECIAL)]) tame(d);
 
 const TYPE = { pistol: 'pistol', smg: 'smg', shotgun: 'shotgun', rifle: 'rifle', sniper: 'sniper', bomb: 'bomb', melee: 'melee' };
 
@@ -77,7 +99,6 @@ export function swingPose(stab, t, dir = 1) {
 }
 
 
-const easeOut = t => 1 - Math.pow(1 - t, 3);
 
 // ---------- smooth curves through keyframes ----------
 // A Hermite curve whose speed carries through each key (no stop-start at every key), easing
@@ -166,11 +187,34 @@ export function inspectTrick(weaponId, type, t) {
   return { oneHand, spin, wrist, pivot: s.pivot };
 }
 
-// k = how much of the draw is left (1 = just started, 0 = done)
-export function drawPose(type, k) {
+// k = how much of the draw is left (1 = just started, 0 = done). rack: the gun gets racked once it is up (guns), so it
+// comes up quicker (by DRAW_RISE) and the rest of the draw is the rack and settling (poseViewModel). It eases out with a
+// small overshoot, as if it was swung up and caught.
+export function drawPose(type, k, rack = false) {
   const from = DRAW_FROM[TYPE[type]] || DRAW_FROM.rifle;
-  const e = 1 - easeOut(1 - Math.max(0, Math.min(1, k)));
-  return from.map(v => v * e);
+  const p = 1 - Math.max(0, Math.min(1, k)), rise = rack ? DRAW_RISE : 0.8;
+  const u = Math.min(1, p / rise);
+  const c = 1.15, e = 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);   // ease out "back": a 3 % overshoot
+  return from.map(v => v * (1 - e));
+}
+
+// The chamber check during an inspect: 0–1 through it, or -1. side: where the charging handle is (-1 left, else right /
+// top), so a handle on the left is checked while the gun shows its left side.
+export function inspectCheck(weaponId, type, t, side = 0) {
+  const def = inspectDef(weaponId, type);
+  const w = (side < 0 && def.checkL) || def.check;
+  if (!w || t < 0) return -1;
+  const k = (t / def.dur - w[0]) / (w[1] - w[0]);
+  return k > 0 && k < 1 ? k : -1;
+}
+
+// Recoil of the gun in your hands for one shot (game.js: springs that bring it back). s: how hard the gun hits (0.45–1.7).
+// Pistols flip up at the wrist, rifles and SMGs push straight back into the shoulder with a small climb, shotguns and
+// snipers shove back hard. Small turns only (a few degrees), with a little random roll.
+const KICK = { pistol: [0.38, 0.5, 1.0], smg: [0.55, 0.2, 1.2], rifle: [0.7, 0.26, 1.4], shotgun: [0.95, 0.42, 1.2], sniper: [1.05, 0.4, 0.9] };
+export function recoilKick(R, w, s, rnd = Math.random) {
+  const [z, p, r] = KICK[w.type] || KICK.rifle;
+  R.zv += z * s; R.pv += p * s; R.rv += (rnd() - 0.5) * r * s;
 }
 
 // ======================================================================
@@ -288,18 +332,26 @@ const _gp = new V3(), _gr = new V3(), _R = new V3(), _L = new V3(), _L0 = new V3
 const _ax = new V3(), _go = new V3(), _tmp = new V3(), _tmp2 = new V3();
 const _qL = new THREE.Quaternion(), _qR = new THREE.Quaternion(), _qt = new THREE.Quaternion(), _e = new THREE.Euler();
 
-// how the gun is lifted and turned during a magazine change so you can see the magazine:
-// [x, y, z, pitch, turn, roll]
-const RACK_POSE = {
-  pistol: [-0.06, 0.04, -0.02, 0.15, 0.65, -0.5],
-  smg: [-0.05, 0.03, -0.08, 0.2, 0.55, -0.5],
-  rifle: [-0.08, 0.06, 0.0, 0.15, 0.5, -0.45],
-};
+// how the gun is lifted and turned during a magazine change so you can see the magazine: [x, y, z, pitch, turn, roll].
+// Kept small (see LIMIT): the gun tips towards you, it never flips over.
 const RELOAD_POSE = {
-  pistol: [-0.03, 0.17, 0.0, 0.95, 0.35, -0.5],
-  smg: [-0.07, 0.13, 0.03, 0.55, 0.3, -0.7],
-  rifle: [-0.09, 0.11, 0.05, 0.35, 0.35, -0.8],
+  pistol: [-0.03, 0.07, 0.0, 0.36, 0.2, -0.25],
+  smg: [-0.05, 0.06, 0.02, 0.26, 0.2, -0.38],
+  rifle: [-0.06, 0.06, 0.02, 0.18, 0.2, -0.4],
 };
+// how the gun is turned while the left hand racks it, by where the charging handle is: that side turns a little
+// towards you (handle on the right: rolled right; on the left: rolled left; on top / a slide: rolled left a touch)
+const RACK_TILT = {
+  top: [-0.03, 0.03, 0.0, 0.1, 0.22, -0.2],
+  right: [-0.02, 0.025, 0.0, 0.06, -0.16, 0.28],
+  left: [-0.04, 0.03, 0.0, 0.06, 0.26, -0.3],
+  pump: [-0.02, 0.02, 0.0, 0.05, 0.16, -0.16],
+};
+// guns whose charging handle jumps back and forward with every shot (it is part of the bolt carrier)
+const RECIP = new Set(['ak47', 'galil', 'mac10', 'xm1014']);
+// When a rack happens: from 0.64 of an empty magazine reload to 0.95 (the sounds in audio.js are timed to it), and
+// during a draw (DRAW_RACK, a share of the draw).
+export const RELOAD_RACK = [0.64, 0.95];
 
 // the hanging strap (MAC-10): swung in world space by slingStep (models.js), so it lags when the player walks,
 // turns, jumps or fires, then settles hanging straight down
@@ -356,11 +408,47 @@ export function poseViewModel(vm, st) {
     L.z += back;
     gr.x -= 0.6 * back; gp.z += 0.15 * back;
   }
-  // ---- bolt-action cycle: hand to the knob, lift, pull, push, down, back to the grip ----
-  if (u.bolt && st.bolt >= 0) {
-    const k = st.bolt;
+  // where the left hand racks this gun (null: it doesn't), and how far through a rack we are (draw, inspect check)
+  const side = u.pump ? 'pump' : u.bolt ? 'bolt' : u.slide ? 'top' : !u.charge || u.kind === 'melee' || u.kind === 'bomb' ? null
+    : u.charge.x > 0.02 ? 'right' : u.charge.x < -0.02 ? 'left' : 'top';
+  let partBack = 0, wSide = 0, wElbow = 0;
+
+  // ---- the left hand racks the slide / charging handle / pump: reach, pull, let go (it slams forward), back to
+  // the hold. k: 0–1 through it; from: where the hand starts; depth below 1: a chamber check (pull it a little,
+  // look, ease it home). Fingers and palm turn over the top (or flat on the left side for a handle on the left). ----
+  const rackLeft = (k, from, depth = 1) => {
+    const stroke = (u.slide ? 0.03 : (u.stroke || 0.05)) * depth;
+    if (side === 'pump') {
+      // the hand already holds the pump: back, then pushed forward again
+      const back = (depth >= 1 ? sm((k - 0.34) / 0.14) - sm((k - 0.6) / 0.14) : sm((k - 0.3) / 0.16) * (1 - sm((k - 0.58) / 0.16))) * stroke;
+      curveV(L, [[0, from, 1], [0.3, L0, 1]], Math.min(k, 0.3));
+      L.z += back; partBack = back;
+      return;
+    }
+    const C = u.charge.clone();
+    if (u.slide) { C.z += 0.024; C.y -= 0.012; }               // pinch the back of the slide, over the top
+    const pull = sm((k - 0.34) / 0.14);
+    const full = depth >= 1, t0 = full ? 0.5 : 0.7;
+    const back = (full ? (k < 0.48 ? pull : 1 - sm((k - 0.48) / 0.035)) : pull * (1 - sm((k - 0.56) / 0.12))) * stroke;
+    const hand = full && k >= 0.48 ? stroke : back;            // a full rack: the hand stays back as the part slams home
+    const left = side === 'left';
+    const over = C.clone().lerp(from, 0.5).add(new V3(-0.06, left ? -0.035 : 0.05, 0.03));
+    if (k < 0.34) curveV(L, [[0, from, 1], [0.18, over], [0.34, C, 1]], k);
+    else if (k < t0) { L.copy(C); L.z += hand; }
+    else {
+      const Ce = C.clone(); Ce.z += hand;
+      curveV(L, [[t0, Ce, 1], [t0 + (1 - t0) * 0.4, Ce.clone().add(new V3(-0.045, left ? -0.04 : 0.01, 0.02))], [1, L0, 1]], k);
+    }
+    partBack = back;
+    const w = sm(k / 0.26) * (1 - sm((k - t0 - 0.04) / 0.32));
+    if (left) wSide = Math.max(wSide, w); else wOver = Math.max(wOver, w);
+    wElbow = Math.max(wElbow, left ? 0.4 * w : w);
+  };
+  // ---- the right hand works a bolt: to the knob, lift, pull, push, down, back to the grip. depth below 1: a
+  // chamber check (lift and pull it a little) ----
+  const workBolt = (k, depth = 1) => {
     const lift = sm((k - 0.15) / 0.1) - sm((k - 0.64) / 0.1);
-    const pull = sm((k - 0.26) / 0.15) - sm((k - 0.47) / 0.15);
+    const pull = (sm((k - 0.26) / 0.15) - sm((k - 0.47) / 0.15)) * depth;
     u.bolt.rotation.z = d.rest.bolt.r.z + lift * 1.15;
     u.bolt.position.z += pull * (u.stroke || 0.075);
     u.bolt.updateMatrix();
@@ -370,10 +458,39 @@ export function poseViewModel(vm, st) {
     if (k < 0.14) curveV(R, [[0, R0], [0.07, mid], [0.14, knob0, 1]], k);
     else if (k < 0.76) R.copy(knob).add(off);
     else curveV(R, [[0.76, knob0, 1], [0.87, mid], [1, R0, 1]], k);
-    wBolt = sm(k / 0.12) * (1 - sm((k - 0.8) / 0.18));
+    const w = sm(k / 0.12) * (1 - sm((k - 0.8) / 0.18));
+    wBolt = Math.max(wBolt, w);
     // turn the rifle a little so you can see the bolt being worked
-    gr.z += 0.16 * wBolt; gr.x -= 0.05 * wBolt; gp.y -= 0.02 * wBolt; gp.x += 0.01 * wBolt;
-    gp.z += 0.004 * bump(k, 0.36, 0.48);          // the bolt hits the back
+    gr.z += 0.16 * w; gr.x -= 0.05 * w; gp.y -= 0.02 * w; gp.x += 0.01 * w;
+    gp.z += 0.004 * depth * bump(k, 0.36, 0.48);          // the bolt hits the back
+  };
+  // how the gun turns for a rack: in, hold, out
+  const tiltRack = (k, amt = 1) => {
+    const T = RACK_TILT[side];
+    if (!T) return 0;
+    const w = amt * sm(k / 0.22) * (1 - sm((k - 0.72) / 0.26));
+    gp.x += T[0] * w; gp.y += T[1] * w; gp.z += T[2] * w; gr.x += T[3] * w; gr.y += T[4] * w; gr.z += T[5] * w;
+    return w;
+  };
+  const idle = st.reload < 0 && st.shell < 0;
+
+  // ---- bolt-action cycle after each shot ----
+  if (u.bolt && st.bolt >= 0) workBolt(st.bolt);
+  // ---- the charging handle rides with the bolt carrier on each shot (AK, Galil, MAC-10, XM1014) ----
+  if (u.handle && RECIP.has(d.weapon) && st.fireT < 0.09) {
+    const f = st.fireT, rec = f < 0.016 ? sm(f / 0.016) : 1 - sm((f - 0.016) / 0.05);
+    u.handle.position.z += rec * (u.stroke || 0.05);
+  }
+  // ---- racking while the gun comes up (every draw: chambering a round) ----
+  const drawRk = side && idle && st.drawRack && st.draw >= 0 ? (st.draw - DRAW_RACK[0]) / (DRAW_RACK[1] - DRAW_RACK[0]) : -1;
+  if (drawRk > 0 && drawRk < 1) {
+    if (side === 'bolt') workBolt(drawRk);
+    else { tiltRack(drawRk); rackLeft(drawRk, L0.clone()); }
+  }
+  // ---- the chamber check during an inspect: pull it back a little, look, let it go ----
+  if (side && idle && st.check > 0 && st.check < 1) {
+    if (side === 'bolt') workBolt(st.check, 0.35);
+    else rackLeft(st.check, L0.clone(), 0.4);
   }
 
   // ---- magazine reload ----
@@ -382,11 +499,10 @@ export function poseViewModel(vm, st) {
     const k = st.reload, pistol = kind === 'pistol';
     // lift the gun towards the middle and roll it so you can see the magazine change
     const tilt = sm(k / 0.14) * (1 - sm((k - 0.84) / 0.16));
-    // while racking, the gun turns so you see its side and the hand comes over the top from the left
-    const wRack = st.reloadEmpty && !u.pump ? sm((k - 0.62) / 0.1) * (1 - sm((k - (u.boltCatch ? 0.8 : 0.86)) / 0.1)) : 0;
-    A.wRack = wRack;
-    const RK = RACK_POSE[kind] || RACK_POSE.rifle;
-    const RP = (RELOAD_POSE[kind] || RELOAD_POSE.rifle).map((v, i) => v + (RK[i] - v) * wRack);
+    // while racking, the gun turns a little so you see the side with the handle
+    const RK = RACK_TILT[u.boltCatch ? 'left' : side];
+    const wRack = st.reloadEmpty && RK ? sm((k - 0.62) / 0.1) * (1 - sm((k - (u.boltCatch ? 0.8 : 0.86)) / 0.1)) : 0;
+    const RP = (RELOAD_POSE[kind] || RELOAD_POSE.rifle).map((v, i) => v + ((RK ? RK[i] : v) - v) * wRack);
     gp.x += RP[0] * tilt; gp.y += RP[1] * tilt; gp.z += RP[2] * tilt; gr.x += RP[3] * tilt; gr.y += RP[4] * tilt; gr.z += RP[5] * tilt;
     gp.y -= 0.008 * bump(k, 0.17, 0.32);           // tug as the magazine comes out
     gr.x += 0.07 * bump(k, 0.615, 0.7);            // jolt as the new one is slapped home
@@ -429,31 +545,18 @@ export function poseViewModel(vm, st) {
         wOver = 0; wMag = 0;
         A.wPress = sm((k - 0.64) / 0.06) * (1 - sm((k - 0.77) / 0.08));
         gp.z += 0.005 * bump(k, 0.735, 0.78); gr.x += 0.03 * bump(k, 0.735, 0.79);
-      } else if (!rack || u.pump) {
-        if (rack && u.pump) {
-          // MAG-7: pump it with the hand that holds the pump
-          const back = (sm((k - 0.75) / 0.06) - sm((k - 0.83) / 0.07)) * (u.stroke || 0.055);
-          u.pump.position.z += back;
-          curveV(L, [[0.64, slap, 1], [0.7, L0.clone().lerp(slap, 0.5).add(new V3(-0.04, -0.03, 0.02))], [0.75, L0, 1]], k);
-          if (k >= 0.75) L.copy(L0).z += back;
-        } else curveV(L, [[0.64, slap, 1], [0.74, slap.clone().lerp(L0, 0.5).add(new V3(-0.03, -0.04, 0.02))], [0.86, L0, 1]], k);
-      } else {
-        const pistol2 = !!u.slide;
-        const stroke = pistol2 ? 0.006 : (u.stroke || 0.05);
-        const C = u.charge.clone();
-        if (pistol2) { C.z += 0.026; C.y -= 0.02; }      // grip the slide (locked open) round its middle
-        const G0 = 0.745, G1 = 0.79;      // grab, let go
-        const pull = sm((k - G0) / (G1 - G0)), back = k < G1 ? pull * stroke : stroke * (1 - sm((k - G1) / 0.012));
-        const over = C.clone().lerp(slap, 0.5).add(new V3(-0.08, 0.05, 0.03));
-        const Cp = C.clone(); Cp.z += stroke;
-        if (k < G0) curveV(L, [[0.64, slap, 1], [0.695, over], [G0, C, 1]], k);
-        else if (k < G1) { L.copy(C); L.z += back; }
-        else curveV(L, [[G1, Cp, 1], [0.83, Cp.clone().add(new V3(-0.05, -0.01, 0.015))], [0.95, L0, 1]], k);
-        if (pistol2) slideBack = k < G0 ? 0.026 : k < G1 ? 0.026 + back : (0.026 + stroke) * (1 - sm((k - G1) / 0.012));
-        else if (u.handle) u.handle.position.z += back;
-        wOver = sm((k - 0.635) / 0.11) * (1 - sm((k - 0.8) / 0.11));
-        gp.z += 0.005 * bump(k, G1, G1 + 0.045);      // the slide / bolt slams forward
-      }
+      } else if (rack && side === 'bolt') {
+        // bolt-action: the left hand goes back under the stock, the right hand works the bolt
+        curveV(L, [[0.64, slap, 1], [0.74, slap.clone().lerp(L0, 0.5).add(new V3(-0.03, -0.04, 0.02))], [0.86, L0, 1]], k);
+        const bk = (k - 0.66) / 0.29;
+        if (bk > 0 && bk < 1) workBolt(bk);
+      } else if (rack) {
+        // rack the slide / charging handle / pump: the slide is locked open until it is pulled
+        const rk = (k - RELOAD_RACK[0]) / (RELOAD_RACK[1] - RELOAD_RACK[0]);
+        rackLeft(rk, slap);
+        if (u.slide && rk < 0.48) partBack = Math.max(partBack, 0.026);
+        gp.z += 0.005 * bump(rk, 0.48, 0.62);      // it slams home
+      } else curveV(L, [[0.64, slap, 1], [0.74, slap.clone().lerp(L0, 0.5).add(new V3(-0.03, -0.04, 0.02))], [0.86, L0, 1]], k);
     }
     if (carried) {
       // the magazine is wherever the hand holding it is
@@ -461,13 +564,14 @@ export function poseViewModel(vm, st) {
     }
     wMag = sm(k / 0.12) * (1 - sm((k - 0.64) / 0.1));
     if (st.reloadEmpty && u.boltCatch) wMag *= 1 - (A.wPress || 0);
-    if (st.reloadEmpty && u.slide && k < 0.745) slideBack = 0.026;     // stays open until racked
+    if (st.reloadEmpty && u.slide && k < 0.64) slideBack = 0.026;     // stays open until racked
+    if (st.reloadEmpty && u.boltCatch) wElbow = Math.max(wElbow, A.wPress || 0);
   }
 
   // ---- shotgun shells, one at a time, into the loading port underneath ----
   A.shellW += ((st.shell >= 0 ? 1 : 0) - A.shellW) * (1 - Math.exp(-dt * 7));
   const sw = sm(A.shellW);
-  if (sw > 0.001) { gr.z -= 0.5 * sw; gr.x += 0.16 * sw; gr.y += 0.2 * sw; gp.y += 0.04 * sw; gp.x -= 0.03 * sw; }
+  if (sw > 0.001) { gr.z -= 0.34 * sw; gr.x += 0.16 * sw; gr.y += 0.2 * sw; gp.y += 0.04 * sw; gp.x -= 0.03 * sw; }
   let shellAt = null;
   if (st.shell >= 0 && u.port) {
     const k = st.shell, port = u.port;
@@ -493,6 +597,12 @@ export function poseViewModel(vm, st) {
     L.lerp(away, sm(oneHand));
   }
 
+  // ---- a rack moves the slide / handle / pump ----
+  if (partBack > 0) {
+    if (u.slide) slideBack = Math.max(slideBack, partBack);
+    else if (u.pump) u.pump.position.z += partBack;
+    else if (u.handle) u.handle.position.z += partBack;
+  }
   // ---- hammer follows the slide ----
   if (u.slide) u.slide.position.z += slideBack;
   if (u.hammer) u.hammer.rotation.x = 1.35 * clamp01(slideBack / 0.026);
@@ -524,7 +634,7 @@ export function poseViewModel(vm, st) {
   const qL = _qL.copy(qHold);
   if (wMag > 0) qL.slerp(Q_MAG, wMag);
   if (wOver > 0) qL.slerp(Q_OVER, wOver);
-  const wPress = reloading && st.reloadEmpty && u.boltCatch ? (A.wPress || 0) : 0;
+  const wPress = Math.max(wSide, reloading && st.reloadEmpty && u.boltCatch ? (A.wPress || 0) : 0);
   if (wPress > 0) qL.slerp(Q_PRESS, wPress);
   if (wBolt > 0) qR.slerp(Q_BOLT, wBolt);
   settleQ(A, 'qL', qL, dt); settleQ(A, 'qR', qR, dt);
@@ -533,7 +643,7 @@ export function poseViewModel(vm, st) {
   lerpPose(PR, fit.right, PRESET.bolt, wBolt);
   lerpPose(PL, fit.left, PRESET.mag, wMag);
   if (wOver > 0) lerpPose(PL, PL, PRESET.over, wOver);
-  if (wPress > 0) lerpPose(PL, PL, PRESET.press, wPress);
+  if (wPress > 0) lerpPose(PL, PL, wSide > 0 ? PRESET.over : PRESET.press, wPress);
   d.handR.userData.rig.apply(PR); d.handL.userData.rig.apply(PL);
   placeHand(d.handR, R, qR, frameR, qFrameR);
   placeHand(d.handL, L, qL, base, baseQ);
@@ -567,8 +677,7 @@ export function poseViewModel(vm, st) {
     return out.copy(anchor).applyMatrix4(_base).add(_shift).addScaledVector(_tmp, 0.55).applyMatrix4(_inv);
   };
   aimForearm(d.armR, d.handR, elbow(d.handR, R0, d.elbowR, _elR));
-  const wOut = Math.max(reloading ? (A.wRack || 0) : 0, wPress);
-  const anchorL = wOut > 0 ? _anc.copy(d.elbowL).lerp(ELBOW_OUT, wOut) : d.elbowL;
+  const anchorL = wElbow > 0 ? _anc.copy(d.elbowL).lerp(ELBOW_OUT, wElbow) : d.elbowL;
   aimForearm(d.armL, d.handL, elbow(d.handL, L0, anchorL, _elL));
 }
 const ELBOW_OUT = new V3(-0.5, -0.5, -0.15), _anc = new V3();
