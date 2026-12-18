@@ -213,41 +213,6 @@ The only folder is `server/` (the optional home game server).
   small hand sway; an inspect cut short blends out over 0.13 s (`vmInspect` in `game.js`). The Deagle spins FORWARDS round the trigger finger
   (`inspectTrick`: wrist cock, ~0.3 s full turn, catch; the gun turns about `pivot`, the hand only flicks; left hand lets go). `settle` (jump
   soaking) is an exactly-solved spring: a step-by-step one froze below ~32 fps and left the gun turned a bit more after every reload.
-  Paced like CS2 (owner): 4–6 s (rifles 5.2, AWP 5.8, Glock 4.0) with slower turns; rifles and SMGs with a magazine also tug the
-  mag half out and back (`inspectMag` → `magCheck` in `poseViewModel`). Draw and reload times are unchanged (gameplay).
-- Arms and hands (owner: "it's always the left arm/hand"): forearm (`FOREARM` 0.27) + upper arm on a two-bone IK from
-  `SHOULDER_L/R` with poles, so the left arm comes in from the side with a bent elbow, not a stiff straight forearm. Hands must never
-  crumple (owner: a small touch with the gun is fine if it keeps the hand natural): `keepHandOut` / `wrapHold` / `clearHold` (`hands.js`)
-  curl each finger as a whole, keep neighbours within ~0.3 of each other, keep the thumb within ±0.55 of its pose and off the fingers
-  (`thumbOnFingers`); a hand move made only for the fingers is "soft" (`keepSoft`, at most 2.5 cm) and eased in and out by `smoothKeep`
-  so the hand doesn't jump. `check_anim.mjs` fails on knotted fingers (`KNOT` limits).
-  Fingers wrap the part (owner: "fingers don't stick out", "wraps around the gun better", "fingers aren't straitened"): `curlFinger`
-  bends the last two joints together (end joint ~0.68 of the middle) and only then the end joint alone (≤ 0.35 more), and searches
-  how far the knuckle closes first so the tip lands on the part instead of poking over the top; no finger turns further round than
-  `TURN` (2.8 rad: past that the tip comes back into the thumb), and `clearHold` / `keepHandOut` never curl one past it either (a small
-  touch is left instead). The trigger finger: when it can't reach the trigger from the usual grip spots, or only nearly straight,
-  `solveHold` also tries the hand further forward or back so it curls onto the trigger. The XM1014's grip sits more upright and closer
-  to the trigger (v12.7; the 1.4x size had put its trigger out of reach).
-  No arm may ever come down from the top of the screen (owner: the Galil's arm was "literally coming from the sky"):
-  the Galil's charging handle is on the LEFT, so the left hand grips it with the palm in against the receiver and the fingers hooked
-  forward round it (`Q_KNOB_L`, `PRESET.knob`), with the gun pushed out and down (`RACK_TILT.left`, also on the empty reload); a palm flat on the side
-  (`Q_PRESS`) points the forearm up. `check_anim.mjs` fails if any arm reaches above 0.9 of the screen height (`SKY`).
-- Racking (`anim.js`, v12.5): on every draw (`DRAW_RACK`) and after an empty reload (`RELOAD_RACK`), plus a small chamber check in the
-  inspect. Slides and handles on top / the left (`rackLeft`): the left hand; a handle on the right (AK-47, XM1014, `rackRight`): the RIGHT
-  hand comes off the grip, the left stays on the handguard, so no forearm crosses the gun (owner);
-  bolts (AWP, SSG 08, `workBolt`): the right hand. While racking, the PALM ALWAYS FACES THE GUN (owner): a racking hand on a side
-  handle or bolt is turned with `qFace(palm normal, finger direction)` and placed with `onKnob` so the knob sits at `KNOB_AT` in a hand
-  CLOSED round it (`PRESET.knob`, fitted once with `fitHold` round a knob-sized ball: index and middle wrap it, thumb behind it,
-  ring and little curled; owner: "fingers closed round the knob"); the held part (`heldKnob`) is passed to `keepHandOut` so the
-  fingers may close on it, and the thumb is left as it is there (`thumbFree`: pushed off a touch it folds into the fingers, and a
-  crumpled hand is worse than a small touch, owner). On a bolt the hand also turns with the knob as it lifts (`BOLT_FOLLOW` of
-  the lift, `Q_BOLT0` before it), or the fingers wrapping the knob reach across into the scope. Overhand racks (slides, top handles: `Q_OVER`) are palm down on the part.
-  The AK-47 / XM1014 right-side handle (`Q_RACKR`): fingers forward AND down, so they close round the handle on the side (straight
-  forward they hooked over the top of the receiver, which read as a hand draped over the gun; further down brought the arm from
-  above), and the hand on the knob's outer end (1.4 cm out) so the fingers stay clear of the receiver. Finger curls: see `curlFinger`
-  above. The MAG-7: the pump. M4s slap the bolt release instead (`u.boltCatch`). Wrists are
-  kept in natural ranges (`WRIST_LIM`, `clampWrist`, `swingArm`). Checks (offline, not in the repo): every frame of every action for
-  hands / magazines / parts going 2 mm+ into anything.
 - Switching who you watch while dead (v2.3; it didn't work on phones): click / mouse wheel down = next, right-click / wheel up = the one
   before, and a `#spec-bar` (`prev` icon, name, `next` icon — icons, not ◀ ▶ characters, which phones draw as emojis; outside `#touch`, z-index above it, plain click handlers) under the death text on every device
   (`Game.spectatable()` / `cycleSpectate(dir)`; not on the practice range or in deathmatch, which respawn you).

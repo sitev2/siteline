@@ -5,7 +5,6 @@
 import * as THREE from 'three';
 import { paintPattern, tickSkins } from './skinfx.js';
 import { labelTexture } from './textures.js';
-import { buildHand } from './hands.js';
 
 export const TEAM_COLORS = {
   atk: {
@@ -194,7 +193,6 @@ function profile(key, pts, t, b = 0.0025, holes = null) {
       : { depth: t, bevelEnabled: false, curveSegments: 4 });
     g.translate(0, 0, bev ? -(t - 2 * b) / 2 : -t / 2);
     g.rotateY(-Math.PI / 2);   // shape x → world z, extrusion → world x
-    g.userData.pfKey = key;    // (findTrigger looks for the trigger by this)
     return g;
   });
 }
@@ -381,31 +379,7 @@ function picatinny(g, len, z, y, w = 0.024) {
   P(g, rbox(w, 0.008, len, 0.002), G.dark, 0, y + 0.004, z);
   if (HI()) for (let i = 0; i < Math.floor(len / 0.012); i++) P(g, rbox(w + 0.006, 0.005, 0.006, 0.0015), G.dark, 0, y + 0.0085, z - len / 2 + 0.006 + i * 0.012);
 }
-function trigger(g, z, y) {
-  D(g, rbox(0.005, 0.02, 0.006, 0.002), G.steel, 0, y, z, -0.25);
-  g.userData.trig = V(0, y - 0.003, z - 0.0045);     // where the trigger finger's pad rests (kept on low detail too)
-}
-// where the trigger finger rests on a trigger built from a side profile (its key has "trig" in it): the front of the
-// blade a little below its middle, in the gun's own space
-function findTrigger(g) {
-  g.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3();
-  let best = null;
-  g.traverse(o => {
-    const k = o.isMesh && o.geometry.userData.pfKey;
-    if (best || !k || !/trig/i.test(k) || /blade/i.test(k)) return;
-    m.multiplyMatrices(inv, o.matrixWorld);
-    const p = o.geometry.attributes.position, pts = [];
-    let y0 = Infinity, y1 = -Infinity;
-    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); pts.push(v.clone()); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
-    // the blade's front edge between 35 % and 60 % of its height
-    let z = Infinity, ys = 0, n = 0;
-    for (const q of pts) if (q.y > y0 + 0.35 * (y1 - y0) && q.y < y0 + 0.6 * (y1 - y0)) { z = Math.min(z, q.z); }
-    for (const q of pts) if (q.y > y0 + 0.35 * (y1 - y0) && q.y < y0 + 0.6 * (y1 - y0) && q.z < z + 0.002) { ys += q.y; n++; }
-    if (n) best = V(0, ys / n, z);
-  });
-  return best;
-}
+function trigger(g, z, y) { D(g, rbox(0.005, 0.02, 0.006, 0.002), G.steel, 0, y, z, -0.25); }
 function serrations(g, z0, z1, y, h, w, n = 6) {
   if (!HI()) return;
   for (let i = 0; i < n; i++) {
@@ -471,7 +445,6 @@ function gunMesh(weapon) {
   const u = g.userData = { kind: 'rifle', grip: V(0, -0.06, 0.02), gripTilt: 0.25, fore: V(0, -0.04, -0.25), foreKind: 'under', charge: V(0, 0.05, 0.02), muzzleAt: V(0, 0.02, -0.6), silencer: null };
   const B = BUILD[weapon];
   if (B) B(g, u); else P(g, rbox(0.05, 0.08, 0.5), G.steel, 0, 0, -0.1);
-  if (!u.trig && u.kind !== 'melee') u.trig = findTrigger(g);
   if (u.rot) g.rotation.set(u.rot.x, u.rot.y, u.rot.z);     // how a melee weapon sits in the fist
   // merge the fixed parts (moving parts — magazine, slide, bolt, pump, silencer — are groups)
   if (u.mag) {
@@ -480,7 +453,7 @@ function gunMesh(weapon) {
     u.magGrab = V((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2);
   }
   mergeStatic(g);
-  for (const k of ['mag', 'slide', 'bolt', 'shroud', 'pump', 'silencer', 'handle', 'hammer']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
+  for (const k of ['mag', 'slide', 'bolt', 'pump', 'silencer', 'handle', 'hammer']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
   if (u.slingSegs) for (const sg of u.slingSegs) mergeStatic(sg);
   tagSlots(g, weapon, u);
   const mz = new THREE.Object3D();
@@ -1394,8 +1367,8 @@ const BUILD = {
       [oval(354, 164.5, 20.5, 12.5)]), G.poly);
     P(g, profile('m7Trig2', pp([[360.5, 147], [364.5, 153], [367, 159], [367, 165], [364.5, 171], [359.5, 175.5], [352.5, 178], [347.5, 178.5], [348.5, 176.5],
       [354.5, 173.5], [358.5, 169], [361, 163], [361, 157], [358.5, 147]]), 0.005, 0.0006), G.chrome);
-    // pistol grip: the magazine housing, raked back and closed at the bottom (the back strap's bend kept soft, under the palm's heel)
-    P(g, profile('m7Grip2', pp([[376, 148], [452, 148], [454, 168], [478, 224], [484, 247], [404, 247], [402, 240], [400, 234], [379, 181], [376, 170]]), 0.04, 0.003), G.poly);
+    // pistol grip: the magazine housing, raked back and closed at the bottom
+    P(g, profile('m7Grip2', pp([[376, 148], [452, 148], [454, 168], [482, 224], [484, 247], [404, 247], [402, 240], [400, 234], [379, 181], [376, 170]]), 0.04, 0.003), G.poly);
     // magazine: its ribbed side plate shows in the grip, and the bottom stands out under it with a thin base plate
     const tilt = -0.36, m = magGroup(g, 0, Y(240), X(446), tilt);
     const mi = new THREE.Group(); mi.rotation.x = -tilt; m.add(mi);                         // inside: the same units as the rest of the gun
@@ -1507,9 +1480,12 @@ const BUILD = {
     D(g, cylZ(L(7.9), L(7.9), L(4), 18), G.dark, 0, Yp(147.2), X(410));
     D(g, new THREE.TorusGeometry(0.0062, 0.0011, 6, 14), G.steel, 0, Yp(160.5), X(410), 0, Math.PI / 2, 0);
     // ---- pistol grip: the block behind the receiver that slopes down into the stock, the grip, its floor plate ----
-    P(g, profile('xm2grip', pp([[209, 130], [211.0, 152.5], [205.0, 155], [202.1, 158.2], [201.6, 162.5], [202.2, 167], [202.6, 172], [200.8, 177], [198.6, 181.4], [196.8, 185], [195.8, 188.5], [196.4, 192], [200.6, 193.8], [200.8, 200.4], [198.4, 202.6], [168.6, 202.6], [167.8, 199], [168.2, 193], [169.6, 189.4], [171.6, 184.6], [173.2, 180], [174.2, 176], [173.4, 173], [171.2, 170.6], [168.0, 168], [166.6, 165], [166.9, 162.6], [167.7, 159.6], [162.4, 156], [159.7, 152.6], [159, 148.4], [162, 145.6], [168, 144.6], [173, 144.2], [178, 142.6], [182, 139.8], [187, 136], [192, 133.8], [199, 133], [204.5, 131.2]]), 0.031, 0.005), G.poly);
-    D(g, profile('xm2gripP', pp([[175.6, 170.6], [202.8, 170.6], [200.6, 176.6], [198.0, 181.6], [195.8, 186], [194.8, 190.6], [171.2, 190.6], [173.0, 185], [174.8, 180], [175.8, 175.5]]), 0.0318, 0.0012), G.grip);
-    P(g, rbox(0.033, L(4.2), L(32.5), 0.0015), G.poly, 0, Yp(200.6), mid(168.5, 201.0));
+    P(g, profile('xm2grip', pp([[209, 130], [209, 152.5], [201, 155], [195.5, 158.2], [191.6, 162.5], [188.6, 167], [186.6, 172], [184.8, 177], [182.6, 181.4], [180.8, 185],
+      [179.8, 188.5], [180.4, 192], [184.6, 193.8], [184.8, 200.4], [182.4, 202.6], [152.6, 202.6], [151.8, 199], [152.2, 193], [153.6, 189.4],
+      [155.6, 184.6], [157.2, 180], [158.2, 176], [157.4, 173], [155.2, 170.6], [153.6, 168], [154.6, 165], [156.8, 162.6], [160, 159.6],
+      [157.6, 156], [157.6, 152.6], [159, 148.4], [162, 145.6], [168, 144.6], [173, 144.2], [178, 142.6], [182, 139.8], [187, 136], [192, 133.8], [199, 133], [204.5, 131.2]]), 0.031, 0.005), G.poly);
+    D(g, profile('xm2gripP', pp([[159.6, 170.6], [186.8, 170.6], [184.6, 176.6], [182, 181.6], [179.8, 186], [178.8, 190.6], [155.2, 190.6], [157, 185], [158.8, 180], [159.8, 175.5]]), 0.0318, 0.0012), G.grip);
+    P(g, rbox(0.033, L(4.2), L(32.5), 0.0015), G.poly, 0, Yp(200.6), mid(152.5, 185));
     // ---- skeleton stock: the long spine down to the butt, a clamp collar, the cheek rest on its riser ----
     P(g, profile('xm2spine', pp([[178, 142.6], [150, 155], [134, 162.2], [118, 169.4], [102, 176], [90, 180.4], [74, 186.2], [62, 190.4], [55.5, 190.8],
       [55.5, 212.5], [58.5, 208.5], [62.5, 203.5], [68, 199.6], [78, 195.4], [94, 188.6], [110, 181.8], [126, 174.6], [142, 167.4], [156, 161], [170, 154.8]]), 0.017, 0.0055), G.poly);
@@ -1524,7 +1500,7 @@ const BUILD = {
     P(g, profile('xm2pad', pp([[22.4, 157], [24, 152.4], [28, 150.4], [47, 149.6], [47, 216.8], [29, 218.2], [24.6, 216.6], [22.8, 211.5]]), 0.042, 0.006), G.rubber);
     if (HI()) for (let y = 158; y <= 210; y += 6.5) P(g, rbox(0.036, L(1.6), L(2.2), 0.0006), G.rubber, 0, Yp(y), X(22.6));   // grooves across its back
     // ---- where the hands go ----
-    u.grip = V(0, Yp(178), X(187.0)); u.gripTilt = 0.2;
+    u.grip = V(0, Yp(178), X(171)); u.gripTilt = 0.2;
     u.fore = V(0, Yp(155.5), X(362)); u.foreKind = 'under';
     u.port = V(0, Yp(156.5), X(283));
     u.muzzleAt = V(0, by, X(569));
@@ -2095,8 +2071,7 @@ const BUILD = {
     const bolt = new THREE.Group(); bolt.position.set(0, by, X(742)); g.add(bolt);
     const bq = a => a.map(([x, y]) => [X(x) - X(742), Yp(y) - by]);
     D(bolt, cylZ(0.0085, 0.0085, 0.12, 14), G.steel, 0, Yp(331) - by, -0.06);
-    const shroud = new THREE.Group(); shroud.position.copy(bolt.position); g.add(shroud); u.shroud = shroud;
-    P(shroud, profile('ssgshroud', bq([[742, 345], [742, 321], [752, 322], [762, 326], [770, 332], [775, 339], [776, 345]]), 0.022, 0.004), G.blued);
+    P(bolt, profile('ssgshroud', bq([[742, 345], [742, 321], [752, 322], [762, 326], [770, 332], [775, 339], [776, 345]]), 0.022, 0.004), G.blued);
     const hx = 0.036, hy = -0.016, hz = -0.006;
     const hl = Math.hypot(hx - 0.008, hy);
     P(bolt, cylY(0.0032, 0.004, hl, 10), G.steel, (0.008 + hx) / 2, hy / 2, hz, 0, 0, Math.atan2(-(hx - 0.008), hy));
@@ -2245,10 +2220,8 @@ const BUILD = {
     const bolt = new THREE.Group(); bolt.position.set(0, by, X(1222)); g.add(bolt);
     const bq = a => a.map(([x, y]) => [X(x) - X(1222), Yp(y) - by]);
     P(bolt, cylZ(0.0085, 0.0085, 0.14, 14), G.steel, 0, 0, -0.07);
-    // (the shroud slides back with the bolt but doesn't turn with the handle)
-    const shroud = new THREE.Group(); shroud.position.copy(bolt.position); g.add(shroud); u.shroud = shroud;
-    P(shroud, profile('awpshroud', bq([[1240, 511], [1240, 474], [1244, 469], [1288, 469], [1293, 474], [1293, 511]]), 0.032, 0.005), G.blued);
-    D(shroud, rbox(0.0326, L(20), L(32), 0.002), G.dark, 0, Yp(489) - by, X(1268) - X(1222));
+    P(bolt, profile('awpshroud', bq([[1240, 511], [1240, 474], [1244, 469], [1288, 469], [1293, 474], [1293, 511]]), 0.032, 0.005), G.blued);
+    D(bolt, rbox(0.0326, L(20), L(32), 0.002), G.dark, 0, Yp(489) - by, X(1268) - X(1222));
     const hx = 0.042, hy = -0.012, hz = 0.003;
     const hl = Math.hypot(hx - 0.01, hy);
     P(bolt, cylY(0.0034, 0.0042, hl, 10), G.steel, (0.01 + hx) / 2, hy / 2, hz, 0, 0, Math.atan2(-(hx - 0.01), hy));
@@ -2489,11 +2462,7 @@ function m4Mag(g, u, S, zp, yp) {
 }
 
 // ---------- hands and arms ----------
-// First-person hands: a skinned glove with jointed fingers (hands.js), closed round each gun by poseViewModel (anim.js)
-function makeFpHand(c, side) {
-  return buildHand(side, [mat(c.glove, { rough: 0.85 }), mat(c.gloveTrim || '#3a3a3c', { rough: 0.75 })], HI());
-}
-// Third-person hand (characters): a gloved hand built around a grip that runs along its local y axis. side: +1 right, -1 left.
+// A gloved hand built around a grip that runs along its local y axis. side: +1 right, -1 left.
 // Gloved hand, posed as if wrapped round a pistol grip: the grip runs along y through the
 // curl of the fingers, the fingers wrap round the front (-z) and the back of the hand faces
 // +x for the right hand (side = 1) or -x for the left hand (side = -1).
@@ -2522,22 +2491,13 @@ function makeHand(c, side) {
   h.traverse(o => { o.castShadow = false; });
   return h;
 }
-// First-person arms, drawn at their real size (gun units): the forearm runs from the wrist (y = 0) to the elbow
-// (y = FOREARM), bare skin with the sleeve rolled up below the elbow; the upper arm runs from the elbow (y = 0) to the
-// shoulder (y = 1, stretched to the real distance each frame) and is all sleeve. anim.js bends them at the elbow.
-export const FOREARM = 0.27;
+// tapered forearm from the wrist (y = 0) to the elbow (y = 1): drawn at unit length and
+// stretched to the real length each frame, so its outline is a lathe profile
 const lathe = (key, pts, seg = 14) => cached(`la|${key}`, () => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), HI() ? seg : 7));
 function makeForearm(c, skin) {
-  const a = new THREE.Group(), L = FOREARM;
-  P(a, lathe('farm2', [[0, -0.01], [0.023, -0.01], [0.026, 0.03], [0.031, 0.08], [0.035, 0.13], [0.036, 0.15], [0, 0.15]]), mat(skin, { rough: 0.65 }));
-  // the rolled-up cuff, then the sleeve to the elbow (rounded over the elbow so the bend never shows a seam)
-  P(a, lathe('fsleeve2', [[0.033, 0.112], [0.045, 0.114], [0.053, 0.13], [0.055, 0.16], [0.05, 0.19], [0.05, L - 0.03], [0.052, L], [0.045, L + 0.035], [0.025, L + 0.05], [0, L + 0.052]]), fabric(c, 'camo', 1.5));
-  a.traverse(o => { o.castShadow = false; });
-  return a;
-}
-function makeUpperArm(c) {
   const a = new THREE.Group();
-  P(a, lathe('uarm', [[0, -0.04], [0.03, -0.035], [0.05, -0.015], [0.055, 0.02], [0.06, 0.3], [0.064, 1], [0, 1]]), fabric(c, 'camo', 1.5));
+  P(a, lathe('farm', [[0, -0.01], [0.022, -0.01], [0.025, 0.04], [0.031, 0.14], [0.036, 0.25], [0.038, 0.34], [0, 0.34]]), mat(skin, { rough: 0.65 }));
+  P(a, lathe('sleeve', [[0.034, 0.258], [0.044, 0.26], [0.054, 0.29], [0.056, 0.36], [0.052, 0.42], [0.054, 1.05], [0, 1.05]]), fabric(c, 'camo', 1.5));  // rolled-up sleeve
   a.traverse(o => { o.castShadow = false; });
   return a;
 }
@@ -2550,14 +2510,15 @@ export function makeViewModel(weapon, team) {
   const g = new THREE.Group();
   const gun = weapon === 'c4' ? bombInHand() : gunMesh(weapon);
   g.add(gun);
-  const handR = makeFpHand(c, 1), handL = makeFpHand(c, -1);
-  const armR = makeForearm(c, skin), armL = makeForearm(c, skin), upperR = makeUpperArm(c), upperL = makeUpperArm(c);
-  g.add(handR, handL, armR, armL, upperR, upperL);
+  const handR = makeHand(c, 1), handL = makeHand(c, -1);
+  const armR = makeForearm(c, skin), armL = makeForearm(c, skin);
+  g.add(handR, handL, armR, armL);
   gun.traverse(o => { o.castShadow = false; });
   const u = gun.userData;
-  if (u.kind === 'melee') handL.visible = armL.visible = upperL.visible = false;      // held in one hand
+  if (u.kind === 'melee') handL.visible = armL.visible = false;      // held in one hand
   g.userData = {
-    gun, handR, handL, armR, armL, upperR, upperL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u, weapon, detail: DETAIL,
+    gun, handR, handL, armR, armL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u,
+    elbowR: V(0.22, -0.28, 0.3), elbowL: V(-0.3, -0.5, -0.05),
     rest: { mag: u.mag && { p: u.mag.position.clone(), r: u.mag.rotation.clone() }, slide: u.slide && u.slide.position.clone(), pump: u.pump && u.pump.position.clone(), bolt: u.bolt && { p: u.bolt.position.clone(), r: u.bolt.rotation.clone() }, handle: u.handle && u.handle.position.clone() },
   };
   return g;
