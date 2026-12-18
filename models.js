@@ -1394,8 +1394,8 @@ const BUILD = {
       [oval(354, 164.5, 20.5, 12.5)]), G.poly);
     P(g, profile('m7Trig2', pp([[360.5, 147], [364.5, 153], [367, 159], [367, 165], [364.5, 171], [359.5, 175.5], [352.5, 178], [347.5, 178.5], [348.5, 176.5],
       [354.5, 173.5], [358.5, 169], [361, 163], [361, 157], [358.5, 147]]), 0.005, 0.0006), G.chrome);
-    // pistol grip: the magazine housing, raked back and closed at the bottom
-    P(g, profile('m7Grip2', pp([[376, 148], [452, 148], [454, 168], [482, 224], [484, 247], [404, 247], [402, 240], [400, 234], [379, 181], [376, 170]]), 0.04, 0.003), G.poly);
+    // pistol grip: the magazine housing, raked back and closed at the bottom (the back strap's bend kept soft, under the palm's heel)
+    P(g, profile('m7Grip2', pp([[376, 148], [452, 148], [454, 168], [478, 224], [484, 247], [404, 247], [402, 240], [400, 234], [379, 181], [376, 170]]), 0.04, 0.003), G.poly);
     // magazine: its ribbed side plate shows in the grip, and the bottom stands out under it with a thin base plate
     const tilt = -0.36, m = magGroup(g, 0, Y(240), X(446), tilt);
     const mi = new THREE.Group(); mi.rotation.x = -tilt; m.add(mi);                         // inside: the same units as the rest of the gun

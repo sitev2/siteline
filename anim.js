@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { slingStep } from './models.js';
-import { fitHold, clearHold, keeper, keepHandOut, keepArmOut, heldOff, trianglesOf, PRESET, lerpPose, POSE_N } from './hands.js';
+import { fitHold, clearHold, wrapHold, keeper, keepHandOut, keepArmOut, armPen, heldOff, trianglesOf, PRESET, lerpPose, POSE_N } from './hands.js';
 
 // First-person weapon animations: pulling the gun out (draw), racking it, looking it over (inspect), recoil.
 // A pose is [x, y, z, pitch, yaw, roll] added to the gun's resting position. Keyframes are
@@ -244,7 +244,13 @@ const Q_MAG = rollZ(0.55);                 // holding a magazine from below, pal
 // (rolled onto the top-left of the slide so the forearm comes in from the left)
 const Q_OVER = new THREE.Quaternion().setFromAxisAngle(ZAX, 0.7).multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
   new V3(0, -1, 0), new V3(0.777, 0, 0.629), new V3(-0.629, 0, 0.777))));
+// over the top to a charging handle on the right side: palm on the top, fingers down the right side
+const qOverAt = (a) => new THREE.Quaternion().setFromAxisAngle(ZAX, a).multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+  new V3(0, -1, 0), new V3(0.777, 0, 0.629), new V3(-0.629, 0, 0.777))));
+const Q_HOOK = qOverAt(-0.9);
 const Q_PRESS = rollZ(-1.25);              // palm flat against the left side of the gun
+// slapping the bolt release: palm on the left side, fingers pointing up and forward, so the forearm comes from below
+const Q_CATCH = new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), 1.4).multiply(Q_PRESS);
 const Q_CUP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-tilt, 0, 0.35));
 const Q_VGRIP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-tilt, 0, 0));
 const Q_BOLT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.15, 0.55, 0.95));   // right hand pinching the bolt knob
@@ -284,15 +290,21 @@ function fitHands(d, u, gun, R0, qR, L0, qL) {
   }
   // the left hand round a magazine it carries (the magazine as it sits in the hand: at its rest place, the hand
   // where it takes hold of it, turned as for holding a magazine)
-  let mag = null;
+  let mag = null, magRel = null, magPar = null;
   if (u.mag && d.rest.mag) {
     const r = d.rest.mag, ax = new V3(0, -1, 0).applyEuler(r.r);
     const H0 = new V3().copy(u.magGrab || new V3(0, -0.15, 0)).applyEuler(r.r).addScaledVector(ax, -0.012).add(r.p);
     const HM = hold(H0, Q_MAG, true);
     const mm = []; u.mag.traverse(o => { if (o.isMesh) mm.push(o); });
     if (mm.length) {
-      const tris = trianglesOf(mm, toFrame(HM), _O, 100);
-      mag = clearHold(Float32Array.from(PRESET.mag), tris);
+      // (fitted with the magazine home in its well, against the gun round it too, so the same hold is clear both
+      // when the magazine goes home and when it is carried)
+      const tris = trianglesOf(meshes, toFrame(HM), _O, 100);
+      mag = wrapHold(Float32Array.from(PRESET.mag), tris);
+      // where the magazine sits in that hand, so a carried magazine can go wherever the hand goes
+      const par = new THREE.Matrix4().copy(gunInv).multiply(u.mag.parent.matrixWorld);
+      magPar = par;
+      magRel = HM.clone().invert().multiply(par).multiply(new THREE.Matrix4().compose(r.p, new THREE.Quaternion().setFromEuler(r.r), _ONE));
     }
   }
   // the gun's points (gun space), for finding ways round it
@@ -302,7 +314,21 @@ function fitHands(d, u, gun, R0, qR, L0, qL) {
     const M = gunInv.clone().multiply(m.matrixWorld), p = m.geometry.attributes.position, v = new V3();
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(M); pts.push(v.x, v.y, v.z); }
   }
-  const F = { right, left, mag, pts: Float32Array.from(pts) };
+  // where the curled first two fingers of the over-the-top hand sit, from the hand's hold point (gun space), so a
+  // charging handle on the right side is hooked by the fingers rather than reached for with the palm
+  let hook = null;
+  if (u.charge && !u.slide && !u.pump && !u.bolt && u.charge.x > 0.02) {
+    const rig = d.handL.userData.rig; rig.apply(PRESET.over); d.handL.updateMatrixWorld(true);
+    const handInv = new THREE.Matrix4().copy(d.handL.matrixWorld).invert(), H = hold(_O, Q_HOOK, true);
+    const m = rig.mesh, p = m.geometry.attributes.position, si = m.geometry.attributes.skinIndex, v = new V3();
+    const sum = new V3(); let n = 0;
+    for (let i = 0; i < p.count; i++) {
+      const b = si.getX(i); if (b !== 2 && b !== 3 && b !== 5 && b !== 6) continue;
+      v.fromBufferAttribute(p, i); m.applyBoneTransform(i, v); v.applyMatrix4(m.matrixWorld).applyMatrix4(handInv).applyMatrix4(H); sum.add(v); n++;
+    }
+    if (n) hook = sum.divideScalar(n);
+  }
+  const F = { right, left, mag, magRel, magPar, hook, pts: Float32Array.from(pts) };
   FITS.set(key, F);
   return F;
 }
@@ -343,16 +369,26 @@ function settle(A, name, raw, dt, fast = 3.5) {
   if (s.off.lengthSq() < 1e-10) { s.off.set(0, 0, 0); s.vel.set(0, 0, 0); }
   return raw.add(s.off);
 }
-function settleQ(A, name, raw, dt) {
+// the length of a magazine along the way it slides out (its own -y), worked out once
+function magLength(u) {
+  if (u.magLen !== undefined) return u.magLen;
+  let lo = 0; const inv = new THREE.Matrix4().copy(u.mag.matrixWorld).invert(), b = new THREE.Box3();
+  u.mag.traverse(o => { if (!o.isMesh) return; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    b.copy(o.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); lo = Math.min(lo, b.min.y); });
+  return (u.magLen = -lo);
+}
+function settleQ(A, name, raw, dt, tc = 0.045) {
   if (!A[name]) A[name] = raw.clone();
-  A[name].slerp(raw, 1 - Math.exp(-dt / 0.045));
+  A[name].slerp(raw, 1 - Math.exp(-dt / tc));
   return raw.copy(A[name]);
 }
 
 const _gp = new V3(), _gr = new V3(), _R = new V3(), _L = new V3(), _L0 = new V3(), _R0 = new V3();
-// how far back each hammer cocks (the Deagle's sits further into its slide, so it swings further clear)
-const HAMMER = { deagle: 1.9 };
-const _ax = new V3(), _go = new V3(), _tmp = new V3(), _tmp2 = new V3();
+// how far back each hammer cocks (the Deagle's sits further into its slide, so it swings further clear; the USP's
+// stops short of the frame behind it)
+const HAMMER = { deagle: 2.1, usp: 1.1 };
+const HAMMER_LEAD = 5;
+const _ax = new V3(), _go = new V3(), _tmp = new V3(), _tmp2 = new V3(), _drop = new V3(), _home = new V3(), _homeR = new V3();
 const _qL = new THREE.Quaternion(), _qR = new THREE.Quaternion(), _qt = new THREE.Quaternion(), _e = new THREE.Euler();
 
 // how the gun is lifted and turned during a magazine change so you can see the magazine: [x, y, z, pitch, turn, roll].
@@ -366,7 +402,7 @@ const RELOAD_POSE = {
 // towards you (handle on the right: rolled right; on the left: rolled left; on top / a slide: rolled left a touch)
 const RACK_TILT = {
   top: [-0.03, 0.03, 0.0, 0.1, 0.22, -0.2],
-  right: [-0.02, 0.025, 0.0, 0.06, -0.16, 0.28],
+  right: [0.035, -0.035, -0.03, 0.08, -0.08, 0.45],
   left: [-0.04, 0.03, 0.0, 0.06, 0.26, -0.3],
   pump: [-0.02, 0.02, 0.0, 0.05, 0.16, -0.16],
 };
@@ -415,7 +451,7 @@ export function poseViewModel(vm, st) {
   const qR = _qR.setFromEuler(_e.set(-(u.gripTilt || 0), 0, 0));
   const qR0 = _qR0.copy(qR);
   const fit = d.fit || (d.fit = fitHands(d, u, gun, R0, qR, L0, qHold));
-  let wMag = 0, wOver = 0, wBolt = 0;     // how far each hand has turned from its normal hold
+  let wMag = 0, wOver = 0, wBolt = 0, wHook = 0;     // how far each hand has turned from its normal hold
   let slideBack = 0;
 
   // ---- firing: pistol slides blow back (and lock open on an empty magazine) ----
@@ -435,7 +471,7 @@ export function poseViewModel(vm, st) {
   // where the left hand racks this gun (null: it doesn't), and how far through a rack we are (draw, inspect check)
   const side = u.pump ? 'pump' : u.bolt ? 'bolt' : u.slide ? 'top' : !u.charge || u.kind === 'melee' || u.kind === 'bomb' ? null
     : u.charge.x > 0.02 ? 'right' : u.charge.x < -0.02 ? 'left' : 'top';
-  let partBack = 0, wSide = 0, wElbow = 0;
+  let partBack = 0, wSide = 0, wElbow = 0, wOpen = 0;   // wOpen: left fingers opened to leave or take the hold
   // the gun is pushed out a little while it is racked, so a handle near the back (pistol slides, M4s) and the hand
   // pulling it are not right in front of your eye
   const reach = side && side !== 'bolt' && side !== 'pump' ? 0.03 + 0.6 * Math.max(0, u.charge.z + (u.slide ? 0.054 : (u.stroke || 0.05))) : 0;
@@ -457,7 +493,8 @@ export function poseViewModel(vm, st) {
     else way.push(new V3(Math.min(b.x, xL), Math.max(b.y, a.y), b.z));
     return way;
   };
-  const rackLeft = (k, from, depth = 1) => {
+  const rackLeft = (k, from, depth = 1, under = false) => {
+    under = under && !u.mag;                                 // (a magazine gun: the magazine is in the way below)
     const stroke = (u.slide ? 0.03 : (u.stroke || 0.05)) * depth;
     if (side === 'pump') {
       // the hand already holds the pump: back, then pushed forward again
@@ -468,23 +505,39 @@ export function poseViewModel(vm, st) {
     }
     const C = u.charge.clone();
     if (u.slide) { C.z += 0.024; C.y -= 0.012; }               // pinch the back of the slide, over the top
+    else if (side === 'right' && fit.hook) C.sub(fit.hook).z -= 0.014;   // the fingers hook in front of the knob
     const pull = sm((k - 0.34) / 0.14);
     const full = depth >= 1, t0 = full ? 0.5 : 0.7;
     const back = (full ? (k < 0.48 ? pull : 1 - sm((k - 0.48) / 0.035)) : pull * (1 - sm((k - 0.56) / 0.12))) * stroke;
     const hand = full && k >= 0.48 ? stroke : back;            // a full rack: the hand stays back as the part slams home
     const left = side === 'left';
+    // the hand lets go of (and takes) its hold straight down, with the fingers open, so they don't sweep through it
+    // (only where nothing hangs below the hold, such as a magazine)
+    const below = (X) => {
+      const P = fit.pts;
+      for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i] - X.x) < 0.035 && Math.abs(P[i + 2] - X.z) < 0.06 && P[i + 1] < X.y - 0.01 && P[i + 1] > X.y - 0.09) return X.clone();
+      return X.clone().add(_drop.set(0, -0.06, 0.005));
+    };
     if (k < 0.34) {
-      const way = roundGun(from, C);
-      curveV(L, [[0, from, 1], ...way.map((p, i) => [0.3 * (i + 1) / (way.length + 1), p]), [0.34, C, 1]], k);
+      const fromB = under ? below(from) : from, way = roundGun(fromB, C);
+      if (under) curveV(L, [[0, from, 1], [0.07, fromB], ...way.map((p, i) => [0.07 + 0.23 * (i + 1) / (way.length + 1), p]), [0.34, C, 1]], k);
+      else curveV(L, [[0, from, 1], ...way.map((p, i) => [0.3 * (i + 1) / (way.length + 1), p]), [0.34, C, 1]], k);
     } else if (k < t0) { L.copy(C); L.z += hand; }
     else {
       const Ce = C.clone(); Ce.z += hand;
-      const way = roundGun(L0, Ce).reverse();
-      curveV(L, [[t0, Ce, 1], ...way.map((p, i) => [t0 + (1 - t0) * 0.85 * (i + 1) / (way.length + 1), p]), [1, L0, 1]], k);
+      if (under) {
+        const L0b = below(L0), way = roundGun(L0b, Ce).reverse();
+        curveV(L, [[t0, Ce, 1], ...way.map((p, i) => [t0 + (0.84 - t0) * (i + 1) / (way.length + 1), p]), [0.84, L0b], [0.92, L0b, 1], [1, L0, 1]], k);
+      } else {
+        const way = roundGun(L0, Ce).reverse();
+        curveV(L, [[t0, Ce, 1], ...way.map((p, i) => [t0 + (1 - t0) * 0.85 * (i + 1) / (way.length + 1), p]), [1, L0, 1]], k);
+      }
     }
+    if (under) wOpen = Math.max(wOpen, sm(k / 0.03) * (1 - sm((k - 0.1) / 0.08)) + sm((k - 0.82) / 0.06) * (1 - sm((k - 0.95) / 0.05)));
     partBack = back;
-    const w = sm(k / 0.26) * (1 - sm((k - t0 - 0.04) / 0.32));
-    if (left) wSide = Math.max(wSide, w); else wOver = Math.max(wOver, w);
+    const w = under ? sm(k / 0.26) * (1 - sm((k - t0 - 0.02) / Math.min(0.3, 0.8 - t0)))   // (turned back while still below)
+      : sm(k / 0.26) * (1 - sm((k - t0 - 0.04) / Math.min(0.32, 0.9 - t0)));   // (fully back on the hold before it ends)
+    if (left) wSide = Math.max(wSide, w); else if (side === 'right' && fit.hook) wHook = Math.max(wHook, w); else wOver = Math.max(wOver, w);
     wElbow = Math.max(wElbow, left ? 0.4 * w : w);
   };
   // ---- the right hand works a bolt: to the knob, lift, pull, push, down, back to the grip. depth below 1: a
@@ -528,12 +581,12 @@ export function poseViewModel(vm, st) {
   const drawRk = side && idle && st.drawRack && st.draw >= 0 ? (st.draw - DRAW_RACK[0]) / (DRAW_RACK[1] - DRAW_RACK[0]) : -1;
   if (drawRk > 0 && drawRk < 1) {
     if (side === 'bolt') workBolt(drawRk);
-    else { tiltRack(drawRk); rackLeft(drawRk, L0.clone()); }
+    else { tiltRack(drawRk); rackLeft(drawRk, L0.clone(), 1, true); }
   }
   // ---- the chamber check during an inspect: pull it back a little, look, let it go ----
   if (side && idle && st.check > 0 && st.check < 1) {
     if (side === 'bolt') workBolt(st.check, 0.35);
-    else { rackLeft(st.check, L0.clone(), 0.4); gp.z -= 0.6 * reach * sm(st.check / 0.2) * (1 - sm((st.check - 0.75) / 0.25)); }
+    else { rackLeft(st.check, L0.clone(), 0.4, true); gp.z -= 0.6 * reach * sm(st.check / 0.2) * (1 - sm((st.check - 0.75) / 0.25)); }
   }
 
   // ---- magazine reload ----
@@ -558,11 +611,15 @@ export function poseViewModel(vm, st) {
     const grab = (rot) => _go.copy(u.magGrab || new V3(0, -0.15, 0)).applyEuler(rot).addScaledVector(axis, -0.012);
     const H = (out) => new V3().copy(rest.p).addScaledVector(axis, out).add(grab(rest.r));   // hand holding the magazine pulled `out`
     const H0 = H(0), pouch = H0.clone().add(new V3(-0.13, -0.36, 0.14));
-    const OUT = 0.168;
+    // how far it is pulled before it swings away, and where the new one lines up: past the magazine's own length,
+    // so a long one (MAC-10) is clear of the grip before it moves off its line
+    const ML = magLength(u), OUT = Math.max(0.168, ML + 0.015), LINE = Math.max(0.21, ML + 0.05), NEAR = Math.max(0.13, ML - 0.03);
     let carried = false;      // the magazine moves with the hand
     // left hand path
     if (k < 0.14) {
-      curveV(L, [[0, L0], [0.07, L0.clone().lerp(H0, 0.5).add(new V3(-0.03, -0.05, 0.02))], [0.14, H0, 1]], k);
+      // out to the side and down, then up to the magazine's base from underneath (coming straight down from the
+      // handguard would sweep the fingers through the magazine)
+      curveV(L, [[0, L0], [0.06, L0.clone().lerp(H0, 0.45).add(new V3(-0.07, -0.03, 0.02))], [0.115, H0.clone().addScaledVector(axis, 0.045).add(new V3(-0.02, 0, 0.01))], [0.14, H0, 1]], k);
     } else if (k < 0.3) {
       const out = 0.008 * sm((k - 0.15) / 0.03) + (OUT - 0.008) * sm((k - 0.18) / 0.12);
       L.copy(H(out)); carried = true;
@@ -575,7 +632,7 @@ export function poseViewModel(vm, st) {
       u.mag.position.x -= 0.4 * t * t; u.mag.rotation.x += 6 * t * t;
       u.mag.visible = fall < 0.5;
     } else if (k < 0.62) {
-      curveV(L, [[0.44, pouch, 1], [0.5, H(0.21).add(new V3(-0.025, -0.035, 0.02))], [0.54, H(0.13)], [0.585, H(0.04)], [0.62, H0, 1]], k);   // lined up below the well before it goes in
+      curveV(L, [[0.44, pouch, 1], [0.5, H(LINE).add(new V3(-0.025, -0.035, 0.02))], [0.54, H(NEAR)], [0.585, H(0.04)], [0.62, H0, 1]], k);   // lined up below the well before it goes in
       carried = true;
       // the new magazine comes up at a slight angle and is straight by the time it reaches the well
       u.mag.rotation.x = rest.r.x + 0.2 * (1 - sm((k - 0.44) / 0.07));
@@ -587,7 +644,7 @@ export function poseViewModel(vm, st) {
         // slap the bolt release on the left side; the bolt slams home
         const bc = u.boltCatch, near = bc.clone().add(new V3(-0.035, -0.01, 0.015));
         curveV(L, [[0.64, slap, 1], [0.7, near], [0.735, bc, 1], [0.765, near], [0.9, L0, 1]], k);
-        wOver = 0; wMag = 0;
+        wOver = 0; wHook = 0; wMag = 0;
         A.wPress = sm((k - 0.64) / 0.06) * (1 - sm((k - 0.77) / 0.08));
         gp.z += 0.005 * bump(k, 0.735, 0.78); gr.x += 0.03 * bump(k, 0.735, 0.79);
       } else if (rack && side === 'bolt') {
@@ -601,7 +658,8 @@ export function poseViewModel(vm, st) {
         rackLeft(rk, slap);
         if (u.slide && rk < 0.48) partBack = Math.max(partBack, 0.026);
         gp.z += 0.005 * bump(rk, 0.48, 0.62);      // it slams home
-      } else curveV(L, [[0.64, slap, 1], [0.74, slap.clone().lerp(L0, 0.5).add(new V3(-0.03, -0.04, 0.02))], [0.86, L0, 1]], k);
+      } else curveV(L, [[0.64, slap, 1], [0.68, slap.clone().addScaledVector(axis, 0.035).add(new V3(-0.015, 0, 0.01))], [0.76, slap.clone().lerp(L0, 0.55).add(new V3(-0.07, -0.03, 0.02))], [0.86, L0, 1]], k);   // down off the magazine's base first
+      if (!rack || side === 'bolt') wOpen = Math.max(wOpen, sm((k - 0.7) / 0.05) * (1 - sm((k - 0.82) / 0.04)));   // fingers open to take the hold again
     }
     magHeld = carried;
     if (carried) {
@@ -611,7 +669,7 @@ export function poseViewModel(vm, st) {
       const dv = _tmp.copy(u.mag.position).sub(rest.p), along = dv.dot(axis);
       u.mag.position.addScaledVector(dv.addScaledVector(axis, -along), -(1 - sm((along - 0.1) / 0.07)));
     }
-    wMag = sm(k / 0.12) * (1 - sm((k - 0.64) / 0.1));
+    wMag = sm(k / 0.12) * (1 - sm((k - (st.reloadEmpty && u.charge ? 0.64 : 0.67)) / 0.1));
     if (st.reloadEmpty && u.boltCatch) wMag *= 1 - (A.wPress || 0);
     if (st.reloadEmpty && u.slide && k < 0.64) slideBack = 0.026;     // stays open until racked
     if (st.reloadEmpty && u.boltCatch) wElbow = Math.max(wElbow, A.wPress || 0);
@@ -654,7 +712,8 @@ export function poseViewModel(vm, st) {
   }
   // ---- hammer follows the slide ----
   if (u.slide) u.slide.position.z += slideBack;
-  if (u.hammer) u.hammer.rotation.x = (HAMMER[d.weapon] || 1.35) * clamp01(slideBack / 0.026);
+  // (the slide's back face pushes it, so it is ahead early on: it swings back quickly as the slide starts to move)
+  if (u.hammer) { const c = clamp01(slideBack / 0.026); u.hammer.rotation.x = (HAMMER[d.weapon] || 1.35) * (1 - (1 - c) ** HAMMER_LEAD); }
   if (u.shroud && u.bolt) u.shroud.position.copy(u.bolt.position);
 
   // ---- gun pose, smoothed against sudden changes ----
@@ -679,45 +738,64 @@ export function poseViewModel(vm, st) {
   if (u.slingSegs) swingSling(vm, gun, u, A, st, dt);
 
   // ---- hands: position in gun space (jumps soaked up), turned for what they are doing ----
-  if (oneHand > 0 && A.L) { A.L.prev.copy(L); } else settle(A, 'L', L, dt);
+  if (oneHand > 0 && A.L) { A.L.prev.copy(L); } else settle(A, 'L', L, dt, 9);   // (a quick rack is a move, not a jump)
   settle(A, 'R', R, dt);
   const qL = _qL.copy(qHold);
   if (wMag > 0) qL.slerp(Q_MAG, wMag);
   if (wOver > 0) qL.slerp(Q_OVER, wOver);
+  if (wHook > 0) qL.slerp(Q_HOOK, wHook);
   const wPress = Math.max(wSide, reloading && st.reloadEmpty && u.boltCatch ? (A.wPress || 0) : 0);
-  if (wPress > 0) qL.slerp(Q_PRESS, wPress);
+  if (wPress > 0) qL.slerp(wSide > 0 ? Q_PRESS : Q_CATCH, wPress);
   if (wBolt > 0) qR.slerp(Q_BOLT, wBolt);
-  settleQ(A, 'qL', qL, dt); settleQ(A, 'qR', qR, dt);
+  settleQ(A, 'qL', qL, dt, 0.03);   // (the left hand's turns are paced already: a long lag leaves it turned on its hold)
+  settleQ(A, 'qR', qR, dt);
   // fingers: the fitted grip, blended into the shape for whatever the hand is doing
   const PR = A.PR || (A.PR = new Float32Array(POSE_N)), PL = A.PL || (A.PL = new Float32Array(POSE_N));
   lerpPose(PR, fit.right, PRESET.bolt, wBolt);
   lerpPose(PL, fit.left, st.shell < 0 && fit.mag ? fit.mag : PRESET.mag, wMag);
   if (wOver > 0) lerpPose(PL, PL, PRESET.over, wOver);
+  if (wHook > 0) lerpPose(PL, PL, PRESET.over, wHook);
   if (wPress > 0) lerpPose(PL, PL, wSide > 0 ? PRESET.over : PRESET.press, wPress);
+  if (wOpen > 0) lerpPose(PL, PL, PRESET.open, wOpen);
   d.handR.userData.rig.apply(PR); d.handL.userData.rig.apply(PL);
   placeHand(d.handR, R, qR, frameR, qFrameR);
   placeHand(d.handL, L, qL, base, baseQ);
   // …kept out of the gun: on the way round it, a hand slides over it rather than through it (hands.js)
   if (!d.keep) { const skip = new Set(); if (u.slingSegs) for (const sg of u.slingSegs) sg.traverse(o => skip.add(o)); d.keep = keeper(vm, gun, skip); }
   // (only while a hand is off its fitted hold: held as fitted, it is already clear of the gun)
-  const off = (P, H, X0, fitP) => { if (P.distanceToSquared(X0) > 4e-6) return true; for (let i = 0; i < POSE_N; i++) if (Math.abs(H[i] - fitP[i]) > 0.01) return true; return false; };
+  const off = (P, H, X0, fitP) => { if (P.distanceToSquared(X0) > 2.5e-7) return true; for (let i = 0; i < POSE_N; i++) if (Math.abs(H[i] - fitP[i]) > 0.003) return true; return false; };
   const moving = reloading || st.shell >= 0 || slideBack > 0 || partBack > 0;
   // the left hand first: what it carries goes with it, and sits in the hand rather than through it (gun space);
   // then the right hand, round the magazine wherever that ended up
+  // a carried magazine and the hand round it go together just as they were fitted, so the fingers wrap it rather
+  // than sink into it: in and near the well the magazine runs on its track and the hand holds it where it is, further
+  // out the magazine goes wherever the hand goes
+  let wFree = 0;
+  if (magHeld && fit.magRel) {
+    const rest = d.rest.mag;
+    wFree = sm((_tmp.copy(u.mag.position).sub(rest.p).dot(_ax.set(0, -1, 0).applyEuler(rest.r)) - 0.09) / 0.07);
+    if (wFree < 1) {
+      _mg.copy(base).multiply(fit.magPar).multiply(u.mag.matrix.compose(u.mag.position, u.mag.quaternion, u.mag.scale)).multiply(_mg2.copy(fit.magRel).invert());
+      _mg.decompose(_mp, _mq, _msc);
+      d.handL.position.lerp(_mp, 1 - wFree); d.handL.quaternion.slerp(_mq, 1 - wFree);
+    }
+    attachMag(d, u, fit, base, wFree);
+  }
   const movedL = _movedL.set(0, 0, 0); heldOff.set(0, 0, 0);
   let keptL = false;
-  if (moving || off(L, PL, L0, fit.left) || qL.angleTo(qHold) > 0.02) { movedL.copy(keepHandOut(d.keep, d.handL, PL, true, magHeld ? u.mag : null)); keptL = true; }
-  if (magHeld) movedL.add(heldOff);
+  if (moving || off(L, PL, L0, fit.left) || qL.angleTo(qHold) > 0.005) { movedL.copy(keepHandOut(d.keep, d.handL, PL, true, magHeld ? u.mag : null, magHeld ? null : _home.subVectors(L0, L).applyMatrix3(_m3.setFromMatrix4(base)))); keptL = true; }
+  if (magHeld && !fit.magRel) movedL.add(heldOff);
   if (movedL.lengthSq() > 0) {
     movedL.applyMatrix3(_m3.setFromMatrix4(base).invert());
     // (only once it is out of its well: in the well it can only slide along it)
-    if (magHeld) {
+    if (magHeld && !fit.magRel) {
       const out = _tmp.copy(u.mag.position).sub(d.rest.mag.p).dot(_ax.set(0, -1, 0).applyEuler(d.rest.mag.r));
       u.mag.position.addScaledVector(movedL, sm((out - 0.08) / 0.06));
     }
     if (shellAt) shellAt.add(movedL);
   }
-  if (moving || wBolt > 0 || trick || qR.angleTo(qR0) > 0.02 || off(R, PR, R0, fit.right)) keepHandOut(d.keep, d.handR, PR, !keptL || magHeld);
+  if (magHeld && fit.magRel) attachMag(d, u, fit, base, wFree);
+  if (moving || wBolt > 0 || trick || qR.angleTo(qR0) > 0.005 || off(R, PR, R0, fit.right)) keepHandOut(d.keep, d.handR, PR, !keptL || magHeld, null, _homeR.subVectors(R0, R).applyMatrix3(_m3.setFromMatrix4(frameR)));
 
   // a shell in the left hand while loading
   if (shellAt) {
@@ -748,14 +826,82 @@ export function poseViewModel(vm, st) {
     return out.copy(anchor).applyMatrix4(_base).add(_shift).addScaledVector(_tmp, 0.55).applyMatrix4(_inv);
   };
   const wristOf = (hand) => _wr2.copy(hand.userData.wrist).applyMatrix4(hand.matrix);
-  aimForearm(d.armR, d.handR, keepArmOut(d.keep, wristOf(d.handR), elbow(d.handR, R0, d.elbowR, _elR)));
+  // the wrist limit and keeping the forearm out of the gun, taken in turns until both hold
+  const arm = (hand, el) => {
+    const w = wristOf(hand);
+    _want.copy(el);
+    for (let i = 0; i < 4; i++) { keepArmOut(d.keep, w, el); clampWrist(hand, w, el); if (!_clamped) break; }
+    if (_clamped || armPen(d.keep, w, el) > 0.001) swingArm(d.keep, hand, w, el, _want);
+    else if (hand.userData.armMemo) hand.userData.armMemo.ok = false;
+    return el;
+  };
+  aimForearm(d.armR, d.handR, arm(d.handR, elbow(d.handR, R0, d.elbowR, _elR)));
   const anchorL = wElbow > 0 ? _anc.copy(d.elbowL).lerp(ELBOW_OUT, wElbow) : d.elbowL;
-  aimForearm(d.armL, d.handL, keepArmOut(d.keep, wristOf(d.handL), elbow(d.handL, L0, anchorL, _elL)));
+  aimForearm(d.armL, d.handL, arm(d.handL, elbow(d.handL, L0, anchorL, _elL)));
 }
+// A real wrist only bends so far: about 60° toward the palm, 50° back, 22° toward the thumb and 32° toward the little
+// finger (a little inside what a wrist can do, so it never looks forced). The forearm leaves the hand within that cone
+// round the back of the palm; an elbow that would bend the wrist further is swung round to the edge of the cone, at
+// the same distance from the wrist.
+const WRIST_LIM = { flex: 1.05, ext: 0.87, rad: 0.38, uln: 0.56 };
+let _clamped = false;
+const _wm = new THREE.Matrix4(), _wi = new THREE.Matrix4(), _dl = new V3();
+export function wristBend(hand, toElbow) {
+  const r = hand.userData.rig;
+  _wm.multiplyMatrices(hand.matrix, r.mesh.matrix).multiply(r.palm.matrix);
+  _dl.copy(toElbow).transformDirection(_wi.copy(_wm).invert());
+  return [Math.atan2(_dl.x, _dl.z), Math.atan2(-_dl.y, _dl.z)];     // + toward the palm, + toward the thumb
+}
+// when the gun is in the way of every forearm the wrist allows straight off, look round the whole range the wrist
+// allows for the forearm that is clear of the gun and closest to where the elbow wanted to be (starting from where
+// this forearm was last frame, so it doesn't flick between two ways round)
+const _want = new V3(), _try = new V3(), _best = new V3(), _wd = new V3();
+function swingArm(K, hand, wrist, elbow, want) {
+  const len = _wd.subVectors(want, wrist).length(), memo = hand.userData.armMemo ||= { f: 0, dv: 0, ok: false };
+  wristBend(hand, _wd);
+  const cost = (f, dv) => {
+    _dl.set(Math.tan(f), -Math.tan(dv), 1).transformDirection(_wm);
+    _try.copy(wrist).addScaledVector(_dl, len);
+    return armPen(K, wrist, _try) * 400 + _try.distanceTo(want) + (memo.ok ? 0.3 * Math.hypot(f - memo.f, dv - memo.dv) * len : 0);
+  };
+  let bf = 0, bd = 0, bc = Infinity;
+  const consider = (f, dv) => {
+    const k = Math.hypot(f / (f > 0 ? WRIST_LIM.flex : WRIST_LIM.ext), dv / (dv > 0 ? WRIST_LIM.rad : WRIST_LIM.uln));
+    if (k > 1) { f /= k; dv /= k; }
+    const c = cost(f, dv); if (c < bc) { bc = c; bf = f; bd = dv; }
+  };
+  if (memo.ok) consider(memo.f, memo.dv);
+  { const [f, dv] = wristBend(hand, _wd.subVectors(elbow, wrist)); consider(f, dv); }
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) consider(i / 3 * (i > 0 ? WRIST_LIM.flex : WRIST_LIM.ext), j / 3 * (j > 0 ? WRIST_LIM.rad : WRIST_LIM.uln));
+  for (let step = 0.12; step > 0.01; step /= 2) { const f0 = bf, d0 = bd; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) consider(f0 + a * step, d0 + b * step * 0.5); }
+  memo.f = bf; memo.dv = bd; memo.ok = true;
+  wristBend(hand, _wd);    // (puts the hand's frame back in _wm)
+  _dl.set(Math.tan(bf), -Math.tan(bd), 1).transformDirection(_wm);
+  return elbow.copy(wrist).addScaledVector(_dl, len);
+}
+function clampWrist(hand, wrist, elbow) {
+  const len = _dir.subVectors(elbow, wrist).length();
+  let [f, dv] = wristBend(hand, _dir);
+  const k = Math.hypot(f / (f > 0 ? WRIST_LIM.flex : WRIST_LIM.ext), dv / (dv > 0 ? WRIST_LIM.rad : WRIST_LIM.uln));
+  _clamped = k > 1.001;
+  if (k <= 1) return elbow;
+  f /= k; dv /= k;
+  _dl.set(Math.tan(f), -Math.tan(dv), 1).transformDirection(_wm);
+  return elbow.copy(wrist).addScaledVector(_dl, len);
+}
+const _mg = new THREE.Matrix4(), _mg2 = new THREE.Matrix4(), _mp = new V3(), _mq = new THREE.Quaternion(), _msc = new V3();
 const ELBOW_OUT = new V3(-0.42, -0.58, -0.3), _anc = new V3(), _wr2 = new V3();
 const _inv = new THREE.Matrix4(), _base = new THREE.Matrix4(), _bp = new V3(), _bq = new THREE.Quaternion(), _bs = new V3();
 const _shift = new V3(), _elR = new V3(), _elL = new V3(), _wr = new V3(), _dir = new V3(), _gm4 = new THREE.Matrix4(), _one = new V3(1, 1, 1);
 
+// the carried magazine where the hand holding it has it (gun space), weighted by w against where it is now
+function attachMag(d, u, fit, base, w) {
+  if (w <= 0) return;
+  d.handL.updateMatrix();
+  _mg.copy(base).invert().multiply(d.handL.matrix).multiply(fit.magRel);
+  _mg.premultiply(_mg2.copy(fit.magPar).invert()).decompose(_mp, _mq, _msc);
+  u.mag.position.lerp(_mp, w); u.mag.quaternion.slerp(_mq, w);
+}
 // frame: the gun's matrix (or the hand's own frame during a spin), frameQ: its turn
 function placeHand(hand, localPos, localQuat, frame, frameQ) {
   hand.position.copy(localPos).applyMatrix4(frame);
