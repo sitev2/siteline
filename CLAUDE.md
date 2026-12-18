@@ -213,6 +213,18 @@ The only folder is `server/` (the optional home game server).
   small hand sway; an inspect cut short blends out over 0.13 s (`vmInspect` in `game.js`). The Deagle spins FORWARDS round the trigger finger
   (`inspectTrick`: wrist cock, ~0.3 s full turn, catch; the gun turns about `pivot`, the hand only flicks; left hand lets go). `settle` (jump
   soaking) is an exactly-solved spring: a step-by-step one froze below ~32 fps and left the gun turned a bit more after every reload.
+  Paced like CS2 (owner): 4–6 s (rifles 5.2, AWP 5.8, Glock 4.0) with slower turns; rifles and SMGs with a magazine also tug the
+  mag half out and back (`inspectMag` → `magCheck` in `poseViewModel`). Draw and reload times are unchanged (gameplay).
+- Arms and hands (owner: "it's always the left arm/hand"): forearm (`FOREARM` 0.27) + upper arm on a two-bone IK from
+  `SHOULDER_L/R` with poles, so the left arm comes in from the side with a bent elbow, not a stiff straight forearm. Hands must never
+  crumple (owner: a small touch with the gun is fine if it keeps the hand natural): `keepHandOut` / `wrapHold` / `clearHold` (`hands.js`)
+  curl each finger as a whole, keep neighbours within ~0.3 of each other, keep the thumb within ±0.55 of its pose and off the fingers
+  (`thumbOnFingers`); a hand move made only for the fingers is "soft" (`keepSoft`, at most 2.5 cm) and eased in and out by `smoothKeep`
+  so the hand doesn't jump. `check_anim.mjs` fails on knotted fingers (`KNOT` limits).
+  No arm may ever come down from the top of the screen (owner: the Galil's arm was "literally coming from the sky"):
+  the Galil's charging handle is on the LEFT, so the left hand grips it from below, palm up and fingers round it (`Q_KNOB_L`,
+  `PRESET.bolt`), with the gun pushed out and down (`RACK_TILT.left`, also on the empty reload); a palm flat on the side
+  (`Q_PRESS`) points the forearm up. `check_anim.mjs` fails if any arm reaches above 0.9 of the screen height (`SKY`).
 - Racking (`anim.js`, v12.5): on every draw (`DRAW_RACK`) and after an empty reload (`RELOAD_RACK`), plus a small chamber check in the
   inspect. Slides and handles on top / the left (`rackLeft`): the left hand; a handle on the right (AK-47, XM1014, `rackRight`): the RIGHT
   hand comes off the grip and pinches the knob (`fit.pinch`), the left stays on the handguard, so no forearm crosses the gun (owner);
