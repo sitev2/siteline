@@ -284,8 +284,10 @@ const Q_VGRIP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-t
 // right hand on a bolt knob (AWP, SSG 08): palm in towards the gun, fingers forward, hooked round the knob from above
 const Q_BOLT = qFace([-1, -0.15, 0], [0, 0, -1]), BOLT_FOLLOW = 0.6, _qB = new THREE.Quaternion(), _zAx = new V3(0, 0, 1);
 const Q_BOLT0 = new THREE.Quaternion().setFromAxisAngle(_zAx, 0.25).multiply(Q_BOLT);   // (as it is on the knob before the lift)
-// right hand on a charging handle on the right (AK-47, XM1014): the same, palm in against the receiver
-const Q_RACKR = qFace([-1, -0.1, 0], [0, 0, -1]);
+// right hand on a charging handle on the right (AK-47, XM1014): palm in against the receiver, fingers forward and
+// down, so they close round the handle on the side (fingers straight forward hooked over the top of the receiver,
+// which read as a hand draped over the gun; pointed further down, the arm came from above)
+const Q_RACKR = qFace([-1, -0.1, 0], [0, -0.5, -1]);
 
 // ---- fitting the hands to the gun ----
 // Once per gun (and detail level): each hand, at its normal hold, is closed round the parts of the gun there (hands.js):
@@ -622,7 +624,8 @@ export function poseViewModel(vm, st) {
     const pull = sm((k - 0.34) / 0.14);
     const back = (full ? (k < 0.48 ? pull : 1 - sm((k - 0.48) / 0.035)) : pull * (1 - sm((k - 0.56) / 0.12))) * stroke;
     const hand = full && k >= 0.48 ? stroke : back;            // a full rack: the hand stays back as the handle slams home
-    const C = onKnob(u.charge, Q_RACKR, false);
+    // (on the knob's outer end, so the fingers closing round it stay clear of the receiver's side)
+    const C = onKnob(u.charge, Q_RACKR, false).add(_rr.set(0.014, 0, 0));
     const mid = R0.clone().lerp(C, 0.5).add(_rr.set(0.05, -0.015, 0.02));
     if (k < 0.34) curveV(R, [[0, R0, 1], [0.17, mid], [0.34, C, 1]], k);
     else if (k < t0) { R.copy(C); R.z += hand; heldKnob = u.handle; }

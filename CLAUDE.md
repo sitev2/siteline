@@ -242,8 +242,10 @@ The only folder is `server/` (the optional home game server).
   fingers may close on it, and the thumb is left as it is there (`thumbFree`: pushed off a touch it folds into the fingers, and a
   crumpled hand is worse than a small touch, owner). On a bolt the hand also turns with the knob as it lifts (`BOLT_FOLLOW` of
   the lift, `Q_BOLT0` before it), or the fingers wrapping the knob reach across into the scope. Overhand racks (slides, top handles: `Q_OVER`) are palm down on the part.
-  Fingers close like real ones (`curlFinger`, owner: "fix the fingers"): the knuckle until the first bone meets the part, then the last
-  two joints together (end joint ~0.68 of the middle) until either touches, then the end joint; never a hard bend at one joint; the MAG-7: the pump. M4s slap the bolt release instead (`u.boltCatch`). Wrists are
+  The AK-47 / XM1014 right-side handle (`Q_RACKR`): fingers forward AND down, so they close round the handle on the side (straight
+  forward they hooked over the top of the receiver, which read as a hand draped over the gun; further down brought the arm from
+  above), and the hand on the knob's outer end (1.4 cm out) so the fingers stay clear of the receiver. Finger curls: see `curlFinger`
+  above. The MAG-7: the pump. M4s slap the bolt release instead (`u.boltCatch`). Wrists are
   kept in natural ranges (`WRIST_LIM`, `clampWrist`, `swingArm`). Checks (offline, not in the repo): every frame of every action for
   hands / magazines / parts going 2 mm+ into anything.
 - Switching who you watch while dead (v2.3; it didn't work on phones): click / mouse wheel down = next, right-click / wheel up = the one
