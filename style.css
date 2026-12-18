@@ -2099,7 +2099,7 @@ body.touch .tut:not(.tut-end) .tut-foot button { padding: 5px 14px; font-size: .
   color: #1b1307; background: var(--accent); vertical-align: middle; }
 #btn-tutorial.tut-new .tut-badge { display: inline-block; }
 
-/* admin panel in the pause menu (adminpanel.js; only shown to the admin account once the host has confirmed it) */
+/* pause menu extra section (main.js buildAdminPanel) */
 .pause-admin { text-align: left; margin: 10px 0 14px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 6px; }
 .pause-admin .eyebrow { display: block; margin-bottom: 6px; }
 .pause-admin .check { display: block; margin: 6px 0; }
