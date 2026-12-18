@@ -21,7 +21,7 @@ import { radialTexture } from './textures.js';
 import { resolveGraphics } from './graphics.js';
 import { skyEnv } from './envmap.js';
 import { PostFX } from './post.js';
-import { inspectPose, inspectTrick, inspectCheck, inspectMag, drawPose, swingPose, poseViewModel, recoilKick } from './anim.js';
+import { inspectPose, inspectTrick, inspectCheck, drawPose, swingPose, poseViewModel, recoilKick } from './anim.js';
 import * as sfx from './audio.js';
 import { Input } from './input.js';
 import { Hud, TEAM_NAMES } from './hud.js';
@@ -3562,8 +3562,6 @@ export class Game {
         drawRack: rackable,
         // the chamber check during an inspect: 0–1, or -1
         check: V.inspectAt >= 0 && ip ? inspectCheck(V.weapon, w.type, this.clock - V.inspectAt, Math.sign((parts.charge && parts.charge.x) || 0)) : -1,
-        // the magazine tug during an inspect: 0–1, or -1
-        magCheck: V.inspectAt >= 0 && ip ? inspectMag(V.weapon, w.type, this.clock - V.inspectAt, Math.sign((parts.charge && parts.charge.x) || 0)) : -1,
         pump: V.weapon === 'mag7' && sinceShot > 0.12 && sinceShot < 0.12 + w.interval * 0.7 ? (sinceShot - 0.12) / (w.interval * 0.7) : -1,
       });
     }

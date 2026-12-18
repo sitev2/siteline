@@ -601,11 +601,6 @@ export function wrapHold(P, tris) {
   const S = surface(tris);
   if (!S) return P;
   const P0 = Float32Array.from(P);
-  // each finger curled in its own shape, from a little more than given down to a little less, until it just touches
-  // (a finger that misses the part stays near the shape given rather than closing into a hook); then neighbours
-  // brought within a fifth of each other's curl, so the fingers read as one hand round the part, and what is still
-  // touching is left touching
-  const curl = [1, 1, 1, 1];
   for (const c of [5, 0, 1, 2, 3, 4]) {
     // (palm and thumb with a little room: a magazine's corners would otherwise show through between their balls)
     const pen = () => chainPen(P, c, S, c >= 4 ? 0.0015 : 0);
@@ -613,26 +608,19 @@ export function wrapHold(P, tris) {
       const o = 6 + c * 4, b = [P0[o + 1], P0[o + 2], P0[o + 3]];
       P[o] = jointLimit(o, P0[o]);
       let bt = 1, bm = Infinity;
-      for (let t = 1.15; t >= 0.6; t -= 0.05) {
+      for (let t = 1.35; t >= -0.15; t -= 0.05) {
         for (let j = 0; j < 3; j++) P[o + 1 + j] = jointLimit(o + 1 + j, b[j] * t);
         const m = pen()[1];
-        if (m < 0.0015) { bt = t; bm = 0; break; }
+        if (m < 0.0004) { bt = t; bm = 0; break; }
         if (m < bm - 1e-5) { bm = m; bt = t; }
       }
-      curl[c] = bt;
-      if (c === 3) {
-        for (let pass = 0; pass < 2; pass++) for (let f = 0; f < 4; f++) {
-          if (f > 0) curl[f] = Math.min(curl[f - 1] + 0.2, Math.max(curl[f - 1] - 0.2, curl[f]));
-          if (f < 3) curl[f] = Math.min(curl[f + 1] + 0.2, Math.max(curl[f + 1] - 0.2, curl[f]));
-        }
-        for (let f = 0; f < 4; f++) for (let j = 0; j < 3; j++) { const q = 6 + f * 4; P[q + 1 + j] = jointLimit(q + 1 + j, P0[q + 1 + j] * curl[f]); }
-      }
+      for (let j = 0; j < 3; j++) P[o + 1 + j] = jointLimit(o + 1 + j, b[j] * bt);
       continue;
     }
     const idx = c === 4 ? [22, 23, 24, 25, 26, 27, 28, 29, 30] : [0, 1, 2];
     const step0 = c === 5 ? 0.05 : 1;
     if (pen()[1] < 0.0005) continue;
-    const J = () => { const [a, m] = pen(); let dev = 0; for (const i of idx) dev += Math.abs(P[i] - P0[i]) / step0; return 1000 * a + 2000 * m + 0.4 * dev + (c === 4 ? 3000 * thumbOnFingers(P) : 0); };
+    const J = () => { const [a, m] = pen(); let dev = 0; for (const i of idx) dev += Math.abs(P[i] - P0[i]) / step0; return 1000 * a + 2000 * m + 0.4 * dev; };
     descend(P, c, idx, step0, J);
   }
   return P;
@@ -647,8 +635,8 @@ export function clearHold(P, tris) {
     const step0 = c === 5 ? 0.05 : 1;
     const pen = () => chainPen(P, c, S);
     let [sum, max] = pen();
-    if (max < 0.0005 && (c !== 4 || thumbOnFingers(P) < 0.002)) continue;
-    const J = () => { const [a, b] = pen(); let dev = 0; for (const i of idx) dev += Math.abs(P[i] - P0[i]) / step0; return 1000 * a + 2000 * b + 0.4 * dev + (c === 4 ? 3000 * thumbOnFingers(P) : 0); };
+    if (max < 0.0005) continue;
+    const J = () => { const [a, b] = pen(); let dev = 0; for (const i of idx) dev += Math.abs(P[i] - P0[i]) / step0; return 1000 * a + 2000 * b + 0.4 * dev; };
     descend(P, c, idx, step0, J);
   }
   return P;
@@ -746,22 +734,7 @@ function ballOut(K, p, r, out) {
 }
 // a little room kept between a moving hand and the gun (the balls are rounder than the hand they stand for), less as
 // the hand nears its fitted hold, which already sits snug against the gun
-// how far the thumb is sunk into the fingers (deepest overlap of its outer balls with theirs, beyond a light touch)
-const _fb = [];
-function thumbOnFingers(P) {
-  _fb.length = 0;
-  for (let c = 0; c < 4; c++) { let k = 0; chainBalls(P, c, (x, y, z, r) => { if (k++ >= 2) _fb.push(x, y, z, r); }); }
-  let worst = 0, k = 0;
-  chainBalls(P, 4, (x, y, z, r) => {
-    if (k++ < 3) return;
-    for (let i = 0; i < _fb.length; i += 4) {
-      const d = r + _fb[i + 3] - Math.hypot(x - _fb[i], y - _fb[i + 1], z - _fb[i + 2]) - 0.003;
-      if (d > worst) worst = d;
-    }
-  });
-  return worst;
-}
-const KEEP_PAD = 0.0025, _cutDir = V(0, 0, 0);
+const KEEP_PAD = 0.0025;
 let _pad = KEEP_PAD;
 // held: a part the hand is carrying (a magazine), which goes where the hand goes: the hand is not moved off it,
 // only its fingers are kept out of it
@@ -822,68 +795,27 @@ export function keepHandOut(K, hand, P, frame = true, held = null, home = null) 
   const palmLeft = moveOut([5], 3);
   // fingers and thumb: bent (or straightened, or spread) the least that takes them out
   const pen = (c) => { let sum = 0, max = 0; chainBalls(P, c, (x, y, z, r) => { p.set(x, y, z).applyMatrix4(hand.matrix); const d = ballOut(K, p, (r + _pad) * sy, mv); sum += d; if (d > max) max = d; }); return [sum, max]; };
-  // A finger is kept out by curling it as a whole, the same shape bent a little more or less, never splayed or
-  // kinked joint by joint (that is what makes a hand look crumpled); neighbouring fingers stay close to each other's
-  // curl, and whatever a finger can't get out of that way is left touching (a little contact reads better than a
-  // knotted hand). Last frame's curl is where this frame's starts, so a finger doesn't flick between two answers.
+  // last frame's bend of each finger is where this frame's search starts (cheaper, and the fingers don't flick
+  // between two ways out from one frame to the next), as long as the pose it was found for hasn't moved on much
   const memo = hand.userData.keepMemo || (hand.userData.keepMemo = []);
   let changed = false, left = palmLeft;
-  const curl = [1, 1, 1, 1], base = [];
-  for (let c = 0; c < 4; c++) {
-    const o = 6 + c * 4; base[c] = [P[o + 1], P[o + 2], P[o + 3]];
-    if (pen(c)[1] < 0.0012) continue;
-    const m0 = memo[c], prev = m0 && Math.abs(base[c][0] - m0.b0) < 0.25 ? m0.t : 1;
-    let bt = 1, bj = Infinity;
-    for (let t = 0.3; t <= 1.4501; t += 0.05) {
-      for (let j = 0; j < 3; j++) P[o + 1 + j] = jointLimit(o + 1 + j, base[c][j] * t);
-      const [a, m] = pen(c);
-      const j = 1000 * a + 2000 * Math.max(0, m - 0.002) + 1.2 * Math.abs(t - 1) + 1.5 * Math.abs(t - prev);
-      if (j < bj) { bj = j; bt = t; }
-    }
-    curl[c] = bt;
-    for (let j = 0; j < 3; j++) P[o + 1 + j] = base[c][j];
-  }
-  // (neighbours within about a third of each other's curl, the fingers that weren't in anything following along)
-  for (let pass = 0; pass < 2; pass++) for (let c = 0; c < 4; c++) {
-    if (c > 0) curl[c] = Math.min(curl[c - 1] + 0.3, Math.max(curl[c - 1] - 0.3, curl[c]));
-    if (c < 3) curl[c] = Math.min(curl[c + 1] + 0.3, Math.max(curl[c + 1] - 0.3, curl[c]));
-  }
-  for (let c = 0; c < 4; c++) {
-    const o = 6 + c * 4;
-    if (Math.abs(curl[c] - 1) > 1e-3) { for (let j = 0; j < 3; j++) P[o + 1 + j] = jointLimit(o + 1 + j, base[c][j] * curl[c]); changed = true; }
-    memo[c] = { b0: base[c][0], t: curl[c] };
-    left = Math.max(left, pen(c)[1] - 0.006);
-  }
-  // the thumb: its joints moved no more than about 30 degrees each from the shape it was given, and kept off the
-  // fingers as well as out of the gun
-  if (pen(4)[1] >= 0.0012) {
-    const idx = [22, 23, 24, 25, 26, 27, 28, 29, 30], was = idx.map(i => P[i]), m0 = memo[4];
-    const self = () => thumbOnFingers(P);
-    const J = () => {
-      const [a, m] = pen(4); let dev = 0, far = 0;
-      idx.forEach((i, j) => { const d = Math.abs(P[i] - was[j]); dev += d; far = Math.max(far, d); });
-      return 1000 * a + 2000 * Math.max(0, m - 0.002) + 0.6 * dev + 3000 * self() + (far > 0.55 ? 50 * (far - 0.55) : 0);
-    };
+  for (let c = 0; c < 5; c++) {
+    const idx = c < 4 ? [6 + c * 4, 7 + c * 4, 8 + c * 4, 9 + c * 4] : [22, 23, 24, 25, 26, 27, 28, 29, 30];
+    const was = idx.map(i => P[i]), m0 = memo[c];
+    if (pen(c)[1] < 0.0012) { memo[c] = null; continue; }
+    const J = () => { const [a, m] = pen(c); let dev = 0; idx.forEach((i, j) => { dev += Math.abs(P[i] - was[j]); }); return 1000 * a + 2000 * m + 0.4 * dev; };
     const warm = m0 && idx.every((i, j) => Math.abs(was[j] - m0.was[j]) < 0.25);
-    if (warm) idx.forEach((i, j) => { P[i] = was[j] + m0.d[j]; });
-    descend(P, 4, idx, 1, J, warm ? [0.08, 0.04] : [0.2, 0.1, 0.05], warm ? 2 : 4, false);
-    idx.forEach((i, j) => { P[i] = Math.max(was[j] - 0.55, Math.min(was[j] + 0.55, P[i])); });
-    memo[4] = { was, d: idx.map((i, j) => P[i] - was[j]) };
-    left = Math.max(left, pen(4)[1] - 0.006);
+    if (warm) {
+      idx.forEach((i, j) => { P[i] = jointLimit(i, was[j] + m0.d[j]); });
+      if (pen(c)[1] >= 0.0012) descend(P, c, idx, 1, J, [0.1, 0.05], 2, false);
+    } else descend(P, c, idx, 1, J, [0.4, 0.2, 0.1, 0.05], 4);
+    memo[c] = { was, d: idx.map((i, j) => P[i] - was[j]) };
+    left = Math.max(left, pen(c)[1]);
     changed = true;
-  } else memo[4] = null;
-  // the palm still in, or a finger sunk well in: the whole hand out (a finger only touching doesn't move the hand:
-  // that made it jump about)
-  const soft = hand.userData.keepSoft || (hand.userData.keepSoft = V(0, 0, 0));
-  soft.set(0, 0, 0);
-  if (palmLeft > 0.0015) moveOut([0, 1, 2, 3, 4, 5], 3);
-  else if (left > 0.002) {
-    // (a move for the fingers alone is marked soft: it is eased in as well as out, as it comes and goes with them)
-    soft.copy(total).negate(); moveOut([0, 1, 2, 3, 4, 5], 3); soft.add(total);
-    // (no more than two and a half centimetres: past that the finger is left touching)
-    if (soft.lengthSq() > 0.025 * 0.025) { const cut = soft.length() - 0.025; soft.setLength(0.025); hand.position.addScaledVector(_cutDir.copy(soft).normalize(), -cut); hand.updateMatrix(); total.addScaledVector(_cutDir, -cut); }
   }
-  lastMove.copy(total).sub(soft);    // (the soft part is found afresh each frame)
+  // still in: the whole hand out
+  if (left > 0.0015) moveOut([0, 1, 2, 3, 4, 5], 3);
+  lastMove.copy(total);
   if (changed) hand.userData.rig.apply(P);
   // and the part it carries out of the hand: how far the hand would have to move off it is how far the part moves
   // the other way (returned in heldOff, vm space)
@@ -922,21 +854,18 @@ export const heldOff = V(0, 0, 0);
 export function armPen(K, wrist, elbow) {
   const p = V(0, 0, 0), mv = V(0, 0, 0);
   let worst = 0;
-  const len = wrist.distanceTo(elbow) || 1;
-  for (const [y, r] of ARM_BALLS) { p.copy(wrist).lerp(elbow, y / len); worst = Math.max(worst, ballOut(K, p, r, mv)); }
+  for (const [y, r] of ARM_BALLS) { p.copy(wrist).lerp(elbow, y); worst = Math.max(worst, ballOut(K, p, r, mv)); }
   return worst;
 }
-// (distance from the wrist, radius) along the forearm, in gun units: skin, the rolled cuff, the sleeve up to the elbow
-const ARM_BALLS = [[0.025, 0.027], [0.06, 0.031], [0.1, 0.035], [0.135, 0.054], [0.18, 0.05], [0.225, 0.05], [0.26, 0.052]];
+const ARM_BALLS = [[0.08, 0.028], [0.16, 0.03], [0.26, 0.035], [0.4, 0.052], [0.55, 0.053]];
 export function keepArmOut(K, wrist, elbow) {
   const p = V(0, 0, 0), mv = V(0, 0, 0);
   for (let it = 0; it < 4; it++) {
     let worst = 0; const step = V(0, 0, 0);
-    const len = wrist.distanceTo(elbow) || 1;
     for (const [y, r] of ARM_BALLS) {
-      p.copy(wrist).lerp(elbow, y / len);
+      p.copy(wrist).lerp(elbow, y);
       const d = ballOut(K, p, r, mv);
-      if (d > worst) { worst = d; step.copy(mv).multiplyScalar(Math.min(len / y, 3)); }
+      if (d > worst) { worst = d; step.copy(mv).multiplyScalar(Math.min(1 / y, 3)); }
     }
     if (worst < 0.0005) break;
     if (step.length() > 0.12) step.setLength(0.12);
@@ -986,7 +915,7 @@ function surface(tris, whole = false) {
   const cross = (m, ax) => {
     const G = m.grids[ax], u = G.u, v = G.v;
     const i = Math.floor((q[u] - m.box[u]) * G.su), j = Math.floor((q[v] - m.box[v]) * G.sv);
-    if (!(i >= 0 && j >= 0 && i < G.nu && j < G.nv)) return 0;    // (written so a NaN point counts as outside)
+    if (i < 0 || j < 0 || i >= G.nu || j >= G.nv) return 0;
     let n = 0;
     for (const t of G.cells[i * G.nv + j]) {
       const o = t * 6;
@@ -1111,5 +1040,3 @@ function triDist2(T, k, x, y, z) {
   return (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2;
 }
 const _cp = [0, 0, 0];
-// (the balls of a finger, for check_anim.mjs: it checks no hand ends up with its fingers knotted into each other)
-export { chainBalls as handBalls };

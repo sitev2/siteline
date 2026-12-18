@@ -667,12 +667,12 @@ export function playEquip(weaponId) {
   if (weaponId === 'spoon') { sequence([[0, 'rustle', { gain: 0.2 }], [0.16, 'spoonWall', { gain: 0.16 }]]); return; }
   const m = MECH[weaponId];
   if (weaponId) warmGun(weaponId);
-  // the gun is racked as it comes up (anim.js: DRAW_RACK / DRAW_BOLT, a share of the draw time)
+  // the gun is racked as it comes up (anim.js: DRAW_RACK, a share of the draw time)
   const D = (WEAPONS[weaponId] && WEAPONS[weaponId].deploy) || 1;
-  if (m === 'slide') sequence([[0, 'rustle', { gain: 0.15 }], [0.52 * D, 'slideBack', { gain: 0.35 }], [0.575 * D, 'slideSlam', { gain: 0.4 }]]);
-  else if (m === 'bolt') sequence([[0, 'rustle', { gain: 0.2 }], [0.4 * D, 'boltLift', { gain: 0.35 }], [0.5 * D, 'boltBack', { gain: 0.35 }], [0.65 * D, 'boltForward', { gain: 0.35 }], [0.75 * D, 'boltLock', { gain: 0.4 }]]);
-  else if (m === 'pump') sequence([[0, 'rustle', { gain: 0.2 }], [0.52 * D, 'pumpBack', { gain: 0.32 }], [0.7 * D, 'pumpForward', { gain: 0.35 }]]);
-  else if (m) sequence([[0, 'rustle', { gain: 0.2 }], [0.52 * D, 'handlePull', { gain: 0.3 }], [0.575 * D, 'handleRelease', { gain: 0.35 }]]);
+  if (m === 'slide') sequence([[0, 'rustle', { gain: 0.15 }], [0.51 * D, 'slideBack', { gain: 0.35 }], [0.572 * D, 'slideSlam', { gain: 0.4 }]]);
+  else if (m === 'bolt') sequence([[0, 'rustle', { gain: 0.2 }], [0.43 * D, 'boltLift', { gain: 0.35 }], [0.5 * D, 'boltBack', { gain: 0.35 }], [0.6 * D, 'boltForward', { gain: 0.35 }], [0.66 * D, 'boltLock', { gain: 0.4 }]]);
+  else if (m === 'pump') sequence([[0, 'rustle', { gain: 0.2 }], [0.52 * D, 'pumpBack', { gain: 0.32 }], [0.645 * D, 'pumpForward', { gain: 0.35 }]]);
+  else if (m) sequence([[0, 'rustle', { gain: 0.2 }], [0.51 * D, 'handlePull', { gain: 0.3 }], [0.572 * D, 'handleRelease', { gain: 0.35 }]]);
   else sequence([[0, 'rustle', { gain: 0.25 }]]);
 }
 // the spoon. opts: { pos (null for your own), occ }
