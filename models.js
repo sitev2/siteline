@@ -2525,13 +2525,22 @@ function makeHand(c, side) {
   h.traverse(o => { o.castShadow = false; });
   return h;
 }
-// tapered forearm from the wrist (y = 0) to the elbow (y = 1): drawn at unit length and
-// stretched to the real length each frame, so its outline is a lathe profile
+// First-person arms, drawn at their real size (gun units): the forearm runs from the wrist (y = 0) to the elbow
+// (y = FOREARM), bare skin with the sleeve rolled up below the elbow; the upper arm runs from the elbow (y = 0) to the
+// shoulder (y = 1, stretched to the real distance each frame) and is all sleeve. anim.js bends them at the elbow.
+export const FOREARM = 0.27;
 const lathe = (key, pts, seg = 14) => cached(`la|${key}`, () => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), HI() ? seg : 7));
 function makeForearm(c, skin) {
+  const a = new THREE.Group(), L = FOREARM;
+  P(a, lathe('farm2', [[0, -0.01], [0.023, -0.01], [0.026, 0.03], [0.031, 0.08], [0.035, 0.13], [0.036, 0.15], [0, 0.15]]), mat(skin, { rough: 0.65 }));
+  // the rolled-up cuff, then the sleeve to the elbow (rounded over the elbow so the bend never shows a seam)
+  P(a, lathe('fsleeve2', [[0.033, 0.112], [0.045, 0.114], [0.053, 0.13], [0.055, 0.16], [0.05, 0.19], [0.05, L - 0.03], [0.052, L], [0.045, L + 0.035], [0.025, L + 0.05], [0, L + 0.052]]), fabric(c, 'camo', 1.5));
+  a.traverse(o => { o.castShadow = false; });
+  return a;
+}
+function makeUpperArm(c) {
   const a = new THREE.Group();
-  P(a, lathe('farm', [[0, -0.01], [0.022, -0.01], [0.025, 0.04], [0.031, 0.14], [0.036, 0.25], [0.038, 0.34], [0, 0.34]]), mat(skin, { rough: 0.65 }));
-  P(a, lathe('sleeve', [[0.034, 0.258], [0.044, 0.26], [0.054, 0.29], [0.056, 0.36], [0.052, 0.42], [0.054, 1.05], [0, 1.05]]), fabric(c, 'camo', 1.5));  // rolled-up sleeve
+  P(a, lathe('uarm', [[0, -0.04], [0.03, -0.035], [0.05, -0.015], [0.055, 0.02], [0.06, 0.3], [0.064, 1], [0, 1]]), fabric(c, 'camo', 1.5));
   a.traverse(o => { o.castShadow = false; });
   return a;
 }
@@ -2545,14 +2554,13 @@ export function makeViewModel(weapon, team) {
   const gun = weapon === 'c4' ? bombInHand() : gunMesh(weapon);
   g.add(gun);
   const handR = makeFpHand(c, 1), handL = makeFpHand(c, -1);
-  const armR = makeForearm(c, skin), armL = makeForearm(c, skin);
-  g.add(handR, handL, armR, armL);
+  const armR = makeForearm(c, skin), armL = makeForearm(c, skin), upperR = makeUpperArm(c), upperL = makeUpperArm(c);
+  g.add(handR, handL, armR, armL, upperR, upperL);
   gun.traverse(o => { o.castShadow = false; });
   const u = gun.userData;
-  if (u.kind === 'melee') handL.visible = armL.visible = false;      // held in one hand
+  if (u.kind === 'melee') handL.visible = armL.visible = upperL.visible = false;      // held in one hand
   g.userData = {
-    gun, handR, handL, armR, armL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u, weapon, detail: DETAIL,
-    elbowR: V(0.22, -0.28, 0.3), elbowL: V(-0.3, -0.5, -0.05),
+    gun, handR, handL, armR, armL, upperR, upperL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u, weapon, detail: DETAIL,
     rest: { mag: u.mag && { p: u.mag.position.clone(), r: u.mag.rotation.clone() }, slide: u.slide && u.slide.position.clone(), pump: u.pump && u.pump.position.clone(), bolt: u.bolt && { p: u.bolt.position.clone(), r: u.bolt.rotation.clone() }, handle: u.handle && u.handle.position.clone() },
   };
   return g;
