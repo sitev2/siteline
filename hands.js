@@ -282,60 +282,26 @@ function hits(segs, ax, az, bx, bz, r) {
 }
 // a finger in its plane: from the knuckle (mx, mz), starting along direction angle a0 (0 = -z, growing towards -x),
 // each joint turned as far as it goes (up to its limit) before that bone touches the part. Returns the three curls.
-const LIM = [[-0.15, 1.45], [0, 1.75], [0, 1.15]], TURN = 2.8;
+const LIM = [[-0.15, 1.45], [0, 1.75], [0, 1.15]];
 function curlFinger(segs, mx, mz, a0, L, r, sense = 1, lim = LIM) {
-  // A finger closes the way a real one does round a part (owner: "fingers don't stick out", "wraps around the gun
-  // better", "fingers aren't straightened"): its last two joints bend together (the end joint about two thirds as
-  // far as the middle one) and only then does the end joint finish alone, so it never bends hard at one joint and
-  // pokes its tip out. How far the knuckle closes first is chosen, not just "until the first bone touches": a
-  // first bone pressed flat against a side leaves no room for the rest to curl, so the knuckle is eased open where
-  // that lets the finger wrap round the part with its tip on it.
-  const K = 0.68, [l0, l1, l2] = lim;
-  const geo = (cs, j) => {
-    let px = mx, pz = mz, a = a0;
-    for (let i = 0; i < j; i++) { a += sense * cs[i]; px -= Math.sin(a) * L[i]; pz -= Math.cos(a) * L[i]; }
-    a += sense * cs[j];
-    const len = L[j] + (j === 2 ? r[3] * 0.6 : 0);
-    return [px, pz, px - Math.sin(a) * len, pz - Math.cos(a) * len, Math.min(r[j], r[j + 1]) * 0.93];
-  };
-  const bone = (cs, j) => { const [ax, az, bx, bz, rad] = geo(cs, j); return hits(segs, ax, az, bx, bz, rad); };
-  // close `set` (curls from t) from t = 0 up to 1, stopping just before the first touch of any bone in `test`
-  const close = (set, test) => {
-    const ok = t => !test.some(j => bone(set(t), j));
-    if (!ok(0)) return 0;
-    let prev = 0;
-    for (let t = 0.04; t <= 1 + 1e-6; t += 0.04) {
-      if (!ok(t)) { let x0 = prev, x1 = t; for (let k = 0; k < 6; k++) { const m = (x0 + x1) / 2; if (ok(m)) x0 = m; else x1 = m; } return x0; }
-      prev = t;
+  const out = [0, 0, 0];
+  let px = mx, pz = mz, a = a0;
+  for (let j = 0; j < 3; j++) {
+    const len = L[j] + (j === 2 ? r[3] * 0.6 : 0), rad = Math.min(r[j], r[j + 1]) * 0.93;
+    const touches = (c) => { const b = a + sense * c; const qx = px - Math.sin(b) * len, qz = pz - Math.cos(b) * len; return hits(segs, px, pz, qx, qz, rad); };
+    let lo = lim[j][0], hi = lim[j][1], best = hi;
+    if (touches(lo)) best = lo;
+    else {
+      // first contact going from open to closed, in small steps, then narrowed down
+      let prev = lo;
+      best = hi;
+      for (let c = lo + 0.06; c <= hi + 1e-6; c += 0.06) { if (touches(c)) { best = prev; let x0 = prev, x1 = c; for (let k = 0; k < 6; k++) { const m = (x0 + x1) / 2; if (touches(m)) x1 = m; else x0 = m; } best = x0; break; } prev = c; }
     }
-    return 1;
-  };
-  const c2max = Math.min(l1[1], l2[1] / K);
-  const wrapFrom = (c1) => {
-    let t = close(u => [c1, l1[0] + (c2max - l1[0]) * u, Math.max(l2[0], (l1[0] + (c2max - l1[0]) * u) * K)], [1, 2]);
-    const c2 = l1[0] + (c2max - l1[0]) * t, c3a = Math.max(l2[0], c2 * K);
-    // (the end joint alone goes no more than a little past its share: a straight middle and a hooked end looks broken)
-    const c3m = Math.min(l2[1], c3a + 0.35);
-    t = close(u => [c1, c2, c3a + (c3m - c3a) * u], [2]);
-    return [c1, c2, c3a + (c3m - c3a) * t];
-  };
-  const t1 = close(u => [l0[0] + (l0[1] - l0[0]) * u, l1[0], l2[0]], [0]);
-  const top = l0[0] + (l0[1] - l0[0]) * t1;
-  if (!segs.length) return wrapFrom(top);
-  let best = null, bestS = -Infinity;
-  for (let k = 0; k <= 12; k++) {
-    const c1 = top - 0.08 * k;
-    if (c1 < l0[0] - 1e-6) break;
-    const c = wrapFrom(c1);
-    const [ax, az, bx, bz, rad] = geo(c, 2);
-    const gap = segDist(segs, ax, az, bx, bz, 0.05) - rad;
-    // the tip on the part, the last two joints bent (not straight), the knuckle near where it first meets the part,
-    // and the finger turned no further round than a real one goes round a handguard (past that its tip comes back
-    // round the near side, into the thumb)
-    const s = -40 * Math.max(0, gap - 0.003) + 0.9 * Math.min(c[1], 1.5) + 0.6 * Math.min(c[2], 1.0) - 0.35 * (top - c1) - 2.5 * Math.max(0, c[0] + c[1] + c[2] - TURN);
-    if (s > bestS) { bestS = s; best = c; }
+    out[j] = best;
+    a += sense * best;
+    px -= Math.sin(a) * L[j]; pz -= Math.cos(a) * L[j];
   }
-  return best;
+  return out;
 }
 const wrapA = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 // the trigger finger: the three curls that put the pad of its last bone on the front of the trigger, with that bone
@@ -356,7 +322,7 @@ function triggerFinger(segs, mx, mz, a0, L, r, trig) {
     // the pad: on the palm side of the last bone, about half way along it
     const nx = -Math.cos(a), nz = Math.sin(a);
     const cx = dx - Math.sin(a) * L[2] * 0.55 + nx * r[2] * 0.95, cz = dz - Math.cos(a) * L[2] * 0.55 + nz * r[2] * 0.95;
-    return Math.hypot(cx - trig[0], cz - trig[2]) + 0.004 * (1 - nz) + 0.01 * bad + 0.0008 * (c1 + c2);
+    return Math.hypot(cx - trig[0], cz - trig[2]) + 0.004 * (1 - nz) + 0.03 * bad + 0.0008 * (c1 + c2);
   };
   let best = [0, 0.5, 0.7], bestE = Infinity;
   for (let c1 = -0.25; c1 <= 1.5; c1 += 0.1) for (let c2 = 0; c2 <= 1.8; c2 += 0.1) for (const k3 of [0.45, 0.7, 0.95]) {
@@ -476,17 +442,7 @@ function solveHold(tris, role, trig, thumb) {
   let fwd = role === 'grip' ? 0.036 : role === 'cup' ? 0.012 : role === 'under' ? 0.006 : 0.024;
   if (role !== 'cup') {
     let bestS = -Infinity;
-    // (on a pistol grip whose trigger the finger can't reach from the usual places, or only reaches nearly straight, the
-    // hand is also tried further forward, so the trigger finger curls onto the trigger rather than pointing at it)
-    let reach = Infinity, bend = 0;
-    const opts = role === 'grip' ? [0.022, 0.028, 0.034, 0.04, 0.046] : role === 'under' ? [-0.018, -0.012, -0.006, 0, 0.006] : [0.014, 0.02, 0.026, 0.032];
-    if (role === 'grip' && trig) for (const f of [0.022, 0.034, 0.046]) {
-      const [qx, qz] = place(f), F = FINGERS[0];
-      const t = triggerFinger(null, qx + ex[0] * F.at[0] + ez[0] * F.at[2], qz + ex[1] * F.at[0] + ez[1] * F.at[2], yaw, F.L, F.r, trig);
-      reach = Math.min(reach, t[3]); if (t[3] < 0.004) bend = Math.max(bend, t[1] + t[2]);
-    }
-    if (reach > 0.006 || bend < 0.95) opts.push(0.052, 0.058, 0.064, 0.016, 0.01, 0.004);
-    for (const f of opts) {
+    for (const f of role === 'grip' ? [0.022, 0.028, 0.034, 0.04, 0.046] : role === 'under' ? [-0.018, -0.012, -0.006, 0, 0.006] : [0.014, 0.02, 0.026, 0.032]) {
       const [qx, qz] = place(f);
       let score = 0;
       for (let i = role === 'grip' && trig ? 1 : 0; i < 4; i++) {
@@ -692,10 +648,7 @@ export function clearHold(P, tris) {
     const pen = () => chainPen(P, c, S);
     let [sum, max] = pen();
     if (max < 0.0005 && (c !== 4 || thumbOnFingers(P) < 0.002)) continue;
-    // (a finger is never curled further round than a real one goes, even to get out of the part: past that it reads
-    // as knotted, and a small touch is the better look)
-    const over = () => c < 4 ? Math.max(0, P[idx[1]] + P[idx[2]] + P[idx[3]] - TURN) : 0;
-    const J = () => { const [a, b] = pen(); let dev = 0; for (const i of idx) dev += Math.abs(P[i] - P0[i]) / step0; return 1000 * a + 2000 * b + 0.4 * dev + 30 * over() + (c === 4 ? 3000 * thumbOnFingers(P) : 0); };
+    const J = () => { const [a, b] = pen(); let dev = 0; for (const i of idx) dev += Math.abs(P[i] - P0[i]) / step0; return 1000 * a + 2000 * b + 0.4 * dev + (c === 4 ? 3000 * thumbOnFingers(P) : 0); };
     descend(P, c, idx, step0, J);
   }
   return P;
@@ -884,7 +837,7 @@ export function keepHandOut(K, hand, P, frame = true, held = null, home = null) 
     for (let t = 0.3; t <= 1.4501; t += 0.05) {
       for (let j = 0; j < 3; j++) P[o + 1 + j] = jointLimit(o + 1 + j, base[c][j] * t);
       const [a, m] = pen(c);
-      const j = 1000 * a + 2000 * Math.max(0, m - 0.002) + 1.2 * Math.abs(t - 1) + 1.5 * Math.abs(t - prev) + 30 * Math.max(0, (P[o + 1] + P[o + 2] + P[o + 3]) - Math.max(TURN, base[c][0] + base[c][1] + base[c][2]));
+      const j = 1000 * a + 2000 * Math.max(0, m - 0.002) + 1.2 * Math.abs(t - 1) + 1.5 * Math.abs(t - prev);
       if (j < bj) { bj = j; bt = t; }
     }
     curl[c] = bt;
@@ -897,10 +850,6 @@ export function keepHandOut(K, hand, P, frame = true, held = null, home = null) 
   }
   for (let c = 0; c < 4; c++) {
     const o = 6 + c * 4;
-    // (no finger is closed past where a real one goes round a part, so a tight grip never knots up: owner, "make
-    // sure that the hands don't crumple, ill allow collisions if it makes it so the hand doesn't crumple")
-    const sb = base[c][0] + base[c][1] + base[c][2];
-    if (sb > 1e-3 && curl[c] > 1) curl[c] = Math.min(curl[c], Math.max(1, TURN / sb));
     if (Math.abs(curl[c] - 1) > 1e-3) { for (let j = 0; j < 3; j++) P[o + 1 + j] = jointLimit(o + 1 + j, base[c][j] * curl[c]); changed = true; }
     memo[c] = { b0: base[c][0], t: curl[c] };
     left = Math.max(left, pen(c)[1] - 0.006);

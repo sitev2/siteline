@@ -221,13 +221,6 @@ The only folder is `server/` (the optional home game server).
   curl each finger as a whole, keep neighbours within ~0.3 of each other, keep the thumb within ±0.55 of its pose and off the fingers
   (`thumbOnFingers`); a hand move made only for the fingers is "soft" (`keepSoft`, at most 2.5 cm) and eased in and out by `smoothKeep`
   so the hand doesn't jump. `check_anim.mjs` fails on knotted fingers (`KNOT` limits).
-  Fingers wrap the part (owner: "fingers don't stick out", "wraps around the gun better", "fingers aren't straitened"): `curlFinger`
-  bends the last two joints together (end joint ~0.68 of the middle) and only then the end joint alone (≤ 0.35 more), and searches
-  how far the knuckle closes first so the tip lands on the part instead of poking over the top; no finger turns further round than
-  `TURN` (2.8 rad: past that the tip comes back into the thumb), and `clearHold` / `keepHandOut` never curl one past it either (a small
-  touch is left instead). The trigger finger: when it can't reach the trigger from the usual grip spots, or only nearly straight,
-  `solveHold` also tries the hand further forward or back so it curls onto the trigger. The XM1014's grip sits more upright and closer
-  to the trigger (v12.7; the 1.4x size had put its trigger out of reach).
   No arm may ever come down from the top of the screen (owner: the Galil's arm was "literally coming from the sky"):
   the Galil's charging handle is on the LEFT, so the left hand grips it from below, palm up and fingers round it (`Q_KNOB_L`,
   `PRESET.bolt`), with the gun pushed out and down (`RACK_TILT.left`, also on the empty reload); a palm flat on the side
