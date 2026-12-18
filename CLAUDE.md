@@ -1821,6 +1821,47 @@ The only folder is `server/` (the optional home game server).
     player refused, watchers, quick messages, the intent limit, auctions and offers on the clock, leaving and coming back, the grace
     running out, timed games, the turn timer, a whole online game, Practice with a friend joining and leaving, Play again). Changes to
     `estatesrules.js`, `eshost.js`, `server.js` or `config.js` need the home server updated.
+- **Hexlands** (owner's brief, Dec 2026, v13.1: "remake the original hex trading board game, its rules, an expansion for more
+  players, animations for building and for cards you pick up"). The classic hex-island trading game's RULES only, with our OWN
+  name, resources, cards, pieces, art and words (never the original's name, logo, card art, piece designs or rulebook text).
+  Its own mode: **PUBLIC** `HEXLANDS_OPEN = true` / `HEXLANDS_TESTERS` (`test123`) / `hexlandsAllowed()` in `main.js` (lobby
+  `data-mode="hx"`, Practice `data-pmode="hx"`); the host's game tells its room `{t:'settings', hxOk}` and `Server` only takes mode
+  'hx' with `settings.hxOk` (Practice: always). `settings.mode = 'hx'`, server phase `'hx'`, `this.hx`, `this.hxHost`
+  (`startHexlands(cfg)`, `hxEnd`, `hxOver`); `this.hx` is excluded wherever code means 2v2. Setting `hxTurn` (0 / 60 / 120 s a step,
+  `#lobby-hxturn`). Online 2–6 (`RULES.hx`), no bots online; Practice alone against 1–5 bots (`practice({kind:'hx', bots, level,
+  turn})`). 2–4 seats: the standard island (19 tiles); 5–6 seats (`bigFor(n)`): the big island (30 tiles, more harbours, bigger
+  bank) and the **builders' round** after every turn (each other player in turn may build or buy, no trading or playing cards).
+  Rewards: Hexlands pays out with `playReward` under mode `'bg'` (money only; `earn_play` has no 'hx'), so no `supabase.sql` rerun.
+  - `hxrules.js` (no three.js; host, home server, checks): resources Timber `t`, Clay `c`, Wool `w`, Grain `g`, Stone `s`
+    (`RES`, `RES_NAMES`, `RES_COLORS`), terrain incl. the Badlands (desert), `COST` (road t+c, village t+c+w+g, town 2g+3s, charter
+    w+g+s), `HX` numbers (10 points to win on your own turn, 15 roads / 5 villages / 4 towns, a 7 makes everyone over 7 cards hand back
+    half, the Great Road ≥ 5 roads, the Ranger Corps ≥ 3 Rangers, 2 points each), charters (`CARDS`: ranger = move the Bandit,
+    monument = 1 point, roadworks = 2 free roads, windfall = any 2 from the bank, market = name a resource, take all of it; not played
+    the turn bought, one a turn, monuments count hidden), `makeBoard(big, seed)` (seeded tiles, numbers with no 6/8 next to each
+    other, harbours 3:1 and 2:1), snake setup (the second village pays its tiles), distance rule, `rate()` (4:1 / 3:1 / 2:1),
+    player offers (`offerProblem`), the bank running short (several owed: nobody gets that resource; one owed: what is left), longest road with
+    breaks through other villages, `view(s, seat)` (hidden hands and charters), `standings`, bots `bot(s, seat, level, rng)` and
+    `answer(...)` (easy / normal / hard), `autoAct` (a timed-out step done for you).
+  - `hxhost.js` `HexlandsHost` (host's browser and home server; `HH`: wait 12 s, grace 45 s, 14 intents a second, offers 45 s
+    (a bot's 14 s), `turns`, results 3 s after the end). `hxPace(events)` = how long the screens take to show them (bots wait;
+    hxgame plays them at the same pace). Messages: client → `hxReady`, `hxSync`, `hxSay {i}` (`HX_SAYS` 8, 1.2 s apart),
+    `hxAct {a}`, `hxQuit`; host → `{t:'hx', n, s}` (that player's view), `{t:'hxfx', n, ev}` (sent before the state it leads to),
+    `hxt` (timers), `hxEv` (go, say, left, back, gone…), `hxNo {text}`. Leaving: the seat waits 45 s for the same name, then `drop`:
+    its pieces come off the island and the game goes on; joining mid-game = watching. `over {mode: 'hx', winner, standings, reason,
+    turns, time, seats, big, online}` → `showHxOver` in main.js.
+  - Screens: `hxview.js` (the island: tiles with low-poly forests, clay pits, sheep, fields, rocks, number discs, harbours, sea,
+    sky), `hxmodels.js` (roads, villages, towns, the Bandit, dice; `PIECE` sizes), `hxgame.js` `HexlandsGame` (`hxMode`, HUD in `#hxm`,
+    hx-* classes in style.css, `body.hx-mode`; `.hx-narrow` phones, `.hx-short` phones on their side; orbit camera with a view offset
+    that keeps the island above the hand; an event queue played at `hxPace` speed, `reconcile()` snaps to the host's state; pieces
+    drop / grow / slide in with dust and sparkles, resource and charter cards fly from the tile (or the bank, or a player) to your hand
+    and only count once they land (`pend`), dice on a tray, number discs bounce, the Bandit hops; picks: glowing spots, a ghost piece
+    under the mouse, two taps or "Build here" on touch; trade / bank / discard / windfall / market / costs panels; keys Space, 1–3 or R
+    build, 4 / C charter, T trade, V top view, H reset, G quick messages, Enter chat; `timeScale` slows everything down for testing).
+  - `node check_hexlands.mjs [seed]`: the boards (both sizes, numbers, harbours), costs, setup and the snake order, the distance rule,
+    production and the bank running out, 7s / discards / the Bandit / stealing, every charter, trades (offers, bank, harbours), the
+    Great Road (incl. breaks) and the Ranger Corps, winning, hidden views, the builders' round, bot games for 2–6 players, and the host
+    on the real `server.js` with pretend players (room size, watchers, quick messages, secret charters, offers running out, leaving
+    and coming back, the grace running out, the turn timer, Practice at every level and on the big island, Play again). Changes to `hxrules.js`, `hxhost.js`, `server.js` or `config.js` need the home server updated.
 - **Blend In** (owner's brief, Dec 2026: a hide-among-the-NPCs mode in the spirit of Roblox's Dingus, our own game, nothing
   copied; released in v10.0, open to everyone (`HIDE_OPEN`), together with Carts vs Drones, the Kingdoms boats fix and
   Kingdoms controller support). `settings.mode = 'hd'`, server phase `'hd'`, `this.hd`, `this.hdHost` (`startHide(cfg)`,
@@ -1961,7 +2002,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 the menu's Wake server row handles that). Say so whenever a change touches
 `server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
-Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Carts vs Drones' `cdhost.js`, `cdphys.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, Estates' `eshost.js`, `estatesrules.js`, Blend In's `hdhost.js`, `hdlogic.js`, `hdmaps.js`, …).
+Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Carts vs Drones' `cdhost.js`, `cdphys.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, Estates' `eshost.js`, `estatesrules.js`, Hexlands' `hxhost.js`, `hxrules.js`, Blend In's `hdhost.js`, `hdlogic.js`, `hdmaps.js`, …).
 
 ## Testing
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

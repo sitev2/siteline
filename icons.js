@@ -99,6 +99,13 @@ const PATHS = {
   moon: `<path ${S} d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5z"/>`,
   skull: `<path ${S} d="M12 3a7 7 0 0 0-7 7c0 2.4 1.2 4.3 3 5.4V19h8v-3.6c1.8-1.1 3-3 3-5.4a7 7 0 0 0-7-7z"/><circle ${F} cx="9.3" cy="10.5" r="1.6"/><circle ${F} cx="14.7" cy="10.5" r="1.6"/><path ${S} d="M10.5 19v2M13.5 19v2"/>`,
   warn: `<path ${S} d="M12 3.5L2.5 20h19z"/><path ${S} d="M12 10v4.5M12 17.2v.3"/>`,
+  // Hexlands (hxgame.js): clay bricks, a sheep (wool), a charter scroll, a road, the island of hexes (the mode), the Bandit
+  brick: `<path ${S} d="M3 9h8v5H3zM13 9h8v5h-8zM7 14h10v5H7zM3 19h4M17 19h4M7 4h10v5H7z"/>`,
+  sheep: `<path ${S} d="M7 16.5a3 3 0 0 1-1.4-5.6A3.2 3.2 0 0 1 10 7.6a3.3 3.3 0 0 1 5.6.9 3 3 0 0 1 2.2 5.6 3 3 0 0 1-3.3 2.4z"/><path ${S} d="M9 16.5V20M14.5 16.5V20M17.8 11.2l2.2-.7c.6 1 .4 2.3-.6 2.8"/>`,
+  scroll: `<path ${S} d="M6.5 4h11a2 2 0 0 1 2 2v.5h-2M17.5 6v12a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-.5h11V18a2 2 0 0 0 2 2M6.5 4a2 2 0 0 0-2 2v11.5"/><path ${S} d="M8 9h6M8 12.5h6"/>`,
+  road: `<path ${S} d="M8 3L4 21M16 3l4 18M12 4v3M12 10.5v3M12 17v3"/>`,
+  hexes: `<path ${S} d="M7 3.5l3.5 2v4L7 11.5l-3.5-2v-4zM14 3.5l3.5 2v4l-3.5 2-3.5-2M10.5 9.5l3.5 2v4l-3.5 2-3.5-2v-4M17.5 9.5l3 1.8v4l-3.5 2-3.5-2"/>`,
+  bandit: `<path ${S} d="M6 21c0-5 2.4-9 6-9s6 4 6 9zM8.5 10.5a3.5 4 0 1 1 7 0M8.5 9.5h7"/><circle ${F} cx="10.5" cy="9.6" r=".9"/><circle ${F} cx="13.5" cy="9.6" r=".9"/>`,
   swap: `<path ${S} d="M4 8h15l-3.5-3.5M20 16H5l3.5 3.5"/>`,
   reload: `<path ${S} d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4"/><path ${S} d="M18 2.5V7h-4.5"/>`,
   scope: `<circle ${S} cx="12" cy="12" r="7"/><path ${S} d="M12 2v6M12 16v6M2 12h6M16 12h6"/>`,
