@@ -40,6 +40,20 @@ The only folder is `server/` (the optional home game server).
   server status as equal buttons.
   Use `var(--accent)` / `rgba(var(--accent-rgb), a)` for highlights, never a fixed orange. Menu buttons with icons:
   `<i data-icon="…" class="ui-mi"></i><span class="ui-ml">words</span>` (code that changes the words writes to `.ui-ml`).
+- `update.js` — the game updates itself (owner's request, v12.3: "make it so that the game autoupdates when in lobby"). `initAutoUpdate`
+  (from `startAutoUpdate()` at the end of `init()` in main.js) reads the published page (`<page>?vcheck=<time>`, `cache: 'no-store'`)
+  20 s after opening, then every 2 min while the page shows (and when it shows again), and takes its version from the line
+  `var NUMBER = '…';` in `index.html` (keep that form; the inline script also sets `window.SITELINE_NUMBER`). Only a HIGHER number
+  counts. Where it may update is `updateSpot()` in main.js: the home screen (`menu`, no room) or a room lobby as a guest (game-server
+  rooms, direct-room guests: `{ kind: 'room', code }`); a match / practice (`wait`, silent), hosting a direct room (`wait`, 'host':
+  one toast, a reload would close the room) and anything else open (other menu screens, loading, pause, results, case opening,
+  invite pop-up) wait; a key in the last 15 s puts it off. Then a toast counts down 5 s and it reloads to `?upd=<version>` (a fresh
+  copy past every cache; the files follow with the new page's `?v=`); `app.updating` makes `beforeunload` skip `cleanup()`, so no
+  `bye`: the seat is held 35 s and the new page joins `app.code` again with the same name (`joinRoom` in server/server.mjs drops the
+  held namesake seat, and a held seat that LED the room hands the lead to the new seat without a "you are now the leader" toast).
+  sessionStorage `siteline-update` = `{ to, n, t, room }`: the new page says "Updated to version X", rejoins if the reload took
+  < 90 s, and takes `?upd` out of the address; a reload that brings the old page again is tried at most 3 times in 15 min (no loop).
+  `node check_update.mjs` (pretend page and clock), `node check_update_room.mjs` (the real server.mjs with a pretend `ws`).
 - `patchnotes.js` — the "Patch notes" panel at the top left of the home screen (owner's request, v6.7: "put inside every update you've done
   so far"): `PATCH_NOTES` (newest first: `{ v, date, items }`; entries from before version numbers have no `v`), `renderPatchNotes(el)` into
   `#patch-notes` (from `init()` in main.js). Open on screens ≥ 1200 px wide (closing it is remembered: localStorage `siteline-patch-open`),

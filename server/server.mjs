@@ -83,10 +83,15 @@ function closeRoom(room) {
 function joinRoom(ws, room, name) {
   // the same player back on a new connection (left without a goodbye, reloaded) while their old seat is still
   // held: that old seat goes first (the room stays open for them), or the room would show them twice
+  // (a room leader who comes back this way, e.g. after the page updated itself in the lobby, stays the leader)
   const nm = cleanName(name).toLowerCase();
+  let wasLeader = false;
   for (const hid of [...room.held.keys()]) {
     const old = room.game.players.get(hid);
-    if (old && old.name.toLowerCase() === nm) dropPlayer(room, hid, 'came back on a new connection', true);
+    if (old && old.name.toLowerCase() === nm) {
+      if (hid === room.game.ownerId) { wasLeader = true; room.game.ownerId = null; }   // (no "you are now the leader" to the others)
+      dropPlayer(room, hid, 'came back on a new connection', true);
+    }
   }
   const max = room.game.roomMax ? room.game.roomMax() : CONFIG.maxPlayers;   // 4 for 2v2, 6 for deathmatch and the Backrooms
   if (room.game.humans().length >= max) {      // real people only (the Backrooms monster doesn't count)
@@ -98,7 +103,7 @@ function joinRoom(ws, room, name) {
   ws.player = { id, room };
   room.sockets.set(id, ws);
   room.keys.set(id, key);
-  if (!room.game.ownerId || !room.game.players.has(room.game.ownerId)) room.game.ownerId = id;
+  if (wasLeader || !room.game.ownerId || !room.game.players.has(room.game.ownerId)) room.game.ownerId = id;
   send(ws, { t: 'room', code: room.code, id, key });
   room.game.addPlayer(id, name);
   log(`${id} (${String(name).slice(0, 16)}) joined ${room.code} — ${room.game.humans().length} in room`);
