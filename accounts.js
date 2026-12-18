@@ -245,6 +245,8 @@ export const chatHistory = (id, after = 0) => rpc('chat_history', { p_other: id,
 export const pushSave = (endpoint, p256dh, auth) => rpc('push_save', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth });
 export const pushRemove = (endpoint) => rpc('push_remove', { p_endpoint: endpoint });
 export const isAdmin = () => rpc('is_admin');
+// admin panel (adminpanel.js): register the one-time code the room's host gave this seat (admins only, supabase.sql admin_claim)
+export const adminClaim = (nonce) => rpc('admin_claim', { p_nonce: String(nonce) });
 // FPV drone leaderboard (supabase.sql: drone_laps / drone_laser): anyone can read; logged in to add your own
 export const droneLap = (map, ms) => rpc('drone_lap', { p_map: map, p_ms: Math.round(ms) });
 export const droneLaserReport = (won, rounds, kills) => rpc('drone_laser_report', { p_won: !!won, p_rounds: rounds | 0, p_kills: kills | 0 });

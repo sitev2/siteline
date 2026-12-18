@@ -42,6 +42,7 @@ import { FALL_KILL } from './poolhost.js';
 import { makeShifterModel, animateShifter, TAKE, takePull } from './shiftmodel.js';
 import { MiniClient } from './mgplay.js';
 import { MG } from './mghost.js';
+import { cheat, SPEED_K } from './adminpanel.js';
 
 const BOMB_STATES = ['none', 'carried', 'dropped', 'planted', 'defused', 'exploded'];
 const INTERP_DELAY = 110; // ms
@@ -1998,6 +1999,7 @@ export class Game {
       me.yaw -= lx * zoomK;
       me.yaw = Math.atan2(Math.sin(me.yaw), Math.cos(me.yaw));      // (kept within −π…π; everything that blends yaws takes the short way round)
       me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch - ly * zoomK));
+      if (cheat('aim')) this.adminAim(dt);
     }
     if (inp.consume('flashlight')) this.toggleFlashlight();
     if (inp.consume('chatAll')) this.openChat(false);
@@ -2150,7 +2152,7 @@ export class Game {
       : pw ? (swim ? BR.walk * 0.8 : (this.sprinting() ? BR.sprint : BR.walk) * (pw.depth > 0.62 ? 0.8 : pw.depth > 0.05 ? 0.95 : 1))
       : this.br ? (this.sprinting() ? BR.sprint : BR.walk) * (wading ? 0.8 : 1)      // (Level 1's puddles slow you a little)
       : runSpeed(w, me.zoom > 0) * gait * (1 - TAGGING.slow * me.tag) * (1 - me.landSlow) * (wading ? WADE : 1);
-    const wish = maxSpeed * amount;
+    const wish = maxSpeed * amount * (cheat('speed') ? SPEED_K : 1);      // (admin panel: speed boost)
     const v = me.vel;
 
     if (me.onGround || swim) {
@@ -2576,7 +2578,7 @@ export class Game {
       if (a.res > 0) this.startReload();
       return false;
     }
-    a.mag--;
+    if (!cheat('ammo')) a.mag--;      // (admin panel: infinite ammo)
     me.nextShot = now + w.interval;
     me.lastFire = now;
     me.inspectAt = -1;
@@ -2591,6 +2593,7 @@ export class Game {
     let spread = this.currentSpread();
     // an automatic gun's first bullet (its spray fully reset) goes exactly on the crosshair when you stand still
     if (w.auto && w.pellets === 1 && me.recoilIdx < 0.05 && this.standingStill(w)) spread = 0;
+    if (cheat('recoil')) spread = 0;      // (admin panel: no recoil, no spread)
     const penM = penMetres(w);
     const silenced = !!w.silenced;
 
@@ -2669,6 +2672,7 @@ export class Game {
       me.recY += (Math.random() - 0.5) * 2 * w.kick[1];
     }
     me.fireInacc = Math.min(w.fire * 6 + 0.001, me.fireInacc + w.fire);
+    if (cheat('recoil')) { me.recoilIdx = 0; me.recP = 0; me.recY = 0; me.fireInacc = 0; }
     if (w.bolt) {
       if (me.zoom) { me.rezoom = me.zoom; me.zoom = 0; }
       me.rezoomAt = now + w.interval * 0.8;
@@ -2690,6 +2694,76 @@ export class Game {
     p.unproject(this.camera);
     const eye = new THREE.Vector3(this.me.pos.x, this.me.pos.y + this.me.eyeOff, this.me.pos.z);
     return eye.lerp(p, 0.9);
+  }
+
+  // ---------- admin panel (adminpanel.js; only the admin account, once the host has confirmed it) ----------
+  // enemies the admin cheats may look at: alive, seen, not a teammate (everyone in deathmatch), no monsters
+  adminTargets() {
+    const out = [];
+    for (const r of this.remotes.values()) {
+      if (!r.alive || r.dummy || !r.buf.length || !r.rp || r.id === 'monster' || r.team === 'monster' || r.escaped || this.isMate(r)) continue;
+      out.push(r);
+    }
+    return out;
+  }
+
+  // Aim assist: turns you onto the head of the enemy nearest your crosshair (within 25 degrees) that no wall hides,
+  // allowing for the recoil, so the bullets land on the head
+  adminAim(dt) {
+    const me = this.me;
+    if (!WEAPONS[me.weapon] || !this.world) return;
+    const ex = me.pos.x, ey = me.pos.y + me.eyeOff, ez = me.pos.z;
+    const fx = -Math.sin(me.yaw) * Math.cos(me.pitch), fy = Math.sin(me.pitch), fz = -Math.cos(me.yaw) * Math.cos(me.pitch);
+    const cone = Math.cos(25 * Math.PI / 180);
+    let best = null;
+    for (const r of this.adminTargets()) {
+      const dx = r.rp.x - ex, dy = r.rp.y + 1.6 - ey, dz = r.rp.z - ez, d = Math.hypot(dx, dy, dz);
+      if (d < 0.5 || d > 150) continue;
+      const c = (dx * fx + dy * fy + dz * fz) / d;
+      if (c < cone) continue;
+      const tr = this.world.trace(ex, ey, ez, dx / d, dy / d, dz / d, d);
+      if (tr.solid && tr.t < d - 0.3) continue;
+      if (!best || c > best.c) best = { dx, dy, dz, c };
+    }
+    if (!best) return;
+    const yaw = Math.atan2(-best.dx, -best.dz) + me.recY - me.hurtY;
+    const pitch = Math.atan2(best.dy, Math.hypot(best.dx, best.dz)) - me.recP - me.hurtP;
+    const k = 1 - Math.exp(-dt * 30);
+    me.yaw += Math.atan2(Math.sin(yaw - me.yaw), Math.cos(yaw - me.yaw)) * k;
+    me.yaw = Math.atan2(Math.sin(me.yaw), Math.cos(me.yaw));
+    me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch + (pitch - me.pitch) * k));
+  }
+
+  // Wall hack: a red see-through figure over every enemy, drawn on top of everything
+  updateXray() {
+    const on = cheat('wall');
+    if (!this.xray) { if (!on) return; this.xray = new Map(); }
+    const seen = new Set();
+    if (on) {
+      for (const r of this.adminTargets()) {
+        let g = this.xray.get(r.id);
+        if (!g) {
+          g = new THREE.Group();
+          const mat = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
+          const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.9, 4, 10), mat);
+          body.position.y = 0.85;
+          const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), mat);
+          head.position.y = 1.6;
+          g.add(body, head);
+          g.traverse(o => { o.renderOrder = 999; o.frustumCulled = false; });
+          this.scene.add(g);
+          this.xray.set(r.id, g);
+        }
+        g.position.set(r.rp.x, r.rp.y, r.rp.z);
+        seen.add(r.id);
+      }
+    }
+    for (const [id, g] of this.xray) {
+      if (seen.has(id)) continue;
+      this.scene.remove(g);
+      g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+      this.xray.delete(id);
+    }
   }
 
   // who you can watch while dead: your living teammates (anyone alive if none)
@@ -3963,6 +4037,7 @@ export class Game {
     this.sendState(dt);
     if (this.carts) this.carts.update(dt);
     this.updateRemotes(dt);
+    this.updateXray();
     if (this.fx) this.fx.update(dt);
     if (this.poolc) this.poolc.update(dt);
     if (this.mgc) this.mgc.update(dt);
