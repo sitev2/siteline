@@ -228,6 +228,9 @@ export const PRESET = {
   // fingers loose and open: letting go of a hold, or about to take one
   open: pose(NOMINAL, [0, 0, 0], [[0.06, 0.25, 0.25, 0.12], [0, 0.25, 0.25, 0.12], [-0.05, 0.28, 0.25, 0.12], [-0.1, 0.3, 0.28, 0.14]], [[0.3, 0.6, 0.1], [0, -0.3, 0], [0, -0.15, 0]]),
   press: pose([0.012, 0, -0.03], [0, 0, 0], [[0.08, 0.12, 0.08, 0.05], [0, 0.1, 0.08, 0.05], [-0.06, 0.12, 0.1, 0.06], [-0.13, 0.16, 0.12, 0.08]], [[0.35, 0.55, 0.15], [0, -0.25, 0], [0, -0.1, 0]]),
+  // fingers hooked round a knob (a charging handle or a bolt knob) with the palm against it, the thumb lying along
+  // the side below them (not pressed into the fingers)
+  hook: pose(NOMINAL, [0, 0, 0], [[0.05, 1.0, 1.05, 0.65], [0, 1.05, 1.1, 0.7], [-0.04, 1.1, 1.15, 0.75], [-0.08, 1.15, 1.2, 0.8]], [[0.3, 0.6, 0.1], [0, -0.3, 0], [0, -0.15, 0]]),
   // pinching a bolt knob between thumb and index, the other fingers tucked
   bolt: pose(NOMINAL, [0, 0, 0], [[0.05, 0.85, 0.8, 0.45], [0, 1.35, 1.45, 0.9], [-0.04, 1.4, 1.5, 0.95], [-0.08, 1.45, 1.55, 1.0]], [[0.3, 0.75, 0], [0, -0.35, 0], [0, -0.2, 0]]),
 };
