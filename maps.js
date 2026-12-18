@@ -602,6 +602,11 @@ export const MAPS = {
       stone: ['#d3ccc0', '#cbc4b8', '#d9d2c6'],
       roofs: ['#cf9064', '#c9855a', '#d69a6e', '#c27c52', '#d38c60'],
       shutters: ['#6f9a52', '#7a5a3e', '#6a8f4c', '#8a6446', '#5f7a4a'],
+      woodShutters: ['#7a5a3e', '#6b4a32', '#8a6446'],
+      // every house its own building type (palazzo, shop, townhouse, stone farmhouse, loggia, workshop, tower house),
+      // never the same as the house next door, and furnished rooms (see dress below)
+      variety: true,
+      brick: ['#b5785a', '#a8664a', '#bf8a68'],
     },
     checkPoints: {
       'upstairs corridor': [30, 49.2, 3.2],
@@ -618,10 +623,15 @@ export const MAPS = {
       const H = 3.2;          // upstairs floor (and both balconies)
       const C = H + 2.8;      // upstairs ceiling
       // ---------- buildings drawn in black (solid, out of bounds) placed by hand ----------
-      b.house(16, 30, 24.5, 59.5, { h: 6.8, roof: 'gable-z', balcony: false });              // the two-storey building
-      b.house(24.5, 44, 44, 51, { h: 6.8, roof: 'gable-x', balcony: false });                // its wing along the truck yard
-      b.house(30.5, 15.5, 37.5, 37, { h: 7.5, mat: 'stone', roof: 'gable-z', balcony: false }); // L-shaped block round the site
-      b.house(37.5, 15.5, 47, 20, { h: 7, roof: 'gable-x', balcony: false });
+      // (each building is its own type: see `variety` above; the joins don't cross any room)
+      b.house(16, 30, 24.5, 39.5, { h: 7.6, roof: 'hip', balcony: false, style: 'townhouse' });          // the two-storey building: north end…
+      b.house(16, 39.5, 24.5, 50.5, { h: 8.2, roof: 'gable-x', balcony: false, style: 'palazzo' });      // …middle, with the upstairs room…
+      b.house(16, 50.5, 24.5, 59.5, { h: 6.8, roof: 'gable-z', balcony: false, style: 'rustic' });       // …and the south end with the stairs
+      b.house(24.5, 44, 34, 51, { h: 7.4, roof: 'gable-x', balcony: false, style: 'loggia' });          // its wing along the truck yard
+      b.house(34, 44, 44, 51, { h: 6.8, roof: 'shed', balcony: false, style: 'workshop' });
+      b.house(30.5, 15.5, 37.5, 26, { h: 8.6, mat: 'stone', roof: 'hip', balcony: false, style: 'palazzo' });   // L-shaped block round the site
+      b.house(30.5, 26, 37.5, 37, { h: 7.5, roof: 'gable-z', balcony: false, style: 'rustic' });
+      b.house(37.5, 15.5, 47, 20, { h: 7, roof: 'gable-x', balcony: false, style: 'townhouse' });
       b.house(39.5, 20, 47, 22.5, { h: 7, mat: 'stone', roof: 'gable-x', balcony: false, plain: true, quoins: false });   // the cantina
 
       // ---------- ground the players walk on ----------
@@ -750,6 +760,18 @@ export const MAPS = {
       b.deco('painta', 34, 2.4, 43.95, Math.PI, 'left');
       b.deco('painta', 30.55, 2.4, 29, -Math.PI / 2, 'right');
       b.deco('gate', 36, 40, 1.15);                                 // iron gate at the end of the roofed passage
+      // ---------- timber ceilings indoors and washing lines over the streets (visual only) ----------
+      b.deco('beams', 16.5, 40, 21, 46, C, 'x', 1.0);
+      b.deco('beams', 21, 39.5, 24, 48, C, 'x', 1.1);
+      b.deco('beams', 24, 48, 38, 50.5, C, 'z', 1.4);
+      b.deco('beams', 49.5, 1, 58, 7.5, 3.6, 'z', 1.3);
+      b.deco('beams', 54, 7.5, 60, 15, 3.6, 'x', 1.3);
+      b.deco('laundry', 11.5, 58.2, 16, 58.2, 4.4, 1);
+      b.deco('laundry', 33, 9, 33, 15.5, 5.0, 2);
+      b.deco('laundry', 35.6, 9, 35.6, 15.5, 5.3, 3);
+      b.deco('laundry', 24.5, 35, 30.5, 35, 5.2, 4);
+      b.deco('laundry', 32, 37, 32, 44, 5.3, 5);
+
       b.spawn('atk', 6.2, 25.6, EAST);
       b.spawn('atk', 6.1, 28.2, EAST);
       b.spawn('atk', 9, 27, EAST);

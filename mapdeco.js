@@ -560,7 +560,7 @@ export function decorateMap(world, theme, group, { gfx = {}, night = false, shad
   if (world.houses && world.houses.length) {
     const I = { box, cyl, glow, half, halfGlow };
     for (const l of dressHouses(world, theme, group, I, { night, lowDetail, shadows })) { lamps.push(l); lampCount++; }
-    for (const d of world.deco || []) villageDeco(world, d, I, group, { night, shadows });
+    for (const d of world.deco || []) villageDeco(world, d, I, group, { night, shadows, lowDetail });
   }
   box.build(group, shadows); cyl.build(group, shadows); glow.build(group);
   half.build(group, shadows); halfGlow.build(group);
