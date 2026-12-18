@@ -702,7 +702,7 @@ begin
   end loop;
 end $$;
 
--- ---------- admin cheat panel (owner's request, v13.2) ----------
+-- ---------- admin cheat panel (owner's request) ----------
 -- The in-game admin panel (adminpanel.js: wall hack, aim assist, infinite ammo, no recoil, god mode, speed) is only for
 -- the accounts in public.admins above. When someone joins a room, the room's host gives their seat a random one-time code.
 -- Only an admin can register that code here (admin_claim); the host then asks admin_check, which answers true once for

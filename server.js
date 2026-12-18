@@ -48,7 +48,7 @@ const PICK_USE = 2.2;    // how far away you can swap for a gun with E / ✋
 const REJOIN_WAIT = 60;   // seconds a match waits for a team that left before it is forfeited
 const eyeOf = p => p.y + EYE;
 
-// Admin cheat panel (adminpanel.js, owner's request v13.2): a one-time code per seat that only an admin account can
+// Admin cheat panel (adminpanel.js, owner's request): a one-time code per seat that only an admin account can
 // register in the database (supabase.sql admin_claim); the host asks the database (admin_check, single use) before it
 // trusts the seat as admin. Works the same in a host's browser and on the home server (Node 18+ has fetch).
 function adminNonce() {

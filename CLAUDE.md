@@ -199,7 +199,7 @@ The only folder is `server/` (the optional home game server).
   (click a row; `admin_player(name)`: playtime per day, friends' names, request counts). Logged-in players only.
   Admins = `public.admins`, filled by `supabase.sql` from the username `test123` only (owner's test account; others are removed from `admins`) at the time it's run.
   `admin_overview()` / `admin_players()` check `is_admin()`. Never expose emails, passwords or chat text (owner agreed).
-- `adminpanel.js` — the in-game admin panel (owner's request, v13.2: "give the account test123 an admin panel that gives wall hacks, aim
+- `adminpanel.js` — the in-game admin panel (owner's request: "give the account test123 an admin panel that gives wall hacks, aim
   Hidden since v13.3 (owner, Dec 18: "dont show ANYTHING REVEALING it"): never mention it in patch notes, patch details or anything other players see; its pause-menu section is built in main.js only after the host confirms the admin account.
   hacks…"): a section `#pause-admin` in the pause menu with `CHEATS` wall (red see-through figures over enemies, `Game.updateXray`), aim
   (`Game.adminAim`: nearest enemy head within 25° that no wall hides, recoil allowed for), ammo (`fireOnce` keeps the mag), recoil (no spread /
@@ -208,7 +208,7 @@ The only folder is `server/` (the optional home game server).
   `adminClaim` (only when `acct.isAdmin()`) registers it with `admin_claim` (admins only) and sends `{t:'adm'}`; the host calls
   `admin_check(nonce)` (anon, single use, 10 min; `checkAdminNonce` in server.js, fetch to Supabase, works on the home server too) and only then
   sets `p.admin` and sends `{t:'admOk'}` → `adminp.setVerified(true)`; `cheat(k)` is false until then; every `welcome` resets it.
-  `{t:'cheat', god}` only counts when `p.admin`. Fair play (owner's default, v13.2): a game in which any cheat was on (`adminp.usedThisGame()`,
+  `{t:'cheat', god}` only counts when `p.admin`. Fair play (owner's default): a game in which any cheat was on (`adminp.usedThisGame()`,
   set in `beginGame` → `newGame()` and on each switch) pays no coins and reports no stats (`reportToAccount` returns at once with a toast).
   `node check_admin.mjs` (real server.js, pretend database).
 - `icons.js` — white line icons (SVG drawn in code) used INSTEAD of emojis everywhere (owner's choice): `<i data-icon="cart">` in HTML

@@ -1,4 +1,4 @@
-// Admin cheat panel (v13.2): only a seat the database confirms as admin gets admOk and god mode, on the real host code
+// Admin cheat panel: only a seat the database confirms as admin gets admOk and god mode, on the real host code
 // (server.js) with a pretend database; and the client-side switches in adminpanel.js.
 //   node check_admin.mjs
 let simNow = 0;
