@@ -46,6 +46,7 @@ import { UI_DEFAULTS, uiCfg, applyUi, bindAppearance, showUiKit } from './uithem
 import { initShop, openShop } from './shop.js';
 import { checkDaily } from './dailyreward.js';
 import { initAutoUpdate } from './update.js';
+import { Tutorial, tutorialDone } from './tutorial.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard', 'shop'];
@@ -339,6 +340,7 @@ function deliver(msg) {
   if (!msg || typeof msg !== 'object') return;
   // while a game is being built (beginGame) everything else waits its turn, so nothing is lost
   if (app.starting && msg.t !== 'ping') { app.starting.push(msg); return; }
+  if (app.tutorial) app.tutorial.onMessage(msg);
   switch (msg.t) {
     case 'welcome':
       if (app.mode === 'client') rememberRoom();
@@ -756,12 +758,23 @@ function practice(cfg) {
   cleanup();
   app.mode = 'practice';
   app.botGame = cfg.kind;
+  app.tutorialOn = !!cfg.tutorial;     // (the tutorial: the range, alone, with the coach card; see tutorial.js)
   document.body.classList.add('is-host');
   app.server = makeLocalServer(cfg.kind === 'range');
   app.server.addPlayer('host', name);
   app.server.startBotGame(cfg);
-  openInviteRoom();
+  if (!app.tutorialOn) openInviteRoom();
   activityChanged();
+}
+
+// The tutorial for new players (tutorial.js): the Outpost practice range, empty and offline, with a coach card that
+// walks through the basics step by step and ends with how a real match works.
+function startTutorial() {
+  practice({ kind: 'range', map: 'outpost', count: 0, behavior: 'still', level: 'easy', tutorial: true });
+}
+function updateTutorialBadge() {
+  const b = $('btn-tutorial');
+  if (b) b.classList.toggle('tut-new', !tutorialDone());
 }
 
 // Practice games also open a room (quietly) so friends can join with the code or link.
@@ -1123,6 +1136,7 @@ function cleanup() {
   if (app.hostNet) { app.hostNet.destroy(); app.hostNet = null; }
   if (app.clientNet) { app.clientNet.destroy(); app.clientNet = null; }
   app.mode = null; app.myId = null; app.roster = []; app.code = null; app.botGame = null; app.serverIdx = null;
+  app.tutorialOn = false;
   updatePauseInvite();
 }
 
@@ -1756,11 +1770,20 @@ function startGame(msg) {
     onPause: showPause,
   });
   if (window.__debug) window.__game = app.game;
+  if (app.tutorialOn && msg.practice) {
+    app.game.noSprayWall = true;       // (the tutorial puts its own targets in front of you)
+    app.tutorial = new Tutorial({
+      app, settings,
+      onMatch: () => practice({ kind: 'match', map: 'outpost', level: 'easy', behavior: 'move', side: 'atk', count: 0 }),
+      onMenu: () => leaveToMenu(),
+    });
+  }
   if (!settings.touch) showPause(true);
   activityChanged();
 }
 
 function endGame() {
+  if (app.tutorial) { app.tutorial.destroy(); app.tutorial = null; updateTutorialBadge(); }
   if (app.game) { app.game.destroy(); app.game = null; saveSettings(); }
   document.body.classList.remove('in-game');
   $('pause').classList.add('hidden');
@@ -1787,7 +1810,7 @@ function showPause(first = false) {
   if (canMap) $('pause-fpvgame').value = lz ? 'lz' : 'fpv';
   $('pause-fpvmap-row').classList.toggle('hidden', !canMap || lz);
   if (canMap) { fillDroneMaps($('pause-fpvmap')); $('pause-fpvmap').value = app.game.mapId || app.lobby.fpvMap || 'meadow'; }
-  $('pause-title').textContent = first === true ? (titles[app.botGame] || 'Ready?') : 'Paused';
+  $('pause-title').textContent = first === true ? (app.tutorial ? 'Tutorial' : titles[app.botGame] || 'Ready?') : 'Paused';
   const bgm = !!app.game.bgMode, esm = !!app.game.esMode, hxm = !!app.game.hxMode;
   $('btn-bg-resign').classList.toggle('hidden', !((bgm || esm || hxm) && app.game.canResign()));
   $('btn-bg-resign').textContent = esm || hxm ? 'Give up' : 'Resign';
@@ -1802,6 +1825,8 @@ function showPause(first = false) {
     : cdm ? (first === true ? (settings.touch ? 'Tap Play. Driving: left stick steers, right stick is gas / brake, hold the boost button for speed. Flying: your drone blows up when it touches a cart (the red button sets it off). The sides swap at half time.' : 'Click Play. Driving: W / S gas and brake, A / D steer, Space boost, R back to the checkpoint. Flying: fly into a cart to blow it up (click sets it off). The sides swap at half time. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
     : lz ? (first === true ? (settings.touch ? 'Tap Play, then fly. The red button fires your laser (once every 3 s). One hit blows a drone up; the last drone flying wins the round.' : 'Click Play, then fly. Click fires your laser (once every 3 s); the mouse turns and aims. One hit blows a drone up; the last drone flying wins the round. Esc: this menu.') : 'The round keeps going while you\'re in this menu.')
     : fpv ? (first === true ? 'Click Play, then fly. Change the controls in Settings → Drones. Press Esc any time for this menu.' : 'Your drone keeps hovering while you\'re in this menu.')
+    : app.tutorial && first === true ? 'Click Play, then follow the card at the top of the screen. Press Esc any time for this menu.'
+    : app.tutorial ? 'The range keeps going while you\'re in this menu.'
     : first === true
     ? 'Click Play, then use your mouse to aim. Press Esc any time for this menu.'
     : (app.botGame === 'range' ? 'Bots respawn after 3 seconds. Bots marked (armour) wear a vest and helmet. Everything in the buy menu is free.'
@@ -2748,6 +2773,8 @@ function init() {
   $('code').addEventListener('keydown', e => { if (e.key === 'Enter') joinGame($('code').value); });
   $('code').addEventListener('input', e => { e.target.value = normaliseCode(e.target.value); });
   $('btn-practice').addEventListener('click', () => { renderPracticeMenu(); openSub('practice'); });
+  $('btn-tutorial').addEventListener('click', () => startTutorial());
+  updateTutorialBadge();
   $('btn-settings').addEventListener('click', () => openSub('settings'));
   $('btn-nettest').addEventListener('click', openNetTest);
   watchNetTestButton();
