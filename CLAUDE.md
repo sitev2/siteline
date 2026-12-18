@@ -40,7 +40,7 @@ The only folder is `server/` (the optional home game server).
   server status as equal buttons.
   Use `var(--accent)` / `rgba(var(--accent-rgb), a)` for highlights, never a fixed orange. Menu buttons with icons:
   `<i data-icon="…" class="ui-mi"></i><span class="ui-ml">words</span>` (code that changes the words writes to `.ui-ml`).
-- `update.js` — the game updates itself (owner's request, v12.2: "make it so that the game autoupdates when in lobby"). `initAutoUpdate`
+- `update.js` — the game updates itself (owner's request, v12.3: "make it so that the game autoupdates when in lobby"). `initAutoUpdate`
   (from `startAutoUpdate()` at the end of `init()` in main.js) reads the published page (`<page>?vcheck=<time>`, `cache: 'no-store'`)
   20 s after opening, then every 2 min while the page shows (and when it shows again), and takes its version from the line
   `var NUMBER = '…';` in `index.html` (keep that form; the inline script also sets `window.SITELINE_NUMBER`). Only a HIGHER number

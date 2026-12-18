@@ -1,4 +1,4 @@
-// Updates by itself (owner's request, v12.2: "make it so that the game autoupdates when in lobby").
+// Updates by itself (owner's request, v12.3: "make it so that the game autoupdates when in lobby").
 // Every couple of minutes (only while the page is showing) it reads the published index.html and its version
 // NUMBER. When a newer version is out and the player is on the home screen, or waiting in a game-server room's
 // lobby, it shows "Updating to version X in 5…" and reloads; in a room it comes straight back into the same
