@@ -313,7 +313,7 @@ body.br-mode #topbar { display: none !important; }
 .kf .kf-w { color: var(--muted); }
 .kf.fade { opacity: 0; }
 
-#crosshair { left: 50%; top: 50%; width: 200px; height: 200px; transform: translate(-50%, -50%); }
+#crosshair { left: 0; top: 0; width: 200px; height: 200px; }      /* hud.js puts it in the middle, on whole screen pixels */
 
 #hitmarker { left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%,-50%) rotate(45deg); opacity: 0; }
 #hitmarker::before, #hitmarker::after { content: ''; position: absolute; background: #fff; left: 50%; top: 50%; transform: translate(-50%,-50%); }
