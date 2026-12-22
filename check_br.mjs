@@ -10,17 +10,18 @@
 //     start it can reach every room of the current section; with every door shut it can still reach players who
 //     have gone back through an open gate (D → C means across the pit hall); and its brain (monster.js) keeps its
 //     home in the current section, never ahead of the players, and wanders only there
-// Usage: node check_br.mjs [how many seeds = 40] [print one seed's map] [easy|normal|hard = all three]
+// Usage: node check_br.mjs [how many seeds = 40] [print one seed's map] [easy|normal|hard = all three] [seeds to skip first = 0]
+// (`node check_br.mjs 20`, `… 20 0 all 20`, `… 20 0 all 40` side by side = the same 60 seeds as `node check_br.mjs 60`)
 import { resolveMap } from './maps.js';
 import { World, CELL } from './world.js';
 import { NavGrid } from './bots.js';
 import { BR, brSection, brRoomAt, inPitHall } from './brmap.js';
 import { MonsterBrain } from './monster.js';
 
-const runs = Number(process.argv[2]) || 40, show = Number(process.argv[3]) || 0, onlyLevel = process.argv[4];
+const runs = Number(process.argv[2]) || 40, show = Number(process.argv[3]) || 0, onlyLevel = ['easy', 'normal', 'hard'].find(l => l === process.argv[4]), skip = Number(process.argv[5]) || 0;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 let bad = 0, slowest = 0, retried = 0;
-for (let k = 0; k < runs; k++) {
+for (let k = skip; k < skip + runs; k++) {
   const seed = show || 1000 + k * 7919;
   const level = onlyLevel || ['easy', 'normal', 'hard'][k % 3];
   const t0 = Date.now();

@@ -1,0 +1,58 @@
+# Tests every update by itself: on each pull request, and once more on main after a merge.
+# "Rules" plays the game with no graphics (check_all.mjs); "Browser" opens the real page and starts every mode (check_page.mjs).
+# Green tick = fine to merge. Red cross = open it: the log says which check failed and why.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a newer push to the same branch replaces the run before it
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: Rules ${{ matrix.part }} of 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node check_all.mjs --part ${{ matrix.part }}/3
+
+  browser:
+    name: Browser ${{ matrix.part }} of 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # (kept out of the game's folder; it drives the Chrome that GitHub's computers already have)
+      - run: npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright-core@1.63.0
+      - run: CHROME="$(which google-chrome)" NODE_PATH="$RUNNER_TEMP/pw/node_modules" node check_page.mjs --part ${{ matrix.part }}/4 --shots "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: pictures-${{ matrix.part }}
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
+          if-no-files-found: ignore

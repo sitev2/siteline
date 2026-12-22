@@ -860,7 +860,10 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
         if (b) {
           landTries++;
           bs.receive('host', { t: 'kdCmd', k: 'unload', ids: [boat.id], x: b.x, z: b.z });
-          for (s = 0; s < 200 && boat.cargo.length; s++) {
+          // as long as the way there takes, + a quarter + 30 s for turning and coming in (measured over 2800 trips: 20 s at
+          // most). It used to be 100 s for any trip: Twin Shores' longest take 145 s, so a boat still on its way "failed"
+          const wait = boat.field ? B.sea.left(boat.field, boat.x, boat.z) / KD_UNITS.boat.speed * 1.25 + 30 : 30;
+          for (s = 0; s < wait * 2 && boat.cargo.length; s++) {
             tick(bs, 0.5);
             if (boat.cargo.some(id => { const u = B.units.get(id); return u && (u.x !== boat.x || u.z !== boat.z); })) follow = false;
           }
