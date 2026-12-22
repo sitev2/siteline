@@ -5,11 +5,8 @@
 // the database has ALREADY decided; skipping it changes nothing.
 // Trading (friends only) and the Games tab (coin flip, dice, duels: supabase.sql gamble_* / duel_*) are here too; every
 // bet is taken, decided and paid by the database.
-import * as THREE from 'three';
 import * as acct from './accounts.js';
 import { WEAPONS } from './weapons.js';
-import { makeGunModel, skinGun } from './models.js';
-import { skyEnv } from './envmap.js';
 import { RARITIES, RARITY, SKINS, CASES, SKIN_GUNS, caseOdds, fakeRoll, skinLook, setMyLoadout, setSkinTicket, setLoadoutFetcher, TRADE_UP, nextRarity, tradeUpOdds } from './skins.js';
 import { fillIcons } from './icons.js';
 import { playCase, initAudio } from './audio.js';
@@ -34,9 +31,19 @@ let trades = null, friends = null, draft = null, waiting = 0, lastDone = null, t
 let upRar = 'common', upSel = new Set();     // the trade-up: the rarity being traded up and the skins picked (item ids)
 
 // ---------- gun pictures (rendered once per skin, off screen) ----------
+// The 3D code they need comes in when the Skins screen is first opened: this file loads with the menus (your skins and
+// your trades are asked for from there) and must not bring three.js along. Until it is here: a plain star.
+let THREE = null, makeGunModel, skinGun, skyEnv, picsComing = null;
+function needPics() {
+  if (!picsComing) picsComing = Promise.all([import('three'), import('./models.js'), import('./envmap.js')])
+    .then(([t, m, e]) => { ({ makeGunModel, skinGun } = m); skyEnv = e.skyEnv; THREE = t; render(); })
+    .catch(() => { picsComing = null; });      // (no internet: asked again the next time the screen opens)
+  return picsComing;
+}
 let R = null, scene = null, cam = null;
 const pics = new Map();
 function picOf(gun, skinId) {
+  if (!THREE) return '';
   const key = gun + '|' + (skinId || '');
   if (pics.has(key)) return pics.get(key);
   let url = '';
@@ -171,6 +178,7 @@ export function initShop(h = {}) {
 
 export function openShop(which) {
   if (which) tab = which;
+  needPics();
   render();
   syncSkins();
   if (tab === 'trades') loadTrades();

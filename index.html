@@ -15,19 +15,31 @@
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">
+  <!-- (media="print" until it is here: the page must never wait for the font's website, which some school networks block) -->
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <script>
     // Every game file gets ?v=<time this page was published>, so after an update the browser loads a
     // matching set (a new page with old saved scripts used to crash into a black screen).
-    // New .js files: add them to this list (libraries stay unversioned).
+    // New .js files: add them here (libraries stay unversioned): to `home` if main.js imports them at its top (the menu waits
+    // for these, so keep them few and small), otherwise to `rest` (loader.js fetches those behind the menu, in this order).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var files = ['accounts', 'admin', 'adminpanel', 'anim', 'vmclips', 'vmpaths', 'audio', 'bgc4', 'bgcheck', 'bgchess', 'bggame', 'bghost', 'bgpics', 'bgships', 'bgview', 'bots', 'c4rules', 'checkrules', 'chessrules', 'shiprules', 'spraywall', 'brdm', 'brfx', 'brmap', 'brview', 'buy', 'config', 'crosshair', 'cymap', 'cyphoto', 'cyview', 'dailyreward', 'drone', 'droneboard', 'dronehost', 'dronemodels', 'dronelaser', 'dronemaps', 'cdclient', 'cdhost', 'cdphys', 'hdgame', 'hdhost', 'hdlogic', 'hdmaps', 'hdmodel', 'hdview', 'dronephys', 'droneview', 'drgame', 'drhost', 'drmaps', 'drmodel', 'drphys', 'drtraps', 'drview', 'envmap', 'esgame', 'eshost', 'esmodels', 'estatesrules', 'esview', 'figmodel', 'figure', 'filter', 'flashshadow', 'flymaps', 'friends', 'game', 'glovefits', 'gloves', 'garmap', 'garprops', 'garview', 'ghcart', 'ghcartview', 'ghgrass', 'ghhost', 'ghmap', 'ghplay', 'ghview', 'graphics', 'houses', 'housestyles', 'hud', 'hxgame', 'hxhost', 'hxmodels', 'hxrules', 'hxview', 'icons', 'input', 'kdbot', 'kdbuild', 'kdgame', 'kdhost', 'kdmap', 'kdmodels', 'kdunits', 'kdview', 'kdwar', 'keys', 'laserhost', 'mapdeco', 'maps', 'mapview', 'models', 'monster', 'net', 'netlog', 'nettest', 'padnav', 'patchdetails', 'patchnotes', 'poolfx', 'poolhost', 'poolmap', 'poolplay', 'poolprops', 'poolview', 'post', 'push', 'ragdoll', 'server', 'shifter', 'shiftmodel', 'shop', 'skins', 'skinfx', 'textures', 'touchlayout', 'tutorial', 'uitheme', 'update', 'weapons', 'world'];
+      var home = ['config', 'netlog', 'net', 'nettest', 'icons', 'keys', 'crosshair', 'touchlayout', 'graphics', 'accounts', 'weapons', 'filter', 'friends', 'push', 'menudata', 'padnav', 'patchnotes', 'uitheme', 'dailyreward', 'update', 'adminpanel', 'loader', 'main'];
+      var rest = [
+        // the Practice menu, the lobby, the Skins screen and the sound; the match rules for games hosted on this device
+        'world', 'brmap', 'garmap', 'cymap', 'cyphoto', 'poolmap', 'ghmap', 'flymaps', 'brdm', 'maps', 'minimap', 'dronephys', 'cdphys', 'dronemaps', 'drphys', 'drtraps', 'drmaps', 'drhost', 'hdlogic', 'hdmaps', 'hxrules', 'hxhost', 'estatesrules', 'eshost', 'bgpics', 'chessrules', 'checkrules', 'c4rules', 'shiprules', 'bghost', 'kdmap', 'skins', 'vmpaths', 'vmclips', 'audio', 'shop', 'droneboard', 'admin',
+        'bots', 'monster', 'shifter', 'figure', 'ghhost', 'ghcart', 'poolhost', 'dronehost', 'laserhost', 'cdhost', 'kdunits', 'kdbuild', 'kdwar', 'kdbot', 'kdhost', 'hdhost', 'server',
+        // the shooter and the Backrooms
+        'three.core', 'three.module', 'textures', 'housestyles', 'houses', 'mapdeco', 'flashshadow', 'brview', 'garprops', 'garview', 'poolprops', 'poolfx', 'poolview', 'cyview', 'ghgrass', 'ghview', 'mapview', 'spraywall', 'skinfx', 'glovefits', 'gloves', 'anim', 'models', 'figmodel', 'cannon-es', 'ragdoll', 'envmap', 'post', 'input', 'hud', 'buy', 'brfx', 'ghplay', 'ghcartview', 'poolplay', 'shiftmodel', 'game',
+        // the other modes
+        'dronemodels', 'droneview', 'dronelaser', 'cdclient', 'drone', 'drview', 'drmodel', 'drgame', 'hdview', 'hdmodel', 'hdgame', 'kdview', 'kdmodels', 'kdgame', 'bgview', 'bgchess', 'bgcheck', 'bgc4', 'bgships', 'bggame', 'esmodels', 'esview', 'esgame', 'hxview', 'hxmodels', 'hxgame', 'tutorial'];
+      var files = home.concat(rest, 'patchdetails').filter(function (f) { return !/^(three|cannon)/.test(f); });
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
+      window.SITELINE_REST = rest;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '14.1';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '14.2';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       window.SITELINE_NUMBER = NUMBER;   // update.js compares it with the published page's NUMBER (keep this line's form: var NUMBER = '…';)
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
@@ -40,7 +52,9 @@
       root.setAttribute('data-ui', ui && ui.style === 'classic' ? 'classic' : 'modern');
       if (ui && ui.style !== 'classic' && ui.vars) for (var k in ui.vars) if (/^--[a-z0-9-]+$/.test(k)) root.style.setProperty(k, String(ui.vars[k]));
       document.write('<link rel="stylesheet" href="style.css?v=' + v + '">' + '<link rel="stylesheet" href="ui.css?v=' + v + '">' +
-        '<script type="importmap">' + JSON.stringify({ imports: imports }) + '<\/script>');
+        '<script type="importmap">' + JSON.stringify({ imports: imports }) + '<\/script>' +
+        // (all of the home screen's files at once, instead of finding them one import at a time)
+        home.map(function (f) { return '<link rel="modulepreload" href="' + f + '.js?v=' + v + '">'; }).join(''));
     })();
   </script>
 </head>
@@ -799,7 +813,7 @@
   </div>
 
   <noscript>SITELINE needs JavaScript to run.</noscript>
-  <script src="peerjs.min.js"></script>
+  <script defer src="peerjs.min.js"></script>
   <script>document.write('<script type="module" src="main.js?v=' + window.SITELINE_V + '"><\/script>');</script>
 </body>
 </html>
