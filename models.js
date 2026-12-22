@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import { paintPattern, tickSkins } from './skinfx.js';
 import { labelTexture } from './textures.js';
-import { makeGlove, gunGlove, makeCuff, rigGlove } from './gloves.js';
+import { makeGlove, gunGlove, makeCuff, rigGlove, bendFingers } from './gloves.js';
+import { poseHeld } from './anim.js';
 
 export const TEAM_COLORS = {
   atk: {
@@ -2539,6 +2540,8 @@ function makeForearm(c, skin) {
   return a;
 }
 
+// where a gun's moving parts are when nothing is going on (anim.js puts them back there)
+const restOf = u => ({ mag: u.mag && { p: u.mag.position.clone(), r: u.mag.rotation.clone() }, slide: u.slide && u.slide.position.clone(), pump: u.pump && u.pump.position.clone(), bolt: u.bolt && { p: u.bolt.position.clone(), r: u.bolt.rotation.clone() }, handle: u.handle && u.handle.position.clone() });
 // First-person view model: the gun plus both hands and forearms. The hands are posed by
 // poseViewModel() in anim.js (holding, reloading, racking, bolt and pump actions).
 export function makeViewModel(weapon, team) {
@@ -2559,7 +2562,7 @@ export function makeViewModel(weapon, team) {
   g.userData = {
     weapon, gun, handR, handL, armR, armL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u,
     elbowR: V(0.22, -0.28, 0.3), elbowL: V(-0.3, -0.5, -0.05),
-    rest: { mag: u.mag && { p: u.mag.position.clone(), r: u.mag.rotation.clone() }, slide: u.slide && u.slide.position.clone(), pump: u.pump && u.pump.position.clone(), bolt: u.bolt && { p: u.bolt.position.clone(), r: u.bolt.rotation.clone() }, handle: u.handle && u.handle.position.clone() },
+    rest: restOf(u),
   };
   return g;
 }
@@ -2850,11 +2853,12 @@ export function makePlayerModel(team, name, showName, look = null) {
 }
 
 // put a glove on a player model's hand: `pose` null = the one holding their gun, else one of gloves.js' free poses
-// ('relax' by their side, 'flat' swimming or working on the bomb, 'hook' round a ladder's rail or something they carry)
+// ('relax' by their side, 'flat' swimming or working on the bomb, 'hook' round a ladder's rail or something they carry), or
+// 'rig' = the one whose fingers move, while they reload
 function wearGlove(hand, pose) {
   const h = hand.userData;
   let g = pose ? h.free[pose] : h.gun;
-  if (!g && pose) { g = h.free[pose] = makeGlove({ pose, side: h.side, hi: HI(), ...h.look }); hand.add(g); }
+  if (!g && pose) { g = h.free[pose] = pose === 'rig' ? rigGlove({ side: h.side, colors: h.look.colors, hi: HI(), size: 'far' }) : makeGlove({ pose, side: h.side, hi: HI(), ...h.look }); hand.add(g); }
   if (!g || h.on === g) return;
   if (!g.userData.lit) { g.userData.lit = true; g.traverse(o => { o.castShadow = true; }); }
   if (h.on) h.on.visible = false;
@@ -2872,6 +2876,7 @@ const YAXIS = new THREE.Vector3(0, 1, 0);
 export function setModelWeapon(model, weapon) {
   if (model.weapon === weapon) return;
   model.weapon = weapon;
+  model.held = null; model.rlBusy = false;
   model.skinId = null;
   model.gunHolder.clear();
   for (const arm of [model.armR, model.armL]) if (arm.hand) { const h = arm.hand.userData; if (h.gun) { arm.hand.remove(h.gun); if (h.on === h.gun) h.on = null; h.gun = null; } }
@@ -2927,7 +2932,64 @@ function solveArm(arm, target, L1, L2, pole) {
 const POLE_R = new THREE.Vector3(0.8, -1, 0.35), POLE_L = new THREE.Vector3(-0.8, -1, 0.15);
 const _t = new THREE.Vector3();
 
-// state: { speed, fwd, side (m/s in the body's frame), pitch, air, use (planting / defusing) }
+// ---------- reloading ----------
+// Everyone else reloads with the same clips as your own hands (vmclips.js, played by poseHeld in anim.js), on the gun in front of
+// their chest. TUCK: how much nearer they bring each kind of gun meanwhile. VEST: where the left hand finds its magazines
+const TUCK = { pistol: V(0.03, -0.02, 0.10), smg: V(-0.01, -0.03, 0.03), shotgun: V(0, -0.03, 0.02), rifle: V(0.04, -0.03, -0.03), sniper: V(0, -0.02, 0.02) };
+const VEST = { at: V(-0.13, -0.40, -0.25), q: new THREE.Quaternion() };
+{ const f = V(0.30, 0.20, -0.93).normalize(), n = V(0.92, 0.10, 0.32); n.addScaledVector(f, -n.dot(f)).normalize(); VEST.q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, 0).crossVectors(f, n), f, n)); }
+const _rf = new THREE.Matrix4(), _rq = new THREE.Quaternion(), _rv = new THREE.Vector3(), _rw = new THREE.Vector3(), _pouch = { c: new THREE.Vector3(), q: new THREE.Quaternion() }, _held = { dt: 0, name: null, k: 0, pouch: _pouch, reach: null };
+const _knuck = V(0, 0.058, 0.014);      // (from the wrist to the middle of the palm: PALM in anim.js)
+let _rm = null;
+// a hand too far out for its arm: how far it has to come back (out). The left one slides back along the gun first (axis: its barrel,
+// pointing back), so it stays on the handguard; what is still missing is pulled straight in. v: from the shoulder to the wrist
+function shorten(out, v, R, axis) {
+  out.set(0, 0, 0); if (v.length() <= R) return false;
+  if (axis) {
+    const t = -v.dot(axis);
+    if (t > 0) { const in2 = R * R - v.lengthSq() + t * t; out.copy(axis).multiplyScalar(in2 > 0 ? t - Math.sqrt(in2) : t); }
+  }
+  const d = _t.copy(v).add(out).length(); if (d > R) out.addScaledVector(_t, R / d - 1);
+  return true;
+}
+const _back = new THREE.Vector3(), _ax = new THREE.Vector3();
+function reachIn(h, side, turn) {      // (h: in the gun's resting space; turn: how the gun is turned in it)
+  const arm = side > 0 ? _rm.armR : _rm.armL;
+  _rw.copy(h.c).sub(_rv.copy(_knuck).applyQuaternion(h.q)).applyMatrix4(_rm.gunHolder.matrix).sub(arm.sh.position);
+  if (shorten(_back, _rw, _rm.L1 + _rm.L2 - 0.006, side < 0 ? _ax.set(0, 0, 1).applyQuaternion(turn).applyQuaternion(_rm.gunHolder.quaternion) : null)) h.c.add(_back.applyQuaternion(_rq));
+}
+// An elbow stays out of the body and the vest on it (a bit under half a metre wide and deep): the arm is turned outwards until it is
+// clear, no further. Returns the way the elbow should point
+const WIDE = 0.235, DEEP = 0.225;
+function elbowOut(model, side, arm, target, pole, dt) {
+  const s = arm.sh.position, L1 = model.L1, L2 = model.L2, key = side > 0 ? 'elR' : 'elL';
+  _d.subVectors(target, s); const dist = Math.max(0.08, Math.min(L1 + L2 - 0.002, _d.length())); _d.normalize();
+  const c = Math.max(-1, Math.min(1, (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist))), sn = Math.sqrt(1 - c * c);
+  _rv.copy(pole).normalize();
+  const to = b => _p.copy(_rv).multiplyScalar(1 - b).add(_f.set(side * b, -0.25 * b, 0));
+  const clear = b => { to(b); _p.addScaledVector(_d, -_p.dot(_d)).normalize(); return Math.max(side * (s.x + L1 * (_d.x * c + _p.x * sn)) - WIDE, -(s.z + L1 * (_d.z * c + _p.z * sn)) - DEEP); };
+  let b = 0;
+  if (clear(0) < 0) { let lo = 0, hi = 1; for (let i = 0; i < 6; i++) { b = (lo + hi) / 2; if (clear(b) < 0) lo = b; else hi = b; } b = hi; }
+  const was = model[key] || 0; model[key] = was + (b - was) * Math.min(1, dt * (b > was ? 45 : 12));
+  return pole.copy(to(model[key]));
+}
+// rl: { name: which clip, k: 0-1 } or null. Returns both hands in the gun's resting space, or null when there is nothing to play
+function reloadHands(model, gun, rl, dt) {
+  if (!gun || (!rl && !model.rlBusy)) return null;
+  const u = gun.userData;
+  if (!u.grip || u.kind === 'melee' || u.kind === 'bomb') return null;
+  if (!model.held || model.held.gun !== gun) model.held = { weapon: model.weapon, gun, parts: u, rest: restOf(u), anim: null };
+  _rm = model; _rq.copy(model.gunHolder.quaternion).invert();
+  _pouch.c.copy(VEST.at).applyMatrix4(_rf.copy(model.gunHolder.matrix).invert()); _pouch.q.multiplyQuaternions(_rq, VEST.q);
+  _held.dt = dt; _held.reach = reachIn;
+  if (!model.held.anim) { _held.name = null; poseHeld(model.held, _held); }      // (where the hands come from: holding it)
+  _held.name = rl ? rl.name : null; _held.k = rl ? rl.k : 0;
+  const H = model.rlHands = poseHeld(model.held, _held);
+  model.rlBusy = H.busy || !!rl || model.rlW > 0;
+  return H;
+}
+
+// state: { speed, fwd, side (m/s in the body's frame), pitch, air, use (planting / defusing), reload ({ name, k }: reloadHands) }
 export function animateModel(model, dt, state) {
   model.t += dt;
   const speed = state.speed || 0;
@@ -3050,12 +3112,19 @@ export function animateModel(model, dt, state) {
       else { hold.x -= 0.5 * s; hold.z -= 0.14 * s; hold.y += 0.06 * s; swingX = -0.45 * s; }
     }
   }
+  // reloading: the gun comes in closer, the head glances down at it
+  const rl = state.reload && kw < 0.01 && sw < 0.01 && cw < 0.01 ? state.reload : null;
+  model.rlW = (model.rlW || 0) + ((rl ? 1 : 0) - (model.rlW || 0)) * Math.min(1, dt * 7);
+  if (model.rlW < 0.002) model.rlW = 0;
+  if (model.rlW && TUCK[kind]) hold.addScaledVector(TUCK[kind], model.rlW);
+  model.neck.rotation.x -= 0.2 * model.rlW;
   hold.applyAxisAngle(YAXIS, -model.blade);
   model.gunHolder.rotation.y = -model.blade;
   model.gunHolder.rotation.x = swingX;
   model.gunHolder.visible = kw < 0.5;
   model.gunHolder.updateMatrix();
   const gun = model.gunHolder.children[0];
+  const H = reloadHands(model, gun, rl, dt);
   if (gun) { gun.updateMatrix(); _gm.multiplyMatrices(model.gunHolder.matrix, gun.matrix); } else _gm.copy(model.gunHolder.matrix);
   _gq.setFromRotationMatrix(_gm);
   // a hanging sling (MAC-10) swings in the world as the player moves, turns and fires
@@ -3072,11 +3141,15 @@ export function animateModel(model, dt, state) {
     const arm = right ? model.armR : model.armL;
     if (!arm.hand) continue;
     const pt = right ? gd.grip : gd.fore;
-    wearGlove(arm.hand, cw > 0.5 ? 'hook' : sw > 0.5 || kw > 0.5 ? 'flat' : pt ? null : right && arm.hand.userData.carry ? 'hook' : 'relax');
+    if (H) wearGlove(arm.hand, 'rig'); else wearGlove(arm.hand, cw > 0.5 ? 'hook' : sw > 0.5 || kw > 0.5 ? 'flat' : pt ? null : right && arm.hand.userData.carry ? 'hook' : 'relax');
     // where the hand holds the gun, and how it is turned (arms space)
-    if (pt) {
+    if (H) {
+      const h = right ? H.R : H.L;
+      _hp.copy(h.wrist).applyMatrix4(model.gunHolder.matrix); _hq.multiplyQuaternions(model.gunHolder.quaternion, h.q);
+      bendFingers(arm.hand.userData.on, h.a);
+    } else if (pt) {
       _hp.copy(pt);
-      if (!right && (gd.foreKind === 'under' || gd.foreKind === 'pump')) _hp.y += 0.026;
+      if (!right && (gd.foreKind === 'under' || gd.foreKind === 'pump')) { _hp.y += 0.026; if (gd.foreKind === 'under') _hp.z -= 0.03; }      // (as holdSpace in anim.js)
       _hp.applyMatrix4(_gm);
       _hq.copy(_gq).multiply(right ? _qa.setFromEuler(_eu.set(-(gd.gripTilt || 0), 0, 0)) : leftHoldQuat(gd, _qa));
     } else if (model.weapon === 'none') {      // empty hands swing at your sides
@@ -3106,8 +3179,16 @@ export function animateModel(model, dt, state) {
     }
     // aim the arm at the wrist, then seat the hand on the end of the forearm
     _w.copy(arm.hand.userData.wrist).applyQuaternion(_hq).add(_hp);
-    settleArm(model, right ? 'R' : 'L', _w, dt);
-    solveArm(arm, _w, model.L1, model.L2, right ? POLE_R : POLE_L);
+    // (a long gun's handguard can be further out than the arm: the hand slides back along it, as far as it has to)
+    if (!H && pt && !right && shorten(_back, _rw.subVectors(_w, arm.sh.position), model.L1 + model.L2 - 0.006, _ax.set(0, 0, 1).applyQuaternion(_gq))) { _w.add(_back); _hp.add(_back); }
+    _rw.copy(_w);
+    settleArm(model, right ? 'R' : 'L', _w, dt, !!H);
+    _hp.add(_w).sub(_rw);      // (the hand glides along with its arm)
+    // (a hand reaching round a gun takes its elbow with it, so the wrist doesn't have to fold)
+    const pole = right ? POLE_R : POLE_L;
+    if (H) _pl.copy(pole).normalize().addScaledVector(_t.set(0, -1, 0).applyQuaternion(_hq), 0.9 * model.rlW); else _pl.copy(pole);
+    if (H || (pt && kw < 0.5 && sw < 0.5 && cw < 0.5)) elbowOut(model, right ? 1 : -1, arm, _w, _pl, dt);
+    solveArm(arm, _w, model.L1, model.L2, _pl);
     arm.sh.updateMatrix(); arm.el.updateMatrix(); arm.seg.updateMatrix();
     _sm.multiplyMatrices(arm.sh.matrix, arm.el.matrix).multiply(arm.seg.matrix);
     // if the gun is a little out of reach, the hand stays on the arm rather than floating
@@ -3122,29 +3203,30 @@ const _gm = new THREE.Matrix4(), _sm = new THREE.Matrix4(), _hm = new THREE.Matr
 const _hp = new THREE.Vector3(), _w = new THREE.Vector3(), _end = new THREE.Vector3(), _sc = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1), _eu = new THREE.Euler();
 // hand orientations for the left hand (see anim.js for the first-person versions)
 const PALM_UP = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0), V(0, 0, -1), V(-1, 0, 0)));
-const Q_UNDER = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), 0.3).multiply(PALM_UP);
+const Q_UNDER = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), 0.3).multiply(PALM_UP), Q_PUMP = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), 0.2).multiply(PALM_UP);
 const Q_USE_R = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0), V(-1, 0, 0), V(0, 0, 1)));
 const Q_USE_L = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, -1, 0), V(1, 0, 0), V(0, 0, 1)));
 // a hand hanging by your side: fingers down, the palm towards your leg
 const Q_HANG_R = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.72, 0, -0.35, 'XYZ')), Q_HANG_L = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.72, 0, 0.35, 'XYZ'));
 function leftHoldQuat(gd, out) {
-  if (gd.foreKind === 'under' || gd.foreKind === 'pump') return out.copy(Q_UNDER);
+  if (gd.foreKind === 'under' || gd.foreKind === 'pump') return out.copy(gd.foreKind === 'pump' ? Q_PUMP : Q_UNDER);
   return out.setFromEuler(_eu.set(-(gd.gripTilt || 0), 0, gd.foreKind === 'cup' ? 0.35 : 0));
 }
 // sudden jumps in where a hand should go glide over a fraction of a second instead of snapping
-function settleArm(model, side, target, dt) {
+// (still: a hand that knows its own way, reloading)
+function settleArm(model, side, target, dt, still) {
   const k = 'set' + side;
   let s = model[k];
   if (!s) s = model[k] = { prev: target.clone(), off: new THREE.Vector3(), vel: new THREE.Vector3() };
   _hp2.subVectors(target, s.prev);
-  if (_hp2.length() > 3 * dt + 0.01) s.off.sub(_hp2);
+  if (!still && _hp2.length() > 3 * dt + 0.01) s.off.sub(_hp2);
   s.prev.copy(target);
   const w = 14;
   s.vel.addScaledVector(s.off, -w * w * dt).multiplyScalar(Math.max(0, 1 - 2 * w * dt));
   s.off.addScaledVector(s.vel, dt);
   target.add(s.off);
 }
-const _hp2 = new THREE.Vector3();
+const _hp2 = new THREE.Vector3(), _pl = new THREE.Vector3();
 
 // someone fired: kick the arms back a little
 export function modelRecoil(model, strength = 1) { model.kick = Math.min(1.4, model.kick + strength); }

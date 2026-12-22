@@ -188,7 +188,8 @@ function placeHandAt(out, P, S, side, k) {
     // a place given by hand: on the gun, its magazine, its slide, or in front of the camera ('cam': metres there)
     const on = F.on || 'cam';
     turned(F.f, F.n, 1, _q2);
-    if (on === 'cam') { _mg.p.set(...F.palm); if (name === 'pouch') _mg.p.y -= DEEP[d.parts.kind] || 0; _mg.p.sub(S.H).divideScalar(S.scale); out.c.copy(_mg.p); out.q.copy(_q2); }
+    if (on === 'cam' && S.pouch) { out.c.copy(S.pouch.c); out.q.copy(S.pouch.q); }      // (another player: on their vest)
+    else if (on === 'cam') { _mg.p.set(...F.palm); if (name === 'pouch') _mg.p.y -= DEEP[d.parts.kind] || 0; _mg.p.sub(S.H).divideScalar(S.scale); out.c.copy(_mg.p); out.q.copy(_q2); }
     else {
       const fr = on === 'gun' ? G : on === 'mag' ? times(_pl, G, magAt(_mg, d, 0, 0)) : on === 'part' ? times(_pl, G, (_mg.p.set(0, 0, S.back), _mg.q.identity(), _mg)) : G;
       out.c.set(...F.palm); const at = d.parts[F.at || (on === 'part' ? 'charge' : on === 'mag' ? 'magGrab' : '')]; if (at) out.c.add(at);      // (from a spot on the gun: its bolt catch, its port…)
@@ -267,9 +268,10 @@ function swingSling(vm, gun, u, A, st, dt) {
 // ---------- every frame ----------
 const _G = pose(), _GR = pose(), _hR = newHand(), _hL = newHand(), _knob = new V3(), _H = new V3(), _g6 = new Array(6), _e = new THREE.Euler();
 const LOCK = 0.026;      // how far back a pistol's slide locks open
-export function poseViewModel(vm, st) {
-  const d = vm.userData, u = d.parts, gun = d.gun;
-  if (!u) return;
+// Plays what st says on one gun: the gun, its parts and magazines, and where both hands are (_hR, _hL). d: { weapon, gun, parts, rest }.
+// Used for your own gun (poseViewModel) and for the one in another player's hands (poseHeld)
+function play(d, st) {
+  const u = d.parts, gun = d.gun;
   const kind = u.kind, dt = Math.min(0.05, Math.max(0.001, st.dt || 1 / 60)), weapon = d.weapon, melee = kind === 'melee';
   const A = d.anim || (d.anim = {});
   if (!d.on) {
@@ -345,26 +347,50 @@ export function poseViewModel(vm, st) {
   }
 
   // ---- the hands ----
-  _H.fromArray(st.hold || [vm.position.x, vm.position.y, vm.position.z]);
-  const S = _S; S.d = d; S.clip = clip; S.G = _G; S.GR = _GR; S.back = A.back; S.full = u.slide ? 0.034 : (clip && clip.stroke) || u.stroke || 0.05; S.knob = _knob; S.lift = lift; S.off = clip && d.off ? track(clip.finger, k) : 0; S.H = _H; S.scale = vm.scale.x;
+  _H.fromArray(st.hold || ZERO3);
+  const S = _S; S.d = d; S.clip = clip; S.G = _G; S.GR = _GR; S.back = A.back; S.full = u.slide ? 0.034 : (clip && clip.stroke) || u.stroke || 0.05; S.knob = _knob; S.lift = lift; S.off = clip && d.off ? track(clip.finger, k) : 0; S.H = _H; S.scale = st.scale || 1; S.pouch = st.pouch || null; S.far = !!st.reach;
   if (boltK != null) handAt(_hR, BOLT_HAND, S, 'R', boltK); else if (clip && clip.R) handAt(_hR, clip.R, S, 'R', k); else placeHandAt(_hR, 'hold', S, 'R');
   if (clip && clip.L) handAt(_hL, clip.L, S, 'L', k); else placeHandAt(_hL, 'hold', S, 'L');
   if (pumpBack) _hL.c.add(_p.set(0, 0, pumpBack).applyQuaternion(_G.q).multiplyScalar(clip && clip.pumpHand ? track(clip.pumpHand, k) : 1));
   if (open > 0) for (let i = 4; i < FINGERS; i++) _hR.a[i] = lerp(_hR.a[i], OPEN_HAND[i], open);
   const cut = jump || boltK != null !== !!A.bolting; A.bolting = boltK != null;
   soak(A, 'R', _hR, cut, dt, 0.16); soak(A, 'L', _hL, jump || (loop && A.loopK > k), dt, 0.18); A.loopK = loop ? k : 0;
-  wearHand(d.handR, _hR); wearHand(d.handL, _hL);
+  if (st.reach) { st.reach(_hR, 1, _G.q); st.reach(_hL, -1, _G.q); }      // (an arm is only so long: what the hand holds stays in it)
 
   // ---- magazines: the old one out, a new one in ----
   if (u.mag) mags(d, clip, k, S);
   if (u.port) shellIn(d, clip, k, S);
 
   gun.position.copy(_G.p); gun.quaternion.copy(_G.q); gun.updateMatrix();
-  if (u.slingSegs) swingSling(vm, gun, u, A, st, dt);
-
-  // ---- forearms ----
-  arms(vm, d, st, clip, k);
+  S.k = k; S.dt = dt; S.busy = !!(clip || A.gun.off || A.grip.off || A.R.off || A.L.off);
+  return S;
 }
+export function poseViewModel(vm, st) {
+  const d = vm.userData, u = d.parts;
+  if (!u) return;
+  if (!st.hold) st.hold = [vm.position.x, vm.position.y, vm.position.z];
+  st.scale = vm.scale.x;
+  const S = play(d, st);
+  wearHand(d.handR, _hR); wearHand(d.handL, _hL);
+  if (u.slingSegs) swingSling(vm, d.gun, u, d.anim, st, S.dt);
+  arms(vm, d, st, S.clip, S.k);
+}
+// Another player reloading (animateModel in models.js): the same clips, on the gun in front of their chest. st: { dt, name (of the
+// clip, or null = hands back to holding the gun), k (0-1), pouch: { c, q } (where the magazines on their vest are, in the gun's
+// resting space), reach(hand, side) (pulls a hand back to where its arm can get to) }. Returns { busy, R, L }: each hand's
+// wrist, turn and fingers, in the gun's resting space; busy = not all back at rest yet
+const NOT = { fireT: 9, bolt: -1, pump: -1, inspect: -1, reload: -1, shell: -1, empty: false, reloadEmpty: false, show: null, name: null };
+const _st = {}, _both = { busy: false, R: null, L: null };
+export function poseHeld(d, st) {
+  Object.assign(_st, NOT, st);
+  if (st.name === 'shell') _st.shell = st.k;
+  else if (st.name === 'rack') { const c = clipFor(d.weapon, 'rack'); if (c) { _st.show = 'rack'; _st.inspect = st.k * c.dur; } }
+  else if (st.name) { _st.reload = st.k; _st.reloadEmpty = st.name === 'empty'; }
+  _both.busy = play(d, _st).busy; _both.R = wristOf(_hR); _both.L = wristOf(_hL);
+  return _both;
+}
+// (wrist: never called p, which soak() would take for the hand's place)
+const wristOf = h => { (h.wrist || (h.wrist = new V3())).copy(h.c).sub(_p.copy(PALM).applyQuaternion(h.q)); return h; }, ZERO3 = [0, 0, 0];
 const _S = {}, BOLT_HAND = [[0, 0, 'hold'], [0.14, 0.76, 'bolt', { arc: [0.03, -0.02, 0.02], open: 0.5 }], [1, 1, 'hold', { arc: [0.03, -0.02, 0.02], open: 0.5 }]];
 function wearHand(g, h) { g.quaternion.copy(h.q); g.position.copy(h.c).sub(_p.copy(PALM).applyQuaternion(h.q)); bendFingers(g, h.a); g.updateMatrix(); }
 
@@ -377,7 +403,8 @@ function mags(d, clip, k, S) {
   // (held: where a magazine is, seen from the palm holding it)
   _held.p.copy(d.on.M.c); _held.q.copy(d.on.M.q); undo(_inHand, _held, IDENT);
   const inHand = () => { _held.p.copy(_hL.c); _held.q.copy(_hL.q); return times(_mm, _held, _inHand); }, put = (m, w) => { undo(_mg, S.G, w); m.position.copy(_mg.p); m.quaternion.copy(_mg.q); m.visible = true; };
-  const oldOn = O && k < O.gone, newOn = N && k >= N.hand;
+  // (you see another player's empty magazine fall all the way to the floor)
+  const oldOn = O && k < (S.far && O.fall ? O.fall[0] + 0.44 / clip.dur : O.gone), newOn = N && k >= N.hand;
   if (oldOn) {
     const last = O.gun[O.gun.length - 1][0];
     if (k <= last || O.stay) { magAt(_mg, d, track(O.gun.map(e => [e[0], e[1], e[3]]), k), track(O.gun.map(e => [e[0], e[2] || 0]), k)); u.mag.position.copy(_mg.p); u.mag.quaternion.copy(_mg.q); }

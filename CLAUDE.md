@@ -232,6 +232,13 @@ The only folder is `server/` (the optional home game server).
   gun is a weight on springs following its poses (`bakeGun`), hands lift off palm first, swing round the gun, turn and close as they arrive
   (`travel`); a clip cut short (shot, switch, scope) is soaked up, never jumps. Sounds come from the same data (`reloadSequence(id, empty)` /
   `inspectSequence` in audio.js). First-person hands are ONE jointed glove (`rigGlove` + `bendFingers(g, 25 angles)` in gloves.js).
+  EVERYONE ELSE RELOADS WITH THE SAME CLIPS (owner's request, v13.7): anim.js `play(d, st)` is the clip player (gun, parts, magazines, both hands);
+  `poseViewModel` uses it for your own gun, `poseHeld` for the gun in another player's hands (models.js `reloadHands`, from `animateModel`'s
+  `state.reload` = `{ name: 'tac' | 'empty' | 'shell' | 'rack', k }`). game.js `reloadOf(r)` turns the snapshot's flags into that (the time runs from when it
+  is first seen). There the hands are `rigGlove({ size: 'far' })` ('rig' in `wearGlove`), `TUCK` = how the gun comes in, `VEST` = where the magazines are,
+  `reachIn` / `shorten` keep a hand within its arm's reach (sliding back along the gun), `elbowOut` keeps elbows out of the vest (also when just holding).
+  No sound for others' reloads (it would tell enemies). `node check_reload.mjs [gun] [-v]` (~3 s) measures it: hands on their arms, elbows out of the body, no
+  jumps, cut short anywhere, all back at rest. Never give a hand from `play` a field called `p` (`soak` would take it for its place).
   `vmpaths.js` = each hand's way round each gun, made by `node check_anim.mjs --paths` (~20 s), never edited by hand. After changing a clip, a
   hold or a gun's shape: run `--paths`, then `node check_anim.mjs` (~15 s, all guns: starts and ends at rest, hand / finger speeds a person can
   manage, joints within limits, hands not through the gun or each other, a hand on the slide while it moves, magazines only appear off screen,
@@ -266,7 +273,7 @@ The only folder is `server/` (the optional home game server).
 - Spectating shows the watched player's view: their gun in first person (`this.specTarget` / `this.view` in `updateCamera`; the
   view-model block reads `V` = me or a stand-in built from the remote: weapon, scope level, reloading, last shot, spoon swings),
   their scope, their crosshair style (sent as a share code in a `xh` message → `p.xh` in the roster) and their health/armour/gun
-  name in the HUD (no ammo numbers). Clients send `zm`/`rl` with `st`; the snapshot flags carry them (bits 4–5 zoom, 64 reloading).
+  name in the HUD (no ammo numbers). Clients send `zm`/`rl` with `st`; the snapshot flags carry them (bits 4–5 zoom, 64 reloading, 256 = from empty; `rl` is 0 / 1 / 2, bots set `p.rl` in bots.js `updateWeapon`).
 - Night mode: `settings.night` (host lobby toggle / practice option); flashlights synced via `light` messages
 - `flashshadow.js` — flashlights stop at walls (owner's request, v2.0; before, other people's light shone through walls and their
   visible beam poked out the other side). For every OTHER player's lamp that is on (up to 8, nearest first), `FlashShadow` traces
@@ -377,7 +384,13 @@ The only folder is `server/` (the optional home game server).
   - In game (game.js): your view model and your own ragdoll wear your skin (`skinOf`, the skin id is part of `vmKey`); others' guns
     in their hands (`setModelSkin` in models.js) and while spectating them. Each logged-in player's game sends `{t:'sk', k: ticket}`;
     `server.js` checks its shape, keeps `p.sk` and puts it in the roster as `sk`; every screen asks the database what those tickets
-    have equipped, so nobody can show a skin they don't own. Bots never have skins. Dropped guns stay plain for now.
+    have equipped, so nobody can show a skin they don't own. Bots never have skins.
+    DROPPED GUNS keep the skin of whoever BOUGHT them (owner's request, v13.7): the host remembers the buyer's ticket, never a skin id: `d.sk` on a
+    drop (`dropsMsg`, 8th value) and `p.gs = { slot: { w, sk } }` for a gun a player carries that was somebody else's (null = a plain gun: a bot's or a
+    guest's; `gunTicket`, `gunsOf` → the roster's `gs: { slot: [gun, ticket] }`, sent before `inv` so the wrong skin never flashes). Your own gun back,
+    buying or a fresh loadout clears it. Screens: `Game.skinOf(who, gun)` looks at `gs` first, `ticketSkin(ticket, gun)`, `askSkins()` also asks for the
+    tickets of guns lying about; the pick-up hint names the skin and its rarity (`skinTitle`). An older game server sends none of it: plain, as before.
+    `node check_drops.mjs` (~1 s, the real server.js: drop, swap, die, pick up again, buy, give back; and the reload flags).
 - `envmap.js` — `skyEnv(renderer, { night })` = the sky + sun reflection picture (PMREM) the 3D client uses for metal (moved out of
   game.js); `metalEnv(scene, env)` gives it to every metallic material that has none (Deathrun, Board games and Estates call it once a
   second; without it their steel drew nearly black). `userData.noEnv` on a material opts out.
