@@ -278,7 +278,7 @@ The only folder is `server/` (the optional home game server).
   between the floors). Your OWN lamp needs no ring (it only lights what you can see). Every lamp's three.js SpotLight (people, props)
   reaches no further than its middle's first wall (× 1.25 + 1.5 m). 2v2 night maps with shadows switched on: the lamps cast real
   shadows too (`lampShadows`). Not in the Poolrooms (no flashlight there).
-- `gloves.js`, `glovefits.js`, `check_gloves.mjs` — the gloves on every hand (owner's request, v13.4: "make me new gloves models to replace the old
+- `gloves.js`, `glovefits.js`, `check_gloves.mjs` — the gloves on every hand (owner's request, v13.5: "make me new gloves models to replace the old
   ones", "make sure that the finger doesn't go through the gun and actually on the trigger"). `gloves.js` sculpts a glove as one smooth surface
   (tapered bones melted together → `surface`, a mesh; `toGeometry`: seam uv, baked shade) + its padding (`makePads`: knuckle guard, finger plates)
   and caches it. Hand space: the grip runs along y, fingers wrap the front (−z), the back of the right hand faces +x; the left is its mirror
