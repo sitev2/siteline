@@ -1096,6 +1096,8 @@ export class BotBrain {
     // top up between fights (smart bots wait until nobody is about)
     const quiet = !this.threat(now, 3);
     if (!this.reloadUntil && !fighting && a[0] < w.mag * (quiet ? 0.7 : 0.3) && a[1] > 0 && (quiet || a[0] < w.mag * 0.3)) this.reloadUntil = now + w.reload;
+    // (everyone sees them reload, like a player: 2 = from empty)
+    if (!this.reloadUntil) p.rl = 0; else if (!p.rl) p.rl = a[0] === 0 ? 2 : 1;
     this.fireInacc *= Math.exp(-0.05 * 3 / w.recover);
     if (now - this.lastFire > w.interval * 1.6) this.shots = Math.max(0, this.shots - 0.5);
   }

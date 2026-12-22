@@ -412,11 +412,11 @@ function* sculptPose(P, side, size, hi, rubber) {
   return out;
 }
 // Gloves are built the first time they are needed (30 ms or so each on a computer, more on a phone). This builds them ahead of
-// time, a few ms a frame, so nothing stutters: first your own two (one pair for every gun, with joints), then the ones other
-// players wear on each gun. Call the function it returns once a frame with how many ms it may take; it returns true once done
+// time, a few ms a frame, so nothing stutters: first your own two (one pair for every gun, with joints) and the pair other players
+// reload with, then the ones they wear on each gun. Call the function it returns once a frame with how many ms it may take; it returns true once done
 export function warmGloves(hi) {
   const first = ['ak47', 'm4a4', 'awp', 'deagle', 'm4a1s', 'glock', 'usp', 'mp9', 'mac10'], gun = k => { const i = first.indexOf(k.slice(0, -1)); return i < 0 ? 99 : i; };
-  const todo = [1, -1].map(side => { const key = rigKey(side, hi); return [key, () => buildRig(key, side, hi)]; });
+  const todo = ['near', 'far'].flatMap(size => [1, -1].map(side => { const key = rigKey(side, hi, size); return [key, () => buildRig(key, side, hi, size)]; }));
   for (const k of Object.keys(GLOVE_FITS).filter(k => /[RL]$/.test(k)).sort((a, b) => gun(a) - gun(b))) {      // (the guns people buy most come first)
     const o = [k.endsWith('L') ? -1 : 1, 'fit', GLOVE_FITS[k], 'far', hi, null], key = keyOf(...o); todo.push([key, () => build(key, ...o)]);
   }
@@ -513,17 +513,18 @@ function* weigh(g, S, side) {
   }
   g.setAttribute('skinIndex', new THREE.BufferAttribute(I, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(W, 4));
 }
-const rigKey = (side, hi) => `rig|${side}|${hi}`;
-function* buildRig(key, side, hi) {
-  const out = yield* sculptPose(rigPose(HALF), side, 'near', hi, null);
+const rigKey = (side, hi, size = 'near') => `rig|${side}|${hi}|${size}`;
+function* buildRig(key, side, hi, size = 'near') {
+  const out = yield* sculptPose(rigPose(HALF), side, size, hi, null);
   yield* weigh(out.skin, out.S, side); yield* weigh(out.pads, out.S, side);
   // the way back from each joint's half-open place
   const M = joints(HALF, new Float64Array(JOINTS * 16)); out.back = Array.from({ length: JOINTS }, (_, k) => new THREE.Matrix4().fromArray(M, k * 16).invert());
   if (!GEO.has(key)) GEO.set(key, out);
 }
 const FLIP = new THREE.Matrix4().makeScale(-1, 1, 1);
-export function rigGlove({ side = 1, colors, hi = true }) {
-  const key = rigKey(side, hi); if (!GEO.has(key)) for (const _ of buildRig(key, side, hi));
+// (size 'far': other players' hands while they reload)
+export function rigGlove({ side = 1, colors, hi = true, size = 'near' }) {
+  const key = rigKey(side, hi, size); if (!GEO.has(key)) for (const _ of buildRig(key, side, hi, size));
   const G = GEO.get(key), M = matsOf(palette(colors || {}, null), hi), g = new THREE.Group(), bones = Array.from({ length: JOINTS }, () => new THREE.Bone()), sk = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
   for (const [geo, mat] of [[G.skin, M.skin], [G.pads, M.pad]]) {
     const o = new THREE.SkinnedMesh(geo, mat); o.bindMode = THREE.DetachedBindMode; o.bind(sk, new THREE.Matrix4()); o.frustumCulled = false; o.boundingSphere = geo.boundingSphere; g.add(o);

@@ -9,7 +9,7 @@ import { buildMapScene, THEMES } from './mapview.js';
 import { WEAPONS, SPOON, U, TOP_SPEED, ACCURATE_SPEED, TAGGING, tagAmount, STARTER_PISTOL, runSpeed, penMetres, patternAt, recoilRecover, itemDef, itemName } from './weapons.js';
 import { SprayWall } from './spraywall.js';
 import { DEFAULT_CROSSHAIR, crosshairCode, parseCrosshairCode } from './crosshair.js';
-import { mySkin, otherSkin, skinLook, skinTicket, wantLoadouts } from './skins.js';
+import { SKINS as GUN_SKINS, RARITIES, mySkin, otherSkin, skinLook, skinTicket, wantLoadouts } from './skins.js';
 import { RULES } from './config.js';
 import { makePlayerModel, setModelWeapon, setModelSkin, skinGun, animateModel, modelRecoil, modelSwing, makeViewModel, makeBombModel, makeDropModel, setModelDetail, TEAM_COLORS, makeMonsterModel, animateMonster, hazmatMat, modelDetailHigh } from './models.js';
 import { makeGlove, makeCuff, warmGloves } from './gloves.js';
@@ -47,6 +47,8 @@ import { cheat, SPEED_K } from './adminpanel.js';
 
 const BOMB_STATES = ['none', 'carried', 'dropped', 'planted', 'defused', 'exploded'];
 const INTERP_DELAY = 110; // ms
+// a skin's name and how rare it is, for the pick-up hint: "Deep Woods (Epic)"
+const skinTitle = id => { const s = GUN_SKINS[id], r = s && RARITIES.find(q => q.id === s.rarity); return s ? `${s.name}${r ? ` (${r.name})` : ''}` : ''; };
 const TMP = new THREE.Vector3();
 
 // ---- movement tuning (CS-style; 1 game unit = 0.0254 m) ----
@@ -471,11 +473,22 @@ export class Game {
     return !!id && (id === me.inv.primary || id === me.inv.secondary || id === me.melee);
   }
 
-  // the gun skin a player has on this gun (skins.js): mine from my loadout, others' from the database by their ticket
+  // the gun skin a player has on this gun (skins.js): mine from my loadout, others' from the database by their ticket.
+  // A gun they picked up keeps the look of whoever bought it (gs, from the roster: { slot: [gun, that person's ticket] })
   skinOf(who, weapon) {
     if (!who || !weapon) return null;
+    const g = who.gs && WEAPONS[weapon] && who.gs[WEAPONS[weapon].slot];
+    if (g && g[0] === weapon) return this.ticketSkin(g[1], weapon);
     if (who === this.me || who.id === this.myId) return mySkin(weapon);
     return who.bot ? null : otherSkin(who.sk, weapon);
+  }
+  ticketSkin(ticket, weapon) { return !ticket ? null : ticket === skinTicket() ? mySkin(weapon) : otherSkin(ticket, weapon); }
+  // everyone whose skins can be seen: the players', and those of the guns lying about or picked up (their owner may have left)
+  askSkins() {
+    const t = [];
+    for (const r of this.roster || []) { if (r.sk) t.push(r.sk); for (const k in r.gs || {}) if (r.gs[k][1]) t.push(r.gs[k][1]); }
+    for (const d of this.drops.values()) if (d.sk) t.push(d.sk);
+    wantLoadouts(t);
   }
   vmKeyOf(V, team) { return V.weapon + '|' + team + '|' + (this.skinOf(V, V.weapon) || ''); }
 
@@ -502,6 +515,7 @@ export class Game {
       if (r.id === this.myId) {
         if (this.me.team !== r.team) { this.me.team = r.team; this.setViewModel(); }
         this.mapCol = r.mc;
+        this.me.gs = r.gs || null;
         continue;
       }
       let rem = this.remotes.get(r.id);
@@ -521,6 +535,7 @@ export class Game {
       rem.mapCol = r.mc;
       if (rem.xhCode !== r.xh) { rem.xhCode = r.xh; rem.xh = r.xh ? parseCrosshairCode(r.xh) : null; }
       rem.sk = r.bot ? null : (r.sk || null);
+      rem.gs = r.gs || null;
       if (!rem.model && r.team === 'monster') {
         rem.model = this.gar ? makeShifterModel(this.builtMap.group.userData) : this.cy ? makeFigureModel() : makeMonsterModel();
         rem.model.root.visible = false;
@@ -538,7 +553,7 @@ export class Game {
       if (!ids.has(id)) { this.scene.remove(rem.model.root); this.remotes.delete(id); }
     }
     // what everyone has equipped (asked from the database; again for a newcomer, and once a minute)
-    wantLoadouts(roster.map(r => r.sk).filter(Boolean));
+    this.askSkins();
     // teammates' name tags depend on our team
     for (const rem of this.remotes.values()) {
       if (rem.model.monster || this.br) continue;
@@ -921,7 +936,7 @@ export class Game {
       r.alive = !!alive; r.hp = hp; r.w = w; r.kills = kills; r.deaths = deaths; r.use = use; r.ping = ping;
       r.armor = armor || 0; r.money = money;
       r.light = !!(flags & 4);
-      r.zm = (flags >> 4) & 3; r.rl = !!(flags & 64);     // zoomed in (scope level) / reloading, for spectators
+      r.zm = (flags >> 4) & 3; r.rl = flags & 256 ? 2 : flags & 64 ? 1 : 0;     // zoomed in (scope level) / reloading (2 = from empty)
       r.team = teamIdx === 0 ? 'atk' : teamIdx === 1 ? 'def' : teamIdx === 3 ? 'monster' : 'ffa';
       r.escaped = !!(flags & 8);
       r.hidden = !!(flags & 128);       // (Green Hills: hiding in a closet: not seen)
@@ -1126,7 +1141,7 @@ export class Game {
     } else {
       const r = this.remotes.get(id);
       model = r.model; pos = r.rp; vel = r.vel; yaw = r.rp.yaw;
-      animateModel(model, 0.016, { speed: r.speed, pitch: r.rp.pitch });
+      animateModel(model, 0.016, { speed: r.speed, pitch: r.rp.pitch, reload: model.rlBusy && r.rlNow && r.rlNow.name ? r.rlNow : null });
     }
     model.gunHolder.visible = false;      // the gun drops separately
     model.root.position.set(pos.x, pos.y, pos.z);
@@ -1236,14 +1251,14 @@ export class Game {
   // ---------- dropped guns and kits ----------
   onDrops(m) {
     const seen = new Set();
-    for (const [id, kind, w, x, y, z, yaw] of m.list || []) {
+    for (const [id, kind, w, x, y, z, yaw, sk] of m.list || []) {
       seen.add(id);
       let d = this.drops.get(id);
       if (!d) {
         if (kind === 'gun' && !WEAPONS[w]) continue;
         const model = makeDropModel(kind, w);
         this.scene.add(model);
-        d = { id, kind, w, model, x, y, z, yaw, throwT: 1, from: null };
+        d = { id, kind, w, model, x, y, z, yaw, throwT: 1, from: null, sk: sk || null, skin: null };
         this.drops.set(id, d);
         if (id === m.fresh && m.from) {
           d.from = m.from; d.throwT = 0;
@@ -1253,13 +1268,17 @@ export class Game {
       Object.assign(d, { x, y, z, yaw });
     }
     for (const [id, d] of this.drops) {
-      if (!seen.has(id)) { this.scene.remove(d.model); this.drops.delete(id); }
+      if (!seen.has(id)) { if (d.skin) skinGun(d.model, null); this.scene.remove(d.model); this.drops.delete(id); }
     }
+    this.askSkins();
   }
 
   updateDrops(dt) {
     for (const d of this.drops.values()) {
       const m = d.model;
+      // its skin (the database's answer may come a moment later)
+      const skin = d.kind === 'gun' ? this.ticketSkin(d.sk, d.w) : null;
+      if (skin !== d.skin) { d.skin = skin; skinGun(m, skinLook(skin)); }
       if (d.throwT < 1 && d.from) {
         // short arc from the thrower's hands to the floor
         d.throwT = Math.min(1, d.throwT + dt / 0.35);
@@ -2896,13 +2915,30 @@ export class Game {
         }
         animateModel(m, dt, {
           speed: r.speed, fwd: r.vel.x * fx + r.vel.z * fz, side: r.vel.x * -fz + r.vel.z * fx,
-          pitch: r.rp.pitch, air: Math.abs(r.vel.y) > 1.2 && !swim && climb == null, use: !!r.use, swim, climb,
+          pitch: r.rp.pitch, air: Math.abs(r.vel.y) > 1.2 && !swim && climb == null, use: !!r.use, swim, climb, reload: this.reloadOf(r),
         });
       }
       if (m.label) m.label.visible = r.alive;
       if (!r.alive || r.dummy) continue;
       this.remoteSteps(r, speed, vy, py, dt);
     }
+  }
+
+  // How far someone else is into a reload: { name: which clip (vmclips.js), k: 0-1 }, or null. Their game only says whether they
+  // are reloading (r.rl: 1 with rounds left, 2 from empty), so the time runs from the moment that is first seen here
+  reloadOf(r) {
+    const w = WEAPONS[r.w], now = this.clock;
+    if (r.rlW !== r.w || !r.alive) { r.rlW = r.w; r.rlAt = r.rackAt = null; }
+    if (!w || !r.alive) return null;
+    const shell = w.reloadType === 'shell';
+    if (r.rl) { if (r.rlAt == null) { r.rlAt = now; r.rackAt = null; } r.rlEmpty = r.rl === 2; }
+    else if (r.rlAt != null) { r.rlAt = null; if (shell && r.rlEmpty) r.rackAt = now; }      // (a shotgun fed from empty is racked after its last shell)
+    if (r.rackAt != null && (now - r.rackAt > inspectLength(r.w, 'rack') || r.lastShotAt > r.rackAt - 0.15)) r.rackAt = null;
+    const o = r.rlNow || (r.rlNow = { name: null, k: 0 });
+    if (r.rlAt != null) { const t = (now - r.rlAt) / w.reload; o.name = shell ? 'shell' : r.rlEmpty ? 'empty' : 'tac'; o.k = shell ? t % 1 : Math.min(1, t); return o; }
+    if (r.rackAt != null) { o.name = 'rack'; o.k = (now - r.rackAt) / inspectLength(r.w, 'rack'); return o; }
+    o.name = null;
+    return null;
   }
 
   // a player's footsteps (running ones: walking is silent) and landings, as everyone else hears them
@@ -3512,14 +3548,14 @@ export class Game {
     let V = me;
     if (spec) {
       const sw = itemDef(spec.w);
-      if (spec.vmW !== spec.w) { spec.vmW = spec.w; spec.drawUntil = this.clock + (sw.deploy || 0.5); spec.rlAt = null; }
-      if (spec.rl && WEAPONS[spec.w]) { if (spec.rlAt == null) spec.rlAt = this.clock; } else spec.rlAt = null;
-      const rlLeft = spec.rlAt == null ? 0 : Math.max(0.001, sw.reload - (this.clock - spec.rlAt));
+      if (spec.vmW !== spec.w) { spec.vmW = spec.w; spec.drawUntil = this.clock + (sw.deploy || 0.5); }
+      const rl = this.reloadOf(spec), rlLeft = !rl || rl.name === 'rack' ? 0 : Math.max(0.001, sw.reload * (1 - rl.k));
       const vel = spec.vel || { x: 0, y: 0, z: 0 };
       V = {
-        id: spec.id, sk: spec.sk, bot: spec.bot,
+        id: spec.id, sk: spec.sk, gs: spec.gs, bot: spec.bot,
         alive: true, zoom: spec.zm || 0, weapon: spec.w, team: spec.team, yaw: spec.rp.yaw, pitch: spec.rp.pitch, vel,
-        onGround: Math.abs(vel.y || 0) < 1.2, reloading: rlLeft, reloadEmpty: false, deployUntil: spec.drawUntil || 0, inspectAt: -1,
+        onGround: Math.abs(vel.y || 0) < 1.2, reloading: rlLeft, reloadEmpty: spec.rl === 2, deployUntil: spec.drawUntil || 0,
+        inspectAt: rl && rl.name === 'rack' ? spec.rackAt : -1, show: 'rack',
         swingAt: spec.swingAt == null ? -10 : spec.swingAt, swingStab: !!spec.swingStab, swingDir: spec.swingDir || 1,
         recP: 0, recY: 0, lastFire: spec.lastShotAt == null ? -10 : spec.lastShotAt,
       };
@@ -3791,7 +3827,7 @@ export class Game {
     } else if (use === 'look') hint = 'Look at the bomb to defuse it';
     else if (pick) {
       const cur = me.inv[WEAPONS[pick.w].slot];
-      hint = `${touch ? 'Tap [[hand]]' : `Press ${this.key('use')}`} to ${cur ? `swap your ${itemName(cur)} for` : 'pick up'} the ${itemName(pick.w)}`;
+      hint = `${touch ? 'Tap [[hand]]' : `Press ${this.key('use')}`} to ${cur ? `swap your ${itemName(cur)} for` : 'pick up'} the ${itemName(pick.w)}${pick.skin ? ` · ${skinTitle(pick.skin)}` : ''}`;
     } else if (me.alive && me.melee && me.weapon !== me.melee && this.clock < (this.spoonHintUntil || 0)) {
       const rm = reverseMap(this.settings.keys), code = Object.keys(rm).find(c => rm[c] === 'w3');
       hint = touch ? '[[spoon]] Tap [[swap]] for the spoon' : code ? `[[spoon]] Press ${keyLabel(code)} for the spoon` : '[[spoon]] Scroll the mouse wheel for the spoon';
@@ -3998,7 +4034,7 @@ export class Game {
       // our gun-skin ticket (others look up what we have equipped with it, in the database)
       const sk = skinTicket();
       if (sk !== (this.sentSk || null)) { this.sentSk = sk; this.transport.send({ t: 'sk', k: sk }); }
-      if (this.roster) wantLoadouts(this.roster.map(r => r.sk).filter(Boolean));     // (others' changes show within a minute)
+      this.askSkins();     // (others' changes show within a minute)
       const mc = this.settings.mapColor | 0;
       if (mc !== this.sentMc) { this.sentMc = mc; this.transport.send({ t: 'mcol', c: mc }); }
     }
@@ -4006,7 +4042,7 @@ export class Game {
     const r = v => Math.round(v * 100) / 100;
     this.transport.send({
       t: 'st', rd: this.round, x: r(me.pos.x), y: r(me.pos.y), z: r(me.pos.z),
-      yaw: r(me.yaw), pitch: r(me.pitch), w: me.weapon, u: me.using ? 1 : 0, zm: me.zoom | 0, rl: me.reloading > 0 ? 1 : 0,
+      yaw: r(me.yaw), pitch: r(me.pitch), w: me.weapon, u: me.using ? 1 : 0, zm: me.zoom | 0, rl: me.reloading > 0 ? (me.reloadEmpty ? 2 : 1) : 0,
       am: [me.inv.primary, me.inv.secondary].flatMap(id => { const a = this.ammoOf(id); return id ? [a.mag, a.res] : [0, 0]; }),
     });
   }

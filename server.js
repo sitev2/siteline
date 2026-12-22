@@ -135,7 +135,19 @@ export class Server {
   later(sec, fn) { this.pending.push([performance.now() + sec * 1000, fn]); }
 
   roster() {
-    return [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, dummy: p.dummy, bot: !!p.bot, ping: p.ping, owner: p.id === this.ownerId, xh: p.xh || null, sk: p.sk || null, mc: this.mapColors().get(p.id), kv: p.kdVote || null }));
+    return [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, dummy: p.dummy, bot: !!p.bot, ping: p.ping, owner: p.id === this.ownerId, xh: p.xh || null, sk: p.sk || null, gs: this.gunsOf(p), mc: this.mapColors().get(p.id), kv: p.kdVote || null }));
+  }
+  // A gun keeps the look of whoever bought it: on the floor, and in the hands of whoever picks it up. p.gs = { slot: { w, sk } } =
+  // the guns a player carries that were somebody else's (sk = that person's gun-skin ticket, null = a plain gun: a bot's or a guest's)
+  gunTicket(p, slot) {
+    const g = p.gs && p.gs[slot];
+    return g && g.w === p.inv[slot] ? g.sk : p.bot ? null : p.sk || null;
+  }
+  // the same for the screens: { slot: [gun, ticket] }, or null if every gun is their own
+  gunsOf(p) {
+    let out = null;
+    for (const slot in p.gs || {}) { const g = p.gs[slot]; if (g && p.inv && g.w === p.inv[slot]) (out || (out = {}))[slot] = [g.w, g.sk]; }
+    return out;
   }
   // each player's map pointer colour (Level 0): their own pick if free, else the first free one, in join order
   mapColors() {
@@ -649,6 +661,9 @@ export class Server {
 
   sendInv(p, fresh = [], extra = null) {
     if (p.dummy) return;
+    // (somebody else's gun in their hands now, or no longer: everyone is told first, so it never shows the wrong skin)
+    const gs = JSON.stringify(this.gunsOf(p));
+    if (gs !== (p.gsSent || 'null')) { p.gsSent = gs; this.broadcastRoster(); }
     this.send(p.id, {
       t: 'inv', inv: p.inv, w: p.w, money: p.money, armor: p.armor, helmet: p.helmet, kit: p.kit, fresh,
       refunds: this.refundList(p), melee: p.spoon ? 'spoon' : null, ...(extra || {}),
@@ -705,6 +720,7 @@ export class Server {
     else if (key === 'kit') p.kit = false;
     else {
       p.inv[key] = top.prev;
+      if (top.prevGs) p.gs = { ...p.gs, [key]: top.prevGs };
       if (p.w === item) p.w = p.inv[key] || this.bestWeapon(p);
     }
     this.sendInv(p);
@@ -731,7 +747,8 @@ export class Server {
       if (!this.practice && !canTeamBuy(w, p.team)) return;
       if (p.inv[w.slot] === item) { p.w = item; this.sendInv(p); return; }
       if (!pay(w.price)) return;
-      this.remember(p, w.slot, { item, price: this.practice ? 0 : w.price, prev: p.inv[w.slot] });
+      this.remember(p, w.slot, { item, price: this.practice ? 0 : w.price, prev: p.inv[w.slot], prevGs: p.gs && p.gs[w.slot] });
+      if (p.gs) delete p.gs[w.slot];
       p.inv[w.slot] = item;
       p.w = item;
       this.sendInv(p, [item]);
@@ -773,8 +790,8 @@ export class Server {
     p.moved += Math.hypot(m.x - p.x, m.z - p.z);
     p.x = m.x; p.y = m.y; p.z = m.z; p.yaw = m.yaw; p.pitch = m.pitch;
     p.use = !!m.u;
-    p.zm = Math.max(0, Math.min(2, m.zm | 0));     // scope level and reloading: shown to whoever spectates them
-    p.rl = !!m.rl;
+    p.zm = Math.max(0, Math.min(2, m.zm | 0));     // scope level and reloading: everyone sees them reload
+    p.rl = Math.max(0, Math.min(2, m.rl | 0));      // (1 = with rounds left, 2 = from empty: then it is racked too)
     if (this.canHold(p, m.w)) p.w = m.w;
     // remember ammo so a dropped gun keeps what was left in it
     if (Array.isArray(m.am) && m.am.length === 4) {
@@ -889,7 +906,7 @@ export class Server {
 
   // ---------- dropped guns, kits and the bomb ----------
   dropsMsg(fresh = null, from = null) {
-    const list = [...this.drops.values()].map(d => [d.id, d.kind, d.w, r2(d.x), r2(d.y), r2(d.z), r2(d.yaw)]);
+    const list = [...this.drops.values()].map(d => [d.id, d.kind, d.w, r2(d.x), r2(d.y), r2(d.z), r2(d.yaw), d.sk || null]);
     return { t: 'drops', list, fresh, from };
   }
 
@@ -913,9 +930,10 @@ export class Server {
     return { x, y: this.world.groundAt(x, z, 0.1, p.y + 0.5), z };
   }
 
-  addDrop(kind, w, spot, by, ammo, from) {
+  // sk: the gun-skin ticket of whoever bought the gun (null = a plain one)
+  addDrop(kind, w, spot, by, ammo, from, sk = null) {
     const id = ++this.dropSeq;
-    const d = { id, kind, w, x: spot.x, y: spot.y, z: spot.z, yaw: Math.random() * Math.PI * 2, by, until: performance.now() + 1000 };
+    const d = { id, kind, w, x: spot.x, y: spot.y, z: spot.z, yaw: Math.random() * Math.PI * 2, by, until: performance.now() + 1000, sk };
     if (kind === 'gun') {
       const def = WEAPONS[w];
       const [mag, res] = ammo || [def.mag, def.reserve];
@@ -945,10 +963,12 @@ export class Server {
     // your last gun stays in your hands
     if (!p.inv[slot === 'primary' ? 'secondary' : 'primary']) { this.send(p.id, { t: 'toast', text: 'You can’t drop your last weapon.' }); return; }
     const ammo = Array.isArray(m.am) && m.am.every(Number.isFinite) ? this.clampAmmo(w, m.am[0], m.am[1]) : p.ammo[slot];
+    const sk = this.gunTicket(p, slot);
     p.inv[slot] = null;
     delete p.ammo[slot];
+    if (p.gs) delete p.gs[slot];
     if (p.w === m.w) p.w = this.bestWeapon(p);
-    this.addDrop('gun', m.w, this.throwSpot(p), p.id, ammo, from);
+    this.addDrop('gun', m.w, this.throwSpot(p), p.id, ammo, from, sk);
     this.sendInv(p);
   }
 
@@ -964,7 +984,7 @@ export class Server {
     if (old) {
       const ow = WEAPONS[old];
       const ammo = Array.isArray(m.am) && m.am.every(Number.isFinite) ? this.clampAmmo(ow, m.am[0], m.am[1]) : p.ammo[w.slot];
-      this.addDrop('gun', old, this.throwSpot(p, 0.5), p.id, ammo, [p.x, p.y + 1, p.z]);
+      this.addDrop('gun', old, this.throwSpot(p, 0.5), p.id, ammo, [p.x, p.y + 1, p.z], this.gunTicket(p, w.slot));
     }
     this.takeDrop(p, d, true);
   }
@@ -978,6 +998,8 @@ export class Server {
     } else {
       const slot = WEAPONS[d.w].slot;
       p.inv[slot] = d.w;
+      p.gs = { ...p.gs, [slot]: { w: d.w, sk: d.sk } };
+      if (d.sk === (p.bot ? null : p.sk || null)) delete p.gs[slot];      // (their own gun back)
       p.ammo[slot] = [d.mag, d.res];
       if (equip) p.w = d.w;
       this.sendInv(p, [], { ammo: { [d.w]: [d.mag, d.res] }, eq: equip ? d.w : null });
@@ -1143,9 +1165,10 @@ export class Server {
     const from = [p.x, p.y + 1.2, p.z];
     if (slot) {
       const w = p.inv[slot];
-      this.addDrop('gun', w, this.throwSpot(p, 0.7, (Math.random() - 0.5) * 1.2), null, p.ammo[slot], from);
+      this.addDrop('gun', w, this.throwSpot(p, 0.7, (Math.random() - 0.5) * 1.2), null, p.ammo[slot], from, this.gunTicket(p, slot));
       p.inv[slot] = null;
       delete p.ammo[slot];
+      if (p.gs) delete p.gs[slot];
     }
     if (p.kit) {
       p.kit = false;
@@ -2936,7 +2959,7 @@ export class Server {
 
   resetLoadout(p) {
     p.inv = { primary: null, secondary: null };
-    p.ammo = {};
+    p.ammo = {}; p.gs = null;
     p.armor = 0; p.helmet = false; p.kit = false;
   }
 
@@ -3389,7 +3412,7 @@ export class Server {
     for (const p of this.players.values()) {
       ps.push([p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch), p.alive ? 1 : 0, p.hp, p.w, p.kills, p.deaths,
         p.team === 'atk' ? 0 : p.team === 'def' ? 1 : p.team === 'monster' ? 3 : 2, p.use ? 1 : 0, p.ping, p.armor | 0,
-        (p.helmet ? 1 : 0) | (p.kit ? 2 : 0) | (p.light ? 4 : 0) | (p.escaped ? 8 : 0) | (p.alive ? ((p.zm | 0) << 4) | (p.rl ? 64 : 0) | (p.hide != null ? 128 : 0) : 0), p.money | 0]);
+        (p.helmet ? 1 : 0) | (p.kit ? 2 : 0) | (p.light ? 4 : 0) | (p.escaped ? 8 : 0) | (p.alive ? ((p.zm | 0) << 4) | (p.rl ? 64 : 0) | (p.hide != null ? 128 : 0) | (p.rl === 2 ? 256 : 0) : 0), p.money | 0]);
     }
     const b = this.bomb;
     const timeLeft = this.phase === 'planted' || (this.practice && b.state === 'planted') ? b.timer : this.timer;
