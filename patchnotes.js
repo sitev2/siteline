@@ -4,6 +4,7 @@
 // Everyone gets a "Detailed" switch (setPatchDetail, from main.js; it can be limited to some accounts again): it shows PATCH_DETAILS (patchdetails.js, loaded
 // only then) instead of the short lines. Add a detailed entry there too with every update.
 export const PATCH_NOTES = [
+  { v: '14.1', date: '2026-12-22', items: ['Fixed Flame\'s buildings sometimes lagging one update behind: right after an update, some players could get the new game with the old building files.', 'Every update is now tested automatically before it goes out: the rules of every mode, and whether every mode starts.'] },
   { v: '14.0', date: '2026-12-22', items: ['Fixed the crosshair on phones and iPads. After turning your device it could stay far away from the middle of the screen for the rest of the game. It is back in the middle, where your bullets go.'] },
   { v: '13.9', date: '2026-12-22', items: ['Minigames and Volleyball have been removed from the game.', 'The Pool Hall, Sandbar, Piazza and Summit are still there to fly round with FPV drones.'] },
   { v: '13.8', date: '2026-12-22', items: ['Fixed the crosshair on laptops. On screens set to 150 % size (very common on Windows laptops) it was stretched, cut in half and far below the middle of the screen. It is back in the middle, where your bullets go.', 'The crosshair is now sharp at every screen size setting and browser zoom. At 125 % and 175 % its lines used to look blurry.'] },

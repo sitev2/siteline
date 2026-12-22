@@ -1,0 +1,116 @@
+// Opens the real game in a browser and starts every mode, to catch what stops it from running at all (a black screen, a
+// crash while loading, a missing file): `node check_page.mjs [names…] [--part 1/3] [--shots folder] [--list]`
+// For each one: a fresh page, the Practice game started, the loading screen gone, a few seconds of play, then: no errors,
+// and the picture isn't blank. It checks that a mode STARTS and draws; how it plays is what the other checks are for.
+// Nothing leaves this computer: the page is served from this folder and every other address is blocked (so no accounts,
+// no game servers, no test rooms). Needs Playwright (`npm install playwright-core` anywhere NODE_PATH points to) and a
+// Chrome / Chromium (Playwright's own, or CHROME=/path/to/chrome).
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { mkdirSync, readFile } from 'node:fs';
+import { dirname, extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = dirname(fileURLToPath(import.meta.url)), args = process.argv.slice(2);
+const opt = (n) => { const i = args.indexOf(n); return i < 0 ? null : args.splice(i, 2)[1]; };
+const part = (opt('--part') || '1/1').split('/').map(Number), shots = opt('--shots'), list = args.includes('--list');
+const names = args.filter(a => a[0] !== '-');
+
+// every mode, and every map or level that is drawn by its own code
+const match = (map) => ({ kind: 'match', map, level: 'easy', behavior: 'move', side: 'atk', count: 1 });
+const dm = (map) => ({ kind: 'dm', map, level: 'easy', behavior: 'move', side: 'atk', count: 3 });
+const br = (stage) => ({ kind: 'br', level: 'easy', stage, l1: true, l2: true, l3: true, cyOk: true, ghOk: true, l5: true });
+const bg = (game) => ({ kind: 'bg', game, level: 'easy', bots: 1, clock: 0, move: 0 });
+const GAMES = {
+  menu: null,
+  range: { kind: 'range', map: 'outpost', level: 'easy', behavior: 'still', count: 3 },
+  outpost: match('outpost'), foundry: match('foundry'), frostline: match('frostline'), canal: match('canal'), flame: match('flame'),
+  quarry: dm('quarry'), railyard: dm('railyard'), backroomsdm: dm('backroomsdm'),
+  backrooms: br(0), garage: br(1), poolrooms: br(2), courtyard: br(3), greenhills: br(5),
+  drones: { kind: 'fpv', map: 'meadow', laps: 1 }, laser: { kind: 'lz', bots: 2, rounds: 3, level: 'easy' }, carts: { kind: 'cd', size: 1, side: 'carts', half: 1, level: 'easy' },
+  deathrun: { kind: 'dr', learn: false, map: 'random', bots: 2, rounds: 4, level: 'easy' }, blendin: { kind: 'hd', mode: 'task', map: 'market', bots: 3, rounds: 5, level: 'easy' },
+  kingdoms: { kind: 'kd', map: 'twin', sandbox: false, bots: 2, level: 'easy' },
+  chess: bg('chess'), checkers: bg('check'), connect4: bg('c4'), battleship: bg('ships'),
+  estates: { kind: 'es', bots: 2, level: 'easy', time: 0, short: false, park: false }, hexlands: { kind: 'hx', bots: 2, level: 'easy', turn: 0 },
+};
+const unknown = names.filter(n => !(n in GAMES));
+if (unknown.length) { console.log(`Not a name here: ${unknown.join(', ')}. Names: ${Object.keys(GAMES).join(', ')}`); process.exit(1); }
+const todo = (names.length ? names : Object.keys(GAMES)).filter((n, i) => i % part[1] === part[0] - 1);
+if (list) { console.log(todo.join('\n')); process.exit(0); }
+
+// ---------- this folder as a website ----------
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const web = createServer((q, r) => {
+  const p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)).replace(/^[\\/]+/, '') || 'index.html';
+  readFile(join(ROOT, p), (e, data) => { r.writeHead(e || p.startsWith('..') ? 404 : 200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(e || p.startsWith('..') ? 'not found' : data); });
+});
+await new Promise(done => web.listen(0, '127.0.0.1', done));
+const HOME = `http://127.0.0.1:${web.address().port}/`;
+
+// ---------- the browser ----------
+const need = createRequire(import.meta.url);
+let pw = null;
+for (const n of ['playwright', 'playwright-core']) { try { pw = pw || need(n); } catch (e) { /* the other name */ } }
+if (!pw) { console.log('Playwright is not installed here (npm install playwright-core, and NODE_PATH to its node_modules folder).'); process.exit(1); }
+const browser = await pw.chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio',
+  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });       // (no address can be looked up, for WebRTC too)
+if (shots) mkdirSync(shots, { recursive: true });
+
+const START = 60_000, PLAY = 2500;        // longest wait for a mode to be ready; how long it then runs (ms)
+async function check(name) {
+  const t0 = Date.now(), errors = [];
+  const ctx = await browser.newContext({ viewport: { width: 640, height: 360 }, serviceWorkers: 'block' });
+  await ctx.route(u => !String(u).startsWith(HOME) && !/^(data|blob):/.test(String(u)), r => r.abort());
+  await ctx.routeWebSocket(/.*/, ws => ws.close());        // (matchmaking and game servers: answered here, never reached)
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(String((e && e.stack) || e).split('\n').slice(0, 4).join('\n      ')));
+  page.on('console', m => { if (m.type() === 'error' && !/^Failed to load resource|ERR_FAILED|WebSocket connection|^ERROR PeerJS/.test(m.text())) errors.push('console: ' + m.text().slice(0, 400)); });
+  page.on('response', r => { if (r.url().startsWith(HOME) && r.status() >= 400) errors.push(`missing file: ${r.url().slice(HOME.length)}`); });
+  let what = 'opening the home screen';
+  try {
+    // (the graphics stay on "auto", like a new player's; the picture is small because build computers have no graphics card)
+    await page.addInitScript(() => { try { localStorage.setItem('siteline-tutorial', '1'); } catch (e) { /* ignore */ } });
+    await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
+    await page.waitForFunction(() => window.__app && !document.getElementById('menu').classList.contains('hidden'), null, { timeout: START });
+    const cfg = GAMES[name];
+    if (cfg) {
+      what = 'starting the game';
+      await page.evaluate(c => window.__app.practice(c), cfg);
+      await page.waitForFunction(() => window.__app.game && !window.__app.state.starting && document.getElementById('game-loading').classList.contains('hidden'), null, { timeout: START, polling: 250 });
+      what = 'playing';
+      await page.waitForTimeout(PLAY);
+      // the picture itself, without the menus and the HUD over it: how many different colours it has
+      const hide = await page.addStyleTag({ content: 'body *{visibility:hidden!important} canvas.check-pic{visibility:visible!important}' });
+      const has = await page.evaluate(() => { const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]; if (c) c.classList.add('check-pic'); return !!c; });
+      if (!has) errors.push('there is no 3D picture on the page');
+      const png = (await page.screenshot(shots ? { path: join(shots, name + '.png') } : {})).toString('base64');
+      const colours = await page.evaluate(async (b) => {
+        const im = new Image(); im.src = 'data:image/png;base64,' + b; await im.decode();
+        const c = document.createElement('canvas'); c.width = 160; c.height = 90;
+        const g = c.getContext('2d'); g.drawImage(im, 0, 0, 160, 90);
+        const d = g.getImageData(0, 0, 160, 90).data, seen = new Set();
+        for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3);
+        return seen.size;
+      }, png);
+      await hide.evaluate(n => n.remove());
+      if (colours < 12) errors.push(`the picture is blank (${colours} different colours)`);
+      if (!(await page.evaluate(() => !!window.__app.game))) errors.push('the game closed by itself');
+      what = `ok, ${colours} colours`;
+    } else {
+      await page.waitForTimeout(1000);
+      if (shots) await page.screenshot({ path: join(shots, name + '.png') });
+      const v = await page.textContent('#version');
+      if (!/^Version \d/.test(v || '')) errors.push('the home screen shows no version');
+      what = 'ok';
+    }
+  } catch (e) { errors.push(`stopped while ${what}: ${String(e.message || e).split('\n')[0]}`); }
+  await ctx.close();
+  console.log(`${errors.length ? 'FAIL' : ' ok '} ${name.padEnd(12)} ${((Date.now() - t0) / 1000).toFixed(1)} s${errors.length ? '' : ', ' + what}`);
+  for (const e of [...new Set(errors)].slice(0, 8)) console.log('    ' + e);
+  return !errors.length;
+}
+let bad = 0;
+for (const n of todo) if (!(await check(n))) bad++;
+await browser.close(); web.close();
+console.log(bad ? `${bad} of ${todo.length} FAILED` : `all ${todo.length} started and drew`);
+process.exit(bad ? 1 : 0);

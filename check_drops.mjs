@@ -75,13 +75,18 @@ const flags = id => { const s = S.snapshot() || last('snap'); return Object.valu
 a.alive = true;
 for (const [rl, want] of [[0, 0], [1, 64], [2, 320], [true, 64]]) { a.rl = 0; S.onState(a, { rd: S.round, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, w: a.w, rl }); ok((flags('a') & 320) === want, `rl ${rl}: the snapshot says ${flags('a') & 320}`); }
 
-// a bot match: bots reload where everyone can see it
+// bot matches: bots reload where everyone can see it (three of up to 5 minutes: in a single one it can happen that nobody
+// runs a gun empty). Watched until the match is over (everybody stands still then, some in the middle of a reload), and a
+// dead bot isn't reloading, as in the snapshot
 {
-  const T = new Server({ send: () => {}, practice: false, ownerId: 'a', localId: null });
-  T.addPlayer('a', 'Ann'); T.startBotGame({ kind: 'dm', map: 'quarry', bots: 5, level: 'hard' });
-  let tac = 0, empty = 0, stuck = 0; const since = new Map();
-  for (let i = 0; i < 20 * 300; i++) { simNow += 50; T.tick(); for (const p of T.players.values()) { if (!p.bot) continue; if (p.rl) { if (!since.has(p.id)) { since.set(p.id, simNow); p.rl === 2 ? empty++ : tac++; } if (simNow - since.get(p.id) > 5000) stuck++; } else since.delete(p.id); } }
-  ok(tac + empty > 5 && empty > 0, `bots in 5 min: ${tac} reloads with rounds left, ${empty} from empty`);
+  let tac = 0, empty = 0, stuck = 0;
+  for (let n = 0; n < 3; n++) {
+    const T = new Server({ send: () => {}, practice: false, ownerId: 'a', localId: null });
+    T.addPlayer('a', 'Ann'); T.startBotGame({ kind: 'dm', map: 'quarry', bots: 5, level: 'hard' });
+    const since = new Map();
+    for (let i = 0; i < 20 * 300 && T.phase !== 'over'; i++) { simNow += 50; T.tick(); for (const p of T.players.values()) { if (!p.bot) continue; if (p.rl && p.alive) { if (!since.has(p.id)) { since.set(p.id, simNow); p.rl === 2 ? empty++ : tac++; } if (simNow - since.get(p.id) > 5000) stuck++; } else since.delete(p.id); } }
+  }
+  ok(tac + empty > 15 && empty > 0, `bots in 3 matches: ${tac} reloads with rounds left, ${empty} from empty`);
   ok(!stuck, 'none of them reloads for ever');
 }
 console.log(bad ? `${bad} FAILED` : 'dropped guns: all checks passed');

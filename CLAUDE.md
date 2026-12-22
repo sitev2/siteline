@@ -9,7 +9,7 @@ Still say what changed and anything they must do themselves (e.g. re-run `supaba
 ## Layout — keep it flat
 Every website file sits at the repo root (no folders). `index.html` loads them by
 bare name (`main.js`, `style.css`, `three.module.js`…), so new files go in the root too.
-The only folder is `server/` (the optional home game server).
+The only folders are `server/` (the optional home game server) and `.github/` (the automatic checks, see **Testing**).
 
 - `index.html`, `style.css` — page, menus, HUD, touch controls. A small script at the top of `index.html` loads `style.css`, `main.js`
   and every game module with `?v=<page publish time>` (`document.lastModified`, import map), so an update never mixes new and saved
@@ -1985,6 +1985,19 @@ the menu's Wake server row handles that). Say so whenever a change touches
 Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Carts vs Drones' `cdhost.js`, `cdphys.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, Estates' `eshost.js`, `estatesrules.js`, Hexlands' `hxhost.js`, `hxrules.js`, Blend In's `hdhost.js`, `hdlogic.js`, `hdmaps.js`, …).
 
 ## Testing
+- **Automatic checks (v14.1).** `.github/workflows/checks.yml` runs on every pull request and on main: "Rules 1–3" (`check_all.mjs --part n/3`)
+  and "Browser 1–4" (`check_page.mjs --part n/4`). **Merge only when all of them are green** (the owner wants updates merged without being
+  asked, so this is what stands between a mistake and the players). A red one: read its log, find out whether the game or the check is
+  wrong, fix that; never loosen a check without showing it was the check.
+- `node check_all.mjs` (~2 min on 4 cores) = every check with no graphics, side by side; `--part 1/3`, `--list`, names pick some
+  (`node check_all.mjs kingdoms cy_`). The random numbers are fixed (`--seed 5` for others), so a failure repeats; checks marked timed (they
+  measure the host's thinking time) get a second try alone. A new `check_*.mjs` runs by itself with no arguments; give it a line in `JOBS` if it
+  needs some or takes long, or put it in `NOT` if it isn't a check. Every check must exit 1 when it fails.
+- `node check_files.mjs` (~2 s) = the things easy to forget: every file reads, every game file is in the `files` list of `index.html`,
+  `NUMBER` = the newest patch note and has its detailed one.
+- `node check_page.mjs [names] [--part 1/3] [--shots folder] [--list]` opens the real page in a browser (nothing reaches the internet) and
+  starts every mode, map kind and Backrooms level: no errors, and the picture isn't blank. Run it in parts side by side (~2 min in 3 parts).
+  **Add a line to its `GAMES` for a new mode or map.**
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
 - `?debug` exposes `window.__app` / `window.__game`; practice and bot games need no network (invites do)
 - `?server=ws://localhost:8787` uses a local game server
