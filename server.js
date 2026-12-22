@@ -194,7 +194,7 @@ export class Server {
       armor: 0, helmet: false, kit: false, hs: 0, dmg: 0,
       ammo: {},
     };
-    p.spoon = hasSpoon(p.name);    // the secret spoon: only for the player with that name
+    p.spoon = hasSpoon(p.name);    // the secret spoon: only for players with those names
     this.players.set(id, p);
     const back = this.phase !== 'lobby' && this.phase !== 'over' && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es && !this.hx ? this.restoreLeaver(p) : false;
     if (this.botCfg && this.phase !== 'lobby' && !this.br && !this.mg && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es && !this.hx) this.replaceBotWith(p);

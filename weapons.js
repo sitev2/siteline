@@ -181,20 +181,20 @@ export const BOMB_ITEM = {
 };
 
 // ---------------- the secret spoon (never bought, never dropped) ----------------
-// A melee weapon that works like a CS knife. Only the player whose name is SPOON_OWNER gets one
+// A melee weapon that works like a CS knife. Only players whose name is in SPOON_OWNERS get one
 // (the host decides: see `spoon` in server.js). It is deliberately NOT in WEAPONS, so it never
 // shows up in the buy menu, on the floor or in account stats.
 //   slash (fire): quick swings — `damage` on the first swing, `quick` on swings straight after it
 //   stab (alt):   slow and short, hits much harder
 //   `back`: damage when you hit someone from behind. Ranges in metres, times in seconds.
-export const SPOON_OWNER = 'y1kes';
+export const SPOON_OWNERS = ['y1kes', 'test123'];
 export const SPOON = {
   id: 'spoon', name: 'Spoon', type: 'melee', slot: 'melee', speed: TOP_SPEED, scopedSpeed: TOP_SPEED, deploy: 0.5,
   stand: 0, move: 0, air: 0, fire: 0, recover: 0.3, alt: 'stab', reward: 1500, armorPen: 0.85,
   slash: { damage: 40, quick: 25, back: 90, range: 48 * U, miss: 0.4, hit: 0.5 },
   stab: { damage: 65, quick: 65, back: 180, range: 32 * U, miss: 1.0, hit: 1.0 },
 };
-export function hasSpoon(name) { return String(name || '').trim().toLowerCase() === SPOON_OWNER; }
+export function hasSpoon(name) { return SPOON_OWNERS.includes(String(name || '').trim().toLowerCase()); }
 
 // Anything you can hold: a gun, the bomb or the spoon
 export function itemDef(id) { return WEAPONS[id] || (id === 'c4' ? BOMB_ITEM : id === 'spoon' ? SPOON : null); }
