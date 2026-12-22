@@ -2,7 +2,7 @@
 import { CELL } from './world.js';
 import { TEAM_COLORS } from './models.js';
 import { itemName, WEAPON_ICONS } from './weapons.js';
-import { drawCrosshair, crosshairCfg } from './crosshair.js';
+import { drawCrosshair, crosshairCfg, crosshairScale, crosshairEdge } from './crosshair.js';
 import { icon, iconHTML } from './icons.js';
 import { keyMap, keyLabel } from './keys.js';
 
@@ -288,15 +288,24 @@ export class Hud {
     if (!visible) return;
     const c = crosshairCfg(cfg);
     if (!c.recoil) ox = oy = 0;
-    const mx = Math.round(ox * 2) / 2, my = Math.round(oy * 2) / 2;
-    if (this.cache.xhPos !== mx + ',' + my) {
-      this.cache.xhPos = mx + ',' + my;
-      el.style.transform = `translate(calc(-50% + ${mx}px), calc(-50% + ${my}px))`;
+    // (the scaling is part of the key: dragging the window to another monitor or zooming the page draws it again)
+    const dpr = crosshairScale(), key = JSON.stringify(c) + '|' + (c.dynamic ? Math.round(spread) : 0) + '|' + dpr;
+    if (this.cache.xh !== key) {
+      this.cache.xh = key;
+      const scaled = this.cache.xhDpr !== dpr;
+      if (scaled) { this.cache.xhDpr = dpr; el.style.width = el.style.height = ''; }      // (200 px, style.css)
+      drawCrosshair(el, c, spread);
+      if (scaled) el.style.width = el.style.height = el.width / dpr + 'px';     // one canvas pixel = one screen pixel
     }
-    const key = JSON.stringify(c) + '|' + (c.dynamic ? Math.round(spread) : 0);
-    if (this.cache.xh === key) return;
-    this.cache.xh = key;
-    drawCrosshair(el, c, spread);
+    // the middle of the page, measured only when its size changes (with display scaling it isn't a whole number of pixels)
+    const view = window.innerWidth + 'x' + window.innerHeight + '@' + dpr;
+    if (this.cache.xhView !== view) {
+      const r = $('hud').getBoundingClientRect();
+      this.xhW = r.width || window.innerWidth; this.xhH = r.height || window.innerHeight;
+      if (r.width) this.cache.xhView = view;
+    }
+    const at = `translate(${crosshairEdge(this.xhW, el.width, dpr, ox)}px, ${crosshairEdge(this.xhH, el.height, dpr, oy)}px)`;
+    if (this.cache.xhPos !== at) { this.cache.xhPos = at; el.style.transform = at; }
   }
 
   // chat line: name in team colour, message text; fades after 10 s

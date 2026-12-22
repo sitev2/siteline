@@ -7,37 +7,48 @@ export const DEFAULT_CROSSHAIR = {
 
 export function crosshairCfg(c) { return { ...DEFAULT_CROSSHAIR, ...(c || {}) }; }
 
-// Draw onto a canvas centred in it. spread = extra gap in CSS pixels from movement / shooting
+// Screen pixels per CSS pixel: 1 on most monitors, 1.25 / 1.5 / 1.75 on laptops with display scaling, 2–3 on phones
+// (and whatever the browser's own zoom makes of it).
+export const crosshairScale = () => Math.max(0.25, Math.min(4, window.devicePixelRatio || 1));
+
+// Draw onto a square canvas, centred in it. spread = extra gap in CSS pixels from movement / shooting
 // (only used when "dynamic" is on); ox, oy = shift from the centre in CSS pixels (the settings preview
 // uses it to show "follow recoil"; in game the HUD moves the whole canvas instead).
+// Everything is worked out in whole screen pixels, so the lines are sharp and all four arms equal at any scaling.
 export function drawCrosshair(canvas, cfg, spread = 0, ox = 0, oy = 0) {
-  const c = crosshairCfg(cfg);
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const size = canvas.clientWidth || 200;
-  if (canvas.width !== Math.round(size * dpr)) { canvas.width = canvas.height = Math.round(size * dpr); }
+  const c = crosshairCfg(cfg), dpr = crosshairScale(), px = (v) => Math.round(v * dpr);
+  const n = px(canvas.clientWidth || 200);
+  // (check BOTH sides: an untouched canvas is 300 x 150, and on a 150 % laptop n is exactly 300 — looking at the width
+  //  alone left it 150 high, so the crosshair was stretched, cut in half and far below the middle)
+  if (canvas.width !== n || canvas.height !== n) { canvas.width = n; canvas.height = n; }
   const g = canvas.getContext('2d');
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.clearRect(0, 0, size, size);
-  const cx = size / 2 + ox, cy = size / 2 + oy;
-  const t = Math.max(1, c.thickness), L = Math.max(0, c.length);
-  const gap = c.gap + (c.dynamic ? spread : 0);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, n, n);
+  const t = Math.max(1, px(c.thickness)), L = Math.max(0, px(c.length)), gap = px(c.gap + (c.dynamic ? spread : 0));
+  const x = Math.round(n / 2 + ox * dpr - t / 2), y = Math.round(n / 2 + oy * dpr - t / 2);     // the middle t x t square
+  const a = Math.floor(t / 2) - gap, b = Math.ceil(t / 2) + gap;      // where the arms begin, before and after the middle
   const rects = [];
   if (L > 0) {
-    rects.push([cx - t / 2, cy - gap - L, t, L]);       // top
-    rects.push([cx - t / 2, cy + gap, t, L]);           // bottom
-    rects.push([cx - gap - L, cy - t / 2, L, t]);       // left
-    rects.push([cx + gap, cy - t / 2, L, t]);           // right
+    rects.push([x, y + a - L, t, L]);       // top
+    rects.push([x, y + b, t, L]);           // bottom
+    rects.push([x + a - L, y, L, t]);       // left
+    rects.push([x + b, y, L, t]);           // right
   }
-  if (c.dot) rects.push([cx - t / 2, cy - t / 2, t, t]);
+  if (c.dot) rects.push([x, y, t, t]);
   g.globalAlpha = Math.max(0.05, Math.min(1, c.opacity));
   if (c.outline) {
+    const o = Math.max(1, px(1));
     g.fillStyle = 'rgba(0,0,0,0.85)';
-    for (const [x, y, w, h] of rects) g.fillRect(x - 1, y - 1, w + 2, h + 2);
+    for (const [rx, ry, w, h] of rects) g.fillRect(rx - o, ry - o, w + 2 * o, h + 2 * o);
   }
   g.fillStyle = c.color;
-  for (const [x, y, w, h] of rects) g.fillRect(x, y, w, h);
+  for (const [rx, ry, w, h] of rects) g.fillRect(rx, ry, w, h);
   g.globalAlpha = 1;
 }
+
+// Where the crosshair's canvas (n screen pixels wide) goes on one axis of a screen `size` CSS pixels long, shifted by
+// `shift` CSS pixels: its near edge in CSS pixels, always on a whole screen pixel (in between, the lines blur).
+export function crosshairEdge(size, n, dpr, shift = 0) { return Math.round((size / 2 + shift) * dpr - n / 2) / dpr; }
 
 // Share codes: "SL-" + base64 of the settings, so friends can copy each other's crosshair
 export function crosshairCode(cfg) {
