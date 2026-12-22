@@ -3145,7 +3145,7 @@ export class Game {
     if (touch && this.ringAt) { cx = this.ringAt.x; cy = this.ringAt.y; }
     cx = Math.max(R + 8, Math.min(W - R - 8, cx)); cy = Math.max(R + 8, Math.min(H - R - 8, cy));
     const dpr = Math.min(2, window.devicePixelRatio || 1), size = Math.round(R * 2 * dpr);
-    if (cv.width !== size) { cv.width = cv.height = size; }
+    if (cv.width !== size || cv.height !== size) { cv.width = size; cv.height = size; }      // (both: an untouched canvas is 300 x 150)
     const f = r.flash, fa = f ? (now - f.at) / 1000 : 9, bad = f && !f.ok && fa < 0.4, good = f && f.ok && fa < 0.3;
     const jx = bad ? (Math.random() - 0.5) * 10 * (1 - fa / 0.4) : 0, jy = bad ? (Math.random() - 0.5) * 10 * (1 - fa / 0.4) : 0;
     cv.style.width = cv.style.height = `${R * 2}px`;
