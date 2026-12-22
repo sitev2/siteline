@@ -932,7 +932,7 @@ export function loadDroneMap(id) {
       if (spawns.some(o => Math.hypot(o.x - s.x, o.z - s.z) < 1.2)) continue;
       spawns.push({ x: s.x, y: y + DRONE.r + 0.05, z: s.z, yaw: Number.isFinite(s.yaw) ? s.yaw : 0 });
     }
-    // (few spawn points, e.g. the Volleyball maps: more pads round them, on the same floor)
+    // (few spawn points, e.g. Sandbar, Piazza and Summit: more pads round them, on the same floor)
     for (let ring = 1; ring <= 3 && spawns.length < 6; ring++) {
       for (const s of [...spawns]) {
         for (let k = 0; k < 8 && spawns.length < 6; k++) {

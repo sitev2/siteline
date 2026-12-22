@@ -97,8 +97,8 @@ export class CartClient {
       this.big = { text: `ROUND ${st.round}`, sub: drive ? 'You drive: get a cart to the finish' : 'You fly: blow the carts up', col: CD_TEAM_COL[this.team] || '#fff', until: this.g.clock + 3.2 };
       this.lastCount = null;
     }
-    if (was && was.ph === 'count' && st.ph === 'run') { sfx.playMG('go'); this.big = { text: 'GO!', col: '#5ae07a', until: this.g.clock + 1.2 }; }
-    if (was && was.ph !== 'half' && st.ph === 'half') { sfx.playMG('whistle'); this.big = { text: 'HALF TIME', sub: 'The teams swap sides', col: '#ffd36a', until: this.g.clock + 6 }; }
+    if (was && was.ph === 'count' && st.ph === 'run') { sfx.playCue('go'); this.big = { text: 'GO!', col: '#5ae07a', until: this.g.clock + 1.2 }; }
+    if (was && was.ph !== 'half' && st.ph === 'half') { sfx.playCue('whistle'); this.big = { text: 'HALF TIME', sub: 'The teams swap sides', col: '#ffd36a', until: this.g.clock + 6 }; }
     // (a cart the host says is wrecked: mine too, whatever my screen thought)
     this.syncButtons();
   }
@@ -529,7 +529,7 @@ export class CartClient {
     // the countdown
     if (ph === 'count') {
       const n = Math.ceil(left);
-      if (n !== this.lastCount && n > 0 && n <= 3) { sfx.playMG('count'); this.lastCount = n; }
+      if (n !== this.lastCount && n > 0 && n <= 3) { sfx.playCue('count'); this.lastCount = n; }
       if (n >= 1 && n <= 3) txt(String(n), cx, cy + H * 0.04, 'center', '#ffd36a', big * 4);
     }
     // driving: health, boost, speed, drones close by

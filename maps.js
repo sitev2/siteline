@@ -19,8 +19,7 @@ import { courtyardMap, cyStyle } from './cymap.js';
 import { courtyardPhotoMap } from './cyphoto.js';
 import { poolMap } from './poolmap.js';
 import { greenHillsMap } from './ghmap.js';
-import { arenaMap } from './mgmap.js';
-import { VB_MAPS } from './vbmaps.js';
+import { arenaMap, FLY_MAPS } from './flymaps.js';
 import { brDmDef } from './brdm.js';
 
 const EAST = -Math.PI / 2, WEST = Math.PI / 2, NORTH = 0, SOUTH = Math.PI;
@@ -956,13 +955,13 @@ export const MAPS = {
     build(b) { brDmDef(this, 'small').build(b); },
   },
 
-  // the Volleyball mode's three maps (vbmaps.js): the same court and net on each
-  ...VB_MAPS,
+  // three maps only FPV drones fly over (flymaps.js)
+  ...FLY_MAPS,
 };
 
 // ---------- helpers for choosing maps ----------
 export const isDmMap = id => !!(MAPS[id] && MAPS[id].mode === 'dm');
-export const isVbMap = id => !!(MAPS[id] && MAPS[id].mode === 'vb');
+export const isFlyMap = id => !!(MAPS[id] && MAPS[id].mode === 'fly');
 // Deathmatch map size from the number of players: small for 2, large for 4
 export const dmVariant = players => (players >= 4 ? 'large' : 'small');
 
@@ -979,7 +978,7 @@ export function resolveMap(id, variant) {
   if (id === 'pool') return poolMap(variant);
   // Green Hills (after the Poolrooms): one fixed layout of open hills; the variant is the difficulty (how many houses)
   if (id === 'greenhills') return greenHillsMap(variant);
-  // the Minigames' arena (mgmap.js): one small hall in the Poolrooms' look
+  // the Pool Hall (flymaps.js; only drones fly there): one small hall in the Poolrooms' look
   if (id === 'arena') return arenaMap();
   const d = MAPS[id] || MAPS.outpost;
   if (!d.sizes) return d;
@@ -991,8 +990,7 @@ export function resolveMap(id, variant) {
 // Maps the host can pick: 2v2 shows the wingman maps; deathmatch shows the
 // deathmatch maps for 2 or 4 players and the wingman maps for exactly 3.
 export function mapsFor(mode, players) {
-  const ids = Object.keys(MAPS).filter(id => !isVbMap(id) || mode === 'vb');
-  if (mode === 'vb') return ids.filter(isVbMap);
+  const ids = Object.keys(MAPS).filter(id => !isFlyMap(id));
   if (mode !== 'dm') return ids.filter(id => !isDmMap(id));
   return players === 3 ? ids.filter(id => !isDmMap(id)) : ids.filter(isDmMap);
 }

@@ -28,8 +28,6 @@ A free, browser-based 2v2 tactical shooter (wingman). Two teams of two, one bomb
   - **Flame**: a Tuscan hill town. The site sits in the corner of an L-shaped block, with a two-storey building, a roofed passage and a balcony over a small truck.
   - All maps have boxes and barrels you can jump on and **shoot through**.
 - **Deathmatch** for 2–8 players: everyone for themselves, first to 30 kills or 10 minutes. You respawn after about a second at the safest spot, with full armour and a helmet. Any gun is free at any time from the buy menu. It has two maps of its own, **Quarry** and **Railyard**, each with a small version (2 players) and a large one (4 to 8 players), picked automatically when the match starts. With exactly 3 players, deathmatch is played on the 2v2 maps instead.
-- **Minigames** for 2–6 players, no guns: party games with pool floaties in **The Pool Hall**, a tiled court and a pool with two goals. **Floatie Dodgeball** (hit before it bounces = out; catch it and the thrower is out), **Pool Ball** (two teams swim the floatie into the other goal, first to 3), **Keep Away** (a point every second you hold it; touch the holder to steal it) and **Hot Potato** (touch someone to pass the ticking floatie; whoever holds it when it pops is out) and **Volleyball**. Play a **party run** of 5 random games or pick **one game** for 1–5 rounds.
-- **Volleyball** for 2–6 players in two teams, as its own mode with three maps (**Sandbar**, a sand bar in the sea; **Piazza**, a village square; **Summit**, a snowy mountain station), and as one of the Minigames. Every map has the same 12 × 6 m court and net. Click (or E, or the aim button) to hit the ball the way you look; jump at the net and look down to spike. Rally scoring: sets to 11 (lead of 2, 15 at most), 3 touches a side, one set or best of 3 / 5. Each round gives 3, 2 and 1 points to 1st, 2nd and 3rd; most points wins. E (✋) picks up or catches, click (the aim button) throws.
 - 2v2, up to 4 players per room. **First to 9 rounds** wins, the teams **swap sides after round 8**, and 8–8 is a draw. Rounds last 1:55, the buy menu is open for the first 20 seconds.
 - **Bomb:** plant in 3.2 s, explodes 40 s later. Defuse takes 10 s (5 s with a kit) and you must keep looking at it. The blast is a shockwave that walls block — while the bomb ticks the floor glows where it would hurt you and your health bar shows how much damage you'd take.
 
@@ -47,7 +45,6 @@ Everything below is open to everyone except where noted (the lobby's mode button
 - **Estates** (2–6 players): a property-trading board game on a sunny island, with auctions, trades, building and bankruptcy; bots in Practice.
 - **FPV drones** (1–6 pilots): fly a small racing drone in free flight (Bando, Skyline, Valley or any other map) or race through gates on three circuits (Meadow Cup, Hangar, Canyon Run). Casual, Angle and Acro flight modes; keyboard, game controller, RC radio or touch sticks. A **Drone leaderboard** shows the best lap times.
 - **Laser drones** (2–6 pilots, or against bots in Practice): a round-based drone dogfight with one laser shot every 3 seconds on the Laser Arena.
-- **Minigames** and **Volleyball**: currently being tried out on the test account only (see **Practice and bots** for what they are).
 - Every mode has touch controls as well as keyboard and mouse.
 
 ## Put it on GitHub Pages
@@ -120,8 +117,6 @@ New to SITELINE? **Tutorial** on the main menu walks you through the basics on t
   - Bots buy guns and armour with their money.
   - Attacking bots carry the bomb to the site and plant it. Defending bots hold the site and defuse.
 - **Bot deathmatch:** you against 1–3 bots on the deathmatch maps (or the 2v2 maps with 3 players).
-- **Minigames:** a party run or one game against 1–5 bots (Pool Ball gets an extra bot if the teams would be uneven).
-- **Volleyball:** pick a map and one set or best of 3 / 5, with 1–5 bots (one more joins if the teams would be uneven).
 - **FPV drones:** free flight on any map, or a time trial on a circuit (no bots).
 - **Laser drones:** a laser dogfight against 1–5 bot drones.
 - **Deathrun, Kingdoms, Board Games, Estates:** against a bot Killer, bot kingdoms, or a bot opponent.

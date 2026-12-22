@@ -39,7 +39,7 @@ export function buildPoolScene(world, renderer, gfx = {}) {
   UNI.uGrade.value = gfx.look ? 1 : 0;                // (the Poolrooms' own faint colour grade goes with 'Picture shaders')
   const spansAt = (ix, iz) => (ix < 0 || iz < 0 || ix >= Wc || iz >= Dc ? null : world.spans[iz * Wc + ix]);
   const outdoors = plan.outdoors || ((ix, iz) => ix < 3 || iz < 3 || iz >= 101);            // beyond the glazed walls: open sky
-  // (the Minigames arena, mgmap.js, is drawn from the same kind of plan: it has no exit, slanted wall, tower, drain…)
+  // (the Pool Hall, flymaps.js, is drawn from the same kind of plan: it has no exit, slanted wall, tower, drain…)
   const drawn = s => s.m[0] !== '_';
   const solidAt = (ix, iz, y) => { const sp = spansAt(ix, iz); if (!sp) return true; for (const s of sp) if (s.y0 < y && s.y1 > y) return true; return false; };
   const bodyIdx = (ix, iz) => (ix < 0 || iz < 0 || ix >= Wc || iz >= Dc ? 0 : world.waterGrid[iz * Wc + ix]);
@@ -600,7 +600,7 @@ export function buildPoolScene(world, renderer, gfx = {}) {
     stripe(3.65, 18, 3.95, 41, plan.pools[6].bottom + 0.004, 1);
     stripe(37.85, 23, 38.15, 44, plan.pools[3].bottom + 0.004, 1);
   }
-  // (the arena's court lines and the pool's lane lines, from its plan)
+  // (the Pool Hall's court lines and its pool's lane lines, from its plan)
   for (const q of plan.stripes || []) stripe(q.x0, q.z0, q.x1, q.z1, q.y + 0.004, q.wk || 0);
 
   // ---- round pillars ----

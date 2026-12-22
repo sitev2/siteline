@@ -320,7 +320,7 @@ The only folder is `server/` (the optional home game server).
   damage (≤ 15) + 2 a headshot (≤ 3) + 1 a round won in 2v2 (or a kill past 10 in deathmatch, ≤ 9)), from the numbers it already
   caps; the 2-minute limit is unchanged.
   - MONEY FOR EVERY MODE (owner's request, v10.5: "money from every gamemode even when playing against bots in practice"):
-    whatever `report_match` doesn't cover (Practice / bot games of any mode, the Backrooms, Minigames, Volleyball, drone races /
+    whatever `report_match` doesn't cover (Practice / bot games of any mode, the Backrooms, drone races /
     free flight, Laser Drones, Deathrun, Kingdoms, Board Games, Estates, Practice Blend In / Carts vs Drones) calls the RPC
     `earn_play(mode, won, points)` when the game ends: 25 + 25 a win + points (≤ 25) = 25–75 cents, its own 2-minute limit
     (`profiles.last_earn`), money only, no stats. main.js `reportToAccount` → `earnForPlay` / `playReward(msg)` (the mode's points:
@@ -1126,87 +1126,15 @@ The only folder is `server/` (the optional home game server).
     a friend joining at night comes in by a teammate in the morning, the host's time per tick, the trip: 2 / 3 / 4 nights);
     the run (out of the Poolrooms → Green Hills 7 s later only with ghOk, Practice and online with two, then "Run complete"
     with levels 2 and 4; without ghOk the Poolrooms end the run as before).
-- **Minigames and Volleyball are test-account only for now** (owner's request, v3.2): `PARTY_OPEN = false` / `PARTY_TESTERS` (`test123`) /
-  `partyAllowed()` in `main.js` hide their buttons (lobby `data-mode`, Practice `data-pmode`) for everyone else, re-checked on login/logout in
-  `hideBackrooms()`; a saved Practice choice of them falls back to the range. Client-side only (like the Backrooms' old lock); the server still
-  accepts the modes, so friends who join a tester's room play along. Set `PARTY_OPEN = true` to open them to everyone.
-- **Minigames** (owner's request, v2.7; `settings.mode = 'mg'`, server phase `'mg'`, `this.mg`, `this.mgHost`): 2–6 players (`RULES.mg`,
-  `roomMax()` 6) play short party games with the Poolrooms' floaties, no guns (`p.w = 'none'`, empty hands; team uniforms with name tags over
-  EVERYONE, `atk` = Orange, `def` = Blue, FFA rounds `ffa`). Lobby / Practice choice: party run (5 rounds, each a random game, never the
-  same twice in a row) or one game (`mgGame`) for 1–5 rounds (`mgRounds`); `mgTeams` = Dodgeball in two teams with 4 or 6 players.
-  Points per round 1st 3, 2nd 2, 3rd 1 (`MG_POINTS`; competition ranking: a shared place shares its points; in team games every
-  winner is 1st and the losers share the next place); most points after the last round wins (`over` carries `standings`). No account stats.
-  - `mgmap.js` — ONE small hall, map id `'arena'` ("The Pool Hall", `resolveMap('arena')`, theme `pool`, `world.def.pool` = a plan in the
-    Poolrooms' shape with `arena: true`): drawn by `poolview.js` (guards for what the arena lacks: no exit / tower / slant / well / lift /
-    drain / steam; `plan.outdoors`, `plan.sunBox`, `plan.stripes` = painted lines). 44 × 18 m: a dry court x 2–17 (centre line x 9.5 for team
-    Dodgeball), a 1.6 m low wall x 17–18 nobody can jump, the pool x 21.5–38.5 (deep: you swim) with a goal alcove at each end (z 7–11).
-    Goal posts are '_post' collision columns that narrow the mouth to 3 m; `setGoalPosts(world, i, big)` removes them for a 4 m goal.
-    Also `MG_GAMES` (names, how-to lines, area, time), `MG_ORDER`, `mgSpawns(area, teams)`, `inArea`, `goalMouth`.
-  - `mghost.js` — `MiniHost` (made in `Server.startMinigames`; host's browser and home server): rounds 'wait' (first round only: until
-    every human's `{t:'mgReady'}`, at most 15 s) → 'intro' (3 s countdown, nobody moves) → 'play' → 'end' (2.5 s) → 'board' (standings
-    5 s). Clients only send `{t:'ring'}` (E: pick up / catch) and `{t:'throw', yaw, pitch}`; the host decides hits, catches, passes, steals,
-    goals and points, with the floaties' physics (`PoolHost.prototype.ringStep`, its own `floatStep` in Pool Ball: swimmers push the ball).
-    State to everyone: `{t:'mg', s}` (20 Hz while a floatie flies), events `{t:'mgfx', k}`; someone out = `{t:'kill', w:'mg', how}` (no
-    ragdoll, a puff of smoke, `Server.kill` is never used in this mode). Numbers in `MG`: throw 12.5 m/s + 1.4 up; reach 1.9 m; touch 1.05 m.
-    Dodgeball: a live (thrown, not yet bounced) floatie within 0.58 m of someone puts them out; bounced or lying = safe; teammates aren't hit;
-    a catch = E up to 0.45 s before, or (the press was on its way) up to 0.25 s after the hit: the thrower is out, you hold it. Keep Away:
-    a point a second while holding; a touch steals; the loser can't take it back for 2 s; the holder runs ×0.85. Hot Potato: a touch passes it
-    (not on again within 1 s); 20 s fuse → the holder pops (out), 2 s later a new fuse with someone else; the holder runs ×1.12. Pool Ball:
-    first to 3 or most after 3 min; a goal only inside the posts and not while held; the ball goes back to the middle (2.5 s pause); a ball
-    on the deck goes back after 1.2 s; uneven teams: online the smaller team's TARGET goal is 4 m wide (no bots online, as everywhere), in
-    Practice a substitute bot (`mgSub`, no points) evens them up. A floatie out of its area goes back in. Late joiners (`p.mgLate`) watch until
-    the next round; standings keep a leaver's points and give them back if they rejoin under the same name.
-    `MiniBot` = the Practice bots (`Server.addMiniBot`; difficulty = `settings.level`): chase floaties, throw at the nearest (lead + error),
-    sidestep or try to catch, run from the Hot Potato holder, push / throw the ball at the goal, one keeper per team.
-  - `mgplay.js` — `MiniClient` (game.js `this.mgc`): floaties drawn (flying ones carried on along their arc between updates), goals' posts
-    / crossbar in the team colour / nets, puffs, the Hot Potato glow + faster beeps, sleeves in your team colour while swimming, HUD:
-    `#mg-top` (game, timer — Hot Potato: its fuse — score or who is still in), `#mg-side` (players, points), `#mg-intro` (round, name, how to
-    play, keys, your team, 3-2-1), `#mg-board` (standings: between rounds and while the scoreboard key / button is held). Touch: the hand
-    button (pick up / catch) shows when there is something to do, the aim/fire button while you hold a throwable floatie (`pool-ring`),
-    jump works. game.js: `this.water` (= theme 'pool') now gates the swimming code (the Poolrooms AND the arena); `this.pool` stays the
-    Poolrooms level. Sounds `playMG` in audio.js (pop, puff, whistle, horn, count, go); icons `ring`, `trophy`.
-  - Volleyball is the fifth minigame (`MG_ORDER` 'volley', v2.8): on the Pool Hall's court (`plan.volley`: the standard court on the
-    court's centre line x 9.5, floor `G`), one set to 11 with a 4-minute limit (then most points, a tie = a draw). Rules: see Volleyball below.
-  - `node check_minigames.mjs` checks every rule above on the real host code with pretend players (and the arena: reachable, the low wall,
-    the posts), and Volleyball (below). Online test: `?server=ws://localhost:8787`.
-- **Volleyball** (owner's request, v2.8: "make it part of the minigames but also make it playable outside of it"; 3 maps, "keep the rules,
-  functionality and size of net and courts the same"): its own lobby / Practice mode (`settings.mode = 'vb'`, `vbSets` 1 / 3 / 5 =
-  one set or best of 3 / 5) AND a minigame. It runs on the Minigames engine: `Server.startMinigames(true)` → `MiniHost` with `cfg.vb`
-  (server `this.mg` + `this.vbMatch`, phase 'mg', client mode 'mg' on a volleyball map): the same teams all match (`fixed`; a newcomer
-  joins the smaller team), each set is a round, the match ends once a team has won most of the sets (`matchDone`), the board between
-  sets shows each set's score, `over` carries `vb: { sets, won, teams }` (`showVbOver` in main.js); no time limit. 2–6 players
-  (`RULES.mg`). No account stats.
-  - `volley.js` — the ONE court, net, ball and hit (no three.js; host, bots, screens): court 12 × 6 m along x (`VB.len` / `wid`), net
-    top 2.24 m, mesh 1 m (`netTop` / `netBottom`), posts 0.5 m outside the side lines, ball radius 0.14, real gravity 9.8; `courtOf(def)`
-    (from `def.vb` on a Volleyball map or `def.pool.volley` in the Pool Hall: middle, floor height, the room round it players may use),
-    `clampSide` (players stay on their own side and in that room: players' games after every move, bots, never under / round the net),
-    `vbSpawns`, `hitVelocity(yaw, pitch, spike)` (the way you look: 7 m/s + 4 up; a spike = 11 m/s straight where you look down),
-    `netAssist` (a normal hit headed into the net gets just enough lift to clear it; a pass that lands on your own side first is left
-    alone), `inReach` (1.3 m round you, 0.3–2.7 m above your feet), `stepBall` (net plane: into the mesh it drops back, under it or
-    round a post is a fault; anything solid but the court floor = out), `whereAt` (bots). Orange ('atk') plays the west side.
-  - Rules (`MiniHost.vbStart` / `vbToss` / `vbHit` / `vbStep` / `vbPoint` in mghost.js): rally scoring; the ball waits over the
-    server's head (`tossSpot`: 0.8 m towards the net and to one side, never over the net), then is tossed up; only the server may hit
-    the toss, and the serve must go straight over (it uses up the side's touches); a toss nobody hits is tossed again once, then it is the
-    other team's point. E or fire hits (`{t:'ring'}` / `{t:'throw', yaw, pitch}`), only in reach, only on your side, 0.35 s apart.
-    Landing inside the lines (lines are in) scores for the other side; out / under the net / round a post / a 4th touch on a side / the
-    same player twice in a row = a point for the other team (`why`: in, out, under, wide, touches, twice, serve). The rally's winner
-    serves; a new server (in turn) each time the serve changes sides. A set: 11 with a lead of 2, or 15. Uneven teams: in the Minigames'
-    Practice a substitute bot evens them; the Volleyball mode's Practice adds a bot up front so they are even; online the smaller team
-    touches 4 times a side (`vbExtra`, `maxTouches`) and serves first. Bots (`MiniBot.volley` / `hitOver`): the nearest of a team
-    goes under where the ball comes down and sends it to a spot in the other court (`BOT_LEVEL` `miss` / `vErr`); servers hit the toss.
-  - `vbmaps.js` — the three maps (in `MAPS`, `mode: 'vb'`, `isVbMap`; `mapsFor('vb')`; never offered for 2v2 / deathmatch / the range),
-    each 44 × 34 m with the court in the SAME place (`VB_PLACE`: middle 22 / 17, floor 0, room 12–32 × 9–25):
-    **Sandbar** (new theme `beach`: THEMES in mapview.js, `DRESS.beach` + backdrop `'sea'` in mapdeco.js (open sea, islands, sailing
-    boats, a lighthouse), ambience / reverb `beach` in audio.js; beach huts on a boardwalk, dunes, a lifeguard tower), **Piazza** (village:
-    houses all round via `village`, church + tower, paving, a well, carts), **Summit** (snow, `massHeight` 3.2 so the mountains show over
-    the low stone walls: red huts, a fence, a generator, crates, the snowcat).
-  - mgplay.js `buildVolley` / `updateVolley`: the court's white lines, the posts, the net (white top band, dark mesh, cord), the ball
-    (white / yellow / blue panels) carried on along its arc between updates, its shadow on the floor; hints ("Your serve…", "Click to
-    hit it!", "2 of 3 touches: get it over"); the aim/fire button stays on screen all through a volleyball round on phones, and the
-    hand button shows when the ball is in reach (both hit). HUD: map / set / best of, score, sets, the server marked with the `ball` icon.
-  - `check_minigames.mjs` also checks: the same flat, clear court on the Pool Hall and all three maps; the serve, re-toss, reach, in / out
-    / under / net / touches / twice, side-outs and servers, set scoring and the cap, the spike and the lift, uneven teams, best of 3 ending
-    at 2 sets with the same teams, Practice evening the bots and a bot set finishing, the Minigames' 4-minute limit.
+- Minigames and Volleyball (party games with floaties, v2.7 / v2.8; hidden since v3.2) were REMOVED at the owner's request (v13.8, "delete mini games and
+  volleyball"); their files are gone, don't bring them back. What is left of them:
+  - `flymaps.js` — the four maps built for them, now only flown over by FPV drones (`existingMaps()` in dronemaps.js; `mode: 'fly'`, `isFlyMap()` in maps.js:
+    never offered for 2v2 / deathmatch / the range, no map card): `arena` "The Pool Hall" (`arenaMap()`, 44 × 18 m, theme `pool`; `world.def.pool` = a plan in the
+    Poolrooms' shape with `arena: true`, drawn by poolview.js: no exit / tower / slant / well / lift / drain / steam; `plan.outdoors`, `plan.sunBox`,
+    `plan.stripes` = painted lines) and `FLY_MAPS`: `sandbar` (theme `beach`: THEMES in mapview.js, `DRESS.beach` + backdrop `'sea'` in mapdeco.js, ambience /
+    reverb `beach` in audio.js, which other modes use too), `piazza` (village) and `summit` (snow), each 44 × 34 m.
+  - `playCue(kind)` in audio.js (`CUES`: count, go, whistle, horn): the countdown and round signals of Deathrun, Blend In, the drones and the carts.
+  - `earn_play` in `supabase.sql` still accepts the mode names 'mg' and 'vb' (harmless; no re-run needed).
 - **FPV drones** (owner's request, v3.0; `settings.mode = 'fpv'`, server phase `'fpv'`, `this.fpv`, `this.droneHost`): **PUBLIC since v5.0** (owner's request; `DRONES_OPEN = true`; set it false to limit them to `test123` again / `DRONE_TESTERS` / `dronesAllowed()` in `main.js`: the mode buttons in the lobby and Practice
   and the Settings → Drones tab are hidden for everyone else, re-checked on login/logout in `hideBackrooms()`). Friends who join a tester's
   room fly along (the lock is in the page, like the Backrooms' was): the host's game tells the room `{t:'settings', fpvOk}` and `Server`
@@ -2052,7 +1980,7 @@ On ZimaOS (owner's plan; `server/ZIMAOS.txt`) it is a custom app from `server/zi
 `server/docker-run.sh` (clones the repo, checks GitHub every 30 min, restarts for an update only when "Players online: 0") + a
 `tailscale/tailscale` container (userspace, Funnel via TS_SERVE_CONFIG → http://game:8787). The same server can run on Render (build `cd server && npm install`, start `node server/server.mjs`; free plan sleeps,
 the menu's Wake server row handles that). Say so whenever a change touches
-`server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (the Backrooms' map and creature files:
+`server.js`, `world.js`, `maps.js`, `weapons.js` or `config.js`, or any file they import (`flymaps.js`, the Backrooms' map and creature files:
 `brmap.js`, `monster.js`, `garmap.js`, `shifter.js`, `poolmap.js`, `poolhost.js`, `cymap.js`, `cyphoto.js`, `figure.js`, `ghmap.js`, `ghhost.js`,
 Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Carts vs Drones' `cdhost.js`, `cdphys.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, Estates' `eshost.js`, `estatesrules.js`, Hexlands' `hxhost.js`, `hxrules.js`, Blend In's `hdhost.js`, `hdlogic.js`, `hdmaps.js`, …).
 

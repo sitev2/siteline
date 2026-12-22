@@ -24,7 +24,7 @@ export const THEMES = {
     truck: { body: '#c7c1ae', cab: '#9a3b2c', glass: '#2a3540', tyre: '#1d1d1d' },
     site: '#d8603f',
   },
-  // a sand bar out in the sea (Volleyball: Sandbar): pale sand, sun-bleached planks, pastel beach huts, a bright sky
+  // a sand bar out in the sea (Sandbar): pale sand, sun-bleached planks, pastel beach huts, a bright sky
   beach: {
     skyTop: '#3d8fe0', skyHorizon: '#e4f1f6', fog: '#dcebf0', fogNear: 60, fogFar: 220,
     sun: '#fff6e2', sunIntensity: 2.8, hemiSky: '#d6ecff', hemiGround: '#e2cf9e', hemiIntensity: 1.35,

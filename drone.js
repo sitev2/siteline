@@ -497,7 +497,7 @@ export class DroneGame {
     // a new race: everyone back on the pads
     if (was && st.ph === 'count' && was.ph !== 'count') this.toPad();
     if (st.ph === 'count' && (!was || was.ph !== 'count')) { this.n = 0; this.finished = false; this.lastCount = null; }
-    if (st.ph === 'race' && was && was.ph === 'count') { sfx.playMG('go'); this.goFlash = 1.2; }
+    if (st.ph === 'race' && was && was.ph === 'count') { sfx.playCue('go'); this.goFlash = 1.2; }
   }
   raceTime() {
     const st = this.raceSt;
@@ -1063,7 +1063,7 @@ export class DroneGame {
       if (st.ph === 'wait') txt('WAITING FOR PILOTS…', cx, cy - H * 0.18, 'center', '#ffffff', big * 1.2);
       if (st.ph === 'count') {
         const left = Math.max(0, st.cd - (performance.now() - this.raceAt) / 1000), n = Math.ceil(left);
-        if (n !== this.lastCount && n > 0 && n <= 3) { sfx.playMG('count'); this.lastCount = n; }
+        if (n !== this.lastCount && n > 0 && n <= 3) { sfx.playCue('count'); this.lastCount = n; }
         if (n >= 1) txt(n > 3 ? 'GET READY' : String(n), cx, cy - H * 0.16, 'center', '#ffd36a', n > 3 ? big * 1.8 : big * 4);
         txt(`${laps} LAP${laps > 1 ? 'S' : ''} · ${G} GATES`, cx, cy - H * 0.16 + big * 3.2, 'center', '#ffffff', big);
       }

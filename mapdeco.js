@@ -49,7 +49,7 @@ const DRESS = {
     items: ['lamp', 'box', 'sign'], decals: ['crack', 'drift', 'stain'], drift: '#ddd2bb',
     backdrop: 'cliffs',
   },
-  // the sand bar (Volleyball): the open sea all round, sand drifting against the huts
+  // the sand bar (Sandbar): the open sea all round, sand drifting against the huts
   beach: {
     windowOn: ['building'], frame: '#f4f2ea', glass: '#2a3a46', door: '#2f6f8a',
     items: ['lamp', 'box'], decals: ['drift', 'drift', 'stain'], drift: '#f0e0b6',
