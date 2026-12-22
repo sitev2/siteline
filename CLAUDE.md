@@ -267,6 +267,20 @@ The only folder is `server/` (the optional home game server).
   between the floors). Your OWN lamp needs no ring (it only lights what you can see). Every lamp's three.js SpotLight (people, props)
   reaches no further than its middle's first wall (× 1.25 + 1.5 m). 2v2 night maps with shadows switched on: the lamps cast real
   shadows too (`lampShadows`). Not in the Poolrooms (no flashlight there).
+- `gloves.js`, `glovefits.js`, `check_gloves.mjs` — the gloves on every hand (owner's request, v13.4: "make me new gloves models to replace the old
+  ones", "make sure that the finger doesn't go through the gun and actually on the trigger"). `gloves.js` sculpts a glove as one smooth surface
+  (tapered bones melted together → `surface`, a mesh; `toGeometry`: seam uv, baked shade) + its padding (`makePads`: knuckle guard, finger plates)
+  and caches it. Hand space: the grip runs along y, fingers wrap the front (−z), the back of the right hand faces +x; the left is its mirror
+  image. `makeGlove({ side, pose, m, colors, rubber, size: 'near' | 'far', hi })`, poses `fit` / `tray` (the bomb) / `relax` / `flat` / `hook`;
+  `gunGlove({ weapon, side, hold })` looks the hold up in `glovefits.js` (weapon + R / L, B = the right hand on a sniper's bolt: `d.handB`, shown
+  by anim.js instead of `handR` while `wBolt` > 0.5); `makeCuff` = its own piece, follows the forearm (`aimForearm`); `laidGlove` (swimming hands);
+  `warmGloves(hi)` = built ahead of time, a few ms a frame, from `Game.loop`. Players: `wearGlove(hand, pose)` in models.js.
+  **Nothing is measured while playing**: the holds are fitted offline by `node check_gloves.mjs --fit [gun …]` (writes `glovefits.js`, don't edit it by
+  hand). RUN IT for a new gun or after changing a gun's grip, trigger, guard, handguard, bolt or scope, then `node check_gloves.mjs` (~30 s: every
+  gun, both hands, High and Low: finger on the trigger within 1.2 mm, nothing more than 2.5 mm into the gun). Every trigger `profile()` key must
+  contain "trig" (`findTrigger`). Earlier hands that fitted themselves live every frame and changed the animations (v12.5–12.8) were rolled back at
+  the owner's request ("the old animations for reload and inspect were terrible"): don't bring them back; v13.4 left the timing and motion alone.
+  `rightWayOut` in models.js: three.js builds the inside walls of a `profile()` hole inside out when outline and hole both run clockwise.
 - `ragdoll.js` — death ragdolls (cannon-es physics), client only; the host never runs it. A ragdoll can be held by one end (`hold`): the Backrooms entity swings it about; `keepTogether` closes every joint again after each physics step while it is held (+2.5 s), because swung hard the joints stretched and limbs came away from the body (owner saw it)
 - `three.module.js`, `three.core.js`, `peerjs.min.js`, `cannon-es.js` — bundled libraries, don't edit
 - Gun skin slots: every gun mesh in `models.js` carries `userData.slot` (one of `GUN_SKIN_SLOTS`: body, furniture,

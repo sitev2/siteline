@@ -482,6 +482,9 @@ export function poseViewModel(vm, st) {
   if (wBolt > 0) qR.slerp(Q_BOLT, wBolt);
   settleQ(A, 'qL', qL, dt); settleQ(A, 'qR', qR, dt);
   placeHand(d.handR, R, qR, frameR, qFrameR);
+  // on the bolt the right hand has another shape: the knob between finger and thumb
+  const onBolt = !!d.handB && wBolt > 0.5, hR = onBolt ? d.handB : d.handR;
+  if (d.handB) { d.handB.visible = onBolt; d.handR.visible = !onBolt; if (onBolt) placeHand(d.handB, R, qR, frameR, qFrameR); }
   placeHand(d.handL, L, qL, base, baseQ);
 
   // a shell in the left hand while loading
@@ -512,7 +515,7 @@ export function poseViewModel(vm, st) {
     _tmp.copy(hand.position).sub(rest).applyQuaternion(vm.quaternion).multiplyScalar(vm.scale.x);
     return out.copy(anchor).applyMatrix4(_base).add(_shift).addScaledVector(_tmp, 0.55).applyMatrix4(_inv);
   };
-  aimForearm(d.armR, d.handR, elbow(d.handR, R0, d.elbowR, _elR));
+  aimForearm(d.armR, hR, elbow(d.handR, R0, d.elbowR, _elR));
   const wOut = Math.max(reloading ? (A.wRack || 0) : 0, wPress);
   const anchorL = wOut > 0 ? _anc.copy(d.elbowL).lerp(ELBOW_OUT, wOut) : d.elbowL;
   aimForearm(d.armL, d.handL, elbow(d.handL, L0, anchorL, _elL));
@@ -542,4 +545,12 @@ function aimForearm(arm, hand, elbow) {
   arm.position.copy(wrist);
   arm.quaternion.setFromUnitVectors(UP, dir.normalize());
   arm.scale.set(1, len, 1);
+  // the glove's cuff sits on the wrist in line with the forearm, its strap on the back of the hand
+  const cuff = arm.userData.cuff;
+  if (cuff) {
+    cuff.position.copy(wrist);
+    _cz.copy(hand.userData.back).applyQuaternion(hand.quaternion).addScaledVector(dir, -_cz.dot(dir)).normalize();
+    cuff.quaternion.setFromRotationMatrix(_cm.makeBasis(_cx.crossVectors(dir, _cz), dir, _cz));
+  }
 }
+const _cx = new V3(), _cz = new V3(), _cm = new THREE.Matrix4();
