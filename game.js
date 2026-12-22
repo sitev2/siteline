@@ -41,8 +41,6 @@ import { POOL, poolUnstickSpot } from './poolmap.js';
 import { PoolHands, PoolClient, poolTint } from './poolplay.js';
 import { FALL_KILL } from './poolhost.js';
 import { makeShifterModel, animateShifter, TAKE, takePull } from './shiftmodel.js';
-import { MiniClient } from './mgplay.js';
-import { MG } from './mghost.js';
 import { cheat, SPEED_K } from './adminpanel.js';
 
 const BOMB_STATES = ['none', 'carried', 'dropped', 'planted', 'defused', 'exploded'];
@@ -92,7 +90,7 @@ const d0 = (esc) => ({ x: esc.door.x + esc.door.nx * 0.15, z: esc.door.z + esc.d
 const smoothstep = t => t * t * (3 - 2 * t);
 
 export class Game {
-  constructor({ transport, myId, roster, map, practice, settings, quality, isHost, onPause, mode, variant, night, doors, notes, key, crossed, gar, cy, gh, arrive, pool, mg, onEscape }) {
+  constructor({ transport, myId, roster, map, practice, settings, quality, isHost, onPause, mode, variant, night, doors, notes, key, crossed, gar, cy, gh, arrive, pool, onEscape }) {
     this.transport = transport;
     this.myId = myId;
     this.practice = practice;
@@ -108,8 +106,7 @@ export class Game {
     this.pool = this.br && this.world.def.theme === 'pool';    // Backrooms Level 2: the Poolrooms (no creature: water and falls)
     this.cy = this.br && this.world.def.theme === 'courtyard';   // the Courtyard (after Level 1): flats round a tall courtyard, the keys, the trapdoor
     this.gh = this.br && this.world.def.theme === 'greenhills';  // Green Hills (after the Poolrooms): open hills, houses, the door on the farthest hill
-    this.mg = mode === 'mg';   // the Minigames (mgplay.js): party games with the floaties, no guns, in the Pool Hall
-    this.water = this.world.def.theme === 'pool';             // swimming in deep water (the Poolrooms and the Minigames' pool)
+    this.water = this.world.def.theme === 'pool';             // swimming in deep water (the Poolrooms)
     this.hud = new Hud();
     this.running = true;
     this.paused = false;
@@ -117,7 +114,7 @@ export class Game {
 
     // ---- renderer (graphics settings: graphics.js) ----
     const G = this.gfx = quality && typeof quality === 'object' ? quality : resolveGraphics(null, !!settings.touch);
-    this.night = !!night && this.world.def.theme !== 'backrooms' && !this.mg;     // (the Backrooms deathmatch map has its own baked light; the Minigames are always played by day)
+    this.night = !!night && this.world.def.theme !== 'backrooms';     // (the Backrooms deathmatch map has its own baked light)
     const usePost = G.ao || G.bloom || G.look || G.aa === 'fxaa';
     this.nativeAA = G.aa === 'msaa' && !usePost;     // (the screen's own MSAA can only be chosen now; applyGraphics uses PostFX's instead)
     this.renderer = new THREE.WebGLRenderer({ antialias: this.nativeAA, powerPreference: 'high-performance' });
@@ -127,7 +124,7 @@ export class Game {
     this.renderer.shadowMap.type = G.shadows === 'high' || G.shadows === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.renderer.autoClear = false;
     setModelDetail(G.modelDetail);
-    this.warm = this.br || this.mg ? null : warmGloves(modelDetailHigh());      // (the gloves for every gun, built bit by bit in loop())
+    this.warm = this.br ? null : warmGloves(modelDetailHigh());      // (the gloves for every gun, built bit by bit in loop())
     // soft reflections for metal and plastic (guns, gear): a tiny sky-and-sun scene baked once
     if (G.modelDetail !== 'low') this.envMap = skyEnv(this.renderer, { night: this.night });
     this.post = usePost ? new PostFX(this.renderer, { ao: !!G.ao, bloom: !!G.bloom, fxaa: G.aa === 'fxaa', msaa: G.aa === 'msaa', look: !!G.look }) : null;
@@ -335,13 +332,6 @@ export class Game {
       const rb = document.getElementById('btn-inspect');
       rb.innerHTML = icon('run'); rb.setAttribute('aria-label', 'Sprint');
       this.brHintUntil = 12;
-    } else if (this.mg) {
-      // the Minigames: your arms when you swim, the floaties, the goals, the rounds' HUD (mgplay.js)
-      this.poolLadders = [];
-      this.poolHands = new PoolHands(this.vmScene);
-      this.mgc = new MiniClient(this);
-      if (mg) this.mgc.apply(mg);
-      this.mgReadyAt = -1;                        // (the host waits for everyone before the first round: see updateHud)
     } else if (this.br) {
       if (this.gar) this.hud.center('Level 1', 'The garage. Stay with the others.', '#e8b46a', 7);
       else if (this.cy) this.hud.center('The Courtyard', '', '#e9c79a', 6);
@@ -373,7 +363,7 @@ export class Game {
       const usePost = G.ao || G.bloom || G.look || G.aa === 'fxaa' || msaa;
       this.post = usePost ? new PostFX(R, { ao: !!G.ao, bloom: !!G.bloom, fxaa: G.aa === 'fxaa', msaa: G.aa === 'msaa', look: !!G.look }) : null;
     }
-    if (changed('modelDetail')) { setModelDetail(G.modelDetail); if (!this.br && !this.mg) this.warm = warmGloves(modelDetailHigh()); }      // (players and guns made from now on)
+    if (changed('modelDetail')) { setModelDetail(G.modelDetail); if (!this.br) this.warm = warmGloves(modelDetailHigh()); }      // (players and guns made from now on)
     const shadowsChanged = changed('shadows');
     if (shadowsChanged) {
       R.shadowMap.enabled = G.shadows !== 'off';
@@ -430,7 +420,6 @@ export class Game {
     if (this.br && !this.pool) { const jb = document.getElementById('btn-jump'); jb.innerHTML = icon('jump'); jb.setAttribute('aria-label', 'Jump'); }
     if (this.fx) this.fx.destroy();
     if (this.poolc) this.poolc.destroy();
-    if (this.mgc) this.mgc.destroy();
     document.getElementById('spec-bar').classList.add('hidden');
     document.getElementById('spec-prev').onclick = document.getElementById('spec-next').onclick = null;
     sfx.stopAmbience();
@@ -519,8 +508,8 @@ export class Game {
         continue;
       }
       let rem = this.remotes.get(r.id);
-      // (a new team: a new uniform. The model's own team too: the Minigames change teams each round, and a snapshot may have
-      //  told us the new team before the roster did)
+      // (a new team: a new uniform. The model's own team too: a snapshot may have told us the new team before
+      //  the roster did)
       if (rem && (rem.team !== r.team || (rem.model && rem.model.team && rem.model.team !== r.team && r.team !== 'monster'))) { if (rem.model) this.scene.remove(rem.model.root); rem = null; this.remotes.delete(r.id); }
       if (!rem) {
         rem = {
@@ -543,7 +532,7 @@ export class Game {
       }
       if (!rem.model) {
         // the Backrooms: hazmat suits, with the name on the back instead of a tag over the head
-        rem.model = this.br ? makePlayerModel(r.team, r.name, false, 'hazmat') : makePlayerModel(r.team, r.name, this.mg || this.isMate(r));
+        rem.model = this.br ? makePlayerModel(r.team, r.name, false, 'hazmat') : makePlayerModel(r.team, r.name, this.isMate(r));
         if (this.water) { rem.model.root.traverse(o => o.layers.enable(this.builtMap.group.userData.castLayer)); poolTint(rem.model.root); }      // (they throw shadows in the sun, and are seen through the water)
         rem.model.root.visible = false;
         this.scene.add(rem.model.root);
@@ -557,7 +546,7 @@ export class Game {
     // teammates' name tags depend on our team
     for (const rem of this.remotes.values()) {
       if (rem.model.monster || this.br) continue;
-      const shouldLabel = this.mg || this.isMate(rem);
+      const shouldLabel = this.isMate(rem);
       if (!!rem.model.label !== shouldLabel) {
         this.scene.remove(rem.model.root);
         rem.model = makePlayerModel(rem.team, rem.name, shouldLabel);
@@ -806,8 +795,6 @@ export class Game {
         return;
       }
       case 'pool': if (this.poolc) this.poolc.apply(m.s); return;
-      case 'mg': if (this.mgc) this.mgc.apply(m.s); return;
-      case 'mgfx': if (this.mgc) this.mgc.fx(m); return;
       case 'pfx': if (this.poolc) this.poolc.fx(m); return;
       case 'slide': if (this.poolc) this.poolc.remoteSlide(m); return;
       case 'escaped':
@@ -1038,13 +1025,6 @@ export class Game {
   }
 
   onKill(m) {
-    // the Minigames: out of the round (hit, caught, popped): a puff of smoke, no body, no kill feed
-    if (m.w === 'mg') {
-      if (m.victim === this.myId) { this.me.alive = false; this.me.deathTime = performance.now(); this.me.spectate = null; }
-      else { const r = this.remotes.get(m.victim); if (r) { r.alive = false; r.deadT = performance.now(); } }
-      if (this.mgc) this.mgc.onOut(m);
-      return;
-    }
     if (m.killer === this.myId && m.victim !== this.myId && WEAPONS[m.w]) this.weaponKills[m.w] = (this.weaponKills[m.w] || 0) + 1;
     const killer = m.killer ? this.playerById(m.killer) : null;
     const victim = this.playerById(m.victim);
@@ -1946,7 +1926,7 @@ export class Game {
 
   // ---------- local player ----------
   canBuy() {
-    if (!this.me.alive || this.mg) return false;
+    if (!this.me.alive) return false;
     if (this.practice || this.dm) return true;
     if (this.phase !== 'freeze' && this.phase !== 'live') return false;
     if (this.roundElapsed >= RULES.buyTime) return false;
@@ -2043,16 +2023,6 @@ export class Game {
       return;
     }
 
-    if (this.mg) {
-      // the Minigames: E / the hand button picks a floatie up (or catches one thrown at you), fire / the aim button
-      // throws it; jumping works; no guns, nothing to buy. Nobody moves during the countdown.
-      if (inp.consume('click') && this.mgc) this.mgc.throw();
-      if (inp.consume('use') && this.mgc) this.mgc.use();
-      for (const a of ['reload', 'alt', 'w1', 'w2', 'w3', 'w5', 'next', 'prev', 'swap', 'drop', 'buy', 'note', 'map', 'inspect']) inp.consume(a);
-      this.updateMovement(dt, !!(this.mgc && this.mgc.frozen()));
-      if (this.mgc) this.mgc.clamp(me.pos);
-      return;
-    }
     if (this.br) {
       // the Poolrooms: fire / tap throws the floatie you hold; on a slide nothing else happens
       if (this.pool && this.poolc) {
@@ -2170,8 +2140,7 @@ export class Game {
     const EDGE_CLIMB = false;
     if (EDGE_CLIMB && pw && this.poolEdge(dt, wx, wz, amount, pw)) return;
     const swim = !!(pw && pw.swim);
-    const maxSpeed = this.mg ? (swim ? MG.speed.swim : MG.speed.run * gait) * (this.mgc ? this.mgc.speedK() : 1)      // (the Minigames: running is the normal pace)
-      : pw ? (swim ? BR.walk * 0.8 : (this.sprinting() ? BR.sprint : BR.walk) * (pw.depth > 0.62 ? 0.8 : pw.depth > 0.05 ? 0.95 : 1))
+    const maxSpeed = pw ? (swim ? BR.walk * 0.8 : (this.sprinting() ? BR.sprint : BR.walk) * (pw.depth > 0.62 ? 0.8 : pw.depth > 0.05 ? 0.95 : 1))
       : this.br ? (this.sprinting() ? BR.sprint : BR.walk) * (wading ? 0.8 : 1)      // (Level 1's puddles slow you a little)
       : runSpeed(w, me.zoom > 0) * gait * (1 - TAGGING.slow * me.tag) * (1 - me.landSlow) * (wading ? WADE : 1);
     const wish = maxSpeed * amount * (cheat('speed') ? SPEED_K : 1);      // (admin panel: speed boost)
@@ -2905,7 +2874,7 @@ export class Game {
       if (r.alive) {
         m.root.rotation.set(0, r.rp.yaw, 0);
         const fx = -Math.sin(r.rp.yaw), fz = -Math.cos(r.rp.yaw);
-        // the Poolrooms (and the Minigames' pool): swimming in deep water, or on a ladder
+        // the Poolrooms: swimming in deep water, or on a ladder
         let swim = false, climb = null;
         if (this.water) {
           const b = this.world.bodyAt(r.rp.x, r.rp.z);
@@ -3833,19 +3802,7 @@ export class Game {
       hint = touch ? '[[spoon]] Tap [[swap]] for the spoon' : code ? `[[spoon]] Press ${keyLabel(code)} for the spoon` : '[[spoon]] Scroll the mouse wheel for the spoon';
     } else if (me.alive && this.phase === 'freeze') hint = touch ? 'Tap [[cart]] to buy' : `Press ${this.key('buy')} to buy`;
     else if (me.alive && this.dm && this.clock - (this.spawnedAt || 0) < 3) hint = touch ? 'Tap [[cart]] to change guns' : `Press ${this.key('buy')} to change guns`;
-    // the Minigames: tell the host my game is ready (once I have left the first "Play" menu, or after 8 s anyway)
-    if (this.mg && this.mgReadyAt === -1 && this.loadedAt) this.mgReadyAt = performance.now();      // (from when the loading screen went: main.js onLoaded)
-    if (this.mg && this.mgReadyAt > 0 && (!this.paused || performance.now() - this.mgReadyAt > 8000)) { this.mgReadyAt = 0; this.transport.send({ t: 'mgReady' }); }
-    if (this.mg) {
-      // the Minigames: what E / the hand button and fire / the aim button do right now
-      const u = me.alive && this.mgc ? this.mgc.useTarget() : null, press = touch ? 'Tap [[hand]]' : `Press ${this.key('use')}`;
-      hint = !me.alive || !this.mgc ? ''
-        : this.mgc.holdHint() ? this.mgc.holdHint()
-        : u && u.kind === 'catch' ? `${press} to catch it!`
-        : this.mgc.s && this.mgc.s.g === 'volley' ? ''
-        : this.mgc.canThrow() ? (touch ? 'Tap [[aim]] to throw it' : 'Click to throw it')
-        : u && u.kind === 'ring' ? `${press} to pick it up` : '';
-    } else if (this.pool) {
+    if (this.pool) {
       // (only how to move, for the first few seconds; never what to do)
       const u = me.alive && this.poolc ? this.poolc.useTarget() : null, hold = touch ? 'Hold [[hand]]' : `Hold ${this.key('use')}`, press = touch ? 'Tap [[hand]]' : `Press ${this.key('use')}`;
       hint = !me.alive ? (me.escaped && !this.escapeScene ? 'You got out. Watching the others…' : '')
@@ -3907,7 +3864,6 @@ export class Game {
     useBtn.classList.toggle('hidden', use !== 'plant' && use !== 'defuse' && !pick);
     useBtn.classList.toggle('pick', !!pick && use !== 'plant' && use !== 'defuse');
     if (this.br) useBtn.classList.toggle('hidden', !this.useTarget() || !!this.ring);
-    if (this.mg) { const u = this.mgc && this.mgc.useTarget(); useBtn.classList.toggle('hidden', !u); useBtn.classList.toggle('pick', !!u && u.kind === 'ring'); }
     const altBtn = document.getElementById('btn-alt');
     altBtn.classList.toggle('hidden', !w.alt);
     const altLabel = w.alt === 'scope' ? 'scope' : w.alt === 'stab' ? 'spoon' : 'burst';
@@ -3942,7 +3898,6 @@ export class Game {
       const watching = !!(target && target.alive && since > 2 && !this.escapeScene && !this.engulfMe);
       if (watching) text = touch ? 'Tap the arrows to watch someone else' : 'Click / right-click to watch someone else';
       if ((this.practice || this.dm) && !this.br) text = me.killedBy ? `Killed by ${me.killedBy} — respawning…` : 'Respawning…';
-      if (this.mg) text = watching ? text : me.killedBy === 'pop' ? 'Popped! You are out this round' : me.killedBy ? 'You are out this round' : 'You play from the next round';
       if (this.br && this.escapeScene) text = null;     // (the ending scene says it)
       else if (this.br && !(target && since > 2)) text = me.escaped ? 'You escaped!' : me.killedBy === 'It' ? 'It caught you' : me.killedBy === 'the fall' ? 'You fell into the dark' : 'You are out';
       hud.death(text);
@@ -3965,7 +3920,7 @@ export class Game {
       if (r.team === 'monster') continue;
       list.push({ name: r.name, team: r.team, kills: kd(r.kills), deaths: kd(r.deaths), alive: r.alive || (fake === r.id && !r.escaped), dummy: r.dummy, ping: r.bot ? 'bot' : r.id === 'host' ? 'host' : r.ping, money: r.money });
     }
-    hud.scoreboard(this.input.scoreHeld && !this.mg, list, this.score, me.team, this.dm || this.br);      // (the Minigames show their own standings: mgplay.js)
+    hud.scoreboard(this.input.scoreHeld, list, this.score, me.team, this.dm || this.br);
 
     // radar
     this.radarTimer = (this.radarTimer || 0) - dt;
@@ -4068,7 +4023,6 @@ export class Game {
     this.updateXray();
     if (this.fx) this.fx.update(dt);
     if (this.poolc) this.poolc.update(dt);
-    if (this.mgc) this.mgc.update(dt);
     this.ripStep(dt);
     this.ragdolls.update(dt);
     this.updateDrops(dt);
@@ -4095,7 +4049,7 @@ export class Game {
     // the sky follows the camera (so a short view distance never cuts it off)
     const skyK = (this.camera.far * 0.9) / 500;
     for (const s of this.sky) { s.position.copy(this.camera.position); s.scale.setScalar(skyK); }
-    // the Poolrooms (and the Minigames' hall): the water's mirror picture and people's shadows are drawn first
+    // the Poolrooms: the water's mirror picture and people's shadows are drawn first
     if (this.water) {
       const ud = this.builtMap.group.userData, me = this.me, blobs = [];
       if (me.alive && !me.swim && !me.ladder) blobs.push({ x: me.pos.x, y: me.pos.y, z: me.pos.z });
@@ -4124,8 +4078,8 @@ export class Game {
       }
       return;
     }
-    // (Level 1: the fuse in your hand; the Minigames: empty hands)
-    if (this.br || this.mg) {
+    // (Level 1: the fuse in your hand)
+    if (this.br) {
       if (this.carryVM) { this.updateCarry(dt); if (this.carryVM.visible) { if (this.viewModel) this.viewModel.visible = false; this.renderer.clearDepth(); this.renderer.render(this.vmScene, this.vmCamera); } }
       return;
     }

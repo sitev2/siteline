@@ -2,7 +2,7 @@
 // Clients send their own movement and shots; the host validates hits,
 // owns health, armour, money, the bomb, rounds and score, and broadcasts snapshots.
 import { World, CELL, EYE, blastField, blastDamage } from './world.js';
-import { MAPS, resolveMap, mapsFor, isDmMap, isVbMap, dmVariant } from './maps.js';
+import { MAPS, resolveMap, mapsFor, isDmMap, isFlyMap, dmVariant } from './maps.js';
 import { RULES, CONFIG } from './config.js';
 import { NavGrid, BotBrain, BOT_NAMES } from './bots.js';
 import { MonsterBrain, outerCorners } from './monster.js';
@@ -15,8 +15,6 @@ import { GH, hx, hz } from './ghmap.js';
 import { GhHost } from './ghhost.js';
 import { CART, seatPos, exitSpot, isCartJinx, CART_BOOM } from './ghcart.js';
 import { PoolHost } from './poolhost.js';
-import { MiniHost, MiniBot } from './mghost.js';
-import { MG_GAMES } from './mgmap.js';
 import { BR_LEVELS, brLevel, brVariant, wallFace, brSection } from './brmap.js';
 import { cleanChat, CHAT_LIMIT } from './filter.js';
 import { DroneHost, FPV } from './dronehost.js';
@@ -91,11 +89,10 @@ export class Server {
     this.ownerId = ownerId;
     this.localId = localId;
     this.players = new Map();
-    this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', mgRun: 'party', mgGame: 'dodge', mgRounds: 3, mgTeams: false, vbSets: 3, fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, lzRounds: 5, cdHalf: 2, drRounds: 10, drOk: false, kdOk: false, bgOk: false, bgGame: 'chess', bgClock: 0, bgMove: 0, bgTurn: 0, bgColor: 'random', esOk: false, esTime: 0, esShort: false, esPark: false, esTurn: 0, hxOk: false, hxTurn: 0, hdOk: false, hdRounds: 8, hdMode: 'task', hdMap: 'random' };   // hd: Blend In (hdhost.js): hdOk = the host's game says this host may play it; rounds (5 / 8 / 12), Task mode or Gem grab, the map (or a random one each round)   // es: Estates (eshost.js): esOk = the host's game says this host may play it; a timed game (minutes), the short game (properties dealt at the start), taxes into the Picnic Park pot, a turn timer (s)   // bg: Board Games (bghost.js): the game, its options, bgOk = the host's game says this host may play them   // kd: Kingdoms (kdhost.js; test account only: kdOk; the map is voted for: p.kdVote)   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
-      // fpv: FPV drones (dronehost.js): fpvMap, fpvLaps; fpvOk = the host's game says this host may play it (public since v5.0)   // level: Backrooms difficulty   // mode: 'wingman' (2v2 bomb), 'dm' (deathmatch), 'br' (Backrooms) or 'mg' (Minigames: mgRun 'party' | 'single', mgGame, mgRounds 1–5, mgTeams: Dodgeball in two teams)
+    this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, lzRounds: 5, cdHalf: 2, drRounds: 10, drOk: false, kdOk: false, bgOk: false, bgGame: 'chess', bgClock: 0, bgMove: 0, bgTurn: 0, bgColor: 'random', esOk: false, esTime: 0, esShort: false, esPark: false, esTurn: 0, hxOk: false, hxTurn: 0, hdOk: false, hdRounds: 8, hdMode: 'task', hdMap: 'random' };   // hd: Blend In (hdhost.js): hdOk = the host's game says this host may play it; rounds (5 / 8 / 12), Task mode or Gem grab, the map (or a random one each round)   // es: Estates (eshost.js): esOk = the host's game says this host may play it; a timed game (minutes), the short game (properties dealt at the start), taxes into the Picnic Park pot, a turn timer (s)   // bg: Board Games (bghost.js): the game, its options, bgOk = the host's game says this host may play them   // kd: Kingdoms (kdhost.js; test account only: kdOk; the map is voted for: p.kdVote)   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
+      // fpv: FPV drones (dronehost.js): fpvMap, fpvLaps; fpvOk = the host's game says this host may play it (public since v5.0)   // level: Backrooms difficulty   // mode: 'wingman' (2v2 bomb), 'dm' (deathmatch), 'br' (Backrooms)
     this.dm = false;               // true while a deathmatch is being played
     this.br = false;               // true while a Backrooms escape is being played
-    this.mg = false;               // true while the Minigames are being played (mghost.js: this.mgHost)
     this.fpv = false;              // true while FPV drones are flying (dronehost.js: this.droneHost)
     this.cd = false;               // Carts vs Drones (cdhost.js; runs on the drones' engine: fpv is true too)
     this.dr = false;               // true while Deathrun is being played (drhost.js: this.drHost)
@@ -180,7 +177,6 @@ export class Server {
     if (this.bg || this.settings.mode === 'bg') return RULES.bg.maxPlayers;
     if (this.es || this.settings.mode === 'es') return RULES.es.maxPlayers;
     if (this.hx || this.settings.mode === 'hx') return RULES.hx.maxPlayers;
-    if (this.mg || this.settings.mode === 'mg' || this.settings.mode === 'vb') return RULES.mg.maxPlayers;
     if (this.br || this.settings.mode === 'br') return RULES.br.maxPlayers;
     if (this.dm || this.settings.mode === 'dm') return RULES.dm.maxPlayers;
     return CONFIG.maxPlayers;
@@ -209,7 +205,7 @@ export class Server {
     p.spoon = hasSpoon(p.name);    // the secret spoon: only for players with those names
     this.players.set(id, p);
     const back = this.phase !== 'lobby' && this.phase !== 'over' && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es && !this.hx ? this.restoreLeaver(p) : false;
-    if (this.botCfg && this.phase !== 'lobby' && !this.br && !this.mg && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es && !this.hx) this.replaceBotWith(p);
+    if (this.botCfg && this.phase !== 'lobby' && !this.br && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es && !this.hx) this.replaceBotWith(p);
     this.send(id, { t: 'welcome', id, settings: this.settings, phase: this.phase, roster: this.roster(), practice: this.practice });
     if (!p.dummy) { p.admNonce = adminNonce(); this.send(id, { t: 'admNonce', n: p.admNonce }); }      // (admin panel: only to this seat)
     if (this.practice && this.phase === 'practice') {
@@ -261,11 +257,6 @@ export class Server {
       if (this.droneHost.race && this.droneHost.ph === 'race') this.later(0.5, () => this.send(id, { t: 'toast', text: 'A race is on: fly round the course, you race in the next one' }));
       if (this.droneHost.laser && (this.droneHost.ph === 'fight' || this.droneHost.ph === 'end')) this.later(0.5, () => this.send(id, { t: 'toast', text: 'A round is on: fly round the waiting room, you join in the next one' }));
       if (this.droneHost.cd) this.later(0.5, () => this.send(id, { t: 'toast', text: `You're on the ${this.droneHost.team.get(id) === 'B' ? 'Blue' : 'Orange'} team` }));
-    } else if (this.mg && this.phase === 'mg') {
-      // the Minigames: a friend who joins watches until the next round starts (mghost.js startRound)
-      Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, money: 0, alive: false, mgLate: true });
-      this.send(id, this.startMsg());
-      this.later(0.5, () => this.send(id, { t: 'toast', text: 'A round is on: you join in from the next one' }));
     } else if (this.br) {
       // a friend joins a running Backrooms game: they start in the starting room with nothing
       this.brPrepare(p);
@@ -316,7 +307,7 @@ export class Server {
   // Someone who leaves a running match is remembered by name, so if they rejoin they get their
   // team, score and money back.
   rememberLeaver(p) {
-    if (p.bot || p.dummy || this.practice || this.br || this.mg || this.fpv || this.dr || this.hd || this.kd || this.bg || this.es || this.hx || this.phase === 'lobby' || this.phase === 'over') return;
+    if (p.bot || p.dummy || this.practice || this.br || this.fpv || this.dr || this.hd || this.kd || this.bg || this.es || this.hx || this.phase === 'lobby' || this.phase === 'over') return;
     if (!this.gone) this.gone = new Map();
     this.gone.set(p.name.toLowerCase(), {
       dm: this.dm, squad: p.squad, kills: p.kills, deaths: p.deaths, hs: p.hs, dmg: p.dmg, money: p.money, dmLoadout: p.dmLoadout,
@@ -344,7 +335,6 @@ export class Server {
     if (this.gar && this.garSt) this.garDrop(p);
     if (this.cy && this.cySt) this.cyDrop(p);
     if (this.gh && this.ghSt) this.ghRelease(p);
-    if (this.mg && this.mgHost) this.mgHost.leave(p);
     this.bots.delete(id);
     // a friend left a practice game: a bot takes their place again
     if (this.botCfg && !this.fpv && !this.dr && !this.hd && !this.kd && !this.bg && !this.es && !this.hx && !p.bot && id !== this.localId && this.phase !== 'lobby' && this.phase !== 'over') {
@@ -376,8 +366,6 @@ export class Server {
     this.broadcast({ t: 'toast', text: `${p.name} left the game` });
     if (this.phase === 'br') {
       this.brCheck();
-    } else if (this.phase === 'mg') {
-      if (this.mgHost) this.mgHost.check();
     } else if (this.phase === 'dm' && this.humanCount() < RULES.dm.minPlayers) {
       const last = [...this.players.values()].find(q => !q.dummy);
       this.matchOver(last ? last.id : null, 'forfeit');
@@ -410,10 +398,6 @@ export class Server {
       return;
     }
     if (msg.t === 'cheat') { if (p.admin) p.god = !!msg.god; return; }      // (the only cheat the host applies)
-    // the Minigames: no guns, nothing to buy or drop; E and fire go to the minigames' host (mghost.js)
-    if (this.mg && ['shot', 'melee', 'buy', 'refund', 'drop', 'pick', 'note', 'door', 'switch', 'boost', 'fell', 'slide', 'valve', 'drain'].includes(msg.t)) return;
-    if (this.mg && (msg.t === 'ring' || msg.t === 'throw')) { if (this.phase === 'mg' && this.mgHost) this.mgHost.msg(p, msg); return; }
-    if (msg.t === 'mgReady') { if (this.mg && this.mgHost) this.mgHost.ready(p); return; }      // (their game has loaded: mghost.js)
     // FPV drones: where your drone is, gates, crashes go to dronehost.js; the room's leader can end free flight
     // Deathrun: positions, trap buttons, deaths and the finish go to drhost.js
     // Kingdoms: orders go to kdhost.js; nothing of the shooter applies
@@ -572,18 +556,11 @@ export class Server {
         if (typeof msg.fpvOk === 'boolean' && !msg.fpvOk && (this.settings.mode === 'lz' || this.settings.mode === 'cd')) this.settings.mode = 'wingman';
         // Carts vs Drones (cdhost.js): rides on the drones' lock (fpvOk); rounds each side before half time
         if (CD.halves.includes(msg.cdHalf)) this.settings.cdHalf = msg.cdHalf;
-        if (msg.mode === 'wingman' || msg.mode === 'dm' || msg.mode === 'br' || msg.mode === 'mg' || msg.mode === 'vb' || ((msg.mode === 'fpv' || msg.mode === 'lz' || msg.mode === 'cd') && this.settings.fpvOk) || (msg.mode === 'dr' && this.settings.drOk) || (msg.mode === 'hd' && this.settings.hdOk) || (msg.mode === 'kd' && this.settings.kdOk) || (msg.mode === 'bg' && this.settings.bgOk) || (msg.mode === 'es' && this.settings.esOk) || (msg.mode === 'hx' && this.settings.hxOk)) this.settings.mode = msg.mode;
+        if (msg.mode === 'wingman' || msg.mode === 'dm' || msg.mode === 'br' || ((msg.mode === 'fpv' || msg.mode === 'lz' || msg.mode === 'cd') && this.settings.fpvOk) || (msg.mode === 'dr' && this.settings.drOk) || (msg.mode === 'hd' && this.settings.hdOk) || (msg.mode === 'kd' && this.settings.kdOk) || (msg.mode === 'bg' && this.settings.bgOk) || (msg.mode === 'es' && this.settings.esOk) || (msg.mode === 'hx' && this.settings.hxOk)) this.settings.mode = msg.mode;
         if (LZ.rounds.includes(msg.lzRounds)) this.settings.lzRounds = msg.lzRounds;
         if (DR.rounds.includes(msg.drRounds)) this.settings.drRounds = msg.drRounds;
         if (isDroneMapId(msg.fpvMap) && droneKind(msg.fpvMap) !== 'laser' && droneKind(msg.fpvMap) !== 'cart') this.settings.fpvMap = msg.fpvMap;
         if (FPV.laps.includes(msg.fpvLaps)) this.settings.fpvLaps = msg.fpvLaps;
-        // the Volleyball mode: a match of 1 set, or the best of 3 or 5
-        if (msg.vbSets === 1 || msg.vbSets === 3 || msg.vbSets === 5) this.settings.vbSets = msg.vbSets;
-        // the Minigames: a party run or one game, how many rounds of it, Dodgeball in teams (4 or 6 players)
-        if (msg.mgRun === 'party' || msg.mgRun === 'single') this.settings.mgRun = msg.mgRun;
-        if (MG_GAMES[msg.mgGame]) this.settings.mgGame = msg.mgGame;
-        if (Number.isInteger(msg.mgRounds) && msg.mgRounds >= 1 && msg.mgRounds <= 5) this.settings.mgRounds = msg.mgRounds;
-        if (typeof msg.mgTeams === 'boolean') this.settings.mgTeams = msg.mgTeams;
         if (typeof msg.night === 'boolean') this.settings.night = msg.night;
         if (BR_LEVELS[msg.level]) this.settings.level = msg.level;
         // the Backrooms level to start at (0 or 1), and whether this host may play Level 1 at all (their game
@@ -648,7 +625,7 @@ export class Server {
   }
 
   // a 2v2 round is being played (the round's extra money only counts then)
-  inRound() { return !this.br && !this.dm && !this.mg && !this.fpv && !this.dr && !this.hd && ['freeze', 'live', 'planted'].includes(this.phase); }
+  inRound() { return !this.br && !this.dm && !this.fpv && !this.dr && !this.hd && ['freeze', 'live', 'planted'].includes(this.phase); }
 
   addMoney(p, amount, label, items) {
     if (this.practice || this.dm || p.dummy) return;
@@ -1061,7 +1038,7 @@ export class Server {
   }
 
   kill(tgt, attacker, weapon, head, from = null, part = 'chest', extra = null) {
-    if (!tgt.alive || this.mg) return;      // (the Minigames put people out themselves: mghost.js out())
+    if (!tgt.alive) return;
     tgt.alive = false;
     if (this.brKey) this.dropKey(tgt);
     if (this.pool && this.poolHost) this.poolHost.drop(tgt);
@@ -1189,7 +1166,7 @@ export class Server {
   startMsg(id = null) {
     return {
       t: 'start', map: this.hx ? 'hexlands' : this.es ? 'estates' : this.bg ? 'table' : this.fpv ? this.fpvMap : this.dr && this.drHost ? this.drHost.mapId : this.hd && this.hdHost ? this.hdHost.mapId : this.kd && this.kdHost ? this.kdHost.mapId : this.settings.map, settings: this.settings, roster: this.roster(), practice: this.practice, phase: this.phase,
-      mode: this.hx ? 'hx' : this.es ? 'es' : this.bg ? 'bg' : this.fpv ? 'fpv' : this.dr ? 'dr' : this.hd ? 'hd' : this.kd ? 'kd' : this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', variant: this.variant,
+      mode: this.hx ? 'hx' : this.es ? 'es' : this.bg ? 'bg' : this.fpv ? 'fpv' : this.dr ? 'dr' : this.hd ? 'hd' : this.kd ? 'kd' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', variant: this.variant,
       es: this.es && this.esHost ? this.esHost.stateFor(id) : undefined,
       hx: this.hx && this.hxHost ? this.hxHost.stateFor(id) : undefined,          // Hexlands: the island's seed, the seats, this player's own view, the timers          // Estates: the board, the seats (me = this player's seat), the timers
       bg: this.bg && this.bgHost ? this.bgHost.stateFor(id) : undefined,          // Board Games: this player's own view (seats, the board, clocks)
@@ -1206,7 +1183,6 @@ export class Server {
       gh: this.gh && this.ghSt ? { ...this.ghState(), time: this.ghHost ? this.ghHost.state() : null } : undefined,      // Green Hills: who hides where, which doors are locked, the time of day, what is out there          // the Courtyard: the keys (where, who has one, how many in), the trapdoor
       arrive: this.cy && this.cyArrive ? 1 : undefined,               // (the Courtyard has just started: everyone's screen plays the lift coming up)
       pool: this.pool && this.poolHost ? this.poolHost.state() : undefined,      // Level 2: bridges, valves, heat, the drain, the floaties
-      mg: this.mg && this.mgHost ? this.mgHost.state() : undefined,            // the Minigames: the round, the floaties, scores, standings
     };
   }
 
@@ -1220,9 +1196,7 @@ export class Server {
     if (this.settings.mode === 'hx') return;           // (Hexlands: its own island, no map)
     if (this.settings.mode === 'kd') return;           // (Kingdoms: its own maps, voted for: kdVote)
     if (this.settings.mode === 'br') { this.settings.map = 'backrooms'; return; }
-    if (this.settings.mode === 'mg') { this.settings.map = 'arena'; return; }
-    if (this.settings.mode === 'vb') { if (!isVbMap(this.settings.map)) this.settings.map = mapsFor('vb')[0]; return; }
-    if (this.settings.map === 'backrooms' || this.settings.map === 'arena' || isVbMap(this.settings.map)) this.settings.map = 'outpost';
+    if (this.settings.map === 'backrooms' || isFlyMap(this.settings.map)) this.settings.map = 'outpost';
     const ok = mapsFor(this.settings.mode, this.humanCount());
     if (!ok.includes(this.settings.map)) this.settings.map = ok[0];
   }
@@ -1288,7 +1262,6 @@ export class Server {
     this.phase = 'lobby';
     this.dm = false;
     if (this.br) this.brEnd();
-    if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
     if (this.hd) this.hdEnd();
@@ -1356,27 +1329,6 @@ export class Server {
       this.settings.fpvMap = isDroneMapId(cfg.map) && droneKind(cfg.map) !== 'cart' ? cfg.map : 'meadow';
       this.settings.fpvLaps = FPV.laps.includes(cfg.laps) ? cfg.laps : 3;
       this.startDrones();
-      return;
-    }
-    if (cfg.kind === 'vb') {
-      // the Volleyball mode against bots: cfg.count bots (one more if the teams would be uneven), cfg.map, cfg.sets
-      this.settings.mode = 'vb';
-      this.settings.map = isVbMap(cfg.map) ? cfg.map : mapsFor('vb')[0];
-      this.settings.vbSets = [1, 3, 5].includes(cfg.sets) ? cfg.sets : 3;
-      this.settings.level = brLevel(cfg.level);
-      let n = Math.max(1, Math.min(RULES.mg.maxPlayers - humans.length, cfg.count || 3));
-      if ((humans.length + n) % 2 && humans.length + n < RULES.mg.maxPlayers) n++;
-      for (let i = 0; i < n; i++) this.addMiniBot(false);
-      this.startMinigames(true);
-      return;
-    }
-    if (cfg.kind === 'mg') {
-      // the Minigames against bots: cfg.count bots (1–5), the party run or one game, the bots' difficulty
-      this.settings.mode = 'mg';
-      Object.assign(this.settings, { mgRun: cfg.run === 'single' ? 'single' : 'party', mgGame: MG_GAMES[cfg.game] ? cfg.game : 'dodge', mgRounds: Math.max(1, Math.min(5, cfg.rounds | 0 || 3)), mgTeams: !!cfg.teams, level: brLevel(cfg.level) });
-      const n = Math.max(1, Math.min(RULES.mg.maxPlayers - humans.length, cfg.count || 3));
-      for (let i = 0; i < n; i++) this.addMiniBot(false);
-      this.startMinigames();
       return;
     }
     if (cfg.kind === 'range') {
@@ -2005,9 +1957,6 @@ export class Server {
     } else { st.openAt = now; st.shutAt = 0; }
   }
 
-  // ---------- the Minigames (mgmap.js: the arena; mghost.js: the rules, the floaties, the bots) ----------
-  // A party run (5 rounds of random games) or one game for 1–5 rounds. Online 2–6 players; in Practice bots fill in.
-  // vb: the Volleyball mode instead (one of its maps, a match of sets: the same engine, mghost.js, with only Volleyball)
   // ---------- Deathrun (drhost.js) ----------
   // cfg (Practice only): { level, bots, rounds, learn, map }. Online: 2–6 players, settings.drRounds rounds.
   startDeathrun(cfg = null) {
@@ -2017,7 +1966,6 @@ export class Server {
       return;
     }
     if (this.br) this.brEnd();
-    if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.kd) this.kdEnd();
     if (this.bg) this.bgEnd();
@@ -2058,7 +2006,6 @@ export class Server {
       return;
     }
     if (this.br) this.brEnd();
-    if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
     if (this.hd) this.hdEnd();
@@ -2102,7 +2049,6 @@ export class Server {
       return;
     }
     if (this.br) this.brEnd();
-    if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
     if (this.hd) this.hdEnd();
@@ -2148,7 +2094,6 @@ export class Server {
       return;
     }
     if (this.br) this.brEnd();
-    if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
     if (this.hd) this.hdEnd();
@@ -2192,7 +2137,6 @@ export class Server {
       return;
     }
     if (this.br) this.brEnd();
-    if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
     if (this.hd) this.hdEnd();
@@ -2235,7 +2179,6 @@ export class Server {
       return;
     }
     if (this.br) this.brEnd();
-    if (this.mg) this.mgEnd();
     if (this.fpv) this.fpvEnd();
     if (this.kd) this.kdEnd();
     if (this.bg) this.bgEnd();
@@ -2278,7 +2221,6 @@ export class Server {
       return;
     }
     if (this.br) this.brEnd();
-    if (this.mg) this.mgEnd();
     if (this.dr) this.drEnd();
     if (this.hd) this.hdEnd();
     if (this.kd) this.kdEnd();
@@ -2324,63 +2266,6 @@ export class Server {
   fpvOver(results) {
     this.phase = 'over';
     this.broadcast({ t: 'over', mode: 'fpv', map: this.fpvMap, race: !!results, results: results || [], laps: this.droneHost ? this.droneHost.laps : 0 });
-  }
-
-  startMinigames(vb = false) {
-    const n = this.humans().length, total = [...this.players.values()].filter(p => !p.dummy).length, M = RULES.mg;
-    const what = vb ? 'Volleyball' : 'The Minigames';
-    if (!this.botCfg && (n < M.minPlayers || n > M.maxPlayers)) {
-      this.send(this.ownerId, { t: 'toast', text: n < M.minPlayers ? `${what} need${vb ? 's' : ''} at least 2 players online. Alone, play ${vb ? 'it' : 'them'} from Practice with bots.` : `${what} take${vb ? 's' : ''} ${M.maxPlayers} players at most.` });
-      return;
-    }
-    if (total < 2) return;
-    if (this.br) this.brEnd();
-    for (const [id, b] of [...this.bots]) if (!(b instanceof MiniBot)) { this.bots.delete(id); this.players.delete(id); }
-    this.dm = false; this.mg = true; this.vbMatch = vb;
-    if (vb) { if (!isVbMap(this.settings.map)) this.settings.map = mapsFor('vb')[0]; } else this.settings.map = 'arena';
-    this.variant = null;
-    this.world = new World(resolveMap(this.settings.map));
-    this.round = 1;
-    this.timer = 0;
-    this.bomb = this.freshBomb();
-    this.drops.clear();
-    for (const p of this.players.values()) {
-      if (p.dummy) continue;
-      if (!p.bot) p.lobbyTeam = p.team;
-      Object.assign(p, { team: 'ffa', w: 'none', inv: { primary: null, secondary: null }, ammo: {}, armor: 0, helmet: false, kit: false, money: 0, alive: false, kills: 0, deaths: 0, hs: 0, dmg: 0, mgLate: false, mgOut: false, mgReady: false });
-    }
-    this.mgHost = vb ? new MiniHost(this, { vb: true, rounds: this.settings.vbSets || 3 })
-      : new MiniHost(this, { run: this.settings.mgRun, game: this.settings.mgGame, rounds: this.settings.mgRounds, teams: this.settings.mgTeams });
-    this.phase = 'mg';
-    this.broadcast(this.startMsg());
-    this.broadcastRoster();
-    this.mgHost.startRound();
-  }
-
-  // a bot for the Minigames (Practice only). sub: only for this round (Pool Ball with an odd number of players)
-  addMiniBot(sub = false) {
-    const used = new Set([...this.players.values()].map(p => p.botName));
-    const name = BOT_NAMES.map(n => `BOT ${n}`).find(n => !used.has(n)) || `BOT ${this.players.size}`;
-    let k = 1;
-    while (this.players.has(`bot${k}`)) k++;
-    const id = `bot${k}`;
-    const p = {
-      id, name, botName: name, team: 'ffa', x: 0, y: 0, z: 0, yaw: 0, pitch: 0, w: 'none', hp: 100, alive: false,
-      kills: 0, deaths: 0, lastShot: 0, use: false, moved: 0, dummy: false, bot: true, ping: 0, squad: 0, money: 0,
-      inv: { primary: null, secondary: null }, armor: 0, helmet: false, kit: false, hs: 0, dmg: 0, ammo: {}, mgSub: sub,
-    };
-    this.players.set(id, p);
-    this.bots.set(id, new MiniBot(this, p, this.settings.level));
-    return p;
-  }
-  removeMiniSubs() {
-    for (const p of [...this.players.values()]) if (p.mgSub) { this.bots.delete(p.id); this.players.delete(p.id); if (this.mgHost) this.mgHost.table.delete(p.id); }
-  }
-
-  mgEnd() {
-    for (const [id, p] of [...this.players]) if (p.bot) { this.bots.delete(id); this.players.delete(id); }
-    for (const p of this.humans()) { p.team = p.lobbyTeam === 'def' ? 'def' : 'atk'; p.w = STARTER_PISTOL[p.team]; p.inv = { primary: null, secondary: STARTER_PISTOL[p.team] }; p.mgLate = false; p.mgOut = false; }
-    this.mg = false; this.mgHost = null; this.vbMatch = false;
   }
 
   // a new level of the Backrooms begins: carried on from the one before (its time goes in the run), or a run starts
@@ -2982,8 +2867,6 @@ export class Server {
     if (this.settings.mode === 'bg' && !this.practice) return this.startBoardGames();
     if (this.settings.mode === 'es' && !this.practice) return this.startEstates();
     if (this.settings.mode === 'hx' && !this.practice) return this.startHexlands();
-    if (this.settings.mode === 'mg' && !this.practice) return this.startMinigames();
-    if (this.settings.mode === 'vb' && !this.practice) return this.startMinigames(true);
     this.dm = false;
     this.variant = null;
     if (!this.practice && this.humanCount() > CONFIG.maxPlayers) {
@@ -3016,7 +2899,7 @@ export class Server {
   // practice range: the map to yourself (and invited friends) plus bot targets.
   // bots: how many (0 = none); behavior: 'still' targets, 'move' around, or 'shoot' back
   startPractice(map, bots = 7, behavior = 'still', level = 'normal') {
-    this.settings.map = MAPS[map] && !isDmMap(map) && !isVbMap(map) ? map : 'outpost';
+    this.settings.map = MAPS[map] && !isDmMap(map) && !isFlyMap(map) ? map : 'outpost';
     this.world = new World(MAPS[this.settings.map]);
     this.phase = 'practice';
     this.round = 1;
@@ -3197,15 +3080,12 @@ export class Server {
   // winner: a team ('atk' / 'def') in 2v2, a player id in deathmatch, null for a draw
   matchOver(winner, reason) {
     this.phase = 'over';
-    const stats = [...this.players.values()].filter(p => !p.dummy && !(this.br && p.bot) && !p.mgSub)
+    const stats = [...this.players.values()].filter(p => !p.dummy && !(this.br && p.bot))
       .map(p => ({ id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, hs: p.hs, dmg: p.dmg }));
     if (this.br) for (const s of stats) { const p = this.players.get(s.id); s.escaped = !!(p && p.escaped); s.time = p && p.escapeTime; s.how = p && p.brDeath; }
-    // (the Minigames: everyone's points, best first, also those who left during the match)
-    const standings = this.mg && this.mgHost ? this.mgHost.standings().map(e => ({ id: e.id, name: e.name, pts: e.pts, bot: e.bot })) : undefined;
-    const vb = this.mg && this.mgHost && this.mgHost.cfg.vb ? this.mgHost.summary : undefined;      // (the Volleyball mode: the sets, the teams)
     // (the Backrooms: each level of this run and its time, for "Run complete")
     const run = this.br ? [...(this.run || []), { level: this.gh ? 4 : this.cy ? 3 : this.pool ? 2 : this.gar ? 1 : 0, time: Math.round((this.levelEnd ?? this.timer) - (this.levelAt || 0)) }] : undefined;
-    this.broadcast({ t: 'over', winner, reason, score: this.score, stats, standings, vb, map: this.settings.map, mode: this.mg ? 'mg' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', time: this.br ? Math.round(this.timer) : undefined, run, runTotal: this.br ? Math.round(this.levelEnd ?? this.timer) : undefined });      // (runTotal: the run's clock when the last one got out, rides between levels included)
+    this.broadcast({ t: 'over', winner, reason, score: this.score, stats, map: this.settings.map, mode: this.br ? 'br' : this.dm ? 'dm' : 'wingman', time: this.br ? Math.round(this.timer) : undefined, run, runTotal: this.br ? Math.round(this.levelEnd ?? this.timer) : undefined });      // (runTotal: the run's clock when the last one got out, rides between levels included)
   }
 
   toLobby() {
@@ -3218,7 +3098,6 @@ export class Server {
     if (this.es) this.esEnd();
     if (this.hx) this.hxEnd();
     if (this.br) this.brEnd();
-    if (this.mg) this.mgEnd();
     if (this.dm) {
       // back to the 2v2 teams everyone had before the deathmatch
       for (const p of this.players.values()) if (!p.dummy) p.team = p.lobbyTeam === 'def' ? 'def' : 'atk';
@@ -3301,9 +3180,6 @@ export class Server {
       case 'br':
         this.timer += dt;      // the clock counts up: how long you have been in there
         this.brTick(dt);
-        break;
-      case 'mg':
-        if (this.mgHost) this.mgHost.tick();
         break;
       case 'end':
         this.timer -= dt;

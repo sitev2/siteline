@@ -237,9 +237,9 @@ export class DeathrunGame {
       const why = { time: 'Time is up', afk: 'The Killer was away too long', left: 'The Killer left', dead: 'Every runner was caught', finished: '' }[s.why] || '';
       const mine = this.role === 'k' ? s.win === 'killer' : s.win === 'runners';
       this.big(s.win === 'runners' ? 'Runners win the round' : 'The Killer wins the round', why, 4, mine ? '#9dffb5' : '#ff8a6a');
-      sfx.playMG(mine ? 'horn' : 'whistle');
+      sfx.playCue(mine ? 'horn' : 'whistle');
     }
-    if (s.ph === 'run' && was && was.ph === 'count') { sfx.playMG('go'); sfx.playRun('gate', this.gatePos()); this.big('GO!', '', 0.9, '#fff'); }
+    if (s.ph === 'run' && was && was.ph === 'count') { sfx.playCue('go'); sfx.playRun('gate', this.gatePos()); this.big('GO!', '', 0.9, '#fff'); }
     if (s.ph === 'learn' && (!was || was.ph !== 'learn' || fresh)) this.big('Learn the course', 'No Killer, no traps. Your time starts at the gate. R: start again', 5, '#fff');
   }
   gatePos() { const g = this.course.gate; return g ? { x: g.x0, y: g.y0 + 2, z: 0 } : null; }
@@ -684,7 +684,7 @@ export class DeathrunGame {
     let bigText = big ? big.text : '', bigSub = big ? big.sub : '', bigCol = big ? big.color : '#fff';
     const left = Math.max(0, (s.t || 0) - (now - this.stAt));
     if (s.ph === 'count' && left < 3.5 && left > 0.05 && !big) { bigText = String(Math.ceil(left)); bigSub = role === 'k' ? 'Get to your first button' : 'Get ready…'; bigCol = '#fff'; }
-    if (s.ph === 'count') { const c = Math.ceil(left); if (c !== this.lastCount && c <= 3 && c > 0) { this.lastCount = c; sfx.playMG('count'); } }
+    if (s.ph === 'count') { const c = Math.ceil(left); if (c !== this.lastCount && c <= 3 && c > 0) { this.lastCount = c; sfx.playCue('count'); } }
     if (this.hudBig !== bigText + bigSub) {
       this.hudBig = bigText + bigSub;
       E.big.textContent = bigText; E.big.style.color = bigCol; E.sub.textContent = bigSub;

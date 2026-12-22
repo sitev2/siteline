@@ -75,8 +75,6 @@ export const RULES = {
   dm: { killLimit: 30, timeLimit: 600, respawn: 1, minPlayers: 2, maxPlayers: 8 },
   // the Backrooms online: 2–6 players together (alone it is played from Practice)
   br: { minPlayers: 2, maxPlayers: 6 },
-  // the Minigames online: 2–6 players (alone, from Practice with bots)
-  mg: { minPlayers: 2, maxPlayers: 6 },
   // FPV drones online: 1–6 pilots (free flight or a race; dronehost.js)
   fpv: { minPlayers: 1, maxPlayers: 6 },
   // Laser drones online: 2–6 pilots (alone, from Practice against bots). Its round rules are LZ in laserhost.js

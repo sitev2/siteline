@@ -405,7 +405,7 @@ export class HideGame {
     const ph = s.ph, wph = was ? was.ph : null;
     if (fresh && ph === 'intro') this.roundIntro();
     if (ph === 'play' && wph === 'intro') {
-      sfx.playMG('go');
+      sfx.playCue('go');
       if (this.part === 'hunt') { this.big('Find them!', `${s.tries} ${s.tries === 1 ? 'try' : 'tries'}: shooting a townsperson uses one`, 2.6, '#ff9a7a'); this.controlsHint(); }
       else if (this.part === 'hide') { this.big('The hunter is looking', '', 1.6, '#fff'); this.controlsHint(); }
     }
@@ -450,7 +450,7 @@ export class HideGame {
     const names = left.map(id => this.nameOf(id));
     const sub = s.win === 'hiders' ? `${why} · still hiding: ${names.slice(0, 4).join(', ')}${names.length > 4 ? '…' : ''} (+${HD.points.survive} each)` : why;
     this.big(s.win === 'hiders' ? 'The hiders win the round' : 'The hunter wins the round', sub, 5, mine ? '#9dffb5' : '#ff8a6a');
-    sfx.playMG(mine ? 'horn' : 'whistle');
+    sfx.playCue(mine ? 'horn' : 'whistle');
     this.task = null;
   }
   syncGems(list, all) {
@@ -1090,7 +1090,7 @@ export class HideGame {
     // the hunter's blindfold
     const blind = part === 'hunt' && ph === 'intro';
     E.blind.classList.toggle('hidden', !blind);
-    if (blind) { const n = Math.ceil(left); if (E.blindN.textContent !== String(n)) { E.blindN.textContent = String(n); if (n <= 3 && n > 0) sfx.playMG('count'); } }
+    if (blind) { const n = Math.ceil(left); if (E.blindN.textContent !== String(n)) { E.blindN.textContent = String(n); if (n <= 3 && n > 0) sfx.playCue('count'); } }
     E.xray.classList.toggle('on', part === 'hunt' && now < this.xrayUntil);
     // the last seconds tick
     if (ph === 'play') { const c = Math.ceil(left); if (c <= 10 && c > 0 && c !== this.lastTick) { this.lastTick = c; sfx.playHide('tick', null, c <= 3 ? 1 : 0.6); } }

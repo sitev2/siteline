@@ -64,7 +64,7 @@ export class LaserClient {
     } else if (!prev) {
       // (just joined): in the round if it is counting down with you in it, otherwise in the waiting room
       if ((st.ph === 'count' || st.ph === 'fight') && this.alive(me)) this.toArena(); else this.toRoom();
-    } else if (st.ph === 'fight' && prev.ph === 'count') { sfx.playMG('go'); this.g.goFlash = 1.2; }
+    } else if (st.ph === 'fight' && prev.ph === 'count') { sfx.playCue('go'); this.g.goFlash = 1.2; }
     if (st.ph === 'end' && prev && prev.ph !== 'end') this.toRoomAt = performance.now() + 2500;
     // (watching someone who is out: the next one)
     if (this.where === 'spec' && this.specId && !this.alive(this.specId)) this.nextSpec();
@@ -322,7 +322,7 @@ export class LaserClient {
     if (ph === 'wait') txt('WAITING…', cx, mid, 'center', '#ffffff', big * 1.2);
     else if (ph === 'count') {
       const n = Math.max(1, Math.ceil(this.left()));
-      if (n !== this.lastCount && n <= 3) { sfx.playMG('count'); this.lastCount = n; }
+      if (n !== this.lastCount && n <= 3) { sfx.playCue('count'); this.lastCount = n; }
       txt(String(n), cx, mid, 'center', '#ffd36a', this.where === 'arena' ? big * 4 : big * 2.4);
     } else if (banner) txt(banner.text, cx, mid, 'center', banner.col, big * 2.2);
     else if (g.goFlash > 0 && this.where === 'arena') { g.goFlash -= dt; txt('FIGHT!', cx, mid, 'center', '#5ae07a', big * 3); }
