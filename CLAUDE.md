@@ -140,8 +140,8 @@ The only folder is `server/` (the optional home game server).
   (40+ damage on someone a teammate killed), killing the bomb carrier / a defuser, an ace, $1 per damage point, surviving, a clutch, the
   round MVP. `Server.rDmg` / `rHits` / `rKills` (reset in `newRound`), paid in `kill` and `endRound`; only in 2v2 rounds (`inRound()`).
 - Game rules follow the owner's design brief (CS-style numbers; 1 game unit = 0.0254 m). No grenades, taser or knife (the owner removed the knife).
-- Secret spoon (the owner asked for it): a melee weapon that works like a CS knife, only for the player whose name is `y1kes`
-  (any capitals; `SPOON_OWNER` / `SPOON` in `weapons.js`, kept OUT of `WEAPONS` so it is never bought, dropped or counted in stats).
+- Secret spoon (the owner asked for it): a melee weapon that works like a CS knife, only for players named `y1kes` or `test123`
+  (any capitals; `SPOON_OWNERS` / `SPOON` in `weapons.js`, kept OUT of `WEAPONS` so it is never bought, dropped or counted in stats).
   The host sets `p.spoon` from the name in `Server.addPlayer` and checks every swing in `onMelee` (`melee` message; others get `swing`).
   Key 3 / mouse wheel / touch ⇄ to hold it; fire = slash (40, then 25; 90 from behind), alt / 🥄 button = stab (65; 180 from behind).
   Keep it secret: no buy-menu entry, no entry in the key settings (`w3` is a hidden fallback in `keys.js`).
@@ -232,7 +232,7 @@ The only folder is `server/` (the optional home game server).
   gun is a weight on springs following its poses (`bakeGun`), hands lift off palm first, swing round the gun, turn and close as they arrive
   (`travel`); a clip cut short (shot, switch, scope) is soaked up, never jumps. Sounds come from the same data (`reloadSequence(id, empty)` /
   `inspectSequence` in audio.js). First-person hands are ONE jointed glove (`rigGlove` + `bendFingers(g, 25 angles)` in gloves.js).
-  EVERYONE ELSE RELOADS WITH THE SAME CLIPS (owner's request, v13.6): anim.js `play(d, st)` is the clip player (gun, parts, magazines, both hands);
+  EVERYONE ELSE RELOADS WITH THE SAME CLIPS (owner's request, v13.7): anim.js `play(d, st)` is the clip player (gun, parts, magazines, both hands);
   `poseViewModel` uses it for your own gun, `poseHeld` for the gun in another player's hands (models.js `reloadHands`, from `animateModel`'s
   `state.reload` = `{ name: 'tac' | 'empty' | 'shell' | 'rack', k }`). game.js `reloadOf(r)` turns the snapshot's flags into that (the time runs from when it
   is first seen). There the hands are `rigGlove({ size: 'far' })` ('rig' in `wearGlove`), `TUCK` = how the gun comes in, `VEST` = where the magazines are,
@@ -385,7 +385,7 @@ The only folder is `server/` (the optional home game server).
     in their hands (`setModelSkin` in models.js) and while spectating them. Each logged-in player's game sends `{t:'sk', k: ticket}`;
     `server.js` checks its shape, keeps `p.sk` and puts it in the roster as `sk`; every screen asks the database what those tickets
     have equipped, so nobody can show a skin they don't own. Bots never have skins.
-    DROPPED GUNS keep the skin of whoever BOUGHT them (owner's request, v13.6): the host remembers the buyer's ticket, never a skin id: `d.sk` on a
+    DROPPED GUNS keep the skin of whoever BOUGHT them (owner's request, v13.7): the host remembers the buyer's ticket, never a skin id: `d.sk` on a
     drop (`dropsMsg`, 8th value) and `p.gs = { slot: { w, sk } }` for a gun a player carries that was somebody else's (null = a plain gun: a bot's or a
     guest's; `gunTicket`, `gunsOf` → the roster's `gs: { slot: [gun, ticket] }`, sent before `inv` so the wrong skin never flashes). Your own gun back,
     buying or a fresh loadout clears it. Screens: `Game.skinOf(who, gun)` looks at `gs` first, `ticketSkin(ticket, gun)`, `askSkins()` also asks for the
