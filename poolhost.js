@@ -53,7 +53,7 @@ export class PoolHost {
         return;
       }
       case 'slide': {
-        const s = this.plan.slides[m.i];
+        const s = Number.isInteger(m.i) ? this.plan.slides[m.i] : null;
         if (s && Math.hypot(p.x - s.mouth.x, p.z - s.mouth.z) < 2.5 && Math.abs(p.y - U) < 1.2) this.S.broadcast({ t: 'slide', id: p.id, i: m.i }, p.id);
         return;
       }

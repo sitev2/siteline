@@ -896,7 +896,7 @@ const OTHER = { arena: 'The Pool Hall', pool: 'The Poolrooms', garage: 'The Gara
 export function existingMaps() {
   return [...Object.keys(MAPS), ...Object.keys(OTHER)].map(id => ({ id, name: OTHER[id] || MAPS[id].name, kind: 'map', dm: isDmMap(id) }));
 }
-export const isDroneMapId = (id) => !!DRONE_MAPS[id] || !!MAPS[id] || !!OTHER[id];
+export const isDroneMapId = (id) => [DRONE_MAPS, MAPS, OTHER].some(t => Object.hasOwn(t, id));      // (own names only: not 'constructor')
 export const droneKind = (id) => (DRONE_MAPS[id] ? DRONE_MAPS[id].kind : 'free');
 export function droneMapName(id) { return DRONE_MAPS[id] ? DRONE_MAPS[id].name : OTHER[id] || (MAPS[id] ? MAPS[id].name : id); }
 

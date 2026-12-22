@@ -1,8 +1,11 @@
 // Guns on the floor keep the skin of whoever bought them, on the real host code with pretend players.
-//   node check_drops.mjs
+//   node check_drops.mjs [seed]
 let simNow = 0;
 globalThis.performance = { now: () => simNow };
 globalThis.setInterval = () => 0;
+// (every random number comes from the seed, so a run that fails can be repeated)
+let seed = Number(process.argv[2]) || 1;
+Math.random = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const { Server } = await import('./server.js'), { WEAPONS } = await import('./weapons.js');
 let bad = 0;
 const ok = (c, t) => { if (!c) { bad++; console.log('  FAIL', t); } else console.log('  ok', t); };
@@ -75,14 +78,15 @@ const flags = id => { const s = S.snapshot() || last('snap'); return Object.valu
 a.alive = true;
 for (const [rl, want] of [[0, 0], [1, 64], [2, 320], [true, 64]]) { a.rl = 0; S.onState(a, { rd: S.round, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, w: a.w, rl }); ok((flags('a') & 320) === want, `rl ${rl}: the snapshot says ${flags('a') & 320}`); }
 
-// a bot match: bots reload where everyone can see it
-{
+// a bot match: bots reload where everyone can see it (hard ones hit too often to empty a magazine much: easy ones do it all the time)
+let tac = 0, empty = 0, stuck = 0;
+for (const level of ['hard', 'easy']) {
   const T = new Server({ send: () => {}, practice: false, ownerId: 'a', localId: null });
-  T.addPlayer('a', 'Ann'); T.startBotGame({ kind: 'dm', map: 'quarry', bots: 5, level: 'hard' });
-  let tac = 0, empty = 0, stuck = 0; const since = new Map();
-  for (let i = 0; i < 20 * 300; i++) { simNow += 50; T.tick(); for (const p of T.players.values()) { if (!p.bot) continue; if (p.rl) { if (!since.has(p.id)) { since.set(p.id, simNow); p.rl === 2 ? empty++ : tac++; } if (simNow - since.get(p.id) > 5000) stuck++; } else since.delete(p.id); } }
-  ok(tac + empty > 5 && empty > 0, `bots in 5 min: ${tac} reloads with rounds left, ${empty} from empty`);
-  ok(!stuck, 'none of them reloads for ever');
+  T.addPlayer('a', 'Ann'); T.startBotGame({ kind: 'dm', map: 'quarry', count: 5, level });
+  const since = new Map();
+  for (let i = 0; i < 20 * 300 && T.phase === 'dm'; i++) { simNow += 50; T.tick(); for (const p of T.players.values()) { if (!p.bot) continue; if (p.rl && p.alive) { if (!since.has(p.id)) { since.set(p.id, simNow); p.rl === 2 ? empty++ : tac++; } if (simNow - since.get(p.id) > 5000) stuck++; } else since.delete(p.id); } }
 }
+ok(tac + empty > 10 && tac > 0 && empty > 0, `bots in 10 min: ${tac} reloads with rounds left, ${empty} from empty`);
+ok(!stuck, 'none of them reloads for ever');
 console.log(bad ? `${bad} FAILED` : 'dropped guns: all checks passed');
 process.exit(bad ? 1 : 0);

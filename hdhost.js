@@ -500,10 +500,12 @@ export class HideHost {
   // gems spill out round a spot (caught, or a trap)
   spill(x, z, n) {
     for (let k = 0; k < Math.min(n, 8); k++) {
+      let gx = x, gz = z;    // (no room round it, by a wall: at their feet, never lost)
       for (let tries = 0; tries < 10; tries++) {
-        const a = this.rnd() * Math.PI * 2, d = 0.8 + this.rnd() * 1.8, gx = x + Math.sin(a) * d, gz = z + Math.cos(a) * d;
-        if (this.nav.reachable(gx, gz)) { this.addGem(gx, gz, false, false, 22); break; }
+        const a = this.rnd() * Math.PI * 2, d = 0.8 + this.rnd() * 1.8, tx = x + Math.sin(a) * d, tz = z + Math.cos(a) * d;
+        if (this.nav.reachable(tx, tz)) { gx = tx; gz = tz; break; }
       }
+      this.addGem(gx, gz, false, false, 22);
     }
   }
 

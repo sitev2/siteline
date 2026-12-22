@@ -689,7 +689,7 @@ export const DR_MAPS = {
 };
 export const DR_MAP_IDS = Object.keys(DR_MAPS).filter(id => !DR_MAPS[id].test);
 export const DR_TEST_MAP_IDS = Object.keys(DR_MAPS).filter(id => DR_MAPS[id].test);
-export const isDrMap = (id) => !!DR_MAPS[id];
+export const isDrMap = (id) => Object.hasOwn(DR_MAPS, id);
 const cache = new Map();
 export function loadCourse(id) {
   if (!DR_MAPS[id]) id = DR_MAP_IDS[0];

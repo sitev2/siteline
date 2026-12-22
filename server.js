@@ -38,6 +38,10 @@ import {
 } from './weapons.js';
 
 const r2 = v => Math.round(v * 100) / 100;
+// a message with an impossibly big number in it (no game sends one; a tampered page could): rounded it becomes "not a
+// number" on the other screens, and somebody facing that way would not be drawn at all
+const absurd = v => Array.isArray(v) ? v.some(absurd) : Number.isFinite(v) && Math.abs(v) >= 1e15;
+const scrambled = m => { for (const k in m) if (absurd(m[k])) return true; return false; };
 const BOMB_STATES = ['none', 'carried', 'dropped', 'planted', 'defused', 'exploded'];
 // guns you start a deathmatch with (change them any time in the buy menu)
 const DM_LOADOUT = { primary: 'ak47', secondary: 'deagle' };
@@ -383,7 +387,7 @@ export class Server {
 
   receive(id, msg) {
     const p = this.players.get(id);
-    if (!p || !msg || typeof msg !== 'object') return;
+    if (!p || !msg || typeof msg !== 'object' || scrambled(msg)) return;
     // admin panel: the seat says it registered its code; the database decides (once per seat)
     if (msg.t === 'adm') {
       if (p.admin || p.admChecking || !p.admNonce) return;
@@ -533,13 +537,13 @@ export class Server {
         // Blend In: the same lock (settings.hdOk), its rounds, Task mode / Gem grab, the map
         if (typeof msg.hdOk === 'boolean') { this.settings.hdOk = msg.hdOk; if (!msg.hdOk && this.settings.mode === 'hd') this.settings.mode = 'wingman'; }
         if (HD.rounds.includes(msg.hdRounds)) this.settings.hdRounds = msg.hdRounds;
-        if (HD_MODES[msg.hdMode]) this.settings.hdMode = msg.hdMode;
+        if (Object.hasOwn(HD_MODES, msg.hdMode)) this.settings.hdMode = msg.hdMode;
         if (msg.hdMap === 'random' || isHdMap(msg.hdMap)) this.settings.hdMap = msg.hdMap;
         // Kingdoms: the same lock (settings.kdOk); its map is voted for by everyone (kdVote)
         if (typeof msg.kdOk === 'boolean') { this.settings.kdOk = msg.kdOk; if (!msg.kdOk && this.settings.mode === 'kd') this.settings.mode = 'wingman'; }
         // Board Games: the same lock (settings.bgOk), the game and its options
         if (typeof msg.bgOk === 'boolean') { this.settings.bgOk = msg.bgOk; if (!msg.bgOk && this.settings.mode === 'bg') this.settings.mode = 'wingman'; }
-        if (BG_GAMES[msg.bgGame]) this.settings.bgGame = msg.bgGame;
+        if (Object.hasOwn(BG_GAMES, msg.bgGame)) this.settings.bgGame = msg.bgGame;
         if (BG.clocks.includes(msg.bgClock)) this.settings.bgClock = msg.bgClock;
         if (BG.moves.includes(msg.bgMove)) this.settings.bgMove = msg.bgMove;
         if (BG.turns.includes(msg.bgTurn)) this.settings.bgTurn = msg.bgTurn;
@@ -562,7 +566,7 @@ export class Server {
         if (isDroneMapId(msg.fpvMap) && droneKind(msg.fpvMap) !== 'laser' && droneKind(msg.fpvMap) !== 'cart') this.settings.fpvMap = msg.fpvMap;
         if (FPV.laps.includes(msg.fpvLaps)) this.settings.fpvLaps = msg.fpvLaps;
         if (typeof msg.night === 'boolean') this.settings.night = msg.night;
-        if (BR_LEVELS[msg.level]) this.settings.level = msg.level;
+        if (Object.hasOwn(BR_LEVELS, msg.level)) this.settings.level = msg.level;
         // the Backrooms level to start at (0 or 1), and whether this host may play Level 1 at all (their game
         // says so: Level 1 is public now, so every host's does)
         if (typeof msg.l1 === 'boolean') { this.settings.l1 = msg.l1; if (!msg.l1) this.settings.stage = 0; }
@@ -586,7 +590,7 @@ export class Server {
         if (!this.settings.ghOk) this.settings.l5 = false;
         if (!this.settings.l5 && this.settings.stage === 5) this.settings.stage = 0;
         if (msg.stage === 0 || (msg.stage === 1 && this.settings.l1) || (msg.stage === 2 && this.settings.l2) || (msg.stage === 3 && this.settings.l3) || (msg.stage === 4 && this.settings.l3 && this.settings.cyGal) || (msg.stage === 5 && this.settings.l5)) this.settings.stage = msg.stage;
-        if (MAPS[msg.map]) this.settings.map = msg.map;
+        if (Object.hasOwn(MAPS, msg.map)) this.settings.map = msg.map;
         this.broadcastRoster();
         return;
       case 'shuffle':
@@ -1823,7 +1827,7 @@ export class Server {
   cartMsg(p, msg) {
     const carts = this.ghSt.carts || [];
     if (msg.t === 'cartIn') {
-      const c = carts[msg.i];
+      const c = Number.isInteger(msg.i) ? carts[msg.i] : null;
       if (!c || p.cart || p.hide != null) return;
       if (c.wreck) { this.send(p.id, { t: 'toast', text: 'It is a burnt-out wreck' }); return; }
       if (Math.hypot(c.x - p.x, c.z - p.z) > CART.reach + 0.6 || Math.abs(c.y - p.y) > 1.6) return;

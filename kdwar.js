@@ -13,7 +13,7 @@
 // - Research at the castle ({t:'kdResearch', id}); upgrades to tier 2 / 3 need Masonry / Architecture.
 // - A castle at 0 health: that kingdom is out: its troops fall and its buildings collapse. Its player can ask to join a
 //   kingdom still standing ({t:'kdAsk', n}); its player answers ({t:'kdAnswer', from, yes}); then both rule it together.
-import { KD_SIZE } from './kdmap.js';
+import { KD_SIZE, KD_CELL } from './kdmap.js';
 import { KD_UNITS, KD_UNIT_IDS, ST, hitDamage, isShip, isSiege, formation } from './kdunits.js';
 import { KD_BUILD, RESEARCH, GOLD_FOR, RES, solidRect, canAfford, pay, besideSpot, costOf } from './kdbuild.js';
 
@@ -145,14 +145,34 @@ export const WAR_METHODS = {
     u.wbest = Infinity; u.wstuck = 0;
   },
   // a place a boat can lie (`dock`, on the water) with dry land right by it (`land`), nearest to (x, z): only water the
-  // boat can sail to (sf: the sea's flow field to the boat), and (tf, when given) only land those troops can walk to.
-  // skip: water cells already taken by other boats in the same order
+  // boat can sail to (sf: the sea's flow field to the boat). skip: water cells already taken by other boats in the same order.
+  // tf (the walking field of the troops who are to get on, from (x, z)): only land they can walk to, and the shortest WALK
+  // decides, not the straight line. On Seven Isles the nearest shore can be across the water: the troops walked right
+  // round the bay for it and gave up on the way
   dockNear(x, z, sf, k, tf = null, max = 90, skip = null) {
-    const nav = this.nav;
+    const nav = this.nav, sea = this.sea;
+    if (tf) {
+      const N = sea.N, ci = Math.floor(x / KD_CELL), cj = Math.floor(z / KD_CELL), R = Math.ceil(max / KD_CELL), LAND = 9;
+      let best = null, bw = Infinity;
+      // ring by ring; no walk is shorter than the straight line, so stop once a ring can't hold a shorter one
+      for (let r = 0; r <= R && r * KD_CELL - LAND * 1.5 - KD_CELL * 2 < bw; r++) {
+        for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i += j === cj - r || j === cj + r ? 1 : Math.max(1, r * 2)) {
+          if (i < 0 || j < 0 || i >= N || j >= N) continue;
+          const c = j * N + i;
+          if (!sea.freeCell(c) || sf.dist[c] >= 1e9 || (skip && skip.has(c))) continue;
+          const p = sea.centre(c);
+          if (Math.hypot(p.x - x, p.z - z) > max) continue;
+          const q = nav.nearestFree(p.x, p.z, LAND, null, k);
+          if (!q || !nav.reach(tf, q.x, q.z)) continue;
+          const w = nav.left(tf, q.x, q.z) + Math.hypot(q.x - p.x, q.z - p.z) * 0.1;
+          if (w < bw) { bw = w; best = { x: p.x, z: p.z, cell: c, lx: q.x, lz: q.z }; }
+        }
+      }
+      return best;
+    }
     const d = this.sea.nearestWhere(x, z, max, (c, p) => {
       if (sf.dist[c] >= 1e9 || (skip && skip.has(c))) return null;
-      const q = nav.nearestFree(p.x, p.z, 9, null, k);
-      return q && (!tf || nav.reach(tf, q.x, q.z)) ? q : null;
+      return nav.nearestFree(p.x, p.z, 9, null, k);
     });
     return d ? { x: d.x, z: d.z, cell: d.cell, lx: d.v.x, lz: d.v.z } : null;
   },
@@ -553,7 +573,7 @@ export const WAR_METHODS = {
 
   // ---------- research ----------
   research(k, id) {
-    const R = RESEARCH[id];
+    const R = Object.hasOwn(RESEARCH, id) ? RESEARCH[id] : null;
     if (!R || k.tech.has(id) || k.rs || (R.need && !k.tech.has(R.need))) return 'no';
     if (!canAfford(k.res, R.cost)) return 'money';
     pay(k.res, R.cost);

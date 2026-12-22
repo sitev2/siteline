@@ -458,6 +458,14 @@ export class BotBrain {
     return false;
   }
 
+  // how high up them to aim: the part I'm after (head or chest) if it shows, else the part that does. Behind a crate only
+  // the head shows: aiming at the chest anyway put every bullet into the crate, until both sides stood there with empty guns
+  aimHeight(q) {
+    const p = this.p, ey = eyeOf(p);
+    for (const h of this.aimHead ? [1.6, 1.2, 1] : [1.2, 1, 1.6]) if (clearLine(this.world, p.x, ey, p.z, q.x, q.y + h, q.z)) return h;
+    return this.aimHead ? 1.6 : 1.2;
+  }
+
   // ---------- what I know about the enemy ----------
   remember(q, x, y, z, now, seen) {
     const m = this.mem.get(q.id);
@@ -518,6 +526,7 @@ export class BotBrain {
         this.burstLeft = 0;
       }
       this.target = best;
+      this.aimUp = this.aimHeight(best);
       this.lastSeen = now;
       this.lastSeenPos = { x: best.x, y: best.y, z: best.z };
     } else if (this.target && (!this.target.alive || now - this.lastSeen > 3)) {
@@ -1032,7 +1041,7 @@ export class BotBrain {
     const p = this.p, L = this.L;
     // lead a moving target a little
     const m = this.mem.get(t.id), lead = L.smart * 0.06;
-    const ax = t.x + (m ? m.vx * lead : 0), ay = t.y + (this.aimHead ? 1.6 : 1.2), az = t.z + (m ? m.vz * lead : 0);
+    const ax = t.x + (m ? m.vx * lead : 0), ay = t.y + (this.aimUp || 1.2), az = t.z + (m ? m.vz * lead : 0);
     const ex = p.x, ey = eyeOf(p), ez = p.z;
     const dx = ax - ex, dy = ay - ey, dz = az - ez, hd = Math.hypot(dx, dz), d = Math.hypot(hd, dy);
     // aim error shrinks while we track the target
@@ -1086,7 +1095,10 @@ export class BotBrain {
       if (close && other && this.L.smart > 0.75 && w.slot === 'primary' && (!oa || oa[0] > 0)) {
         p.w = other; this.nextShot = now + Math.min(0.6, ow.deploy || 0.6);
       } else if (a[1] > 0) this.reloadUntil = now + w.reload;
-      else if (other) { p.w = other; this.nextShot = now + (ow.deploy || 1); }
+      else if (this.cfg.kind !== 'match' && (!ow || (oa && oa[0] + oa[1] === 0))) {
+        // not a bullet left in either gun, and no round end or buy menu to get more: new magazines, or it would only stand there
+        a[1] = w.reserve; this.reloadUntil = now + w.reload;
+      } else if (other) { p.w = other; this.nextShot = now + (ow.deploy || 1); }
     }
     // back to the main gun (and reloading it) once it's quiet
     if (!fighting && !this.reloadUntil && p.inv.primary && p.w !== p.inv.primary && p.w !== 'c4') {
