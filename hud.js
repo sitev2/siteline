@@ -7,6 +7,20 @@ import { icon, iconHTML } from './icons.js';
 import { keyMap, keyLabel } from './keys.js';
 
 const $ = (id) => document.getElementById(id);
+
+// The size of the page as the browser really lays it out (with display scaling it isn't a whole number of pixels). The
+// browser says when it changes: a phone being turned, or its address bar sliding away, has the window's new size a moment
+// before the page follows, so measuring when the window changes could keep the old size for the rest of the game.
+const page = { w: 0, h: 0, watch: null };
+function pageSize() {
+  if (!page.watch) {
+    const put = (r) => { if (r.width && r.height) { page.w = r.width; page.h = r.height; } };      // (0 while the HUD is hidden)
+    put($('hud').getBoundingClientRect());
+    page.watch = new ResizeObserver((list) => put(list[list.length - 1].contentRect));
+    page.watch.observe($('hud'));
+  }
+  return page;
+}
 export const TEAM_NAMES = { atk: 'Attackers', def: 'Defenders' };
 
 function fmtTime(s) {
@@ -297,14 +311,8 @@ export class Hud {
       drawCrosshair(el, c, spread);
       if (scaled) el.style.width = el.style.height = el.width / dpr + 'px';     // one canvas pixel = one screen pixel
     }
-    // the middle of the page, measured only when its size changes (with display scaling it isn't a whole number of pixels)
-    const view = window.innerWidth + 'x' + window.innerHeight + '@' + dpr;
-    if (this.cache.xhView !== view) {
-      const r = $('hud').getBoundingClientRect();
-      this.xhW = r.width || window.innerWidth; this.xhH = r.height || window.innerHeight;
-      if (r.width) this.cache.xhView = view;
-    }
-    const at = `translate(${crosshairEdge(this.xhW, el.width, dpr, ox)}px, ${crosshairEdge(this.xhH, el.height, dpr, oy)}px)`;
+    const pg = pageSize(), W = pg.w || window.innerWidth, H = pg.h || window.innerHeight;
+    const at = `translate(${crosshairEdge(W, el.width, dpr, ox)}px, ${crosshairEdge(H, el.height, dpr, oy)}px)`;
     if (this.cache.xhPos !== at) { this.cache.xhPos = at; el.style.transform = at; }
   }
 
