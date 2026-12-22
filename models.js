@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { paintPattern, tickSkins } from './skinfx.js';
 import { labelTexture } from './textures.js';
-import { makeGlove, gunGlove, makeCuff } from './gloves.js';
+import { makeGlove, gunGlove, makeCuff, rigGlove } from './gloves.js';
 
 export const TEAM_COLORS = {
   atk: {
@@ -495,8 +495,11 @@ function gunMesh(weapon) {
   // merge the fixed parts (moving parts — magazine, slide, bolt, pump, silencer — are groups)
   if (u.mag) {
     const bb = new THREE.Box3(), tmp = new THREE.Box3();
-    u.mag.traverse(o => { if (o.isMesh) { o.updateMatrix(); o.geometry.computeBoundingBox(); tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrix); bb.union(tmp); } });
+    const inner = u.mag.clone(); inner.position.set(0, 0, 0); inner.rotation.set(0, 0, 0); inner.updateMatrixWorld(true);      // (in its own space)
+    inner.traverse(o => { if (o.isMesh) { o.geometry.computeBoundingBox(); tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); bb.union(tmp); } });
     u.magGrab = V((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2);
+    u.magPivot = magSpot(inner, bb.max.y - 0.012, true);
+    u.magSpot = magSpot(inner, bb.min.y + (bb.min.y + u.mag.position.y < u.grip.y - 0.05 && Math.abs(u.mag.position.z - u.grip.z) > 0.05 && u.kind !== 'sniper' ? 0.052 : 0.012));
   }
   mergeStatic(g);
   for (const k of ['mag', 'slide', 'bolt', 'pump', 'silencer', 'handle', 'hammer']) if (u[k] && u[k].isGroup) mergeStatic(u[k]);
@@ -509,6 +512,19 @@ function gunMesh(weapon) {
   return g;
 }
 
+// where a hand holds a magazine: its middle (front to back) at height y, in its own space (front: its front edge there, which it rocks in on)
+function magSpot(mag, y, front) {
+  let lo = 1, hi = -1; const a = [0, 1, 2].map(() => new THREE.Vector3());
+  mag.traverse(o => {
+    if (!o.isMesh) return;
+    const p = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : p.count;
+    for (let i = 0; i < n; i += 3) {
+      a.forEach((v, k) => v.fromBufferAttribute(p, I ? I.getX(i + k) : i + k).applyMatrix4(o.matrixWorld));
+      for (let k = 0; k < 3; k++) { const p0 = a[k], p1 = a[(k + 1) % 3]; if ((p0.y < y) !== (p1.y < y)) { const z = p0.z + (p1.z - p0.z) * (y - p0.y) / (p1.y - p0.y); lo = Math.min(lo, z); hi = Math.max(hi, z); } }
+    }
+  });
+  return V(0, y, lo < hi ? (front ? lo : (lo + hi) / 2) : 0);
+}
 // ---------- a hanging sling (MAC-10) ----------
 // The strap is a short chain of segment groups (u.slingSegs, lengths u.slingLen) hanging from a ring. slingStep swings
 // it like a rope of a few points in world space (verlet: it keeps its speed, falls, and is pulled back to length), then
@@ -2531,19 +2547,17 @@ export function makeViewModel(weapon, team) {
   const g = new THREE.Group();
   const gun = weapon === 'c4' ? bombInHand() : gunMesh(weapon);
   g.add(gun);
-  const handR = gloveOn(weapon, true, { colors: c }), handL = gloveOn(weapon, false, { colors: c });
+  // one jointed glove a hand: anim.js moves its fingers (its holds come from glovefits.js)
+  const handR = rigGlove({ side: 1, colors: c, hi: HI() }), handL = rigGlove({ side: -1, colors: c, hi: HI() });
   const armR = makeForearm(c, skin), armL = makeForearm(c, skin);
   g.add(handR, handL, armR, armL);
-  // a sniper's right hand while it works the bolt: shown instead of handR (anim.js)
-  const handB = gun.userData.bolt ? gloveOn(weapon, true, { colors: c, hold: 'B' }) : null;
-  if (handB) { handB.visible = false; g.add(handB); }
   // the cuffs follow the forearms (aimForearm in anim.js), so the wrists can bend
   for (const [arm, sd] of [[armR, 1], [armL, -1]]) { arm.userData.cuff = makeCuff({ colors: c, hi: HI() }); arm.userData.cuff.scale.x *= sd; g.add(arm.userData.cuff); }
   gun.traverse(o => { o.castShadow = false; });
   const u = gun.userData;
   if (u.kind === 'melee') handL.visible = armL.visible = armL.userData.cuff.visible = false;      // held in one hand
   g.userData = {
-    gun, handR, handL, handB, armR, armL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u,
+    weapon, gun, handR, handL, armR, armL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u,
     elbowR: V(0.22, -0.28, 0.3), elbowL: V(-0.3, -0.5, -0.05),
     rest: { mag: u.mag && { p: u.mag.position.clone(), r: u.mag.rotation.clone() }, slide: u.slide && u.slide.position.clone(), pump: u.pump && u.pump.position.clone(), bolt: u.bolt && { p: u.bolt.position.clone(), r: u.bolt.rotation.clone() }, handle: u.handle && u.handle.position.clone() },
   };

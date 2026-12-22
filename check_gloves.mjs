@@ -1,22 +1,13 @@
 // Checks the gloves (gloves.js) on every gun, with no browser: node check_gloves.mjs [gun] (a gun's id prints its details)
 // node check_gloves.mjs --fit [gun …] works out how the hands hold every gun (or those) and writes glovefits.js (~2 minutes for all)
+// node check_gloves.mjs --work [gun …] does the same for the left hand on the magazine (M), on the slide or handle (C) and the first
+//   finger off the trigger (I); --M / --C / --I = only that one, --long = searches three times as long, --as=<gun> = that gun's M eased to fit
+// (reloads and inspects: node check_anim.mjs)
 //   the first finger really is on the trigger (touching its front face, through the trigger guard, across the middle),
-//   no finger, thumb or palm goes through the gun (a glove may press in by a couple of millimetres, as soft things do),
+//   no finger, thumb or palm goes through the gun (a glove may press in by a couple of millimetres, as soft things do; the palm a little more, it is out of sight),
 //   fingers and thumb never sink into each other, every glove is closed and the right way out, and the shared numbers
 //   (triangles, time to build) stay small. High and Low model detail, both hands, first person and other players.
-import { register } from 'node:module';
-const THREE_URL = new URL('./three.module.js', import.meta.url).href;
-register('data:text/javascript,' + encodeURIComponent(
-  `export async function resolve(s, c, n) { return s === 'three' ? { url: ${JSON.stringify(THREE_URL)}, shortCircuit: true } : n(s, c); }`));
-// tiny stand-ins for the page: the models paint their textures on canvases, which are not needed here
-const ctx2d = new Proxy({}, { get: (t, k) => {
-  if (k === 'measureText') return () => ({ width: 10 });
-  if (k === 'createImageData' || k === 'getImageData') return (w, h) => ({ data: new Uint8ClampedArray((w | 0 || 1) * (h | 0 || 1) * 4), width: w, height: h });
-  if (k === 'createLinearGradient' || k === 'createRadialGradient' || k === 'createPattern') return () => ({ addColorStop() {} });
-  return k in t ? t[k] : () => {};
-}, set: (t, k, v) => { t[k] = v; return true; } });
-globalThis.document = { createElement: () => ({ width: 1, height: 1, getContext: () => ctx2d, style: {} }) };
-
+import { Solid } from './check_solid.mjs';      // (first: it also stands in for the page)
 const THREE = await import('three');
 const M = await import('./models.js');
 const A = await import('./anim.js');
@@ -24,77 +15,12 @@ const G = await import('./gloves.js');
 const { WEAPONS } = await import('./weapons.js');
 const { GLOVE_FITS } = await import('./glovefits.js');
 
-const args = process.argv.slice(2), FIT = args.includes('--fit'), PART = args.includes('--part'), names = args.filter(a => a[0] !== '-'), only = !FIT || PART ? names[0] : null;
-const PRESS = 2.5, TOUCH = 1.2;       // mm: how far a glove may press into a gun; how far the finger may be from the trigger's face
+const args = process.argv.slice(2), WORK = args.includes('--work'), FIT = args.includes('--fit') || WORK, PART = args.includes('--part'), names = args.filter(a => a[0] !== '-'), only = !FIT || PART ? names[0] : null;
+const SEEDS = args.includes('--long') ? 3 : 1;
+const PRESS = 2.5, PALM = 5, TOUCH = 1.2;       // mm: how far fingers may press into a gun, and the palm (padded and out of sight there); how far the finger may be from the trigger's face
 let bad = 0;
 const ok = (c, t) => { if (!c) { bad++; console.log('  FAIL', t); } };
 const mm = v => (v * 1000).toFixed(1);
-
-// The gun as a solid: how far a point (in the hand's space) is outside it (+) or inside it (-), from a 1 mm grid. The guns are
-// many overlapping closed parts, so "inside" is counted along each axis (in and out crossings) and two of the three must agree
-const LO = [-0.075, -0.095, -0.140], DIM = [150, 190, 260], MM = 0.001;
-class Solid {
-  constructor(T) {
-    const [nx, ny, nz] = DIM, st = [1, nx, nx * ny], N = nx * ny * nz, votes = new Uint8Array(N);
-    for (let axis = 0; axis < 3; axis++) {
-      const A = (axis + 1) % 3, C = (axis + 2) % 3, rays = new Map(), o = 1.3e-6;
-      for (let i = 0; i < T.length; i += 9) {
-        const ax = T[i + A], ay = T[i + C], bx = T[i + 3 + A], by = T[i + 3 + C], cx = T[i + 6 + A], cy = T[i + 6 + C];
-        const s = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
-        if (Math.abs(s) < 1e-14) continue;
-        const at = (v, k) => (v - LO[k]) / MM - 0.5;
-        const i0 = Math.max(0, Math.ceil(at(Math.min(ax, bx, cx), A) - 0.01)), i1 = Math.min(DIM[A] - 1, Math.floor(at(Math.max(ax, bx, cx), A) + 0.01));
-        const j0 = Math.max(0, Math.ceil(at(Math.min(ay, by, cy), C) - 0.01)), j1 = Math.min(DIM[C] - 1, Math.floor(at(Math.max(ay, by, cy), C) + 0.01));
-        for (let u = i0; u <= i1; u++) for (let v = j0; v <= j1; v++) {
-          const px = LO[A] + (u + 0.5) * MM + o, py = LO[C] + (v + 0.5) * MM + o * 0.7;
-          const w2 = (bx - ax) * (py - ay) - (by - ay) * (px - ax), w0 = (cx - bx) * (py - by) - (cy - by) * (px - bx), w1 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
-          if ((w0 < 0 || w1 < 0 || w2 < 0) && (w0 > 0 || w1 > 0 || w2 > 0)) continue;
-          const k = u * 1024 + v; let R = rays.get(k); if (!R) rays.set(k, R = []);
-          R.push([(T[i + axis] * w0 + T[i + 3 + axis] * w1 + T[i + 6 + axis] * w2) / s, s > 0 ? -1 : 1]);
-        }
-      }
-      for (const [k, R] of rays) {
-        R.sort((p, q) => p[0] - q[0]);
-        const u = Math.floor(k / 1024), v = k % 1024, base = u * st[A] + v * st[C];
-        let w = 0;
-        for (let h = 0; h < R.length - 1; h++) {
-          w += R[h][1]; if (w <= 0) continue;
-          const g0 = Math.max(0, Math.ceil((R[h][0] - LO[axis]) / MM - 0.5)), g1 = Math.min(DIM[axis] - 1, Math.floor((R[h + 1][0] - LO[axis]) / MM - 0.5));
-          for (let g = g0; g <= g1; g++) votes[base + g * st[axis]] |= 1 << axis;
-        }
-      }
-    }
-    const isIn = new Uint8Array(N); for (let i = 0; i < N; i++) isIn[i] = [0, 0, 0, 1, 0, 1, 1, 1][votes[i]];
-    // exact distances on the grid (Felzenszwalb), out of the solid and into it
-    const edt = want => {
-      const D = new Float32Array(N); for (let i = 0; i < N; i++) D[i] = isIn[i] === want ? 0 : 1e6;
-      const m = Math.max(...DIM), f = new Float64Array(m), V = new Int32Array(m), z = new Float64Array(m + 1);
-      for (let a = 0; a < 3; a++) {
-        const A = (a + 1) % 3, C = (a + 2) % 3, n = DIM[a], s = st[a];
-        for (let u = 0; u < DIM[A]; u++) for (let v = 0; v < DIM[C]; v++) {
-          const base = u * st[A] + v * st[C]; for (let q = 0; q < n; q++) f[q] = D[base + q * s];
-          let k = 0; V[0] = 0; z[0] = -Infinity; z[1] = Infinity;
-          for (let q = 1; q < n; q++) {
-            let x; do { const r = V[k]; x = (f[q] + q * q - f[r] - r * r) / (2 * q - 2 * r); } while (x <= z[k] && --k > -1);
-            k++; V[k] = q; z[k] = x; z[k + 1] = Infinity;
-          }
-          k = 0; for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; const d = q - V[k]; D[base + q * s] = Math.min(1e6, d * d + f[V[k]]); }
-        }
-      }
-      return D;
-    };
-    const o = edt(1), n = edt(0); this.d = new Float32Array(N);
-    for (let i = 0; i < N; i++) this.d[i] = (Math.sqrt(o[i]) - Math.sqrt(n[i]) + (isIn[i] ? 0.5 : -0.5)) * MM;
-    this.st = st;
-  }
-  at(x, y, z) {
-    const { d, st } = this;
-    const c = (v, k) => { const t = (v - LO[k]) / MM - 0.5; return t < 0 ? 0 : t > DIM[k] - 1.001 ? DIM[k] - 1.001 : t; };
-    const X = c(x, 0), Y = c(y, 1), Z = c(z, 2), i = X | 0, j = Y | 0, k = Z | 0, a = X - i, b = Y - j, e = Z - k, o = i + j * st[1] + k * st[2];
-    const l = q => (d[q] * (1 - a) + d[q + 1] * a) * (1 - b) + (d[q + st[1]] * (1 - a) + d[q + st[1] + 1] * a) * b;
-    return l(o) * (1 - e) + l(o + st[2]) * e;
-  }
-}
 
 // the gun's triangles in a hand's space (at: where the hand's middle is on the gun, q: how the hand is turned)
 function gunTris(gun, at, q, mirror) {
@@ -115,6 +41,8 @@ function gunTris(gun, at, q, mirror) {
 }
 
 const T3 = G.__test, WEAPON_IDS = Object.keys(WEAPONS);
+// (a triangle list seen in a mirror has to be turned round too)
+function mirrored(T) { for (let i = 0; i < T.length; i += 9) for (let k = 0; k < 3; k++) { const t = T[i + 3 + k]; T[i + 3 + k] = T[i + 6 + k]; T[i + 6 + k] = t; } return T; }
 // a gun in your hands at rest, and one hand's own space on it: the gun's triangles there (a left hand's space is mirrored
 // to look like a right one), and where its trigger is
 function posed(id, st = {}) {
@@ -124,11 +52,10 @@ function posed(id, st = {}) {
   return vm;
 }
 function handSpace(vm, side) {
-  const d = vm.userData, h = d['hand' + side], sd = side === 'R' ? 1 : -1, inv = d.gun.matrix.clone().invert();
-  const at = h.position.clone().applyMatrix4(inv), q = d.gun.quaternion.clone().invert().multiply(h.quaternion), T = gunTris(d.gun, at, q, sd < 0);
-  if (sd < 0) for (let i = 0; i < T.length; i += 9) for (let k = 0; k < 3; k++) { const t = T[i + 3 + k]; T[i + 3 + k] = T[i + 6 + k]; T[i + 6 + k] = t; }
+  const d = vm.userData, H = A.holdSpace(d.parts, side), at = H.at, q = H.q, sd = side === 'L' ? -1 : 1, T = gunTris(d.gun, at, q, sd < 0);
+  if (sd < 0) mirrored(T);
   const t = side === 'R' && d.parts.trig ? d.parts.trig.clone().sub(at).applyQuaternion(q.clone().invert()) : null;
-  return { T, sd, trig: t && [t.x, t.y, t.z], h, at, q };
+  return { T, sd, trig: t && [t.x, t.y, t.z], h: d['hand' + (side === 'B' ? 'R' : side)], at, q };
 }
 
 const joined = (...t) => { const T = new Float32Array(t.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of t) { T.set(a, o); o += a.length; } return T; };
@@ -136,9 +63,12 @@ const joined = (...t) => { const T = new Float32Array(t.reduce((n, a) => n + a.l
 // bolt lifted to all the way back, and the knob's middle
 const STROKE = [0.20, 0.25, 0.31, 0.36, 0.44];
 function boltSpace(id) {
-  const all = STROKE.map(k => { const vm = posed(id, { bolt: k }), s = handSpace(vm, 'R'); s.vm = vm; return s; }), q = all[4].q.clone().invert();
-  const k = new THREE.Vector3(-0.012, 0.022, -0.028).applyQuaternion(q);      // (`off` in anim.js: the hand's place from the knob)
-  return { T: joined(...all.map(s => s.T)), knob: [k.x, k.y, k.z], vm: all[4].vm };
+  const S = A.holdSpace(posed(id).userData.parts, 'B'), all = STROKE.map(k => {
+    // (the hand rides on the knob: seen from it, the rest of the gun moves)
+    const vm = posed(id, { bolt: k }), d = vm.userData, u = d.parts, at = u.charge.clone().sub(d.rest.bolt.p).applyMatrix4(u.bolt.matrix).add(S.at).sub(u.charge); return { T: gunTris(d.gun, at, S.q), vm, at };
+  }), q = S.q.clone().invert();
+  const k = new THREE.Vector3(-0.012, 0.022, -0.028).applyQuaternion(q);      // (BOLT_OFF in anim.js: the hand's place from the knob)
+  return { T: joined(...all.map(s => s.T)), knob: [k.x, k.y, k.z], vm: all[4].vm, at: all[4].at, q: S.q };
 }
 
 // ---------- --fit: work out how each hand holds each gun ----------
@@ -183,6 +113,16 @@ const HOLDS = {
   bolt: { W: [0.044, -0.034, 0.066], f: [-0.03, 0.31, -0.95], n: [-1, 0, 0.06], F: [0, 1.0, 1.15, 0.65], T: [[0.70, 0.52, 0.45], 0.55, 0.35], move: [0.014, 0.014, 0.014], tilt: 0.25 },
   cup: { W: [0.060, -0.050, 0.046], f: [-0.30, 0.42, -0.86], n: [-0.94, -0.30, 0], F: [0, 0.65, 0.85, 0.5], T: [[0.74, 0.55, 0.38], 0.35, 0.20], move: [0.016, 0.014, 0.016], tilt: 0.25 },
 };
+// hands at work (always the left one, so in mirrored space: its near side is +x): on a magazine from the side or from below, over a
+// slide, hooked on a charging handle, a shell between the fingertips
+Object.assign(HOLDS, {
+  mag: { W: [0.046, -0.044, 0.056], f: [-0.16, 0.46, -0.87], n: [-1, 0.10, 0], F: [0, 0.60, 0.80, 0.5], T: [[0.72, 0.52, 0.42], 0.25, 0.20], move: [0.014, 0.020, 0.016], tilt: 0.28, work: 1 },
+  base: { W: [0.044, -0.060, 0.058], f: [-0.34, 0.50, -0.80], n: [-0.80, 0.60, 0], F: [0, 0.55, 0.70, 0.45], T: [[0.72, 0.50, 0.45], 0.30, 0.20], move: [0.016, 0.018, 0.016], tilt: 0.30, work: 1 },
+  over: { W: [0.066, 0.016, 0.040], f: [-0.80, 0.16, -0.58], n: [-0.18, -0.98, 0], F: [0, 0.65, 0.75, 0.4], T: [[0.72, 0.42, 0.52], 0.30, 0.25], move: [0.018, 0.016, 0.020], tilt: 0.35, work: 1 },
+  hook: { W: [0.080, 0.030, 0.050], f: [-0.82, 0.10, -0.56], n: [-0.20, -0.95, 0.20], F: [0, 0.60, 0.85, 0.5], T: [[0.72, 0.42, 0.52], 0.35, 0.25], move: [0.030, 0.030, 0.030], tilt: 0.45, work: 1 },
+  side: { W: [0.050, -0.055, 0.050], f: [-0.30, 0.72, -0.62], n: [-0.86, -0.20, 0.45], F: [0, 0.55, 0.90, 0.5], T: [[0.72, 0.42, 0.52], 0.35, 0.25], move: [0.030, 0.030, 0.030], tilt: 0.45, work: 1 },
+  shell: { W: [0.028, -0.072, 0.052], f: [-0.22, 0.66, -0.72], n: [-0.62, 0.62, -0.45], F: [0, 0.55, 0.70, 0.40], T: [[0.62, 0.55, 0.56], 0.35, 0.25], move: [0.030, 0.030, 0.030], tilt: 0.35, work: 1 },
+});
 const NORMAL_T = vUnit([0.62, 0.62, 0.48]);
 function holdOf(kind, x) {
   // x: move 3, turn 3, then per finger spread + 3 curls, then the thumb: 2 for its first direction, the way it bends, 2 bends
@@ -193,8 +133,8 @@ function holdOf(kind, x) {
   const to = [-0.35, 0.45, 0.82], hin = turn(vUnit(vCross(d0, to)), d0, x[24]), d1 = turn(d0, hin, x[25]), d2 = turn(d1, hin, x[26]);
   return [...W, ...f, ...n, ...x.slice(6, 22), ...d0, ...d1, ...d2];
 }
-function fitHand(kind, solid, trig, seed, knob = null) {
-  const H = HOLDS[kind], M1 = 1000, F0 = i => (i === 0 && trig ? [0.05, 0.35, 0.75, 0.45] : H.F);
+function fitHand(kind, solid, trig, seed, knob = null, hook = null) {
+  const H = HOLDS[kind], work = !!H.work, M1 = 1000, F0 = i => (i === 0 && trig ? [0.05, 0.35, 0.75, 0.45] : H.F);
   const x0 = [0, 0, 0, 0, 0, 0, ...[0, 1, 2, 3].flatMap(F0), 0, 0, 0, H.T[1], H.T[2]], step = [0.006, 0.010, 0.008, 0.10, 0.10, 0.10, ...Array(4).fill([0.05, 0.25, 0.25, 0.15]).flat(), 0.2, 0.2, 0.25, 0.2, 0.2];
   const PRESSED = 0.0007;
   let hard = 1;       // (the search starts with a gun that is soft to push through, so a finger can find its way round a guard)
@@ -216,7 +156,7 @@ function fitHand(kind, solid, trig, seed, knob = null) {
       const [sp, a, m, d] = x.slice(6 + i * 4, 10 + i * 4), y = F0(i);
       // the way fingers bend
       c += R2(-a + 0.02, 400) + R2(a - 1.55, 400) + R2(-m + 0.05, 400) + R2(m - 1.75, 400) + R2(-d + 0.02, 400) + R2(d - 1.05, 400) + R2(Math.abs(sp) - (on ? 0.22 : 0.10), 500);
-      c += (d - 0.55 * m) ** 2 * (on ? 3 : 6) + ((a - y[1]) ** 2 + (m - y[2]) ** 2) * 0.5 + sp * sp * 20;
+      c += (d - 0.55 * m) ** 2 * (on ? 3 : 6) + ((a - y[1]) ** 2 + (m - y[2]) ** 2) * (work ? 5 : 0.5) + sp * sp * 20;
       if (log) mark('finger' + i);
       if (i > (trig ? 1 : 0)) for (let k = 1; k < 4; k++) c += (x[6 + i * 4 + k] - x[2 + i * 4 + k]) ** 2 * 8;      // like its neighbour
     });
@@ -242,7 +182,7 @@ function fitHand(kind, solid, trig, seed, knob = null) {
       if (!knob) c += Math.min(R2(near, 0.5), 8 + near) * (kind === 'cup' ? 0.6 : 1);
     });
     // round the back of a grip and forwards along its far side
-    if (kind !== 'under' && !knob) c += R2(P.thumb.dirs[2][2] + 0.75, 60) + R2(P.thumb.dirs[1][2] + 0.35, 25) + R2(P.thumb.dirs[2][1] - 0.35, 30);
+    if (kind !== 'under' && !knob && !work) c += R2(P.thumb.dirs[2][2] + 0.75, 60) + R2(P.thumb.dirs[1][2] + 0.35, 25) + R2(P.thumb.dirs[2][1] - 0.35, 30);
     if (kind === 'grip') c += Math.max(0, P.thumb.pts[3][0] * M1 + 12) * 0.9;
     // (the support thumb on a pistol lies straight along the gun)
     if (knob) {
@@ -252,6 +192,14 @@ function fitHand(kind, solid, trig, seed, knob = null) {
     } else c += kind === 'cup' ? (x[25] ** 2 + x[26] ** 2) * 25 + R2(P.thumb.dirs[1][2] + 0.80, 60) + R2((P.thumb.pts[3][2] + 0.030) * M1, 0.08) : H2(gap(S.thumb[2], 0.9), 0.25, 6) + H2(gap(S.thumb[2], 0.3) - 1, 0.12, 6) + H2(gap(S.thumb[1], 0.5) - 3, 0.06, 6);
     const d0 = P.thumb.dirs[0], base = vDot(vUnit([vDot(d0, P.s), vDot(d0, P.f), vDot(d0, P.n)]), NORMAL_T);
     c += R2(0.80 - base, 900) + (x[24] ** 2) * 2 + R2(Math.abs(x[24]) - 0.7, 300) + R2(-x[25], 300) + R2(x[25] - 1.0, 300) + R2(-x[26] - 0.05, 300) + R2(x[26] - 1.1, 300) + (x[25] ** 2 + x[26] ** 2) * 0.6;
+    if (hook) {
+      // the ends of the first two fingers in front of the handle, to pull it back
+      for (const [i, k] of [[0, 1], [1, 1]]) {
+        let near = 1e9; for (const j of [1, 2]) for (const t of [0.2, 0.5, 0.8]) { const b = S.fingers[i][j], p = along(b, t), r = b.ra + b.dr * t; near = Math.min(near, Math.hypot(...[0, 1, 2].map(q => p[q] - hook.at[q] - hook.dir[q] * (hook.r + r) - hook.along[q] * (i ? -0.009 : 0.009))) * M1); }
+        c += H2(near - 1.5, 0.35 * k, 12);
+      }
+      const t = S.thumb[2], q = along(t, 0.5); c += H2(Math.hypot(...[0, 1, 2].map(k => q[k] - hook.at[k])) * M1 - 32, 0.03, 15);
+    }
     if (log) mark('thumb');
     // near the ordinary hold
     for (let i = 0; i < 3; i++) c += (x[i] / H.move[i]) ** 2 * 0.8 + (x[3 + i] / H.tilt) ** 2 * 1.6;
@@ -282,6 +230,70 @@ function fitHand(kind, solid, trig, seed, knob = null) {
   const parts = []; cost(best[1], parts);
   return { cost: best[0], parts: parts.join(', '), m: holdOf(kind, best[1]).map((v, i) => +v.toFixed(i < 3 ? 5 : 4)), x: best[1] };
 }
+// ---------- the left hand at work on a gun: 'M' on its magazine, 'C' on its slide or charging handle ----------
+// M is in the magazine's own space (from the spot in `magSpot`, models.js), C from u.charge; both mirrored, like every left hand
+const MAG_KIND = { glock: 'base', usp: 'base', deagle: 'base', mag7: 'base', mp9: 'base', mac10: 'base', ssg08: 'base', awp: 'base', tec9: 'mag', galil: 'mag', ak47: 'mag', m4a4: 'mag', m4a1s: 'mag' };
+const RACK_KIND = { glock: 'over', usp: 'over', deagle: 'over', mp9: 'over', tec9: 'hook', mac10: 'hook', ak47: 'hook', xm1014: 'hook', galil: 'side', m4a4: 'over', m4a1s: 'over' };
+const HOOK = { tec9: { r: 0.007, along: [1, 0, 0] }, mac10: { r: 0.008, along: [1, 0, 0] }, ak47: { r: 0.008, along: [0, 1, 0] }, xm1014: { r: 0.007, along: [0, 1, 0] }, galil: { r: 0.009, along: [0, 1, 0] } };
+const Q0 = new THREE.Quaternion();
+function rightGlove(id, vm, at, q) {
+  const R = handSpace(vm, 'R'), g = G.makeGlove({ pose: 'fit', m: GLOVE_FITS[id + 'R'], side: 1, colors: {}, hi: true }).children[0].geometry, p = g.attributes.position, I = g.index, inv = new THREE.Matrix4().compose(at, q, new THREE.Vector3(1, 1, 1)).invert(), v = new THREE.Vector3(), T = [];
+  for (let i = 0; i < I.count; i += 3) for (const k of [0, 2, 1]) { v.fromBufferAttribute(p, I.getX(i + k)).applyQuaternion(R.q).add(R.at).applyMatrix4(inv); T.push(-v.x, v.y, v.z); }
+  return new Float32Array(T);
+}
+function magSpace(id, vm, out) {
+  const u = vm.userData.parts, gun = vm.userData.gun, rest = u.mag.position.clone(), spot = u.magSpot.clone(), at = spot.applyQuaternion(u.mag.quaternion).add(rest);
+  const all = [];
+  for (const o of out) { const ax = new THREE.Vector3(0, -1, 0).applyQuaternion(u.mag.quaternion); u.mag.position.copy(rest).addScaledVector(ax, o); const p = at.clone().addScaledVector(ax, o); all.push(mirrored(gunTris(gun, p, u.mag.quaternion, true))); if (o < 0.02 || MAG_KIND[id] === 'base') all.push(rightGlove(id, vm, p, u.mag.quaternion)); }
+  u.mag.position.copy(rest);
+  return joined(...all);
+}
+function rackSpace(id, vm) {
+  const u = vm.userData.parts, gun = vm.userData.gun, part = u.slide || u.handle, rest = part.position.clone(), all = [], S = u.slide ? [0, 0.013, 0.026, 0.032] : [0, 0.35, 0.7, 1].map(k => k * u.stroke);
+  for (const s of S) { part.position.copy(rest); part.position.z += s; const p = u.charge.clone(); p.z += s; all.push(mirrored(gunTris(gun, p, Q0, true)), rightGlove(id, vm, p, Q0)); }
+  part.position.copy(rest);
+  return joined(...all);
+}
+// 'I': the first finger off the trigger, straight along the gun's side
+function fitFinger(id, vm) {
+  const s = handSpace(vm, 'R'), solid = new Solid(s.T), m = GLOVE_FITS[id + 'R'].slice();
+  const cost = x => {
+    m.splice(9, 4, ...x); const F = T3.makeSkin(T3.buildPose(T3.POSES.fit(m))).fingers[0]; let c = 0, near = 9;
+    for (const b of F) for (const t of [0.2, 0.5, 0.8, 1]) { const g = (solid.at(b.a[0] + b.d[0] * t, b.a[1] + b.d[1] * t, b.a[2] + b.d[2] * t) - b.ra - b.dr * t) * 1000; c += R2(0.3 - g, 6); near = Math.min(near, g); }
+    return c + R2(near - 1, 0.5) + (x[1] - 0.12) ** 2 * 30 + (x[2] - 0.20) ** 2 * 30 + (x[3] - 0.14) ** 2 * 40 + R2(Math.abs(x[0]) - 0.22, 900) + x[0] ** 2 * 10 + [1, 2, 3].reduce((t, i) => t + R2(0.02 - x[i], 900), 0);
+  };
+  let best = null; for (let r = 0; r < 5; r++) { let z = 77 + r * 991; const rnd = () => (z = (z * 48271) % 2147483647) / 2147483647, g = cma(cost, [0.1 * (r - 2) / 2, 0.12, 0.2, 0.14], [0.12, 0.2, 0.15, 0.1], 120, rnd); if (!best || g[0] < best[0]) best = g; }
+  return { cost: best[0], m: best[1].map(v => +v.toFixed(4)) };
+}
+// a hold worked out for another gun (--as=glock), eased a little so that it fits this one
+function fitLike(start, solid) {
+  const M1 = 1000, step = [...Array(3).fill(0.004), ...Array(3).fill(0.08), ...Array(16).fill(0.12), ...Array(9).fill(0.08)], full = x => { const f = vUnit(vAdd(start.slice(3, 6), x.slice(3, 6))), n0 = start.slice(6, 9).map((v, i) => v + (i === 0 ? x[4] - x[5] : 0)), n = vUnit(vAdd(n0, f, -vDot(n0, f))); return [...start.slice(0, 3).map((v, i) => v + x[i]), ...f, ...n, ...start.slice(9, 25).map((v, i) => v + x[6 + i]), ...[0, 3, 6].flatMap(k => vUnit(start.slice(25 + k, 28 + k).map((v, i) => v + x[22 + k + i])))]; };
+  const cost = x => {
+    const m = full(x), S = T3.makeSkin(T3.buildPose(T3.POSES.fit(m))); let c = 0;
+    const gap = (b, t) => (solid.at(b.a[0] + b.d[0] * t, b.a[1] + b.d[1] * t, b.a[2] + b.d[2] * t) - b.ra - b.dr * t) * M1;
+    for (const b of S.palm) for (const t of [0, 0.25, 0.5, 0.75, 1]) c += R2(-gap(b, t) + 0.3, 6);
+    for (const F of [...S.fingers, S.thumb]) F.forEach((b, j) => { let near = 30; for (const t of [0.1, 0.35, 0.6, 0.8, 1]) { const g = gap(b, t); c += R2(-g - 0.5, 6); near = Math.min(near, g); } if (j) c += Math.min(R2(near, 0.6), 8 + near * 0.6); });
+    const G0 = S.fingers; for (let i = 0; i < 3; i++) for (const j of [1, 2]) { const p = G0[i][j], q = G0[i + 1][j], e = Math.hypot(...[0, 1, 2].map(k => p.a[k] + p.d[k] * 0.6 - q.a[k] - q.d[k] * 0.6)); c += R2((p.ra + q.ra - e) * M1 - 1.5, 3); }
+    for (let i = 0; i < 4; i++) for (let k = 1; k < 4; k++) c += R2(-m[9 + i * 4 + k] + 0.02, 500);
+    return c + x.reduce((t, v, i) => t + (v / step[i]) ** 2 * (i < 3 ? 0.10 : 0.35), 0);
+  };
+  let best = null; for (let r = 0; r < 3; r++) { let z = 91 + r * 613; const rnd = () => (z = (z * 48271) % 2147483647) / 2147483647, g = cma(cost, Array(31).fill(0), step, 500, rnd); if (!best || g[0] < best[0]) best = g; }
+  return { cost: best[0], m: full(best[1]).map(v => +v.toFixed(4)), parts: '' };
+}
+const AS = (args.find(a => a.startsWith('--as=')) || '').slice(5);
+function fitWork(id) {
+  const out = {}; let say = id + ':'; M.setModelDetail('low'); const low = posed(id); M.setModelDetail('high'); const vm = posed(id), u = vm.userData.parts, pick = args.filter(a => /^--[ICM]$/.test(a)).map(a => a[2]), want = k => !pick.length || pick.includes(k), best = f => [0, 1, 2].slice(0, SEEDS).map(i => f(5 + i * 13)).sort((a, b) => a.cost - b.cost)[0];
+  if (want('I') && u.trig) { const f = fitFinger(id, vm); out[id + 'I'] = f.m; say += ` finger ${f.cost.toFixed(1)}`; }
+  if (MAG_KIND[id] && want('M')) {
+    const outs = MAG_KIND[id] === 'mag' ? [0, 0.03] : u.kind === 'sniper' ? [0, 0.03] : [0.075, 0.10], sol = new Solid(joined(magSpace(id, vm, outs), magSpace(id, low, outs))), f = AS ? fitLike(GLOVE_FITS[AS + 'M'], sol) : best(s => fitHand(MAG_KIND[id], sol, null, s));
+    out[id + 'M'] = f.m; say += ` magazine ${f.cost.toFixed(1)} (${f.parts})`;
+  }
+  if (RACK_KIND[id] && want('C')) {
+    const h = HOOK[id] ? { ...HOOK[id], at: [0, 0, 0], dir: [0, 0, -1] } : null, sol = new Solid(joined(rackSpace(id, vm), rackSpace(id, low))), f = best(s => fitHand(RACK_KIND[id], sol, null, s + 1, null, h));
+    out[id + 'C'] = f.m; say += `\n   rack ${f.cost.toFixed(1)} (${f.parts})`;
+  }
+  return { out, say };
+}
 function fitGun(id) {
   // (the plainer gun of Low detail counts as well: the hands have to clear both)
   M.setModelDetail('low'); const low = posed(id);
@@ -307,14 +319,26 @@ function fitGun(id) {
 
 const NAMES = ['first finger', 'middle finger', 'ring finger', 'little finger', 'thumb', 'palm'];
 let slowest = 0, most = 0;
+// a jointed glove as it is worn: every point of its skin on the gun
+function worn(vm, h) {
+  h.updateMatrix(); const g = h.children[0].geometry, p = g.attributes.position, I = g.attributes.skinIndex, W = g.attributes.skinWeight, B = h.userData.bones, out = new Float32Array(p.count * 3), v = new THREE.Vector3(), t = new THREE.Vector3(), s = new THREE.Vector3();
+  const to = vm.userData.gun.matrix.clone().invert().multiply(h.matrix);
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i); s.set(0, 0, 0);
+    for (let k = 0; k < 4; k++) { const w = W.array[i * 4 + k]; if (w) s.addScaledVector(t.copy(v).applyMatrix4(B[I.array[i * 4 + k]].matrixWorld), w); }
+    s.applyMatrix4(to).toArray(out, i * 3);
+  }
+  return out;
+}
 function hand(id, vm, side, detail, view) {
-  const { T, sd, h, trig: t } = side === 'B' ? { ...boltSpace(id), sd: 1, h: vm.userData.handB, trig: null } : handSpace(vm, side);
+  const bolt = side === 'B' ? boltSpace(id) : null, s = bolt || handSpace(vm, side), { T } = s, sd = side === 'L' ? -1 : 1, t = side === 'R' ? s.trig : null, on = bolt ? bolt.vm : vm;
+  const P = worn(on, side === 'L' ? on.userData.handL : on.userData.handR), back = new THREE.Matrix4().compose(s.at, s.q, new THREE.Vector3(1, 1, 1)).invert(), pv = new THREE.Vector3();
   const m = GLOVE_FITS[id + side], pose = m ? 'fit' : 'tray', S = T3.makeSkin(T3.buildPose(T3.POSES[pose](m)));
-  const skin = h.children[0].geometry, p = skin.attributes.position, n = p.count, solid = new Solid(T);
+  const n = P.length / 3, solid = new Solid(T);
   const deep = [0, 0, 0, 0, 0, 0], at = [];
   const chains = [...S.fingers, S.thumb];
   for (let i = 0; i < n; i++) {
-    const v = [p.getX(i) * sd, p.getY(i), p.getZ(i)], q = -solid.at(...v);
+    pv.fromArray(P, i * 3).applyMatrix4(back); const v = [pv.x * sd, pv.y, pv.z], q = -solid.at(...v);
     if (q <= 0) continue;
     let part = 5, m = Infinity;
     const dist = b => { const x = v[0] - b.a[0], y = v[1] - b.a[1], z = v[2] - b.a[2], t = Math.max(0, Math.min(1, (x * b.d[0] + y * b.d[1] + z * b.d[2]) * b.i)); return Math.hypot(x - b.d[0] * t, y - b.d[1] * t, z - b.d[2] * t) - b.ra - b.dr * t; };
@@ -323,7 +347,7 @@ function hand(id, vm, side, detail, view) {
     if (q > deep[part]) { deep[part] = q; at[part] = v; }
   }
   const say = deep.map((v, k) => (v > 0.0005 ? `${NAMES[k]} ${mm(v)}${!PART ? ` at ${at[k].map(mm)}` : ''}` : null)).filter(Boolean).join(', ') || 'clear';
-  deep.forEach((v, k) => ok(v * 1000 <= PRESS, `${id} ${detail} ${side}: ${NAMES[k]} is ${mm(v)} mm into the gun at ${at[k] && at[k].map(mm)}`));
+  deep.forEach((v, k) => ok(v * 1000 <= (k === 5 ? PALM : PRESS), `${id} ${detail} ${side}: ${NAMES[k]} is ${mm(v)} mm into the gun at ${at[k] && at[k].map(mm)}`));
   let trig = '';
   if (t) {
     // the trigger's front face: how far the finger's skin is from it, straight across the blade
@@ -342,7 +366,7 @@ function hand(id, vm, side, detail, view) {
   }
   if (view && (detail === 'high' || !PART)) console.log(`${id.padEnd(7)} ${detail.padEnd(4)} ${side} into the gun: ${say}${trig}`);
 }
-function closed(id, h) {
+function closed(id, h, few = 0.02) {
   for (const o of h.children) {
     const g = o.geometry, I = g.index, p = g.attributes.position, nn = g.attributes.normal, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), q = new THREE.Vector3();
     let wrong = 0;
@@ -350,7 +374,7 @@ function closed(id, h) {
       a.fromBufferAttribute(p, I.getX(i)); b.fromBufferAttribute(p, I.getX(i + 1)).sub(a); c.fromBufferAttribute(p, I.getX(i + 2)).sub(a); b.cross(c);
       q.fromBufferAttribute(nn, I.getX(i)); if (b.dot(q) < 0 && b.length() > 1e-7) wrong++;
     }
-    ok(wrong < I.count / 3 * 0.02, `${id}: ${wrong} of ${I.count / 3} triangles face the wrong way`);
+    ok(wrong < I.count / 3 * few, `${id}: ${wrong} of ${I.count / 3} triangles face the wrong way`);
     for (const k of ['position', 'normal', 'uv', 'color']) ok(!g.attributes[k].array.some(v => !Number.isFinite(v)), `${id}: bad numbers in ${k}`);
   }
 }
@@ -364,7 +388,7 @@ if (!only) {
   let slow = 0, tris = 0;
   const work = async () => {
     for (let id; (id = todo.shift());) await new Promise(done => {
-      let out = ''; const p = spawn(process.execPath, [me, id, ...(FIT ? ['--fit'] : []), '--part'], { stdio: ['ignore', 'pipe', 'inherit'] });
+      let out = ''; const p = spawn(process.execPath, [me, id, ...(FIT ? ['--fit'] : []), ...args.filter(a => a[0] === '-' && a !== '--fit'), '--part'], { stdio: ['ignore', 'pipe', 'inherit'] });
       p.stdout.on('data', d => { out += d; });
       p.on('close', code => {
         res[id] = out; if (code) bad++;
@@ -387,7 +411,7 @@ if (!only) {
   process.exit(bad ? 1 : 0);
 }
 if (FIT) {
-  const { out, say } = fitGun(only); console.log(say); console.log(JSON.stringify(out));
+  const { out, say } = WORK ? fitWork(only) : fitGun(only); console.log(say); console.log(JSON.stringify(out));
   process.exit(0);
 }
 for (const id of [only]) {
@@ -396,8 +420,9 @@ for (const id of [only]) {
     const t0 = performance.now(), vm = posed(id), ms = performance.now() - t0, d = vm.userData;
     hand(id, vm, 'R', detail, true);
     if (d.handL.visible) hand(id, vm, 'L', detail, true);
-    if (d.handB) { hand(id, vm, 'B', detail, true); closed(id, d.handB); }
+    if (d.parts.bolt) hand(id, vm, 'B', detail, true);
     closed(id, d.handR); closed(id, d.handL);
+    if (GLOVE_FITS[id + 'R']) for (const side of [1, -1]) closed(id, G.gunGlove({ weapon: id, side, size: 'far', colors: {}, hi: detail === 'high' }), 0.04);      // (the ones other players wear)
     const tris = size(d.handR) + size(d.handL);
     slowest = Math.max(slowest, ms); if (detail === 'high') most = Math.max(most, tris);
     ok(tris < (detail === 'high' ? 30000 : 12000), `${id} ${detail}: the hands have ${tris} triangles`);

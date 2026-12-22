@@ -395,30 +395,36 @@ function sculpt(...a) {
   return GEO.get(key);
 }
 function* build(key, side, pose, m, size, hi, rubber) {
-  const P = buildPose(POSES[pose](m || {})), S = makeSkin(P), F = new Field(S), cell = CELL[size][hi ? 0 : 1], box = (bones, r) => {
+  const out = yield* sculptPose(buildPose(POSES[pose](m || {})), side, size, hi, rubber);
+  if (!GEO.has(key)) GEO.set(key, out);
+}
+function* sculptPose(P, side, size, hi, rubber) {
+  const S = makeSkin(P), F = new Field(S), cell = CELL[size][hi ? 0 : 1], box = (bones, r) => {
     const lo = [9, 9, 9], hi = [-9, -9, -9];
     for (const b of bones) for (const q of [b.a, add(b.a, b.d)]) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], q[a] - b.ra - r); hi[a] = Math.max(hi[a], q[a] + b.ra + r); }
     return [lo, hi];
   };
-  const out = { P, S, skin: yield* toGeometry(yield* surface(F, null, ...box(S.all, 0.006), cell), P, F, side < 0, true), pads: null };
+  const out = { P, S, skin: yield* toGeometry(yield* surface(F, null, ...box(S.all, 0.010), cell), P, F, side < 0, true), pads: null };
   if (!rubber) {
     const K = makePads(P, S, size === 'near' && hi);
-    out.pads = yield* toGeometry(yield* surface(F, K, ...box(K.all, 0.003), cell * (size === 'near' ? 0.68 : 0.75)), P, F, side < 0, false);
+    out.pads = yield* toGeometry(yield* surface(F, K, ...box(K.all, 0.006), cell * (size === 'near' ? 0.68 : 0.75)), P, F, side < 0, false);
   }
-  if (!GEO.has(key)) GEO.set(key, out);
+  return out;
 }
-// Gloves are built the first time they are needed (30 ms or so each on a computer, more on a phone). This builds the ones for
-// all the guns ahead of time, a few ms a frame, so drawing a gun for the first time doesn't stutter: call the function it
-// returns once a frame with how many ms it may take; it returns true once everything is built
+// Gloves are built the first time they are needed (30 ms or so each on a computer, more on a phone). This builds them ahead of
+// time, a few ms a frame, so nothing stutters: first your own two (one pair for every gun, with joints), then the ones other
+// players wear on each gun. Call the function it returns once a frame with how many ms it may take; it returns true once done
 export function warmGloves(hi) {
-  const todo = [], first = ['ak47', 'm4a4', 'awp', 'deagle', 'm4a1s', 'glock', 'usp', 'mp9', 'mac10'], gun = k => { const i = first.indexOf(k.slice(0, -1)); return i < 0 ? 99 : i; };
-  const keys = Object.keys(GLOVE_FITS).sort((a, b) => gun(a) - gun(b));      // (the guns people buy most come first)
-  for (const size of ['near', 'far']) for (const k of keys) if (size === 'near' || !k.endsWith('B')) todo.push([k.endsWith('L') ? -1 : 1, 'fit', GLOVE_FITS[k], size, hi, null]);
+  const first = ['ak47', 'm4a4', 'awp', 'deagle', 'm4a1s', 'glock', 'usp', 'mp9', 'mac10'], gun = k => { const i = first.indexOf(k.slice(0, -1)); return i < 0 ? 99 : i; };
+  const todo = [1, -1].map(side => { const key = rigKey(side, hi); return [key, () => buildRig(key, side, hi)]; });
+  for (const k of Object.keys(GLOVE_FITS).filter(k => /[RL]$/.test(k)).sort((a, b) => gun(a) - gun(b))) {      // (the guns people buy most come first)
+    const o = [k.endsWith('L') ? -1 : 1, 'fit', GLOVE_FITS[k], 'far', hi, null], key = keyOf(...o); todo.push([key, () => build(key, ...o)]);
+  }
   let at = 0, work = null;
   return ms => {
     const t0 = performance.now();
     while (at < todo.length) {
-      if (!work) { const key = keyOf(...todo[at]); if (GEO.has(key)) { at++; continue; } work = build(key, ...todo[at]); }
+      if (!work) { if (GEO.has(todo[at][0])) { at++; continue; } work = todo[at][1](); }
       if (work.next().done) { work = null; at++; }
       if (performance.now() - t0 > ms) return false;
     }
@@ -448,6 +454,99 @@ export function laidGlove(opts, F, N) {
 export function gunGlove({ weapon, side, hold = side > 0 ? 'R' : 'L', ...rest }) {
   const m = weapon === 'c4' ? null : GLOVE_FITS[weapon + hold] || GLOVE_FITS['m4a4' + hold];
   return makeGlove({ side, pose: m ? 'fit' : 'tray', m, ...rest });
+}
+
+// ---------- your own two hands: a glove with joints ----------
+// First-person hands move their fingers (letting go, reaching, closing on a magazine, a slide, a charging handle), so there is
+// one glove per side, sculpted half open, with a bone in every joint. Bones only ever turn: no finger can stretch, crumple or
+// fold the wrong way, whatever it is asked to do.
+// Its own space: the wrist is the middle, the fingers point along +y, the palm faces +z (x is across: a right hand's thumb is
+// at +x, a left hand's at -x). `fingers` = 25 numbers: spread and three curls for each finger (from the first), then the thumb's
+// three directions as [towards the thumb, forwards, the palm's way] (the last 25 of a fit in glovefits.js).
+const HALF = [0.21, 0.42, 0.55, 0.32, 0.07, 0.45, 0.60, 0.34, -0.07, 0.48, 0.58, 0.33, -0.21, 0.50, 0.52, 0.31, 0.66, 0.60, 0.40, 0.30, 0.84, 0.42, 0.10, 0.90, 0.40];
+export const FINGERS = 25, RELAXED = [0.03, 0.30, 0.42, 0.25, 0.01, 0.40, 0.48, 0.30, -0.01, 0.48, 0.52, 0.30, -0.03, 0.55, 0.52, 0.30, 0.58, 0.70, 0.40, 0.22, 0.90, 0.36, 0.02, 0.94, 0.32];
+const PALM = [[0, 0, 0], [0, 1, 0], [0, 0, 1]], JOINTS = 16;
+const rigPose = a => buildPose(curled(...PALM, i => [a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]], AT, [0, 3, 6].map(j => [a[16 + j], a[17 + j], a[18 + j]])));
+// every joint's place and turn for those fingers, as 4 × 4 matrices (joint 0 is the palm, then three a finger, then the thumb's)
+function joints(a, out) {
+  const put = (k, x, y, z, o) => { const e = k * 16; for (let i = 0; i < 3; i++) { out[e + i] = x[i]; out[e + 4 + i] = y[i]; out[e + 8 + i] = z[i]; out[e + 12 + i] = o[i]; } out[e + 3] = out[e + 7] = out[e + 11] = 0; out[e + 15] = 1; };
+  put(0, [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]);
+  for (let i = 0; i < 4; i++) {
+    const sp = a[i * 4], l = Math.hypot(sp, 1), d = [sp / l, 1 / l, 0], h = [1 / l, -sp / l, 0], k = KNUCKLE[i]; let p = [k[0], k[1], -k[2]], t = 0;
+    for (let j = 0; j < 3; j++) {
+      t += a[i * 4 + 1 + j]; const c = Math.cos(t), s = Math.sin(t), y = [d[0] * c, d[1] * c, s];
+      put(1 + i * 3 + j, h, y, [-d[0] * s, -d[1] * s, c], p); p = add(p, y, BONES[i][j]);
+    }
+  }
+  let p = [AT[0], AT[1], -AT[2]], z = null, was = null;
+  for (let j = 0; j < 3; j++) {
+    const y = unit([a[16 + j * 3], a[17 + j * 3], a[18 + j * 3]]); z = was ? carry(z, was, y) : unit(add([0, 0, 1], y, -y[2])); was = y;
+    put(13 + j, cross(y, z), y, z, p); p = add(p, y, THUMB.len[j]);
+  }
+  return out;
+}
+// which joints carry each point of the skin: the ones it lies on, shared smoothly where two meet
+function* weigh(g, S, side) {
+  const pos = g.attributes.position, n = pos.count, I = new Uint8Array(n * 4), W = new Float32Array(n * 4), B = [];
+  S.palm.forEach((b, i) => B.push([b, i === 5 ? 13 : 0, i === 6 ? 13 : -1, i >= 5 && i <= 6 ? 0.0040 : 0.0026, -1]));
+  S.fingers.forEach((F, i) => F.forEach((b, j) => B.push([b, 1 + i * 3 + j, -1, j ? 0.0013 : 0.0026, i])));
+  S.thumb.forEach((b, j) => { if (j) B.push([b, 13 + j, -1, 0.0014, 4]); });
+  const d = new Float64Array(B.length), w = new Float64Array(JOINTS);
+  for (let i = 0; i < n; i++) {
+    if ((i & 127) === 127) yield;
+    const x = pos.getX(i) * side, y = pos.getY(i), z = pos.getZ(i); let m = 1, own = -1;
+    for (let k = 0; k < B.length; k++) {
+      const b = B[k][0], px = x - b.a[0], py = y - b.a[1], pz = z - b.a[2], t = clamp((px * b.d[0] + py * b.d[1] + pz * b.d[2]) * b.i, 0, 1);
+      d[k] = Math.hypot(px - b.d[0] * t, py - b.d[1] * t, pz - b.d[2] * t) - b.ra - b.dr * t; B[k].t = t * b.l;
+      if (d[k] < m) { m = d[k]; own = B[k][4]; }
+    }
+    w.fill(0);
+    for (let k = 0; k < B.length; k++) {
+      const [, j, j2, soft, f] = B[k];
+      // (a neighbouring finger only has a say in the web between them)
+      const e = Math.exp(-(d[k] - m + (f >= 0 && own >= 0 && f !== own ? 0.0022 + 0.30 * B[k].t : 0)) / soft);
+      if (j2 >= 0) { w[j] += e * 0.5; w[j2] += e * 0.5; } else w[j] += e;
+    }
+    let sum = 0;
+    for (let q = 0; q < 4; q++) { let b = 0; for (let k = 1; k < JOINTS; k++) if (w[k] > w[b]) b = k; I[i * 4 + q] = b; W[i * 4 + q] = w[b]; sum += w[b]; w[b] = 0; }
+    for (let q = 0; q < 4; q++) W[i * 4 + q] /= sum;
+  }
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(I, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(W, 4));
+}
+const rigKey = (side, hi) => `rig|${side}|${hi}`;
+function* buildRig(key, side, hi) {
+  const out = yield* sculptPose(rigPose(HALF), side, 'near', hi, null);
+  yield* weigh(out.skin, out.S, side); yield* weigh(out.pads, out.S, side);
+  // the way back from each joint's half-open place
+  const M = joints(HALF, new Float64Array(JOINTS * 16)); out.back = Array.from({ length: JOINTS }, (_, k) => new THREE.Matrix4().fromArray(M, k * 16).invert());
+  if (!GEO.has(key)) GEO.set(key, out);
+}
+const FLIP = new THREE.Matrix4().makeScale(-1, 1, 1);
+export function rigGlove({ side = 1, colors, hi = true }) {
+  const key = rigKey(side, hi); if (!GEO.has(key)) for (const _ of buildRig(key, side, hi));
+  const G = GEO.get(key), M = matsOf(palette(colors || {}, null), hi), g = new THREE.Group(), bones = Array.from({ length: JOINTS }, () => new THREE.Bone()), sk = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+  for (const [geo, mat] of [[G.skin, M.skin], [G.pads, M.pad]]) {
+    const o = new THREE.SkinnedMesh(geo, mat); o.bindMode = THREE.DetachedBindMode; o.bind(sk, new THREE.Matrix4()); o.frustumCulled = false; o.boundingSphere = geo.boundingSphere; g.add(o);
+  }
+  g.userData = { wrist: new THREE.Vector3(), out: new THREE.Vector3(0, -1, 0), back: new THREE.Vector3(0, 0, -1), side, bones, joints: new Float64Array(JOINTS * 16), from: G.back, fingers: null };
+  bendFingers(g, RELAXED);
+  return g;
+}
+export function bendFingers(g, a) {
+  const u = g.userData, M = joints(a, u.joints);
+  for (let k = 0; k < JOINTS; k++) { const m = u.bones[k].matrixWorld.fromArray(M, k * 16).multiply(u.from[k]); if (u.side < 0) m.premultiply(FLIP).multiply(FLIP); }
+  u.fingers = a;
+}
+
+// a hold from glovefits.js as a jointed glove wants it (still a right hand's): where the wrist is, which way the palm points (f)
+// and faces (n), and the fingers. 'R' / 'L' on a gun's grip and handguard, 'B' on a bolt, 'M' on a magazine, 'C' on a slide or handle
+const TRAY = { wrist: [0.012, 0.002, 0.088], f: [0, 0.0995, -0.995], n: [0, 0.995, 0.0995], fingers: [0.03, -0.08, 0.08, 0.06, 0.01, -0.08, 0.08, 0.06, -0.01, -0.08, 0.08, 0.06, -0.03, -0.08, 0.08, 0.06, 0.62, 0.748, 0.247, 0.12, 0.657, 0.738, -0.04, 0.545, 0.83] };
+export function gloveHold(weapon, hold) {
+  if (weapon === 'c4') return TRAY;
+  if (hold === 'I') return GLOVE_FITS[weapon + 'I'] ? { fingers: GLOVE_FITS[weapon + 'I'] } : null;      // (only the first finger: off the trigger, along the gun)
+  const m = GLOVE_FITS[weapon + hold]; if (!m) return hold === 'R' || hold === 'L' ? gloveHold('m4a4', hold) : null;
+  const f = unit(m.slice(3, 6)), n = m.slice(6, 9);
+  return { wrist: m.slice(0, 3), f, n: unit(add(n, f, -dot(n, f))), fingers: m.slice(9) };
 }
 
 // The cuff: its own piece, because it follows the forearm, not the hand (so the wrist can bend). Its middle is the wrist,
