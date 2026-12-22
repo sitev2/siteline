@@ -1,5 +1,6 @@
 // node check_crosshair.mjs — the crosshair at every display scaling (laptops: 125 / 150 / 175 %) and browser zoom, on a
-// pretend canvas that starts 300 x 150 like a real one: square, in the middle, four equal arms, whole pixels only.
+// pretend canvas that starts 300 x 150 like a real one: square, in the middle, four equal arms, whole pixels only. Then
+// hud.js itself on a pretend phone that is turned: the page's layout follows a moment after the window's new size.
 import { drawCrosshair, crosshairEdge, crosshairScale, DEFAULT_CROSSHAIR } from './crosshair.js';
 
 let bad = 0, n = 0;
@@ -34,6 +35,31 @@ for (const dpr of [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 4 / 3, 1.5, 1.75, 1.
     ok(Math.abs(e * s - Math.round(e * s)) < 1e-6, `${dpr} ${size}: edge between two pixels`);
     ok(Math.abs((e + N / s / 2) - (size / 2 + shift)) * s <= 0.5 + 1e-6, `${dpr} ${size} ${shift}: off the middle`);
   }
+}
+
+// ---- turning a phone in the middle of a game (v14.0: the old middle was kept for the rest of the game) ----
+{
+  const { register } = await import('node:module');
+  const three = new URL('./three.module.js', import.meta.url).href;
+  register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, n) { return s === 'three' ? { url: ${JSON.stringify(three)}, shortCircuit: true } : n(s, c); }`));
+  let tell = null, layout = [390, 664];
+  globalThis.ResizeObserver = class { constructor(f) { tell = f; } observe() {} };
+  const rect = () => ({ width: layout[0], height: layout[1] }), cross = { ...pretend(200), style: {}, classList: { toggle() {} } };
+  const hudEl = { getBoundingClientRect: rect };
+  globalThis.document = { getElementById: (id) => (id === 'crosshair' ? cross : id === 'hud' ? hudEl : null) };
+  Object.assign(window, { devicePixelRatio: 3, innerWidth: 390, innerHeight: 664 });
+  const { Hud } = await import('./hud.js'), h = Object.create(Hud.prototype); h.cache = {};
+  const at = (what) => {
+    h.crosshair(0, true, DEFAULT_CROSSHAIR);
+    const [x, y] = (cross.style.transform.match(/-?[\d.]+/g) || []).map(Number), half = cross.width / 3 / 2;
+    ok(Math.abs(x + half - layout[0] / 2) <= 1 / 3 && Math.abs(y + half - layout[1] / 2) <= 1 / 3, `${what}: crosshair at ${x + half}, ${y + half}, the middle is ${layout.map(v => v / 2)}`);
+  };
+  const laidOut = (w, hh) => { layout = [w, hh]; if (tell) tell([{ contentRect: rect() }]); };
+  at('held upright');
+  Object.assign(window, { innerWidth: 664, innerHeight: 390 }); h.crosshair(0, true, DEFAULT_CROSSHAIR);      // the window has turned, the page not yet
+  laidOut(664, 390); at('turned sideways');
+  laidOut(664, 340); at('address bar slid in');       // (the window's size stays the same)
+  if (tell) tell([{ contentRect: { width: 0, height: 0 } }]); at('HUD hidden for a moment');
 }
 console.log(bad ? `${bad} of ${n} checks failed` : `All ${n} checks passed`);
 process.exit(bad ? 1 : 0);
