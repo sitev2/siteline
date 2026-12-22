@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { paintPattern, tickSkins } from './skinfx.js';
 import { labelTexture } from './textures.js';
+import { makeGlove, gunGlove, makeCuff } from './gloves.js';
 
 export const TEAM_COLORS = {
   atk: {
@@ -26,6 +27,7 @@ const SKINS = ['#e3b48f', '#c99068', '#a8734c', '#86593a', '#f0c9a4', '#b98159']
 let DETAIL = 'high';
 export function setModelDetail(d) { DETAIL = d === 'low' ? 'low' : 'high'; }
 const HI = () => DETAIL !== 'low';
+export const modelDetailHigh = HI;
 
 // ---------- materials ----------
 const matCache = new Map();
@@ -182,6 +184,23 @@ const slab = (w, d, r, h) => cached(`sl|${f4(w)}|${f4(d)}|${f4(r)}|${f4(h)}`, ()
   g.translate(0, 0, -h / 2); g.rotateX(Math.PI / 2);
   return g;
 });
+// The inside walls of a hole (a trigger guard's) came out inside out, so you looked straight through them, when both the outline
+// and the hole run clockwise: turn those walls round. (three.js puts the walls after the flat sides: the outline's first, then
+// each hole's, `layers` rings of two triangles a point)
+function rightWayOut(g, pts, holes, layers) {
+  const clock = q => THREE.ShapeUtils.isClockWise(q.map(([x, y]) => ({ x, y })));
+  if (!clock(pts)) return;
+  const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv, per = layers * 6, walls = g.groups[1];
+  if (!walls || walls.count !== per * (pts.length + holes.reduce((t, h) => t + h.length, 0))) return;
+  let at = walls.start + per * pts.length;
+  for (const h of holes) {
+    if (clock(h)) for (let i = at; i < at + per * h.length; i += 3) {
+      for (const a of [p, n, u]) for (let k = 0; k < a.itemSize; k++) { const j = a.itemSize * (i + 1) + k, l = a.itemSize * (i + 2) + k, v = a.array[j]; a.array[j] = a.array[l]; a.array[l] = v; }
+      for (let k = i * 3; k < i * 3 + 9; k++) n.array[k] = -n.array[k];
+    }
+    at += per * h.length;
+  }
+}
 // side profile: points [z, y] (z = forward/back, front is -z), extruded `t` wide (x), rounded edges
 function profile(key, pts, t, b = 0.0025, holes = null) {
   return cached(`pf|${key}|${f4(t)}`, () => {
@@ -191,8 +210,10 @@ function profile(key, pts, t, b = 0.0025, holes = null) {
     const g = new THREE.ExtrudeGeometry(s, bev
       ? { depth: Math.max(1e-4, t - 2 * b), bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 6 }
       : { depth: t, bevelEnabled: false, curveSegments: 4 });
+    if (holes) rightWayOut(g, pts, holes, bev ? 5 : 1);
     g.translate(0, 0, bev ? -(t - 2 * b) / 2 : -t / 2);
     g.rotateY(-Math.PI / 2);   // shape x → world z, extrusion → world x
+    g.userData.part = key;     // (findTrigger looks for the trigger by name)
     return g;
   });
 }
@@ -379,7 +400,31 @@ function picatinny(g, len, z, y, w = 0.024) {
   P(g, rbox(w, 0.008, len, 0.002), G.dark, 0, y + 0.004, z);
   if (HI()) for (let i = 0; i < Math.floor(len / 0.012); i++) P(g, rbox(w + 0.006, 0.005, 0.006, 0.0015), G.dark, 0, y + 0.0085, z - len / 2 + 0.006 + i * 0.012);
 }
-function trigger(g, z, y) { D(g, rbox(0.005, 0.02, 0.006, 0.002), G.steel, 0, y, z, -0.25); }
+function trigger(g, z, y) {
+  D(g, rbox(0.005, 0.02, 0.006, 0.002), G.steel, 0, y, z, -0.25);
+  g.userData.trig = V(0, y - 0.002, z - 0.0035);     // where the finger rests (kept on low detail, which has no trigger)
+}
+// where the finger rests on a gun's trigger: the front of the blade, a little below its middle, in the gun's own space.
+// The trigger is found by its part name: every trigger profile's key has "trig" in it (keep it so on new guns)
+function findTrigger(g) {
+  let best = null;
+  for (const o of g.children) {
+    const key = o.isMesh && o.geometry.userData.part;
+    if (best || !key || !/trig/i.test(key) || /blade/i.test(key)) continue;
+    o.updateMatrix();
+    const p = o.geometry.attributes.position, pts = [];
+    for (let i = 0; i < p.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrix));
+    const y0 = Math.min(...pts.map(q => q.y)), h = Math.max(...pts.map(q => q.y)) - y0, y = y0 + 0.45 * h;
+    // (the front edge of the outline at that height)
+    let z = Infinity;
+    for (let i = 0; i < pts.length; i += 3) for (let k = 0; k < 3; k++) {
+      const a = pts[i + k], b = pts[i + (k + 1) % 3];
+      if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) z = Math.min(z, a.z + (b.z - a.z) * (y - a.y) / (b.y - a.y));
+    }
+    if (z < Infinity) best = V(0, y, z);
+  }
+  return best;
+}
 function serrations(g, z0, z1, y, h, w, n = 6) {
   if (!HI()) return;
   for (let i = 0; i < n; i++) {
@@ -446,6 +491,7 @@ function gunMesh(weapon) {
   const B = BUILD[weapon];
   if (B) B(g, u); else P(g, rbox(0.05, 0.08, 0.5), G.steel, 0, 0, -0.1);
   if (u.rot) g.rotation.set(u.rot.x, u.rot.y, u.rot.z);     // how a melee weapon sits in the fist
+  if (!u.trig && u.kind !== 'melee') u.trig = findTrigger(g);
   // merge the fixed parts (moving parts — magazine, slide, bolt, pump, silencer — are groups)
   if (u.mag) {
     const bb = new THREE.Box3(), tmp = new THREE.Box3();
@@ -2462,35 +2508,10 @@ function m4Mag(g, u, S, zp, yp) {
 }
 
 // ---------- hands and arms ----------
-// A gloved hand built around a grip that runs along its local y axis. side: +1 right, -1 left.
-// Gloved hand, posed as if wrapped round a pistol grip: the grip runs along y through the
-// curl of the fingers, the fingers wrap round the front (-z) and the back of the hand faces
-// +x for the right hand (side = 1) or -x for the left hand (side = -1).
-function makeHand(c, side) {
-  const h = new THREE.Group();
-  const glove = mat(c.glove, { rough: 0.85 });
-  const pad = mat(c.gloveTrim || '#3a3a3c', { rough: 0.75 });
-  const s = side;
-  P(h, rbox(0.026, 0.088, 0.078, 0.011), glove, 0.033 * s, -0.002, 0.004);                 // back of the hand / palm
-  D(h, rbox(0.006, 0.07, 0.05, 0.003), pad, 0.047 * s, 0.002, -0.004);                     // padded back plate
-  // four fingers, each in two pieces: across the front, then curling round the far side
-  const fingers = [[0.031, 0.0175, 1], [0.0105, 0.0185, 1.02], [-0.0105, 0.0175, 0.97], [-0.03, 0.015, 0.86]];
-  for (const [y, w, l] of fingers) {
-    P(h, rbox(0.046 * l, w, 0.022, 0.0075), glove, (0.012 - 0.004 * (1 - l)) * s, y, -0.037);            // first joints (front)
-    P(h, rbox(0.021, w * 0.94, 0.03 * l, 0.0075), glove, -0.016 * s, y, -0.021, 0, 0.25 * s, 0);        // finger tips (far side)
-    D(h, rbox(0.024, w * 0.8, 0.006, 0.0025), pad, 0.016 * s, y, -0.0495);                               // knuckle pads
-  }
-  // thumb: base on the palm, tip over the top of the grip
-  P(h, rbox(0.024, 0.022, 0.04, 0.009), glove, 0.02 * s, 0.04, 0.012, 0, 0.5 * s, 0);
-  P(h, rbox(0.019, 0.019, 0.034, 0.008), glove, -0.004 * s, 0.047, -0.012, 0.15, 0.95 * s, 0);
-  // cuff with a strap
-  P(h, rbox(0.05, 0.044, 0.064, 0.014), glove, 0.03 * s, -0.052, 0.034);
-  D(h, rbox(0.052, 0.014, 0.066, 0.005), pad, 0.03 * s, -0.056, 0.034);
-  h.userData.wrist = V(0.03 * s, -0.064, 0.042);
-  mergeStatic(h);
-  h.traverse(o => { o.castShadow = false; });
-  return h;
-}
+// The gloves themselves are sculpted in gloves.js. A hand's own space is built around the grip it holds, which runs along
+// its y axis: the fingers wrap round the front (-z), the back of the hand faces +x for the right hand, -x for the left.
+// gunGlove is the glove shaped to hold that gun: the fingers close on its grip or handguard, the first one is on its trigger.
+const gloveOn = (weapon, right, opts) => gunGlove({ weapon, side: right ? 1 : -1, hi: HI(), ...opts });
 // tapered forearm from the wrist (y = 0) to the elbow (y = 1): drawn at unit length and
 // stretched to the real length each frame, so its outline is a lathe profile
 const lathe = (key, pts, seg = 14) => cached(`la|${key}`, () => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), HI() ? seg : 7));
@@ -2510,14 +2531,19 @@ export function makeViewModel(weapon, team) {
   const g = new THREE.Group();
   const gun = weapon === 'c4' ? bombInHand() : gunMesh(weapon);
   g.add(gun);
-  const handR = makeHand(c, 1), handL = makeHand(c, -1);
+  const handR = gloveOn(weapon, true, { colors: c }), handL = gloveOn(weapon, false, { colors: c });
   const armR = makeForearm(c, skin), armL = makeForearm(c, skin);
   g.add(handR, handL, armR, armL);
+  // a sniper's right hand while it works the bolt: shown instead of handR (anim.js)
+  const handB = gun.userData.bolt ? gloveOn(weapon, true, { colors: c, hold: 'B' }) : null;
+  if (handB) { handB.visible = false; g.add(handB); }
+  // the cuffs follow the forearms (aimForearm in anim.js), so the wrists can bend
+  for (const [arm, sd] of [[armR, 1], [armL, -1]]) { arm.userData.cuff = makeCuff({ colors: c, hi: HI() }); arm.userData.cuff.scale.x *= sd; g.add(arm.userData.cuff); }
   gun.traverse(o => { o.castShadow = false; });
   const u = gun.userData;
-  if (u.kind === 'melee') handL.visible = armL.visible = false;      // held in one hand
+  if (u.kind === 'melee') handL.visible = armL.visible = armL.userData.cuff.visible = false;      // held in one hand
   g.userData = {
-    gun, handR, handL, armR, armL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u,
+    gun, handR, handL, handB, armR, armL, muzzle: u.muzzle, silencer: u.silencer || null, parts: u,
     elbowR: V(0.22, -0.28, 0.3), elbowL: V(-0.3, -0.5, -0.05),
     rest: { mag: u.mag && { p: u.mag.position.clone(), r: u.mag.rotation.clone() }, slide: u.slide && u.slide.position.clone(), pump: u.pump && u.pump.position.clone(), bolt: u.bolt && { p: u.bolt.position.clone(), r: u.bolt.rotation.clone() }, handle: u.handle && u.handle.position.clone() },
   };
@@ -2779,10 +2805,12 @@ export function makePlayerModel(team, name, showName, look = null) {
     const fseg = segment(el, 'farm' + side, rag, [0.055, L2 / 2, 0.055], -L2 / 2, g => {
       P(g, capsule(hz ? 0.058 : 0.05, L2 - 0.08), shirtCap, 0, 0.02, 0);
       if (!hz) D(g, rbox(0.075, 0.07, 0.08, 0.02), gear, 0, 0.13, -0.02);             // elbow pad
-      P(g, cylY(0.036, 0.042, 0.06), hz ? tape : glove, 0, -L2 / 2 + 0.02, 0);         // glove cuff at the wrist (taped on a suit)
+      if (hz) P(g, cylY(0.036, 0.042, 0.06), tape, 0, -L2 / 2 + 0.02, 0);              // (a suit's gloves are taped on at the wrist)
     });
-    const hand = makeHand(c, Math.sign(sx));
-    hand.traverse(o => { o.castShadow = true; });
+    if (!hz) { const cuff = makeCuff({ colors: c, hi: HI(), k: 1.22 }); cuff.position.y = -L2 / 2; cuff.rotation.y = Math.sign(sx) * Math.PI / 2; cuff.traverse(o => { o.castShadow = true; }); fseg.add(cuff); }
+    // the hand: a glove on the gun (setModelWeapon) and one for when it is free (wearGlove)
+    const hand = new THREE.Group();
+    hand.userData = { wrist: V(0.037 * Math.sign(sx), -0.041, 0.066), look: { colors: c, rubber: hz ? '#151515' : null, size: 'far' }, side: Math.sign(sx), gun: null, free: {} };
     fseg.add(hand);
     return { sh, el, sx, seg: fseg, hand };
   };
@@ -2807,6 +2835,18 @@ export function makePlayerModel(team, name, showName, look = null) {
   return model;
 }
 
+// put a glove on a player model's hand: `pose` null = the one holding their gun, else one of gloves.js' free poses
+// ('relax' by their side, 'flat' swimming or working on the bomb, 'hook' round a ladder's rail or something they carry)
+function wearGlove(hand, pose) {
+  const h = hand.userData;
+  let g = pose ? h.free[pose] : h.gun;
+  if (!g && pose) { g = h.free[pose] = makeGlove({ pose, side: h.side, hi: HI(), ...h.look }); hand.add(g); }
+  if (!g || h.on === g) return;
+  if (!g.userData.lit) { g.userData.lit = true; g.traverse(o => { o.castShadow = true; }); }
+  if (h.on) h.on.visible = false;
+  g.visible = true; h.on = g;
+  h.wrist.copy(g.userData.wrist);
+}
 // how each kind of gun is held: gun position (in front of the chest) and how far the upper
 // body turns sideways into a shooting stance (long guns: left shoulder forward)
 const HOLD = {
@@ -2820,9 +2860,16 @@ export function setModelWeapon(model, weapon) {
   model.weapon = weapon;
   model.skinId = null;
   model.gunHolder.clear();
+  for (const arm of [model.armR, model.armL]) if (arm.hand) { const h = arm.hand.userData; if (h.gun) { arm.hand.remove(h.gun); if (h.on === h.gun) h.on = null; h.gun = null; } }
   // empty hands (the Backrooms): nothing to hold, both arms hang free
   if (weapon === 'none') { model.gunData = { kind: 'melee' }; model.gunHolder.position.copy(HOLD.melee); return; }
   const gun = weapon === 'c4' ? bombInHand() : gunMesh(weapon);
+  for (const right of [true, false]) {
+    const arm = right ? model.armR : model.armL;
+    if (!arm.hand || (!right && gun.userData.kind === 'melee')) continue;
+    const g = arm.hand.userData.gun = gloveOn(weapon, right, arm.hand.userData.look);
+    g.visible = false; arm.hand.add(g);
+  }
   model.gunHolder.add(gun);
   model.gunData = gun.userData;
   model.gunHolder.position.copy(HOLD[gun.userData.kind] || HOLD.rifle);
@@ -3010,15 +3057,18 @@ export function animateModel(model, dt, state) {
   for (const right of [true, false]) {
     const arm = right ? model.armR : model.armL;
     if (!arm.hand) continue;
-    // where the hand holds the gun, and how it is turned (arms space)
     const pt = right ? gd.grip : gd.fore;
+    wearGlove(arm.hand, cw > 0.5 ? 'hook' : sw > 0.5 || kw > 0.5 ? 'flat' : pt ? null : right && arm.hand.userData.carry ? 'hook' : 'relax');
+    // where the hand holds the gun, and how it is turned (arms space)
     if (pt) {
       _hp.copy(pt);
       if (!right && (gd.foreKind === 'under' || gd.foreKind === 'pump')) _hp.y += 0.026;
       _hp.applyMatrix4(_gm);
       _hq.copy(_gq).multiply(right ? _qa.setFromEuler(_eu.set(-(gd.gripTilt || 0), 0, 0)) : leftHoldQuat(gd, _qa));
-    } else if (model.weapon === 'none') { _hp.set(right ? 0.25 : -0.25, -0.58 + Math.sin(model.phase + (right ? 0 : Math.PI)) * 0.03, -0.02 - Math.sin(model.phase + (right ? Math.PI : 0)) * 0.12 * Math.min(1, (state.speed || 0) / 3)); _hq.identity(); }   // empty hands swing at your sides
-    else { _hp.set(right ? 0.1 : -0.2, -0.3, -0.26); _hq.identity(); }      // a free hand (the spoon is held in one)
+    } else if (model.weapon === 'none') {      // empty hands swing at your sides
+      _hp.set(right ? 0.25 : -0.25, -0.705 + Math.sin(model.phase + (right ? 0 : Math.PI)) * 0.03, -0.05 - Math.sin(model.phase + (right ? Math.PI : 0)) * 0.12 * Math.min(1, (state.speed || 0) / 3)); _hq.copy(right ? Q_HANG_R : Q_HANG_L);
+    }
+    else { _hp.set(right ? 0.1 : -0.24, -0.46, -0.16); _hq.copy(right ? Q_HANG_R : Q_HANG_L); }      // a free hand (the spoon is held in one)
     // working on the bomb: palms down, hands busy
     if (kw > 0.001) {
       _t.set(right ? 0.1 : -0.1, -0.55 + (right ? work : -work), -0.4);
@@ -3038,7 +3088,7 @@ export function animateModel(model, dt, state) {
       const h = Math.sin(climbPh + (right ? Math.PI : 0)) * 0.13;
       _t.set(right ? 0.24 : -0.24, 0.12 + h, -0.3);
       _hp.lerp(_t, cw);
-      _hq.slerp(right ? Q_USE_R : Q_USE_L, cw);
+      _hq.slerp(_qa.identity(), cw);      // (a fist round an upright rail)
     }
     // aim the arm at the wrist, then seat the hand on the end of the forearm
     _w.copy(arm.hand.userData.wrist).applyQuaternion(_hq).add(_hp);
@@ -3061,6 +3111,8 @@ const PALM_UP = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4()
 const Q_UNDER = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), 0.3).multiply(PALM_UP);
 const Q_USE_R = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0), V(-1, 0, 0), V(0, 0, 1)));
 const Q_USE_L = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, -1, 0), V(1, 0, 0), V(0, 0, 1)));
+// a hand hanging by your side: fingers down, the palm towards your leg
+const Q_HANG_R = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.72, 0, -0.35, 'XYZ')), Q_HANG_L = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.72, 0, 0.35, 'XYZ'));
 function leftHoldQuat(gd, out) {
   if (gd.foreKind === 'under' || gd.foreKind === 'pump') return out.copy(Q_UNDER);
   return out.setFromEuler(_eu.set(-(gd.gripTilt || 0), 0, gd.foreKind === 'cup' ? 0.35 : 0));

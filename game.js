@@ -11,7 +11,8 @@ import { SprayWall } from './spraywall.js';
 import { DEFAULT_CROSSHAIR, crosshairCode, parseCrosshairCode } from './crosshair.js';
 import { mySkin, otherSkin, skinLook, skinTicket, wantLoadouts } from './skins.js';
 import { RULES } from './config.js';
-import { makePlayerModel, setModelWeapon, setModelSkin, skinGun, animateModel, modelRecoil, modelSwing, makeViewModel, makeBombModel, makeDropModel, setModelDetail, TEAM_COLORS, makeMonsterModel, animateMonster, hazmatMat } from './models.js';
+import { makePlayerModel, setModelWeapon, setModelSkin, skinGun, animateModel, modelRecoil, modelSwing, makeViewModel, makeBombModel, makeDropModel, setModelDetail, TEAM_COLORS, makeMonsterModel, animateMonster, hazmatMat, modelDetailHigh } from './models.js';
+import { makeGlove, makeCuff, warmGloves } from './gloves.js';
 import { makeFigureModel, animateFigure } from './figmodel.js';
 import { fuseMesh } from './garprops.js';
 import { FlashShadow, FLASH_GLSL } from './flashshadow.js';
@@ -124,6 +125,7 @@ export class Game {
     this.renderer.shadowMap.type = G.shadows === 'high' || G.shadows === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.renderer.autoClear = false;
     setModelDetail(G.modelDetail);
+    this.warm = this.br || this.mg ? null : warmGloves(modelDetailHigh());      // (the gloves for every gun, built bit by bit in loop())
     // soft reflections for metal and plastic (guns, gear): a tiny sky-and-sun scene baked once
     if (G.modelDetail !== 'low') this.envMap = skyEnv(this.renderer, { night: this.night });
     this.post = usePost ? new PostFX(this.renderer, { ao: !!G.ao, bloom: !!G.bloom, fxaa: G.aa === 'fxaa', msaa: G.aa === 'msaa', look: !!G.look }) : null;
@@ -369,7 +371,7 @@ export class Game {
       const usePost = G.ao || G.bloom || G.look || G.aa === 'fxaa' || msaa;
       this.post = usePost ? new PostFX(R, { ao: !!G.ao, bloom: !!G.bloom, fxaa: G.aa === 'fxaa', msaa: G.aa === 'msaa', look: !!G.look }) : null;
     }
-    if (changed('modelDetail')) setModelDetail(G.modelDetail);      // (players and guns made from now on)
+    if (changed('modelDetail')) { setModelDetail(G.modelDetail); if (!this.br && !this.mg) this.warm = warmGloves(modelDetailHigh()); }      // (players and guns made from now on)
     const shadowsChanged = changed('shadows');
     if (shadowsChanged) {
       R.shadowMap.enabled = G.shadows !== 'off';
@@ -2960,8 +2962,9 @@ export class Game {
   // a player's model holding a key in its right hand
   setHandKey(model, on) {
     if (!model || !model.armR || !model.armR.hand) return;
-    if (on && !model.handKey) { model.handKey = keyMesh(); model.handKey.scale.setScalar(1.4); model.handKey.position.set(0, -0.07, -0.02); model.handKey.rotation.set(0, Math.PI / 2, -0.4); model.armR.hand.add(model.handKey); }
+    if (on && !model.handKey) { model.handKey = keyMesh(); model.handKey.scale.setScalar(1.4); model.handKey.rotation.set(0, 0, Math.PI / 2); model.handKey.position.set(0, 0.012, 0); model.armR.hand.add(model.handKey); }
     if (model.handKey) model.handKey.visible = !!on;
+    model.armR.hand.userData.carry = !!on;      // (a closed fist: animateModel)
   }
   inLiftCar(x, z) { const L = this.world.def.cy.lift; return x > L.x0 - 0.1 && x < L.x1 + 0.1 && z > L.z0 - 0.6 && z < L.z1 + 0.1; }
 
@@ -3023,23 +3026,24 @@ export class Game {
   // a player's model holding a fuse in its right hand (others see it; a copy of a carrier carries one too)
   setHandFuse(model, on) {
     if (!model || !model.armR || !model.armR.hand) return;
-    if (on && !model.handFuse) { model.handFuse = fuseMesh(); model.handFuse.position.set(0, -0.07, -0.02); model.handFuse.rotation.set(0, Math.PI / 2, 0.3); model.armR.hand.add(model.handFuse); }
+    if (on && !model.handFuse) { model.handFuse = fuseMesh(); model.handFuse.rotation.set(0, 0, Math.PI / 2); model.armR.hand.add(model.handFuse); }
     if (model.handFuse) model.handFuse.visible = !!on;
+    model.armR.hand.userData.carry = !!on;      // (a closed fist: animateModel)
   }
   // your own gloved hand holding the fuse you carry, at the bottom right of the screen
   // (make: what is in it — the garage's fuse, the Courtyard's key)
   setupCarry(make = fuseMesh) {
     this.input.onPress = (a, at) => { if (this.ring && this.running && !this.paused && (a === 'use' || a === 'click')) this.crankPress(at); };
-    const g = new THREE.Group(), glove = new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.5 });
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.05, 0.1), glove); palm.position.set(0, -0.035, 0.01);
-    g.add(palm);
-    for (let k = 0; k < 4; k++) { const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.035, 3, 6), glove); f.rotation.set(0, 0, Math.PI / 2); f.position.set(-0.012 + k * 0.001, 0.012, -0.032 + k * 0.021); g.add(f); }
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.04, 3, 6), glove); thumb.rotation.set(0.4, 0, 0.6); thumb.position.set(0.035, 0.0, -0.055); g.add(thumb);
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.12, 12), hazmatMat()); cuff.rotation.set(Math.PI / 2 - 0.25, 0, 0); cuff.position.set(0.0, -0.06, 0.1); g.add(cuff);
-    const fz = make();
-    if (make === fuseMesh) { fz.rotation.set(0, 0.2, 0.15); fz.position.set(-0.01, 0.02, -0.01); }
-    else { fz.scale.setScalar(1.15); fz.rotation.set(-1.35, 1.25, 0); fz.position.set(0.0, 0.025, -0.03); }      // (a key: held by its bow, the shank pointing ahead)
-    g.add(fz);
+    // (a fist round it, its two ends — or the key's bit — showing; the hand's own y runs along what it holds)
+    const g = new THREE.Group(), rubber = '#141414', hi = modelDetailHigh(), hand = makeGlove({ side: 1, pose: 'hook', rubber, hi }), w = hand.userData.wrist;
+    const cuff = makeCuff({ rubber, hi, k: 1.2 }), way = new THREE.Vector3(0.30, -0.62, 0.72).normalize();
+    cuff.position.copy(w); cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.0345, 0.32, 16), hazmatMat());
+    arm.quaternion.copy(cuff.quaternion); arm.position.copy(w).addScaledVector(way, 0.19);
+    const held = make();
+    held.rotation.set(0, 0, Math.PI / 2);
+    if (make !== fuseMesh) { held.scale.setScalar(1.25); held.position.y = 0.02; }
+    g.add(hand, cuff, arm, held);
     g.visible = false;
     this.vmScene.add(g);
     this.carryVM = g;
@@ -3052,7 +3056,7 @@ export class Game {
     const t = this.clock, sp = Math.min(1, Math.hypot(me.vel.x, me.vel.z) / 4.5), b = t * (sp > 0.7 ? 11 : 7.5);
     g.position.set(0.25 + Math.sin(b) * 0.012 * sp, -0.25 - Math.abs(Math.cos(b)) * 0.01 * sp + Math.sin(t * 1.7) * 0.003, -0.52);
     g.scale.setScalar(0.8);
-    g.rotation.set(0.35, -0.5, 0.25);
+    g.rotation.set(-0.45, 0.35, 0.30);
     // (lit by the garage's light where you stand, and your flashlight)
     const ud = this.builtMap.group.userData, k = Math.max(0.12, Math.min(1, (ud.lightAt ? ud.lightAt(me.pos.x, me.pos.z, me.pos.y) : 0.5) * 1.2 + (me.light ? 0.4 : 0)));
     for (const L of this.vmScene.children) if (L.isLight) { if (L.userData.base == null) L.userData.base = L.intensity; L.intensity = L.userData.base * k; }
@@ -4056,6 +4060,7 @@ export class Game {
       if (k >= 1) this.trapAnim = null;
     }
     this.updateHud(dt);
+    if (this.warm && this.warm(this.paused ? 10 : Math.max(2, Math.min(8, dt * 120)))) this.warm = null;
     if (this.ghc) { this.ghc.update(dt); this.monsterDist = Math.min(this.monsterDist ?? Infinity, this.ghc.near ?? Infinity); }
     if (this.mapUpdate) {
       const d = this.monsterDist ?? Infinity;

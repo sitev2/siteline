@@ -2,7 +2,8 @@
 // climb a ladder (hand over hand on its rails). Drawn in the first-person pass (game.js vmScene / vmCamera,
 // which looks down -z from the origin), in your hazmat suit's yellow sleeves and black gloves.
 import * as THREE from 'three';
-import { hazmatMat } from './models.js';
+import { hazmatMat, modelDetailHigh } from './models.js';
+import { laidGlove, makeGlove, makeCuff } from './gloves.js';
 import { POOL, slideCurve, setBridge } from './poolmap.js';
 import * as sfx from './audio.js';
 
@@ -13,43 +14,50 @@ export class PoolHands {
     this.root = new THREE.Group();
     this.root.visible = false;
     scene.add(this.root);
-    const sleeve = this.sleeve = hazmatMat().clone(), glove = new THREE.MeshStandardMaterial({ color: '#151515', roughness: 0.45 });
+    const sleeve = this.sleeve = hazmatMat().clone(), hi = modelDetailHigh(), rubber = '#151515', V = (x, y, z) => new THREE.Vector3(x, y, z);
     this.arms = [1, -1].map(sd => {
       const g = new THREE.Group();
       // the forearm: a sleeve from the elbow to the wrist (along +y of the group, stretched each frame)
-      const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.047, 1, 10, 1), sleeve);
-      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 6, 14), new THREE.MeshStandardMaterial({ color: '#111111', roughness: 0.5 }));
-      cuff.rotation.x = Math.PI / 2;
-      // the hand: a flat rubber mitten with a thumb
-      const hand = new THREE.Group();
-      const palm = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.05, 4, 8), glove);
-      palm.rotation.x = Math.PI / 2; palm.scale.set(1.75, 1, 0.62); palm.position.z = -0.045;
-      const fingers = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.05, 4, 8), glove);
-      fingers.rotation.x = Math.PI / 2 - 0.25; fingers.scale.set(1.8, 1, 0.5); fingers.position.set(0, -0.006, -0.105);
-      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.035, 3, 6), glove);
-      thumb.position.set(-sd * 0.04, 0.004, -0.06); thumb.rotation.set(Math.PI / 2, 0, sd * 0.6);
-      hand.add(palm, fingers, thumb);
-      g.add(fore, cuff, hand);
+      const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.0355, 0.047, 1, 14, 1), sleeve);
+      const cuff = makeCuff({ rubber, hi, k: 1.22 });      // (its opening points to the elbow)
+      // the hand: a rubber glove, open and palm down (fingers ahead), or closed round a ladder's rail
+      const hand = new THREE.Group(), flat = laidGlove({ side: sd, pose: 'flat', rubber, hi }, V(0, 0, -1), V(0, -1, 0)), fist = makeGlove({ side: sd, pose: 'hook', rubber, hi });
+      hand.add(flat);
+      g.add(fore, cuff, hand, fist);
       this.root.add(g);
-      return { g, fore, cuff, hand, sd, grip: null };
+      return { g, fore, cuff, hand, fist, sd, grip: null };
     });
     this.ph = 0;
-    this.tmp = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0); this.q = new THREE.Quaternion();
+    this.tmp = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0); this.w = new THREE.Vector3(); this.rail = new THREE.Vector3(); this.q = new THREE.Quaternion();
   }
 
   // a soaked suit is darker and shinier
   setWet(k) { if (this.sleeve.roughness !== undefined) { this.sleeve.roughness = 0.42 * (1 - 0.7 * k); this.sleeve.color.setScalar(1 - 0.18 * k); } }
 
-  // place one arm: elbow (off the bottom of the screen) to wrist; palm: which way the palm faces, roll about the arm
-  place(a, wx, wy, wz, ex, ey, ez, palmDown = 1, yaw = 0) {
+  // the arm from the elbow (off the bottom of the screen) to the wrist
+  reach(a, wx, wy, wz, ex, ey, ez, fist) {
     const d = this.tmp.set(wx - ex, wy - ey, wz - ez), len = d.length();
-    a.fore.position.set((wx + ex) / 2, (wy + ey) / 2, (wz + ez) / 2);
-    a.fore.scale.set(1, len, 1);
-    a.fore.quaternion.setFromUnitVectors(this.up, d.normalize());
-    a.cuff.position.set(wx - d.x * 0.03, wy - d.y * 0.03, wz - d.z * 0.03);
-    a.cuff.quaternion.copy(a.fore.quaternion);
+    // (the sleeve ends inside the glove's cuff, 3 cm short of the wrist)
+    d.normalize();
+    a.fore.position.set(ex, ey, ez).addScaledVector(d, (len - 0.03) / 2);
+    a.fore.scale.set(1, Math.max(0.05, len - 0.03), 1);
+    a.fore.quaternion.setFromUnitVectors(this.up, d);
+    a.cuff.position.set(wx, wy, wz);
+    a.cuff.quaternion.setFromUnitVectors(this.up, d.negate());
+    a.fist.visible = fist; a.hand.visible = !fist;
+  }
+  // an open hand, palm down: where its wrist is, turned by yaw
+  place(a, wx, wy, wz, ex, ey, ez, yaw = 0) {
+    this.reach(a, wx, wy, wz, ex, ey, ez, false);
     a.hand.position.set(wx, wy, wz);
-    a.hand.rotation.set(palmDown > 0 ? 0 : -1.25, yaw, palmDown > 0 ? -a.sd * 0.25 : a.sd * 0.2, 'YXZ');
+    a.hand.rotation.set(0, yaw, -a.sd * 0.25, 'YXZ');
+  }
+  // a fist closed round a rail that passes through (x, y, z) the way `up` points
+  hold(a, x, y, z, ex, ey, ez, up) {
+    a.fist.position.set(x, y, z);
+    a.fist.quaternion.setFromUnitVectors(this.up, up);
+    const w = this.w.copy(a.fist.userData.wrist).applyQuaternion(a.fist.quaternion).add(a.fist.position);
+    this.reach(a, w.x, w.y, w.z, ex, ey, ez, true);
   }
 
   // state: { swim, speed, climb: { eyeY, L (the ladder), camera (the main one), k (view-model scale) } | null }; dt in seconds
@@ -66,8 +74,8 @@ export class PoolHands {
         const v = this.tmp.set(c.x0 + c.dx * 0.62 + sx * a.sd * 0.3, c.y1 + 0.03, c.z0 + c.dz * 0.62 + sz * a.sd * 0.3);
         camera.worldToLocal(v);
         const wx = v.x * k, wy = v.y * k, wz = v.z;
-        if (wz > -0.12) { this.place(a, a.sd * 0.3, -0.62, -0.25, a.sd * 0.34, -0.85, 0.05, 1, 0); continue; }
-        this.place(a, wx, wy, wz, a.sd * 0.34, Math.min(-0.6, wy - 0.45), 0.05, 1, 0);
+        if (wz > -0.12) { this.place(a, a.sd * 0.3, -0.62, -0.25, a.sd * 0.34, -0.85, 0.05); continue; }
+        this.place(a, wx, wy, wz, a.sd * 0.34, Math.min(-0.6, wy - 0.45), 0.05);
       }
       return;
     }
@@ -86,7 +94,7 @@ export class PoolHands {
         } else if (p < 0.35) { const t = smooth(p / 0.35); x = sd * (0.07 + 0.36 * t); y = -0.27 - 0.07 * t; z = -0.62 + 0.3 * t; }        // the pull: out and back
         else if (p < 0.55) { const t = smooth((p - 0.35) / 0.2); x = sd * (0.43 - 0.35 * t); y = -0.34 + 0.08 * t; z = -0.32 + 0.1 * t; }   // together under the chin
         else { const t = smooth(Math.min(1, (p - 0.55) / 0.22)); x = sd * (0.08 - 0.01 * t); y = -0.26 - 0.01 * t; z = -0.22 - 0.4 * t; }   // shoot forward, glide
-        this.place(a, x, y, z, sd * 0.3, -0.62, 0.05, 1, -sd * 0.15);
+        this.place(a, x, y, z, sd * 0.3, -0.62, 0.05, -sd * 0.15);
       }
       return;
     }
@@ -95,6 +103,7 @@ export class PoolHands {
     const { eyeY, L, camera, k } = state.climb;
     camera.updateMatrixWorld();
     const tx = -L.nz, tz = L.nx, back = L.wall ? 0.12 : 0.13, top = L.wall ? L.top : L.top + 0.9;
+    const rail = this.rail.copy(this.up).applyQuaternion(camera.getWorldQuaternion(this.q).invert());      // (straight up, as the camera sees it)
     for (const a of this.arms) {
       const f = ((eyeY / 0.54 + (a.sd > 0 ? 0 : 0.5)) % 1 + 1) % 1;
       const rel = f < 0.2 ? -0.53 + smooth(f / 0.2) * 0.43 : -0.1 - (f - 0.2) * 0.54;
@@ -105,8 +114,8 @@ export class PoolHands {
       camera.worldToLocal(v);
       const wx = v.x * k, wy = v.y * k, wz = v.z;
       // (a hand that would be behind you or far off the screen stays down by your side)
-      if (wz > -0.12 || Math.abs(wx) > 0.7) { this.place(a, a.sd * 0.3, -0.62, -0.25, a.sd * 0.34, -0.85, 0.05, -1, 0); continue; }
-      this.place(a, wx, wy, wz, a.sd * 0.34, Math.min(-0.55, wy - 0.4), 0.02, -1, 0);
+      if (wz > -0.12 || Math.abs(wx) > 0.7) { this.place(a, a.sd * 0.3, -0.62, -0.25, a.sd * 0.34, -0.85, 0.05); continue; }
+      this.hold(a, wx, wy, wz, a.sd * 0.34, Math.min(-0.55, wy - 0.4), 0.02, rail);
     }
   }
 }
