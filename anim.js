@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { slingStep } from './models.js';
+import { FINGERS, bendFingers, gloveHold } from './gloves.js';
+import { vmClip, bakeGun, sampleGun, HANDS, POUCH } from './vmclips.js';
 
-// First-person weapon animations: pulling the gun out (draw) and looking it over (inspect).
+// First-person weapon animations: pulling the gun out (draw), then hands, reloads and inspects (poseViewModel below).
 // A pose is [x, y, z, pitch, yaw, roll] added to the gun's resting position. Keyframes are
 // [time 0–1, pose]; poses in between are smoothed.
 
@@ -16,47 +18,6 @@ const DRAW_FROM = {
   sniper: [0.18, -0.35, 0.12, -0.5, 1.0, 0.4],
   bomb: [0, -0.3, 0.05, -0.9, 0, 0],
   melee: [0.06, -0.3, 0.06, -1.3, 0.2, 0.9],
-};
-
-// Looking the gun over. Each inspect is a few poses the hands move the gun through: it eases
-// into each pose, drifts a little while you look, then flows on to the next (see `curve`; the
-// curve never swings past a pose and back). Keys: [time 0–1, pose].
-const INSPECT = {
-  // left side, lift it over, right side, a glance down the sights, back
-  pistol: { dur: 2.7, keys: [[0, Z], [0.15, [-0.05, 0.045, 0.02, 0.14, 0.86, 0.5]], [0.38, [-0.055, 0.05, 0.02, 0.17, 0.93, 0.56]],
-    [0.46, [-0.045, 0.07, 0.0, 0.3, -0.1, 0.0]], [0.54, [-0.07, 0.035, -0.01, 0.1, -1.2, -0.3]], [0.74, [-0.072, 0.04, -0.01, 0.12, -1.26, -0.33]],
-    [0.86, [0.0, 0.03, -0.005, 0.2, -0.05, -0.08]], [1, Z]] },
-  smg: { dur: 2.9, keys: [[0, Z], [0.16, [-0.055, 0.05, 0.03, 0.2, 0.74, 0.6]], [0.4, [-0.06, 0.058, 0.03, 0.24, 0.8, 0.66]],
-    [0.5, [-0.07, 0.075, 0.01, 0.4, 0.05, 0.4]], [0.6, [-0.08, 0.055, 0.0, 0.42, -0.72, 0.38]], [0.8, [-0.082, 0.06, 0.0, 0.45, -0.77, 0.42]], [1, Z]] },
-  shotgun: { dur: 3.1, keys: [[0, Z], [0.17, [-0.065, 0.05, 0.03, 0.15, 0.78, 0.52]], [0.4, [-0.07, 0.058, 0.03, 0.19, 0.84, 0.58]],
-    [0.5, [-0.08, 0.075, 0.01, 0.38, 0.05, 0.4]], [0.6, [-0.09, 0.055, 0.0, 0.4, -0.68, 0.35]], [0.8, [-0.092, 0.06, 0.0, 0.43, -0.72, 0.38]], [1, Z]] },
-  // across the body showing the left side, then raised muzzle-up to the right to show the right
-  // side and the magazine (SMGs, shotguns and snipers do the same)
-  rifle: { dur: 3.3, keys: [[0, Z], [0.16, [-0.07, 0.06, 0.04, 0.18, 0.78, 0.48]], [0.4, [-0.075, 0.07, 0.04, 0.24, 0.85, 0.53]],
-    [0.5, [-0.08, 0.08, 0.01, 0.4, 0.05, 0.42]], [0.6, [-0.09, 0.06, 0.0, 0.42, -0.7, 0.35]], [0.8, [-0.092, 0.065, 0.0, 0.45, -0.74, 0.38]], [1, Z]] },
-  sniper: { dur: 3.5, keys: [[0, Z], [0.18, [-0.07, 0.04, -0.04, 0.22, 0.88, 0.3]], [0.42, [-0.075, 0.047, -0.04, 0.26, 0.94, 0.33]],
-    [0.52, [-0.07, 0.065, -0.05, 0.36, 0.1, 0.2]], [0.62, [-0.09, 0.045, -0.04, 0.38, -0.65, 0.3]], [0.82, [-0.092, 0.05, -0.04, 0.41, -0.7, 0.33]], [1, Z]] },
-  bomb: { dur: 2.4, keys: [[0, Z], [0.25, [0, 0.06, 0.06, 0.8, 0.25, 0.05]], [0.45, [0, 0.065, 0.06, 0.84, 0.3, 0.08]], [0.65, [0, 0.06, 0.06, 0.8, -0.3, 0.2]], [0.8, [0, 0.062, 0.06, 0.82, -0.34, 0.22]], [1, Z]] },
-  // the spoon: hold it up, admire both sides, give it a twirl
-  melee: { dur: 2.8, keys: [[0, Z], [0.16, [-0.1, 0.09, 0.02, 0.75, 0.5, 0.2]], [0.36, [-0.1, 0.1, 0.02, 0.8, 0.55, 0.25]], [0.5, [-0.09, 0.1, 0.02, 0.8, -2.3, 0.1]], [0.68, [-0.09, 0.1, 0.02, 0.82, -2.4, 0.1]], [0.8, [-0.05, 0.07, 0, 0.5, -0.6, 0]], [1, [0, 0, 0, 0, 0, -6.2832]]] },
-};
-
-// a few guns get their own flourish
-const SPECIAL = {
-  // left side, right side, then the left hand lets go and the gun is spun forwards round the
-  // trigger finger (see `spin`) and caught
-  deagle: { dur: 3.1, keys: [[0, Z], [0.12, [-0.05, 0.045, 0.02, 0.14, 0.86, 0.5]], [0.29, [-0.055, 0.05, 0.02, 0.17, 0.93, 0.56]],
-    [0.37, [-0.045, 0.07, 0.0, 0.3, -0.1, 0.0]], [0.44, [-0.07, 0.035, -0.01, 0.1, -1.2, -0.3]], [0.53, [-0.072, 0.04, -0.01, 0.12, -1.26, -0.33]],
-    [0.65, [-0.025, 0.03, -0.035, 0.04, 0.75, 0.12]], [0.86, [-0.025, 0.03, -0.035, 0.03, 0.72, 0.1]], [1, Z]],
-    spin: { at: 2.16, windup: 0.12, dur: 0.3, settle: 0.14, hand: [0.57, 0.97], pivot: [0, -0.028, -0.05] } },
-  glock: { dur: 2.6, keys: [[0, Z], [0.15, [-0.045, 0.05, 0.02, 0.24, 0.72, 0.85]], [0.38, [-0.05, 0.056, 0.02, 0.28, 0.77, 0.92]],
-    [0.46, [-0.045, 0.07, 0.0, 0.32, -0.05, 0.1]], [0.55, [-0.065, 0.03, -0.01, 0.0, -1.15, -0.55]], [0.78, [-0.068, 0.035, -0.01, -0.02, -1.2, -0.58]], [1, Z]] },
-  ak47: { dur: 3.3, keys: [[0, Z], [0.16, [-0.07, 0.065, 0.04, 0.2, 0.8, 0.62]], [0.4, [-0.075, 0.075, 0.04, 0.26, 0.86, 0.68]],
-    [0.5, [-0.08, 0.085, 0.01, 0.42, 0.05, 0.45]], [0.6, [-0.09, 0.06, 0.0, 0.45, -0.72, 0.4]], [0.8, [-0.092, 0.065, 0.0, 0.48, -0.76, 0.44]], [1, Z]] },
-  awp: { dur: 3.6, keys: [[0, Z], [0.18, [-0.075, 0.045, -0.045, 0.3, 0.98, 0.2]], [0.42, [-0.08, 0.052, -0.045, 0.34, 1.04, 0.23]],
-    [0.52, [-0.075, 0.068, -0.055, 0.4, 0.15, 0.15]], [0.62, [-0.095, 0.045, -0.045, 0.4, -0.68, 0.28]], [0.82, [-0.097, 0.05, -0.045, 0.43, -0.73, 0.31]], [1, Z]] },
-  mag7: { dur: 3.0, keys: [[0, Z], [0.17, [-0.055, 0.06, 0.03, 0.42, 0.62, 0.5]], [0.4, [-0.06, 0.068, 0.03, 0.47, 0.66, 0.55]],
-    [0.5, [-0.075, 0.08, 0.01, 0.48, 0.05, 0.4]], [0.6, [-0.085, 0.055, 0.0, 0.42, -0.68, 0.35]], [0.8, [-0.087, 0.06, 0.0, 0.45, -0.72, 0.38]], [1, Z]] },
 };
 
 const TYPE = { pistol: 'pistol', smg: 'smg', shotgun: 'shotgun', rifle: 'rifle', sniper: 'sniper', bomb: 'bomb', melee: 'melee' };
@@ -75,7 +36,6 @@ export function swingPose(stab, t, dir = 1) {
   return p;
 }
 
-
 const easeOut = t => 1 - Math.pow(1 - t, 3);
 
 // ---------- smooth curves through keyframes ----------
@@ -86,17 +46,7 @@ function tan(keys, i, j) {
   if (i === 0 || i === keys.length - 1 || keys[i][2]) return 0;
   return (keys[i + 1][1][j] - keys[i - 1][1][j]) / (keys[i + 1][0] - keys[i - 1][0]);
 }
-// The same, but it never swings past a key and back (monotone): fast moves glide into a slow
-// drift instead of overshooting the pose and wobbling back. Used for inspects.
-function tanSoft(keys, i, j) {
-  if (i === 0 || i === keys.length - 1 || keys[i][2]) return 0;
-  const h0 = keys[i][0] - keys[i - 1][0], h1 = keys[i + 1][0] - keys[i][0];
-  const d0 = (keys[i][1][j] - keys[i - 1][1][j]) / h0, d1 = (keys[i + 1][1][j] - keys[i][1][j]) / h1;
-  if (d0 * d1 <= 0) return 0;
-  const w0 = 2 * h1 + h0, w1 = h1 + 2 * h0;
-  return (w0 + w1) / (w0 / d0 + w1 / d1);
-}
-function curve(keys, k, n, tf = tan) {
+function curve(keys, k, n) {
   const last = keys.length - 1;
   if (k <= keys[0][0]) return keys[0][1].slice(0, n);
   if (k >= keys[last][0]) return keys[last][1].slice(0, n);
@@ -106,65 +56,9 @@ function curve(keys, k, n, tf = tan) {
   const h = t1 - t0 || 1e-6, u = (k - t0) / h, u2 = u * u, u3 = u2 * u;
   const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
   const out = new Array(n);
-  for (let j = 0; j < n; j++) out[j] = h00 * a[j] + h10 * h * tf(keys, i, j) + h01 * b[j] + h11 * h * tf(keys, i + 1, j);
+  for (let j = 0; j < n; j++) out[j] = h00 * a[j] + h10 * h * tan(keys, i, j) + h01 * b[j] + h11 * h * tan(keys, i + 1, j);
   return out;
 }
-// the same for points: keys [[t, Vector3, stop?], …]
-function curveV(out, keys, k) {
-  const r = curve(keys.map(([t, v, stop]) => [t, [v.x, v.y, v.z], stop]), k, 3);
-  return out.set(r[0], r[1], r[2]);
-}
-
-const inspectDef = (weaponId, type) => SPECIAL[weaponId] || INSPECT[TYPE[type]] || INSPECT.rifle;
-
-// t = seconds since the inspect started; returns a pose, or null when it's over
-export function inspectPose(weaponId, type, t) {
-  const def = inspectDef(weaponId, type);
-  const k = t / def.dur;
-  if (k >= 1) return null;
-  const p = curve(def.keys, k, 6, tanSoft);
-  // hands are never perfectly still: a slow, small sway while you look (none at the start and end)
-  const life = Math.sin(Math.PI * k) ** 2;
-  p[0] += 0.0022 * Math.sin(t * 2.3) * life;
-  p[1] += 0.0018 * Math.sin(t * 1.7 + 1.3) * life;
-  p[3] += 0.014 * Math.sin(t * 1.9 + 2.1) * life;
-  p[4] += 0.016 * Math.sin(t * 1.3 + 0.4) * life;
-  p[5] += 0.014 * Math.sin(t * 2.1 + 0.9) * life;
-  return p;
-}
-
-// One-handed tricks during an inspect (the Deagle spin), t = seconds since it started:
-// { oneHand: 0–1 how far the left hand has let go, spin: the gun's forward turn round the trigger
-// finger (radians, a full turn is -2π), wrist: how far the right hand flicks with it }
-const TURN = Math.PI * 2;
-export function inspectTrick(weaponId, type, t) {
-  const def = inspectDef(weaponId, type), s = def.spin;
-  if (!s || t < 0 || t >= def.dur) return null;
-  const k = t / def.dur;
-  const oneHand = sm((k - s.hand[0]) / 0.06) * (1 - sm((k - s.hand[1] + 0.06) / 0.06));
-  // cock the wrist back (muzzle up), flick it forwards, catch it after one full turn
-  const COCK = 0.32, OVER = 0.12;
-  let spin = 0, wrist = 0;
-  const t0 = s.at - s.windup;
-  if (t >= t0 && t < s.at) {
-    spin = wrist = COCK * sm((t - t0) / s.windup);
-  } else if (t >= s.at) {
-    const u = (t - s.at) / s.dur;
-    if (u < 1) {
-      // starts at full speed (the flick) and slows into the catch: snappy, not floaty
-      const e = 1 - Math.pow(1 - u, 2.6);
-      spin = COCK - (TURN + COCK + OVER) * e;
-      wrist = COCK - (COCK + 0.3) * sm(u / 0.45) + 0.3 * sm((u - 0.45) / 0.55);
-    } else {
-      // the catch: settle back from the little overshoot
-      const c = clamp01((t - s.at - s.dur) / s.settle);
-      spin = -TURN - OVER * (1 - sm(c));
-      wrist = -0.05 * Math.sin(Math.PI * c);
-    }
-  }
-  return { oneHand, spin, wrist, pivot: s.pivot };
-}
-
 // k = how much of the draw is left (1 = just started, 0 = done)
 export function drawPose(type, k) {
   const from = DRAW_FROM[TYPE[type]] || DRAW_FROM.rifle;
@@ -174,87 +68,186 @@ export function drawPose(type, k) {
 
 // ======================================================================
 // Hands and moving parts of the first-person gun (see makeViewModel in models.js).
-// st: { dt, reload: 0–1 progress or -1, shell: 0–1 progress of one shell (shotgun) or -1,
-//       reloadEmpty, empty, fireT: seconds since the last shot, bolt: 0–1 or -1, pump: 0–1 or -1,
-//       hold: where the gun sits on screen (for anchoring the elbows) }
-// Everything is worked out in the gun's own space, so a hand that holds a part (magazine,
-// slide, charging handle, bolt, pump) and the part always move together.
+// st: { dt, weapon, reload: 0–1 progress or -1, shell: 0–1 progress of one shell (shotgun) or -1, reloadEmpty, empty,
+//       inspect: seconds since the inspect started or -1 (show: another clip played that way instead, 'rack'), fireT: seconds since the last shot, bolt: 0–1 or -1,
+//       pump: 0–1 or -1, hold: where the gun sits on screen (the elbows and the pouch are placed from it) }
+//
+// Reloads and inspects are clips (vmclips.js): stage directions for the gun, both hands, the magazines and the slide. Here they
+// are played: the gun is a weight on springs, the hands travel between things they hold (a magazine, the slide, the gun…), each
+// in that thing's own space, so a hand and what it holds always move together. Fingers open as a hand lets go and close as it
+// arrives (rigGlove in gloves.js: joints only turn, so a hand can't crumple).
 
-const V3 = THREE.Vector3;
-const UP = new V3(0, 1, 0), ZAX = new V3(0, 0, 1);
+const V3 = THREE.Vector3, Quat = THREE.Quaternion, M4 = THREE.Matrix4;
+const UP = new V3(0, 1, 0), ZAX = new V3(0, 0, 1), XAX = new V3(1, 0, 0), ONE = new V3(1, 1, 1);
 const clamp01 = t => Math.max(0, Math.min(1, t));
-// smootherstep: starts and stops without a jolt
+// smootherstep: starts and stops without a jolt (the way a hand moves from one thing to the next)
 const sm = t => { t = clamp01(t); return t * t * t * (t * (t * 6 - 15) + 10); };
-// a smooth 0 → 1 → 0 bump between a and b
-const bump = (k, a, b) => (k <= a || k >= b ? 0 : Math.sin(Math.PI * (k - a) / (b - a)) ** 2);
+const lerp = (a, b, t) => a + (b - a) * t;
 
-// hand orientations (left hand), built from a palm-up hold under a handguard:
-// palm up, fingers wrapping up the far side, thumb forward
-const PALM_UP = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-  new V3(0, 1, 0), new V3(0, 0, -1), new V3(-1, 0, 0)));
-const rollZ = (a) => new THREE.Quaternion().setFromAxisAngle(ZAX, a).multiply(PALM_UP);
-const Q_UNDER = rollZ(0.3), Q_PUMP = rollZ(0.2);
-const Q_MAG = rollZ(0.55);                 // holding a magazine from below, palm turned towards you
-// over the top from the left: palm down, fingers curling over the right side, wrist on your side
-// (rolled onto the top-left of the slide so the forearm comes in from the left)
-const Q_OVER = new THREE.Quaternion().setFromAxisAngle(ZAX, 0.7).multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-  new V3(0, -1, 0), new V3(0.777, 0, 0.629), new V3(-0.629, 0, 0.777))));
-const Q_PRESS = rollZ(-1.25);              // palm flat against the left side of the gun
-const Q_CUP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-tilt, 0, 0.35));
-const Q_VGRIP = (tilt) => new THREE.Quaternion().setFromEuler(new THREE.Euler(-tilt, 0, 0));
-const Q_BOLT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.15, 0.55, 0.95));   // right hand pinching the bolt knob
-
-function holdQuat(u) {
-  const k = u.foreKind;
-  if (k === 'under') return Q_UNDER.clone();
-  if (k === 'pump') return Q_PUMP.clone();
-  if (k === 'cup') return Q_CUP(u.gripTilt || 0);
-  return Q_VGRIP(u.gripTilt || 0);
+// ---------- where hands hold a gun ----------
+// each kind of hold's own space: where its middle is, and how it is turned there
+const PALM_UP = new Quat().setFromRotationMatrix(new M4().makeBasis(new V3(0, 1, 0), new V3(0, 0, -1), new V3(-1, 0, 0)));
+const rollZ = a => new Quat().setFromAxisAngle(ZAX, a).multiply(PALM_UP), euler = (x, y, z) => new Quat().setFromEuler(new THREE.Euler(x, y, z));
+const Q_BOLT = euler(-0.15, 0.55, 0.95), BOLT_OFF = new V3(0.012, -0.022, 0.028);
+export const __test = () => ({ SLIP, LOW, OFF });
+export function holdSpace(u, hold) {
+  if (hold === 'R') return { at: u.grip.clone(), q: euler(-(u.gripTilt || 0), 0, 0) };
+  if (hold === 'B') return { at: u.charge.clone().add(BOLT_OFF), q: Q_BOLT.clone() };
+  if (hold === 'M') return { at: u.magSpot.clone(), q: new Quat() };      // (on the magazine)
+  if (hold === 'C') return { at: u.charge.clone(), q: new Quat() };       // (on the slide / handle, as it lies shut)
+  const at = (u.fore || u.grip).clone(), k = u.foreKind, tilt = u.gripTilt || 0;
+  if (k === 'under' || k === 'pump') at.y += 0.026;      // the handguard sits in the curl of the fingers
+  if (k === 'under') at.z -= 0.03;
+  return { at, q: k === 'under' ? rollZ(0.3) : k === 'pump' ? rollZ(0.2) : euler(-tilt, 0, k === 'cup' ? 0.35 : 0) };
+}
+// A hand: c = the middle of its palm, q = how it is turned (fingers +y, palm +z), a = its fingers. (Turning about the palm, not
+// the wrist, is what makes a reaching hand look like one.)
+const PALM = new V3(0, 0.058, 0.014);
+const newHand = () => ({ c: new V3(), q: new Quat(), a: new Float64Array(FINGERS) });
+const copyHand = (o, h) => { o.c.copy(h.c); o.q.copy(h.q); o.a.set(h.a); return o; };
+const _x = new V3(), _y = new V3(), _z = new V3(), _m = new M4(), _p = new V3(), _q = new Quat();
+function turned(f, n, sd, out) {      // (f, n: a right hand's; sd -1 = the left one, its mirror image)
+  _y.set(f[0] * sd, f[1], f[2]).normalize(); _z.set(n[0] * sd, n[1], n[2]); _z.addScaledVector(_y, -_z.dot(_y)).normalize();
+  return out.setFromRotationMatrix(_m.makeBasis(_x.crossVectors(_y, _z), _y, _z));
+}
+function handOn(weapon, u, hold, sd) {
+  const g = gloveHold(weapon, hold); if (!g) return null;
+  const S = holdSpace(u, hold), h = newHand();
+  turned(g.f, g.n, sd, h.q); h.c.set(g.wrist[0] * sd, g.wrist[1], g.wrist[2]).add(_p.copy(PALM).applyQuaternion(h.q));
+  h.c.applyQuaternion(S.q).add(S.at); h.q.premultiply(S.q); h.a.set(g.fingers);
+  return h;
 }
 
-// Sudden jumps (an animation interrupted half way, a pose that starts at once) are soaked up:
-// the jump becomes an offset that springs back to zero, so what you see glides instead.
-// `fast` = the quickest a value moves in a normal animation (per second): anything quicker is
-// a jump. (Positions move up to ~2.5 m/s, turns up to ~8 rad/s during a pistol reload.)
-const _j = new V3(), _k = new V3();
-function settle(A, name, raw, dt, fast = 3.5) {
-  let s = A[name];
-  if (!s) s = A[name] = { prev: raw.clone(), off: new V3(), vel: new V3() };
-  _j.subVectors(raw, s.prev);
-  if (_j.length() > fast * dt + 0.004) s.off.sub(_j);
-  s.prev.copy(raw);
-  // critically damped spring, solved exactly so it always comes back to rest, at any frame rate
-  // (a step-by-step version froze below ~32 fps, so each reload left the gun a little more turned)
-  const w = 16, e = Math.exp(-w * dt);
-  _k.copy(s.vel).addScaledVector(s.off, w);
-  s.off.addScaledVector(_k, dt).multiplyScalar(e);
-  s.vel.addScaledVector(_k, -w * dt).multiplyScalar(e);
-  if (s.off.lengthSq() < 1e-10) { s.off.set(0, 0, 0); s.vel.set(0, 0, 0); }
-  return raw.add(s.off);
+// ---------- a clip, ready to play on one gun ----------
+// keys [[time, value]…] with an ease per step: 'snap' (flies there), 'hit' (faster and faster), otherwise smooth
+// (a spin: a flick, round at speed, slowing into the catch)
+const whirl = t => { const a = 0.12, b = 0.34, A = 1 - a / 2 - b / 2; return (t < a ? t * t / (2 * a) : t < 1 - b ? t - a / 2 : A - (1 - t) ** 2 / (2 * b)) / A; };
+// (letting go after a rack: the hand is flung off by its own pull, then glides)
+const fling = t => { const a = 0.22, n = (t < a ? t * t / (2 * a) : t - a / 2) / (1 - a / 2); return 1 - (1 - n) ** 2.3 * (1 + 0.6 * n); };
+const ease = (e, t) => (e === 'snap' ? t * (2 - t) : e === 'hit' ? t * t * (1.6 - 0.6 * t) : e === 'lin' ? t : e === 'off' ? fling(t) : e === 'spin' ? whirl(t) : e === 'reach' ? sm(1 - (1 - t) ** 1.45) : sm(t));
+function track(keys, k, d = 0) {
+  if (!keys || !keys.length) return d;
+  if (k <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) if (k < keys[i][0]) { const [t0, a] = keys[i - 1], [t1, b, e] = keys[i]; return a + (b - a) * ease(e, (k - t0) / (t1 - t0)); }
+  return keys[keys.length - 1][1];
 }
-function settleQ(A, name, raw, dt) {
-  if (!A[name]) A[name] = raw.clone();
-  A[name].slerp(raw, 1 - Math.exp(-dt / 0.045));
-  return raw.copy(A[name]);
+const CLIPS = new Map();
+export function clipFor(weapon, name) {
+  const key = weapon + name; if (!CLIPS.has(key)) { const c = vmClip(weapon, name); CLIPS.set(key, c && { ...c, path: bakeGun(c) }); }
+  return CLIPS.get(key);
+}
+// seconds a gun's inspect takes (or another clip played like one)
+export const inspectLength = (weapon, name) => { const c = clipFor(weapon, name || 'inspect'); return c ? c.dur : 0; };
+
+// a magazine pulled `out` along the way it slides and rocked by `rock`, in the gun's space
+const _ax = new V3(), _pv = new V3(), _pw = new V3();
+function magAt(o, d, out, rock) {
+  const r = d.rest.mag, u = d.parts;
+  o.q.setFromEuler(r.r); o.p.copy(r.p).addScaledVector(_ax.set(0, -1, 0).applyQuaternion(o.q), out);
+  if (rock) { _pv.copy(u.magPivot || ZERO); o.p.add(_pw.copy(_pv).applyQuaternion(o.q)); o.q.multiply(_q.setFromAxisAngle(XAX, rock)); o.p.sub(_pw.copy(_pv).applyQuaternion(o.q)); }
+  return o;
+}
+const ZERO = new V3();
+const pose = () => ({ p: new V3(), q: new Quat() });
+const into = (o, frame, h) => { o.c.copy(h.c).applyQuaternion(frame.q).add(frame.p); o.q.multiplyQuaternions(frame.q, h.q); o.a.set(h.a); return o; };
+const times = (o, A, B) => { _p.copy(B.p).applyQuaternion(A.q).add(A.p); o.q.multiplyQuaternions(A.q, B.q); o.p.copy(_p); return o; };
+const undo = (o, A, h) => { _q.copy(A.q).invert(); o.p.copy(h.p).sub(A.p).applyQuaternion(_q); o.q.multiplyQuaternions(_q, h.q); return o; };      // h in A's space
+
+const SHAPE = new Map();
+const fingersOf = a => { if (typeof a !== 'string') return a; if (!SHAPE.has(a)) SHAPE.set(a, HANDS[a]); return SHAPE.get(a); };
+
+// SLIP: how far (m) the hand slides down a magazine that disappears into the grip. LOW: where the hand moves to beside a sniper's
+// bolt handle when it is down (check_anim.mjs --tune prints both)
+// where the place `P` of a clip is right now
+const OFF = { any: [0.6, 0.4, 0.28], galil: [0.5, 0.3, 0.40], awp: [0.5, 0.5, 0.3], ssg08: [0.7, 0.5, 0.0] };      // (how the first finger gets out of each trigger guard)
+const _pl = pose(), _mg = pose(), DEEP = { smg: 0.09, rifle: 0.16, sniper: 0.09, shotgun: 0.09 }, SLIP = { glock: 0.034, usp: 0.058, deagle: 0.046, mac10: 0.014, mag7: 0.038 }, LOW = { ssg08: [0.012, 0.008, 0], awp: [0.006, 0.008, 0] };
+function placeHandAt(out, P, S, side, k) {
+  const { d, clip, G } = S, sd = side === 'R' ? 1 : -1, name = typeof P === 'string' ? P : P.on;
+  if (name === 'hold') {
+    into(out, side === 'R' ? S.GR : G, d.on[side]);
+    // (the first finger comes off the trigger while you are busy, and lies along the gun)
+    // It swings out of the guard at the knuckle first and only then straightens (and the other way round coming back)
+    if (side === 'R' && S.off > 0) { const w = S.off, O = OFF[d.weapon] || OFF.any, a = sm(w / O[0]), b = sm((w - O[1]) / (1 - O[1])), T = out.a; T[0] = lerp(T[0], d.off[0], b); T[1] = lerp(T[1], d.off[1], a) - O[2] * Math.sin(Math.PI * w); T[2] = lerp(T[2], d.off[2], b); T[3] = lerp(T[3], d.off[3], b); }
+    return out;
+  }
+  if (name === 'old' || name === 'new') {
+    const t = clip[name === 'old' ? 'old' : 'newm'].gun, k2 = k == null ? t[0][0] : k;
+    const far = track(t.map(e => [e[0], e[1], e[3]]), k2), slip = SLIP[d.weapon] || 0;
+    times(_pl, G, magAt(_mg, d, far, track(t.map(e => [e[0], e[2] || 0]), k2)));
+    // (a magazine that goes up into the grip: the hand slides down it and pushes it home by its base)
+    if (slip) _pl.p.add(_p.set(0, -slip * sm(1 - far / (slip * 1.5)), 0).applyQuaternion(_pl.q));
+    into(out, _pl, d.on.M);
+  } else if (name === 'rack') { _mg.p.set(0, 0, k != null && clip && clip.part ? track(clip.part, k) * S.full : S.back);      // (let go, it flies home without the hand)
+    _mg.q.identity(); into(out, times(_pl, G, _mg), d.on.C); }
+  else if (name === 'bolt') { _mg.p.copy(S.knob).sub(d.parts.charge); _mg.q.identity(); if (LOW[d.weapon]) _mg.p.addScaledVector(_p.fromArray(LOW[d.weapon]), 1 - S.lift);      // (the handle down beside the stock: the fingertips stay outside it)
+    into(out, times(_pl, G, _mg), d.on.B); }
+  if (typeof P === 'string' && name !== 'pouch') return out;
+  const F = typeof P === 'string' ? POUCH : P;
+  if (name === 'pouch' && d.on.M) out.a.set(d.on.M.a);
+  if (F.palm || F.f) {
+    // a place given by hand: on the gun, its magazine, its slide, or in front of the camera ('cam': metres there)
+    const on = F.on || 'cam';
+    turned(F.f, F.n, 1, _q2);
+    if (on === 'cam') { _mg.p.set(...F.palm); if (name === 'pouch') _mg.p.y -= DEEP[d.parts.kind] || 0; _mg.p.sub(S.H).divideScalar(S.scale); out.c.copy(_mg.p); out.q.copy(_q2); }
+    else {
+      const fr = on === 'gun' ? G : on === 'mag' ? times(_pl, G, magAt(_mg, d, 0, 0)) : on === 'part' ? times(_pl, G, (_mg.p.set(0, 0, S.back), _mg.q.identity(), _mg)) : G;
+      out.c.set(...F.palm); const at = d.parts[F.at || (on === 'part' ? 'charge' : on === 'mag' ? 'magGrab' : '')]; if (at) out.c.add(at);      // (from a spot on the gun: its bolt catch, its port…)
+      out.c.applyQuaternion(fr.q).add(fr.p); out.q.multiplyQuaternions(fr.q, _q2);
+    }
+  }
+  if (F.move) out.c.add(_p.set(...F.move).applyQuaternion(out.q));      // (moved a little, in the hand's own directions)
+  if (F.fingers) out.a.set(fingersOf(F.fingers));
+  return out;
+}
+const _q2 = new Quat();
+
+// a hand on its way: from A to B, s = 0–1
+const _hA = newHand(), _hB = newHand(), OPEN_HAND = [0.10, 0.10, 0.22, 0.14, 0.03, 0.14, 0.26, 0.16, -0.04, 0.20, 0.30, 0.18, -0.12, 0.28, 0.32, 0.18, 0.80, 0.52, 0.28, 0.52, 0.80, 0.30, 0.34, 0.90, 0.28];
+const unsm = v => { let a = 0, b = 1; for (let i = 0; i < 14; i++) { const m = (a + b) / 2; if (sm(m) < v) a = m; else b = m; } return (a + b) / 2; };
+const PEEL = [0.05, 0.05], bump = x => (x <= 0 || x >= 1 ? 0 : 16 * x * x * (1 - x) * (1 - x));
+function travel(out, A, B, s, o = {}) {
+  const tw = o.turn || 0, e = ease(o.ease, s), r = ease(o.ease, clamp01(tw > 0 ? (s - tw) / (0.94 - tw) : s / (0.88 + tw))), arc = o.arc, w = 4 * e * (1 - e);
+  out.c.lerpVectors(A.c, B.c, e); if (arc) { out.c.x += arc[0] * w; out.c.y += arc[1] * w; out.c.z += arc[2] * w; }
+  // (it lifts off the way its palm faces away, and comes down on the next thing palm first, as hands do)
+  const P = o.peel || PEEL, near = o.ease ? Math.max(s, unsm(e)) : s, up = P[0] * bump((near - (o.ease === 'off' ? 0 : 0.07)) / 0.5), down = P[1] * bump((0.93 - near) / 0.5);      // (near: how far along it is, so the fingers close as it gets there)
+  if (up) out.c.add(_p.set(0, 0, -up).applyQuaternion(A.q)); if (down) out.c.add(_p.set(0, 0, -down).applyQuaternion(B.q));
+  out.q.copy(A.q).slerp(B.q, r);
+  const op = o.open == null ? 0.55 : o.open;
+  for (let i = 0; i < FINGERS; i++) {
+    // the first finger leads, the little one follows
+    const lag = i < 16 ? (i >> 2) * 0.035 : 0, f = clamp01((s - 0.12 - lag) / 0.70), v = lerp(A.a[i], B.a[i], sm(f));
+    out.a[i] = lerp(v, OPEN_HAND[i], op * sm((s - lag) / 0.26) * (1 - sm((near - 0.68 - lag) / (0.32 - lag))));
+  }
+  return out;
+}
+function handAt(out, T, S, side, k) {
+  let i = 0; while (i + 1 < T.length && T[i + 1][0] <= k) i++;
+  const c = T[i], nx = T[i + 1];
+  if (k <= c[1] || !nx) return placeHandAt(out, c[2], S, side, k);
+  placeHandAt(_hA, c[2], S, side, c[1]); placeHandAt(_hB, nx[2], S, side, nx[0]);
+  return travel(out, _hA, _hB, (k - c[1]) / (nx[0] - c[1]), nx[3]);
 }
 
-const _gp = new V3(), _gr = new V3(), _R = new V3(), _L = new V3(), _L0 = new V3(), _R0 = new V3();
-const _ax = new V3(), _go = new V3(), _tmp = new V3(), _tmp2 = new V3();
-const _qL = new THREE.Quaternion(), _qR = new THREE.Quaternion(), _qt = new THREE.Quaternion(), _e = new THREE.Euler();
+// ---------- no jumps ----------
+// When a clip is cut short (you shoot, or reload while looking the gun over), whatever was on screen glides into what comes next
+const HUSH = 1e-5;
+function soak(A, name, raw, jump, dt, T) {      // raw: { p | c, q, a? }
+  const s = A[name] || (A[name] = { was: null, off: null, t: 0, T }), P = raw.p || raw.c;
+  if (jump && s.was) {
+    s.off = { p: s.was.p.clone().sub(P), q: s.was.q.clone().multiply(_q.copy(raw.q).invert()), a: raw.a ? s.was.a.map((v, i) => v - raw.a[i]) : null };
+    s.t = 0; s.T = Math.max(T, Math.min(0.34, s.off.p.length() / 1.1));
+    if (s.off.p.length() < HUSH && Math.abs(s.off.q.w) > 1 - 1e-9 && !(s.off.a && s.off.a.some(v => Math.abs(v) > 1e-3))) s.off = null;
+  }
+  if (s.off) {
+    const w = 1 - sm(s.t / s.T); s.t += dt;
+    if (w <= 0) s.off = null;
+    else { P.addScaledVector(s.off.p, w); raw.q.premultiply(_q.identity().slerp(s.off.q, w)); if (s.off.a) for (let i = 0; i < raw.a.length; i++) raw.a[i] += s.off.a[i] * w; }
+  }
+  if (!s.was) s.was = { p: new V3(), q: new Quat(), a: raw.a ? raw.a.slice() : null };
+  s.was.p.copy(P); s.was.q.copy(raw.q); if (raw.a) s.was.a.set(raw.a);
+}
 
-// how the gun is lifted and turned during a magazine change so you can see the magazine:
-// [x, y, z, pitch, turn, roll]
-const RACK_POSE = {
-  pistol: [-0.06, 0.04, -0.02, 0.15, 0.65, -0.5],
-  smg: [-0.05, 0.03, -0.08, 0.2, 0.55, -0.5],
-  rifle: [-0.08, 0.06, 0.0, 0.15, 0.5, -0.45],
-};
-const RELOAD_POSE = {
-  pistol: [-0.03, 0.17, 0.0, 0.95, 0.35, -0.5],
-  smg: [-0.07, 0.13, 0.03, 0.55, 0.3, -0.7],
-  rifle: [-0.09, 0.11, 0.05, 0.35, 0.35, -0.8],
-};
-
+// ---------- a hanging strap (MAC-10) ----------
 // the hanging strap (MAC-10): swung in world space by slingStep (models.js), so it lags when the player walks,
 // turns, jumps or fires, then settles hanging straight down
 const _qGw = new THREE.Quaternion(), _vSl = new THREE.Vector3(), _mSl = new THREE.Matrix4();
@@ -270,287 +263,186 @@ function swingSling(vm, gun, u, A, st, dt) {
   slingStep(u, A, ring, _qGw, kick, dt);
 }
 
+
+// ---------- every frame ----------
+const _G = pose(), _GR = pose(), _hR = newHand(), _hL = newHand(), _knob = new V3(), _H = new V3(), _g6 = new Array(6), _e = new THREE.Euler();
+const LOCK = 0.026;      // how far back a pistol's slide locks open
 export function poseViewModel(vm, st) {
   const d = vm.userData, u = d.parts, gun = d.gun;
   if (!u) return;
-  const kind = u.kind, dt = Math.min(0.05, Math.max(0.001, st.dt || 1 / 60));
-  const A = d.anim || (d.anim = { shellW: 0 });
+  const kind = u.kind, dt = Math.min(0.05, Math.max(0.001, st.dt || 1 / 60)), weapon = d.weapon, melee = kind === 'melee';
+  const A = d.anim || (d.anim = {});
+  if (!d.on) {
+    d.on = { R: handOn(weapon, u, 'R', 1), L: handOn(weapon, u, 'L', -1), M: u.mag ? handOn(weapon, u, 'M', -1) : null, C: u.charge ? handOn(weapon, u, 'C', -1) : null, B: u.bolt ? handOn(weapon, u, 'B', 1) : null };
+    const I = gloveHold(weapon, 'I'); d.off = I ? I.fingers : null;
+  }
+  // ---- which clip is playing, and where it is ----
+  let clip = null, k = 0;
+  if (st.shell >= 0) { clip = clipFor(weapon, 'shell'); k = st.shell; }
+  else if (st.reload >= 0) { clip = clipFor(weapon, st.reloadEmpty ? 'empty' : 'tac') || clipFor(weapon, 'tac'); k = st.reload; }
+  else if (st.inspect >= 0) { clip = clipFor(weapon, st.show || 'inspect'); if (clip) { k = st.inspect / clip.dur; if (k >= 1) clip = null; } }
+  const loop = clip && clip.loop, jump = clip !== A.clip || (clip && k < A.k - 1e-6 && !loop);
+  A.clip = clip; A.k = k;
+
   // ---- moving parts back to rest ----
-  if (u.mag && d.rest.mag) { u.mag.position.copy(d.rest.mag.p); u.mag.rotation.copy(d.rest.mag.r); u.mag.visible = true; }
+  if (u.mag) { u.mag.position.copy(d.rest.mag.p); u.mag.rotation.copy(d.rest.mag.r); u.mag.visible = true; }
   if (u.slide) u.slide.position.copy(d.rest.slide);
   if (u.pump) u.pump.position.copy(d.rest.pump);
   if (u.bolt) { u.bolt.position.copy(d.rest.bolt.p); u.bolt.rotation.copy(d.rest.bolt.r); }
   if (u.handle) u.handle.position.copy(d.rest.handle);
   if (u.hammer) u.hammer.rotation.x = 0;
-  const gp = _gp.set(0, kind === 'bomb' ? -0.03 : 0, kind === 'bomb' ? -0.06 : 0), gr = _gr.set(0, 0, 0);
-  if (u.rot) gr.copy(u.rot);        // a melee weapon is tipped forward in the fist
 
-  // ---- where the hands normally hold the gun ----
-  const R0 = _R0.copy(u.grip), L0 = _L0.copy(u.fore || u.grip);
-  if (u.foreKind === 'under' || u.foreKind === 'pump') L0.y += 0.026;   // the handguard sits in the curl of the fingers
-  if (u.foreKind === 'under') L0.z -= 0.03;
-  const R = _R.copy(R0), L = _L.copy(L0);
-  const qHold = holdQuat(u);
-  const qR = _qR.setFromEuler(_e.set(-(u.gripTilt || 0), 0, 0));
-  let wMag = 0, wOver = 0, wBolt = 0;     // how far each hand has turned from its normal hold
-  let slideBack = 0;
-
-  // ---- firing: pistol slides blow back (and lock open on an empty magazine) ----
-  if (u.slide) {
+  // ---- the gun: the clip's path, then what shooting does to it ----
+  const g = _g6; g.fill(0);
+  if (clip) sampleGun(clip.path, k, g);
+  if (loop) for (let i = 0; i < 6; i++) g[i] += clip.at[i];      // (a shotgun being fed stays turned over from shell to shell)
+  let slideBack = 0, pumpBack = 0, boltK = null;
+  if (u.slide) {      // pistol slides blow back (and lock open on an empty magazine)
     const f = st.fireT;
-    slideBack = f < 0.025 ? sm(f / 0.025) : 1 - sm((f - 0.025) / 0.07);
-    if (st.empty && st.reload < 0) slideBack = 1;
-    slideBack *= 0.026;
+    slideBack = (st.empty && !(st.reload >= 0) ? 1 : f < 0.025 ? sm(f / 0.025) : 1 - sm((f - 0.025) / 0.07)) * LOCK;
   }
-  // ---- MAG-7 pump after each shot: quick back, quick forward ----
-  if (u.pump && st.pump >= 0) {
-    const k = st.pump, back = (sm(k / 0.42) - sm((k - 0.52) / 0.42)) * (u.stroke || 0.055);
-    u.pump.position.z += back;
-    L.z += back;
-    gr.x -= 0.6 * back; gp.z += 0.15 * back;
+  if (u.pump && st.pump >= 0) {      // MAG-7: pumped after each shot
+    pumpBack = (sm(st.pump / 0.42) - sm((st.pump - 0.52) / 0.42)) * (u.stroke || 0.055);
+    g[3] -= 0.6 * pumpBack; g[2] += 0.15 * pumpBack;
   }
-  // ---- bolt-action cycle: hand to the knob, lift, pull, push, down, back to the grip ----
+  // the bolt worked after a shot: lift, pull, push, down
   if (u.bolt && st.bolt >= 0) {
-    const k = st.bolt;
-    const lift = sm((k - 0.15) / 0.1) - sm((k - 0.64) / 0.1);
-    const pull = sm((k - 0.26) / 0.15) - sm((k - 0.47) / 0.15);
-    u.bolt.rotation.z = d.rest.bolt.r.z + lift * 1.15;
-    u.bolt.position.z += pull * (u.stroke || 0.075);
-    u.bolt.updateMatrix();
-    const knob = _tmp.copy(u.charge).sub(d.rest.bolt.p).applyMatrix4(u.bolt.matrix);   // where the knob is now
-    const off = _tmp2.set(0.012, -0.022, 0.028);
-    const knob0 = u.charge.clone().add(off), mid = R0.clone().lerp(knob0, 0.5).add(new V3(0.03, -0.02, 0.02));
-    if (k < 0.14) curveV(R, [[0, R0], [0.07, mid], [0.14, knob0, 1]], k);
-    else if (k < 0.76) R.copy(knob).add(off);
-    else curveV(R, [[0.76, knob0, 1], [0.87, mid], [1, R0, 1]], k);
-    wBolt = sm(k / 0.12) * (1 - sm((k - 0.8) / 0.18));
-    // turn the rifle a little so you can see the bolt being worked
-    gr.z += 0.16 * wBolt; gr.x -= 0.05 * wBolt; gp.y -= 0.02 * wBolt; gp.x += 0.01 * wBolt;
-    gp.z += 0.004 * bump(k, 0.36, 0.48);          // the bolt hits the back
+    boltK = st.bolt; const w = sm(boltK / 0.12) * (1 - sm((boltK - 0.8) / 0.18));
+    g[5] += 0.16 * w; g[3] -= 0.05 * w; g[1] -= 0.02 * w; g[0] += 0.01 * w;
+  }
+  _G.p.set(g[0], g[1], g[2]); _G.q.setFromEuler(_e.set(g[3], g[4], g[5], 'YXZ'));
+  if (kind === 'bomb') { _G.p.y -= 0.03; _G.p.z -= 0.06; }
+  if (melee && u.rot) _G.q.multiply(_q.setFromEuler(_e.set(u.rot[0] ?? u.rot.x, u.rot[1] ?? u.rot.y, u.rot[2] ?? u.rot.z, 'XYZ')));      // (tipped forwards in the fist)
+
+  // ---- a trick: the gun turns round the trigger finger while the hand only flicks ----
+  _GR.p.copy(_G.p); _GR.q.copy(_G.q);
+  let open = 0;
+  if (clip && clip.spin) {
+    const a = track(clip.spin.turn, k), w = track(clip.spin.wrist, k), pv = _pv.fromArray(clip.spin.pivot); open = track(clip.spin.open, k);
+    const about = (o, r) => { if (!r) return; o.p.add(_pw.copy(pv).applyQuaternion(o.q)); o.q.multiply(_q.setFromAxisAngle(XAX, r)); o.p.sub(_pw.copy(pv).applyQuaternion(o.q)); };
+    about(_GR, w); about(_G, a);
+    // (the open hand hangs back, so the grip swings past the palm)
+    if (clip.spin.away && open) _GR.p.add(_pw.fromArray(clip.spin.away).multiplyScalar(open).applyQuaternion(_GR.q));
   }
 
-  // ---- magazine reload ----
-  const reloading = st.reload >= 0 && u.mag && st.shell < 0;
-  if (reloading) {
-    const k = st.reload, pistol = kind === 'pistol';
-    // lift the gun towards the middle and roll it so you can see the magazine change
-    const tilt = sm(k / 0.14) * (1 - sm((k - 0.84) / 0.16));
-    // while racking, the gun turns so you see its side and the hand comes over the top from the left
-    const wRack = st.reloadEmpty && !u.pump ? sm((k - 0.62) / 0.1) * (1 - sm((k - (u.boltCatch ? 0.8 : 0.86)) / 0.1)) : 0;
-    A.wRack = wRack;
-    const RK = RACK_POSE[kind] || RACK_POSE.rifle;
-    const RP = (RELOAD_POSE[kind] || RELOAD_POSE.rifle).map((v, i) => v + (RK[i] - v) * wRack);
-    gp.x += RP[0] * tilt; gp.y += RP[1] * tilt; gp.z += RP[2] * tilt; gr.x += RP[3] * tilt; gr.y += RP[4] * tilt; gr.z += RP[5] * tilt;
-    gp.y -= 0.008 * bump(k, 0.17, 0.32);           // tug as the magazine comes out
-    gr.x += 0.07 * bump(k, 0.615, 0.7);            // jolt as the new one is slapped home
-    gp.y += 0.006 * bump(k, 0.615, 0.68);
+  soak(A, 'gun', _G, jump, dt, 0.18); soak(A, 'grip', _GR, jump, dt, 0.18);
 
-    const rest = d.rest.mag;
-    const axis = _ax.set(0, -1, 0).applyEuler(rest.r);            // the way the magazine slides out
-    const grab = (rot) => _go.copy(u.magGrab || new V3(0, -0.15, 0)).applyEuler(rot).addScaledVector(axis, -0.012);
-    const H = (out) => new V3().copy(rest.p).addScaledVector(axis, out).add(grab(rest.r));   // hand holding the magazine pulled `out`
-    const H0 = H(0), pouch = H0.clone().add(new V3(-0.13, -0.36, 0.14));
-    const OUT = 0.168;
-    let carried = false;      // the magazine moves with the hand
-    // left hand path
-    if (k < 0.14) {
-      curveV(L, [[0, L0], [0.07, L0.clone().lerp(H0, 0.5).add(new V3(-0.03, -0.05, 0.02))], [0.14, H0, 1]], k);
-    } else if (k < 0.3) {
-      const out = 0.008 * sm((k - 0.15) / 0.03) + (OUT - 0.008) * sm((k - 0.18) / 0.12);
-      L.copy(H(out)); carried = true;
-    } else if (k < 0.44) {
-      const H1 = H(OUT);
-      curveV(L, [[0.3, H1, 1], [0.36, H1.clone().add(new V3(-0.05, -0.1, 0.05))], [0.44, pouch, 1]], k);
-      // the old magazine drops away
-      const t = k - 0.3, fall = OUT + 1.2 * t + 26 * t * t;
-      u.mag.position.addScaledVector(axis, fall);
-      u.mag.position.x -= 0.4 * t * t; u.mag.rotation.x += 6 * t * t;
-      u.mag.visible = fall < 0.5;
-    } else if (k < 0.62) {
-      curveV(L, [[0.44, pouch, 1], [0.53, H(0.11).add(new V3(-0.025, -0.04, 0.02))], [0.585, H(0.03)], [0.62, H0, 1]], k);
-      carried = true;
-      // the new magazine comes in at a slight angle and straightens as it goes in
-      u.mag.rotation.x = rest.r.x + 0.22 * (1 - sm((k - 0.5) / 0.1));
-    } else {
-      // slap it home, then back to the hold — or rack the slide / charging handle first
-      const slap = H0.clone().addScaledVector(axis, -0.006 * bump(k, 0.615, 0.65));
-      const rack = st.reloadEmpty && u.charge;
-      if (rack && u.boltCatch) {
-        // slap the bolt release on the left side; the bolt slams home
-        const bc = u.boltCatch, near = bc.clone().add(new V3(-0.035, -0.01, 0.015));
-        curveV(L, [[0.64, slap, 1], [0.7, near], [0.735, bc, 1], [0.765, near], [0.9, L0, 1]], k);
-        wOver = 0; wMag = 0;
-        A.wPress = sm((k - 0.64) / 0.06) * (1 - sm((k - 0.77) / 0.08));
-        gp.z += 0.005 * bump(k, 0.735, 0.78); gr.x += 0.03 * bump(k, 0.735, 0.79);
-      } else if (!rack || u.pump) {
-        if (rack && u.pump) {
-          // MAG-7: pump it with the hand that holds the pump
-          const back = (sm((k - 0.75) / 0.06) - sm((k - 0.83) / 0.07)) * (u.stroke || 0.055);
-          u.pump.position.z += back;
-          curveV(L, [[0.64, slap, 1], [0.7, L0.clone().lerp(slap, 0.5).add(new V3(-0.04, -0.03, 0.02))], [0.75, L0, 1]], k);
-          if (k >= 0.75) L.copy(L0).z += back;
-        } else curveV(L, [[0.64, slap, 1], [0.74, slap.clone().lerp(L0, 0.5).add(new V3(-0.03, -0.04, 0.02))], [0.86, L0, 1]], k);
-      } else {
-        const pistol2 = !!u.slide;
-        const stroke = pistol2 ? 0.006 : (u.stroke || 0.05);
-        const C = u.charge.clone();
-        if (pistol2) { C.z += 0.026; C.y -= 0.02; }      // grip the slide (locked open) round its middle
-        const G0 = 0.745, G1 = 0.79;      // grab, let go
-        const pull = sm((k - G0) / (G1 - G0)), back = k < G1 ? pull * stroke : stroke * (1 - sm((k - G1) / 0.012));
-        const over = C.clone().lerp(slap, 0.5).add(new V3(-0.08, 0.05, 0.03));
-        const Cp = C.clone(); Cp.z += stroke;
-        if (k < G0) curveV(L, [[0.64, slap, 1], [0.695, over], [G0, C, 1]], k);
-        else if (k < G1) { L.copy(C); L.z += back; }
-        else curveV(L, [[G1, Cp, 1], [0.83, Cp.clone().add(new V3(-0.05, -0.01, 0.015))], [0.95, L0, 1]], k);
-        if (pistol2) slideBack = k < G0 ? 0.026 : k < G1 ? 0.026 + back : (0.026 + stroke) * (1 - sm((k - G1) / 0.012));
-        else if (u.handle) u.handle.position.z += back;
-        wOver = sm((k - 0.635) / 0.11) * (1 - sm((k - 0.8) / 0.11));
-        gp.z += 0.005 * bump(k, G1, G1 + 0.045);      // the slide / bolt slams forward
-      }
-    }
-    if (carried) {
-      // the magazine is wherever the hand holding it is
-      u.mag.position.copy(L).sub(grab(u.mag.rotation));
-    }
-    wMag = sm(k / 0.12) * (1 - sm((k - 0.64) / 0.1));
-    if (st.reloadEmpty && u.boltCatch) wMag *= 1 - (A.wPress || 0);
-    if (st.reloadEmpty && u.slide && k < 0.745) slideBack = 0.026;     // stays open until racked
-  }
-
-  // ---- shotgun shells, one at a time, into the loading port underneath ----
-  A.shellW += ((st.shell >= 0 ? 1 : 0) - A.shellW) * (1 - Math.exp(-dt * 7));
-  const sw = sm(A.shellW);
-  if (sw > 0.001) { gr.z -= 0.5 * sw; gr.x += 0.16 * sw; gr.y += 0.2 * sw; gp.y += 0.04 * sw; gp.x -= 0.03 * sw; }
-  let shellAt = null;
-  if (st.shell >= 0 && u.port) {
-    const k = st.shell, port = u.port;
-    const ready = port.clone().add(new V3(-0.01, -0.06, 0.06));
-    const pouch = port.clone().add(new V3(-0.09, -0.22, 0.11));
-    const entry = port.clone().add(new V3(0, -0.045, 0.045)), inside = port.clone().add(new V3(0, -0.014, -0.012));
-    curveV(L, [[0, ready], [0.3, pouch, 1], [0.6, entry], [0.74, inside, 1], [1, ready]], k);
-    wMag = 1;
-    if (k > 0.3 && k < 0.8) {
-      shellAt = L.clone().add(new V3(0, 0.024, -0.012));
-      if (k > 0.74) shellAt.add(new V3(0, 0.01, -0.05).multiplyScalar(sm((k - 0.74) / 0.06)));
-    }
-  }
-
-  // ---- one-handed moments (the Deagle spin): the left hand drops out of the way ----
-  const trick = st.trick || null, oneHand = trick ? trick.oneHand : 0;
-  if (oneHand > 0) {
-    // a spot below the screen (camera space) turned into gun space, so it stays below the screen
-    // however the gun is turned
-    vm.updateMatrix();
-    _gm4.compose(gp, _qt.setFromEuler(_e.set(gr.x, gr.y, gr.z)), _one);
-    const away = _tmp2.set(-0.2, -0.45, -0.2).applyMatrix4(_inv.copy(vm.matrix).invert()).applyMatrix4(_gm4.invert());
-    L.lerp(away, sm(oneHand));
-  }
-
-  // ---- hammer follows the slide ----
+  // ---- slide, handle, pump, bolt ----
+  if (clip && clip.part) {
+    const p = track(clip.part, k), full = clip.stroke || u.stroke || 0.05;
+    if (u.slide) slideBack = Math.max(slideBack, p * 0.034); else if (u.pump) pumpBack = p * full; else if (u.handle) u.handle.position.z += p * full;
+    A.back = u.slide ? slideBack : p * full;
+  } else A.back = slideBack;
   if (u.slide) u.slide.position.z += slideBack;
-  if (u.hammer) u.hammer.rotation.x = 1.35 * clamp01(slideBack / 0.026);
-
-  // ---- gun pose, smoothed against sudden changes ----
-  settle(A, 'gp', gp, dt); settle(A, 'gr', gr, dt, 20);
-  gun.position.copy(gp);
-  gun.rotation.set(gr.x, gr.y, gr.z);
-  gun.updateMatrix();
-  // what the hands hold on to: normally the gun itself
-  const base = _gunM.copy(gun.matrix), baseQ = _gunQ.copy(gun.quaternion);
-  const frameR = _frameR.copy(base), qFrameR = _qFrameR.copy(baseQ);
-  if (trick) {
-    // a spin: the gun turns forwards round the trigger finger while the hand only flicks
-    const pv = _pv.fromArray(trick.pivot);
-    if (trick.wrist) { frameR.multiply(aboutPivot(_ms, pv, trick.wrist)); qFrameR.multiply(_qt.setFromAxisAngle(XAX, trick.wrist)); }
-    if (trick.spin) {
-      _ms2.copy(base).multiply(aboutPivot(_ms, pv, trick.spin)).decompose(gun.position, gun.quaternion, gun.scale);
-      gun.updateMatrix();
-    }
+  if (u.pump) u.pump.position.z += pumpBack;
+  if (u.hammer) u.hammer.rotation.x = 1.35 * clamp01(slideBack / LOCK);
+  let lift = 0, pull = 0;
+  if (boltK != null) { lift = sm((boltK - 0.15) / 0.1) - sm((boltK - 0.64) / 0.1); pull = sm((boltK - 0.26) / 0.15) - sm((boltK - 0.47) / 0.15); }
+  else if (clip && clip.lift) { lift = track(clip.lift, k); pull = track(clip.pull, k); }
+  if (u.bolt) {
+    if (lift || pull) { u.bolt.rotation.z += lift * 1.15; u.bolt.position.z += pull * (u.stroke || 0.075); }
+    u.bolt.updateMatrix(); _knob.copy(u.charge).sub(d.rest.bolt.p).applyMatrix4(u.bolt.matrix);
   }
 
-  // ---- a hanging sling (MAC-10): swings and settles (swingSling, above) ----
+  // ---- the hands ----
+  _H.fromArray(st.hold || [vm.position.x, vm.position.y, vm.position.z]);
+  const S = _S; S.d = d; S.clip = clip; S.G = _G; S.GR = _GR; S.back = A.back; S.full = u.slide ? 0.034 : (clip && clip.stroke) || u.stroke || 0.05; S.knob = _knob; S.lift = lift; S.off = clip && d.off ? track(clip.finger, k) : 0; S.H = _H; S.scale = vm.scale.x;
+  if (boltK != null) handAt(_hR, BOLT_HAND, S, 'R', boltK); else if (clip && clip.R) handAt(_hR, clip.R, S, 'R', k); else placeHandAt(_hR, 'hold', S, 'R');
+  if (clip && clip.L) handAt(_hL, clip.L, S, 'L', k); else placeHandAt(_hL, 'hold', S, 'L');
+  if (pumpBack) _hL.c.add(_p.set(0, 0, pumpBack).applyQuaternion(_G.q).multiplyScalar(clip && clip.pumpHand ? track(clip.pumpHand, k) : 1));
+  if (open > 0) for (let i = 4; i < FINGERS; i++) _hR.a[i] = lerp(_hR.a[i], OPEN_HAND[i], open);
+  const cut = jump || boltK != null !== !!A.bolting; A.bolting = boltK != null;
+  soak(A, 'R', _hR, cut, dt, 0.16); soak(A, 'L', _hL, jump || (loop && A.loopK > k), dt, 0.18); A.loopK = loop ? k : 0;
+  wearHand(d.handR, _hR); wearHand(d.handL, _hL);
+
+  // ---- magazines: the old one out, a new one in ----
+  if (u.mag) mags(d, clip, k, S);
+  if (u.port) shellIn(d, clip, k, S);
+
+  gun.position.copy(_G.p); gun.quaternion.copy(_G.q); gun.updateMatrix();
   if (u.slingSegs) swingSling(vm, gun, u, A, st, dt);
 
-  // ---- hands: position in gun space (jumps soaked up), turned for what they are doing ----
-  if (oneHand > 0 && A.L) { A.L.prev.copy(L); } else settle(A, 'L', L, dt);
-  settle(A, 'R', R, dt);
-  const qL = _qL.copy(qHold);
-  if (wMag > 0) qL.slerp(Q_MAG, wMag);
-  if (wOver > 0) qL.slerp(Q_OVER, wOver);
-  const wPress = reloading && st.reloadEmpty && u.boltCatch ? (A.wPress || 0) : 0;
-  if (wPress > 0) qL.slerp(Q_PRESS, wPress);
-  if (wBolt > 0) qR.slerp(Q_BOLT, wBolt);
-  settleQ(A, 'qL', qL, dt); settleQ(A, 'qR', qR, dt);
-  placeHand(d.handR, R, qR, frameR, qFrameR);
-  // on the bolt the right hand has another shape: the knob between finger and thumb
-  const onBolt = !!d.handB && wBolt > 0.5, hR = onBolt ? d.handB : d.handR;
-  if (d.handB) { d.handB.visible = onBolt; d.handR.visible = !onBolt; if (onBolt) placeHand(d.handB, R, qR, frameR, qFrameR); }
-  placeHand(d.handL, L, qL, base, baseQ);
+  // ---- forearms ----
+  arms(vm, d, st, clip, k);
+}
+const _S = {}, BOLT_HAND = [[0, 0, 'hold'], [0.14, 0.76, 'bolt', { arc: [0.03, -0.02, 0.02], open: 0.5 }], [1, 1, 'hold', { arc: [0.03, -0.02, 0.02], open: 0.5 }]];
+function wearHand(g, h) { g.quaternion.copy(h.q); g.position.copy(h.c).sub(_p.copy(PALM).applyQuaternion(h.q)); bendFingers(g, h.a); g.updateMatrix(); }
 
-  // a shell in the left hand while loading
-  if (shellAt) {
-    if (!d.shellMesh) {
-      d.shellMesh = new THREE.Group();
-      const r = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.05, 12), new THREE.MeshStandardMaterial({ color: '#b3262a', roughness: 0.5 }));
-      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.0102, 0.0102, 0.014, 12), new THREE.MeshStandardMaterial({ color: '#c9a24a', metalness: 0.8, roughness: 0.3 }));
-      r.rotation.x = b.rotation.x = Math.PI / 2; b.position.z = 0.03;
-      d.shellMesh.add(r, b);
-      gun.add(d.shellMesh);
-    }
-    d.shellMesh.visible = true;
-    d.shellMesh.position.copy(shellAt);
-  } else if (d.shellMesh) d.shellMesh.visible = false;
+// the magazines' places. There is one in the gun's model; a second one (a copy) is there while two are on screen
+const _held = pose(), _inHand = pose(), _mm = pose();
+function mags(d, clip, k, S) {
+  const u = d.parts, O = clip && clip.old, N = clip && clip.newm;
+  if (d.mag2) d.mag2.visible = false;
+  if (!O && !N) return;
+  // (held: where a magazine is, seen from the palm holding it)
+  _held.p.copy(d.on.M.c); _held.q.copy(d.on.M.q); undo(_inHand, _held, IDENT);
+  const inHand = () => { _held.p.copy(_hL.c); _held.q.copy(_hL.q); return times(_mm, _held, _inHand); }, put = (m, w) => { undo(_mg, S.G, w); m.position.copy(_mg.p); m.quaternion.copy(_mg.q); m.visible = true; };
+  const oldOn = O && k < O.gone, newOn = N && k >= N.hand;
+  if (oldOn) {
+    const last = O.gun[O.gun.length - 1][0];
+    if (k <= last || O.stay) { magAt(_mg, d, track(O.gun.map(e => [e[0], e[1], e[3]]), k), track(O.gun.map(e => [e[0], e[2] || 0]), k)); u.mag.position.copy(_mg.p); u.mag.quaternion.copy(_mg.q); }
+    else if (O.fall) {
+      // it drops: where it left the gun, then its own way down
+      const [t0, v, w] = O.fall, t = (k - t0) * clip.dur, F = d.anim.fall && d.anim.fall.clip === clip && d.anim.fallK <= k ? d.anim.fall : (d.anim.fall = { clip, ...times(pose(), S.G, magAt(_mg, d, O.gun[O.gun.length - 1][1], 0)) });
+      d.anim.fallK = k;
+      _mm.p.copy(F.p); _mm.p.x += v[0] * t; _mm.p.y += v[1] * t - 5.6 * t * t; _mm.p.z += v[2] * t; _mm.q.copy(F.q).multiply(_q.setFromEuler(_e.set(w[0] * t, w[1] * t, w[2] * t, 'XYZ')));
+      put(u.mag, _mm);
+    } else put(u.mag, inHand());
+  } else u.mag.visible = false;
+  if (newOn) {
+    let m = u.mag;
+    if (oldOn) { m = d.mag2 || (d.mag2 = u.mag.clone()); if (!m.parent) d.gun.add(m); const a = [], b = []; u.mag.traverse(o => a.push(o)); m.traverse(o => b.push(o)); b.forEach((o, i) => { if (o.isMesh) o.material = a[i].material; }); }
+    if (k >= N.gun[0][0]) { magAt(_mg, d, track(N.gun.map(e => [e[0], e[1], e[3]]), k), track(N.gun.map(e => [e[0], e[2] || 0]), k)); m.position.copy(_mg.p); m.quaternion.copy(_mg.q); m.visible = true; } else put(m, inHand());
+  }
+}
+const IDENT = pose();
+// a shell between the fingertips, then up into the port
+function shellIn(d, clip, k, S) {
+  const on = clip && clip.shell && k > clip.shell[0] && k < clip.shell[2];
+  if (!on) { if (d.shellMesh) d.shellMesh.visible = false; return; }
+  if (!d.shellMesh) {
+    d.shellMesh = new THREE.Group();
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.05, 12), new THREE.MeshStandardMaterial({ color: '#b3262a', roughness: 0.5 }));
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.0102, 0.0102, 0.014, 12), new THREE.MeshStandardMaterial({ color: '#c9a24a', metalness: 0.8, roughness: 0.3 }));
+    r.rotation.x = b.rotation.x = Math.PI / 2; b.position.z = 0.03; d.shellMesh.add(r, b); d.gun.add(d.shellMesh);
+  }
+  const m = d.shellMesh; m.visible = true;
+  // held where the thumb and first finger meet; the last bit it slides in ahead of the thumb
+  _held.p.copy(_hL.c); _held.q.copy(_hL.q); _mm.p.fromArray(clip.shellAt).applyQuaternion(_held.q).add(_held.p); _mm.q.copy(S.G.q);
+  undo(_mg, S.G, _mm); m.position.copy(_mg.p); m.quaternion.copy(_mg.q);
+  const w = sm((k - clip.shell[1]) / (clip.shell[2] - clip.shell[1])); if (w > 0) { m.position.lerp(_p.copy(d.parts.port).add(_pw.set(0, 0.012, -0.055)), w); }
+}
 
-  // ---- forearms: from each wrist to an elbow that hangs from the shoulder ----
-  // The elbows are anchored to the camera rather than the gun (so they stay put when the gun
-  // turns) and follow the hands part of the way when the hands travel (reloads, racking).
-  vm.updateMatrix();
-  _inv.copy(vm.matrix).invert();
+// ---------- forearms: from each wrist to an elbow that hangs from the shoulder ----------
+// The elbows belong to the camera, not the gun (they stay put when the gun turns) and follow the hands part of the way
+const _inv = new M4(), _base = new M4(), _bp = new V3(), _bq = new Quat(), _bs = new V3(), _shift = new V3(), _el = new V3(), _t = new V3(), _gm = new M4(), _anc = new V3();
+function arms(vm, d, st, clip, k) {
+  vm.updateMatrix(); _inv.copy(vm.matrix).invert();
   const H = st.hold || [vm.position.x, vm.position.y, vm.position.z];
-  _bp.set(H[0], H[1], H[2]);
-  _base.compose(_bp, _bq.setFromEuler(_e.set(H[4] || 0, H[3] || 0, 0)), _bs.copy(vm.scale));
+  _bp.set(H[0], H[1], H[2]); _base.compose(_bp, _bq.setFromEuler(_e.set(H[4] || 0, H[3] || 0, 0, 'XYZ')), _bs.copy(vm.scale));
   _shift.subVectors(vm.position, _bp).multiplyScalar(0.6);
-  const elbow = (hand, rest, anchor, out) => {
-    // how far the hand has travelled from its normal place, in camera space
-    _tmp.copy(hand.position).sub(rest).applyQuaternion(vm.quaternion).multiplyScalar(vm.scale.x);
-    return out.copy(anchor).applyMatrix4(_base).add(_shift).addScaledVector(_tmp, 0.55).applyMatrix4(_inv);
-  };
-  aimForearm(d.armR, hR, elbow(d.handR, R0, d.elbowR, _elR));
-  const wOut = Math.max(reloading ? (A.wRack || 0) : 0, wPress);
-  const anchorL = wOut > 0 ? _anc.copy(d.elbowL).lerp(ELBOW_OUT, wOut) : d.elbowL;
-  aimForearm(d.armL, d.handL, elbow(d.handL, L0, anchorL, _elL));
+  for (const s of [1, -1]) {
+    const hand = s > 0 ? d.handR : d.handL, arm = s > 0 ? d.armR : d.armL; if (!arm.visible) continue;
+    const rest = s > 0 ? d.on.R : d.on.L, h = s > 0 ? _hR : _hL, anchor = _anc.copy(s > 0 ? d.elbowR : d.elbowL);
+    const E = clip && clip[s > 0 ? 'elbowR' : 'elbowL']; if (E) { anchor.x += track(E.x, k); anchor.y += track(E.y, k); anchor.z += track(E.z, k); }
+    _t.copy(h.c).sub(rest.c).applyQuaternion(vm.quaternion).multiplyScalar(vm.scale.x);
+    _el.copy(anchor).applyMatrix4(_base).add(_shift).addScaledVector(_t, 0.5).applyMatrix4(_inv);
+    aimForearm(arm, hand, _el);
+  }
 }
-const ELBOW_OUT = new V3(-0.5, -0.5, -0.15), _anc = new V3();
-const _inv = new THREE.Matrix4(), _base = new THREE.Matrix4(), _bp = new V3(), _bq = new THREE.Quaternion(), _bs = new V3();
-const _shift = new V3(), _elR = new V3(), _elL = new V3(), _wr = new V3(), _dir = new V3(), _gm4 = new THREE.Matrix4(), _one = new V3(1, 1, 1);
-
-// frame: the gun's matrix (or the hand's own frame during a spin), frameQ: its turn
-function placeHand(hand, localPos, localQuat, frame, frameQ) {
-  hand.position.copy(localPos).applyMatrix4(frame);
-  hand.quaternion.copy(frameQ).multiply(localQuat);
-}
-// turning by `a` round the x axis through the point pv
-function aboutPivot(out, pv, a) {
-  const c = Math.cos(a), s = Math.sin(a);
-  return out.makeRotationX(a).setPosition(0, pv.y - (c * pv.y - s * pv.z), pv.z - (s * pv.y + c * pv.z));
-}
-const XAX = new V3(1, 0, 0), _pv = new V3(), _ms = new THREE.Matrix4(), _ms2 = new THREE.Matrix4();
-const _gunM = new THREE.Matrix4(), _gunQ = new THREE.Quaternion(), _frameR = new THREE.Matrix4(), _qFrameR = new THREE.Quaternion();
-
+// a wrist bends so far and no further: past that the forearm turns with the hand
+const BEND = 0.85, _out = new V3(), _wr = new V3(), _dir = new V3(), _cx = new V3(), _cz = new V3(), _cm = new M4();
 function aimForearm(arm, hand, elbow) {
-  hand.updateMatrix();
-  const wrist = _wr.copy(hand.userData.wrist).applyMatrix4(hand.matrix);
-  const dir = _dir.subVectors(elbow, wrist);
-  const len = dir.length();
-  arm.position.copy(wrist);
-  arm.quaternion.setFromUnitVectors(UP, dir.normalize());
-  arm.scale.set(1, len, 1);
+  const wrist = _wr.copy(hand.userData.wrist).applyQuaternion(hand.quaternion).add(hand.position), dir = _dir.subVectors(elbow, wrist), len = dir.length(); dir.normalize();
+  _out.copy(hand.userData.out).applyQuaternion(hand.quaternion);
+  const a = Math.acos(Math.max(-1, Math.min(1, _out.dot(dir))));
+  if (a > BEND * 0.6) { const m = BEND * (1 - 0.4 * Math.exp(-(a - BEND * 0.6) / (BEND * 0.4))); dir.copy(_out).applyQuaternion(_q.setFromAxisAngle(_cx.crossVectors(_out, _dir2.subVectors(elbow, wrist)).normalize(), m)); }
+  arm.position.copy(wrist); arm.quaternion.setFromUnitVectors(UP, dir); arm.scale.set(1, Math.max(len, 0.42), 1);
   // the glove's cuff sits on the wrist in line with the forearm, its strap on the back of the hand
   const cuff = arm.userData.cuff;
   if (cuff) {
-    cuff.position.copy(wrist);
-    _cz.copy(hand.userData.back).applyQuaternion(hand.quaternion).addScaledVector(dir, -_cz.dot(dir)).normalize();
+    cuff.position.copy(wrist); _cz.copy(hand.userData.back).applyQuaternion(hand.quaternion).addScaledVector(dir, -_cz.dot(dir)).normalize();
     cuff.quaternion.setFromRotationMatrix(_cm.makeBasis(_cx.crossVectors(dir, _cz), dir, _cz));
   }
 }
-const _cx = new V3(), _cz = new V3(), _cm = new THREE.Matrix4();
+const _dir2 = new V3();

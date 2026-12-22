@@ -220,11 +220,22 @@ The only folder is `server/` (the optional home game server).
 - `keys.js` (rebindable keys; turnL / turnR / lookU / lookD = , . PgUp PgDn turn the camera with keys, 2.5 rad/s × sensitivity,
   for browsers without mouse lock; `me.yaw` is wrapped to −π…π after each turn), `crosshair.js` (incl. "follow recoil": HUD moves it to the next bullet's spot), `touchlayout.js` (phone button layout), `graphics.js` (presets),
   `post.js` (own AO / bloom / FXAA, no three.js add-ons; plus the 'look' shaders in the composite pass (owner: "add shaders to make the game look better"; graphics option `look` "Picture shaders", on from Medium up: a little sharpening, a gentle S-curve + 10 % more colour, warm highlights / cool shadows, a faint colour fringe and a soft vignette in the corners, less-than-one-step dither against banding — NOT film grain, the owner removed grain —, and one wider bloom round); the scene and FXAA targets are sRGB 8-bit (`colorSpace: SRGBColorSpace`): plain
-  8-bit linear had only a few steps near black, so dark areas showed hard bands and dark yellow broke into red streaks), `anim.js` (draw + inspect poses, `poseViewModel`: first-person hands, reloads, slides, bolts, pumps), `filter.js` (chat filter)
-- Inspects (`INSPECT` / `SPECIAL` in `anim.js`): left side → right side → back, on monotone curves (`tanSoft`: never swing past a pose) plus a
-  small hand sway; an inspect cut short blends out over 0.13 s (`vmInspect` in `game.js`). The Deagle spins FORWARDS round the trigger finger
-  (`inspectTrick`: wrist cock, ~0.3 s full turn, catch; the gun turns about `pivot`, the hand only flicks; left hand lets go). `settle` (jump
-  soaking) is an exactly-solved spring: a step-by-step one froze below ~32 fps and left the gun turned a bit more after every reload.
+  8-bit linear had only a few steps near black, so dark areas showed hard bands and dark yellow broke into red streaks), `anim.js` (draw + inspect poses, `poseViewModel`: plays the clips of `vmclips.js` on hands, magazines, slides, bolts, pumps), `filter.js` (chat filter)
+- **Reloads and inspects** (v13.5, owner: "make better reload and inspect animations", "remember racking the gun, make sure the hand moves in a slick
+  human way and the hand doesn't crumple", "the deagle should have the Super good animations"; he called every earlier set "terrible", so don't go back):
+  written as DATA in `vmclips.js` (its header explains the format: gun poses, knocks, where each hand is when, both magazines, slide / bolt / handle,
+  first finger, sounds). `RELOAD[gun]` = `tac` (rounds left: no racking) and `empty` (racked with a hand on the slide / handle; M4s slap the catch or
+  pull the T handle, snipers work the bolt); `xm1014` = `shell` (a loop) + `rack` (1.15 s after a reload that began empty, for show only: you can
+  shoot at once). `INSPECT[gun]` for every gun, the bomb and `spoon`; the Desert Eagle's is the longest (5 s: slide pulled, one hand, a double forward
+  spin, a back spin). Clips are stretched to the gun's own `reload` time: they never change how long anything takes.
+  `anim.js` plays them (`poseViewModel`; `st.inspect` = seconds in, `st.show` 'rack' or null = inspect, `me.show` in game.js; `inspectLength`): the
+  gun is a weight on springs following its poses (`bakeGun`), hands lift off palm first, swing round the gun, turn and close as they arrive
+  (`travel`); a clip cut short (shot, switch, scope) is soaked up, never jumps. Sounds come from the same data (`reloadSequence(id, empty)` /
+  `inspectSequence` in audio.js). First-person hands are ONE jointed glove (`rigGlove` + `bendFingers(g, 25 angles)` in gloves.js).
+  `vmpaths.js` = each hand's way round each gun, made by `node check_anim.mjs --paths` (~20 s), never edited by hand. After changing a clip, a
+  hold or a gun's shape: run `--paths`, then `node check_anim.mjs` (~15 s, all guns: starts and ends at rest, hand / finger speeds a person can
+  manage, joints within limits, hands not through the gun or each other, a hand on the slide while it moves, magazines only appear off screen,
+  sounds in time, cut short anywhere without a jump). `<gun> --tune`, `--finger`, `--place <clip> <index>` print numbers for anim.js / the clips.
 - Switching who you watch while dead (v2.3; it didn't work on phones): click / mouse wheel down = next, right-click / wheel up = the one
   before, and a `#spec-bar` (`prev` icon, name, `next` icon — icons, not ◀ ▶ characters, which phones draw as emojis; outside `#touch`, z-index above it, plain click handlers) under the death text on every device
   (`Game.spectatable()` / `cycleSpectate(dir)`; not on the practice range or in deathmatch, which respawn you).
@@ -272,14 +283,16 @@ The only folder is `server/` (the optional home game server).
   (tapered bones melted together → `surface`, a mesh; `toGeometry`: seam uv, baked shade) + its padding (`makePads`: knuckle guard, finger plates)
   and caches it. Hand space: the grip runs along y, fingers wrap the front (−z), the back of the right hand faces +x; the left is its mirror
   image. `makeGlove({ side, pose, m, colors, rubber, size: 'near' | 'far', hi })`, poses `fit` / `tray` (the bomb) / `relax` / `flat` / `hook`;
-  `gunGlove({ weapon, side, hold })` looks the hold up in `glovefits.js` (weapon + R / L, B = the right hand on a sniper's bolt: `d.handB`, shown
-  by anim.js instead of `handR` while `wBolt` > 0.5); `makeCuff` = its own piece, follows the forearm (`aimForearm`); `laidGlove` (swimming hands);
+  `gunGlove({ weapon, side, hold })` looks the hold up in `glovefits.js` (weapon + R / L, B = the right hand on a sniper's bolt);
+  it makes the still gloves of other players and the fits, first person uses `rigGlove`; `makeCuff` = its own piece, follows the forearm (`aimForearm`); `laidGlove` (swimming hands);
   `warmGloves(hi)` = built ahead of time, a few ms a frame, from `Game.loop`. Players: `wearGlove(hand, pose)` in models.js.
   **Nothing is measured while playing**: the holds are fitted offline by `node check_gloves.mjs --fit [gun …]` (writes `glovefits.js`, don't edit it by
-  hand). RUN IT for a new gun or after changing a gun's grip, trigger, guard, handguard, bolt or scope, then `node check_gloves.mjs` (~30 s: every
-  gun, both hands, High and Low: finger on the trigger within 1.2 mm, nothing more than 2.5 mm into the gun). Every trigger `profile()` key must
-  contain "trig" (`findTrigger`). Earlier hands that fitted themselves live every frame and changed the animations (v12.5–12.8) were rolled back at
-  the owner's request ("the old animations for reload and inspect were terrible"): don't bring them back; v13.4 left the timing and motion alone.
+  hand): R / L hold the gun, B the bolt, M the left hand on the magazine, C on the slide / handle, I the first finger off the trigger (these are made
+  with `--work [--M|--C|--I] [--as=<gun>]`). RUN IT for a new gun or after changing a gun's grip, trigger, guard, handguard, bolt or scope, then `node check_gloves.mjs` (~30 s: every
+  gun, both hands, High and Low: finger on the trigger within 1.2 mm, fingers at most 2.5 mm and the palm 5 mm into the gun). `check_solid.mjs` =
+  what both checks share (page stand-ins, guns as solids). Every trigger `profile()` key must
+  contain "trig" (`findTrigger`). Earlier hands that fitted themselves live every frame (v12.5–12.8) were rolled back at the owner's request: don't
+  bring them back.
   `rightWayOut` in models.js: three.js builds the inside walls of a `profile()` hole inside out when outline and hole both run clockwise.
 - `ragdoll.js` — death ragdolls (cannon-es physics), client only; the host never runs it. A ragdoll can be held by one end (`hold`): the Backrooms entity swings it about; `keepTogether` closes every joint again after each physics step while it is held (+2.5 s), because swung hard the joints stretched and limbs came away from the body (owner saw it)
 - `three.module.js`, `three.core.js`, `peerjs.min.js`, `cannon-es.js` — bundled libraries, don't edit

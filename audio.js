@@ -5,6 +5,7 @@
 //   • a reverb made for each map (bigger indoors), and a limiter so loud moments don't distort
 // Plus a quiet ambience bed for each map.
 import { WEAPONS } from './weapons.js';
+import { vmClip } from './vmclips.js';
 
 let ctx = null, master = null, comp = null, verbIn = null, verbOut = null, convolver = null, ambBus = null;
 let volume = 0.7, ambVolume = 0.6;
@@ -626,30 +627,14 @@ export function playLand(opts = {}) {
   play(b, { pos: opts.pos, gain: 1.3 * k, ref: 1.5, roll: 1.3, air: 25, occ: opts.occ, wet: 0.35 });
 }
 
-// ---------- weapon handling, in time with the animations (see anim.js) ----------
-// returns a function that cancels whatever hasn't played yet
+// ---------- weapon handling, in time with the animations (vmclips.js has the times) ----------
+// each returns a function that cancels whatever hasn't played yet
+const clipSounds = (clip, dur) => (clip && clip.snd && ctx ? sequence(clip.snd.map(([t, name, gain]) => [t * dur, name, name === 'magDrop' ? { gain, lowpass: 3500 } : { gain }])) : () => {});
 export function reloadSequence(weaponId, empty) {
-  const w = WEAPONS[weaponId]; if (!w || !ctx) return () => {};
-  const R = w.reload, m = MECH[weaponId];
-  if (m === 'shell') return sequence([[0.32 * R, 'rustle', { gain: 0.15 }], [0.74 * R, 'shellIn', { gain: 0.6 }]]);
-  const ev = [
-    [0.15 * R, 'click', { gain: 0.45 }],
-    [0.19 * R, 'magOut', { gain: 0.5 }],
-    [0.4 * R, 'magDrop', { gain: 0.22, lowpass: 3500 }],
-    [0.45 * R, 'rustle', { gain: 0.15 }],
-    [0.555 * R, 'magIn', { gain: 0.5 }],
-    [0.612 * R, 'magSeat', { gain: 0.65 }],
-    [0.635 * R, 'slap', { gain: 0.35 }],
-  ];
-  if (empty) {
-    if (m === 'slide') ev.push([0.745 * R, 'slideBack', { gain: 0.5 }], [0.79 * R, 'slideSlam', { gain: 0.65 }]);
-    else if (m === 'ar') ev.push([0.73 * R, 'slap', { gain: 0.4 }], [0.737 * R, 'handleRelease', { gain: 0.6 }]);
-    else if (m === 'pump') ev.push([0.75 * R, 'pumpBack', { gain: 0.6 }], [0.83 * R, 'pumpForward', { gain: 0.65 }]);
-    else if (m === 'bolt') ev.push([0.745 * R, 'boltLift', { gain: 0.5 }], [0.765 * R, 'boltBack', { gain: 0.5 }], [0.8 * R, 'boltForward', { gain: 0.5 }], [0.83 * R, 'boltLock', { gain: 0.6 }]);
-    else ev.push([0.745 * R, 'handlePull', { gain: 0.55 }], [0.79 * R, 'handleRelease', { gain: 0.65 }]);
-  }
-  return sequence(ev);
+  const w = WEAPONS[weaponId]; if (!w) return () => {};
+  return clipSounds(vmClip(weaponId, w.reloadType === 'shell' ? 'shell' : empty ? 'empty' : 'tac'), w.reload);
 }
+export function inspectSequence(weaponId, name) { const c = vmClip(weaponId, name || 'inspect'); return clipSounds(c, c && c.dur); }
 // working a bolt-action rifle after a shot
 export function boltSequence(weaponId) {
   const w = WEAPONS[weaponId]; if (!w) return () => {};

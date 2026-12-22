@@ -22,7 +22,7 @@ import { radialTexture } from './textures.js';
 import { resolveGraphics } from './graphics.js';
 import { skyEnv } from './envmap.js';
 import { PostFX } from './post.js';
-import { inspectPose, inspectTrick, drawPose, swingPose, poseViewModel } from './anim.js';
+import { inspectLength, drawPose, swingPose, poseViewModel } from './anim.js';
 import * as sfx from './audio.js';
 import { Input } from './input.js';
 import { Hud, TEAM_NAMES } from './hud.js';
@@ -1364,6 +1364,7 @@ export class Game {
   cancelReloadSfx() {
     if (this.reloadSfx) { this.reloadSfx(); this.reloadSfx = null; }
     if (this.boltSfx) { this.boltSfx(); this.boltSfx = null; }
+    if (this.inspectSfx) { this.inspectSfx(); this.inspectSfx = null; }
   }
 
   panTo(x, z) {
@@ -2380,7 +2381,7 @@ export class Game {
     if (inp.consume('next')) this.equip(this.cycleWeapon(1));
     if (inp.consume('prev')) this.equip(this.cycleWeapon(-1));
     if (inp.consume('swap')) this.equip(this.cycleWeapon(1));
-    if (inp.consume('inspect') && me.reloading <= 0 && !me.zoom && !me.using && this.clock >= me.deployUntil) me.inspectAt = this.clock;
+    if (inp.consume('inspect') && me.reloading <= 0 && !me.zoom && !me.using && this.clock >= me.deployUntil) { me.inspectAt = this.clock; me.show = null; }
     if (me.weapon === 'c4') { this.updateBombHeld(dt); return; }
     if (me.weapon === me.melee) { this.updateMelee(dt, frozen); return; }
     const w = WEAPONS[me.weapon];
@@ -2398,6 +2399,7 @@ export class Game {
           if (a.res > 0 && a.mag < w.mag) { a.mag++; a.res--; }
           me.reloading = a.mag < w.mag && a.res > 0 ? w.reload : 0;
           if (me.reloading > 0) this.reloadSfx = sfx.reloadSequence(me.weapon, false);   // the next shell
+          else if (me.reloadEmpty) { me.inspectAt = this.clock; me.show = 'rack'; }      // (it was empty: racked, only for show)
         } else {
           const take = Math.min(w.mag - a.mag, a.res);
           a.mag += take; a.res -= take;
@@ -3558,37 +3560,24 @@ export class Game {
       this.vmLand = Math.max(0, this.vmLand - dt * 4);
       const hs = Math.hypot(V.vel.x, V.vel.z);
       const bobAmt = Math.min(1, hs / 5);
-      let rel = 0;
-      if (V.reloading > 0 && WEAPONS[V.weapon]) rel = w.reloadType === 'shell' ? 0.35 : Math.sin(Math.PI * (1 - V.reloading / w.reload));
       const draw = Math.max(0, Math.min(1, (V.deployUntil - this.clock) / w.deploy));
       const drawK = draw;
       // pull-out (draw) and inspect poses for this weapon
       const dp = drawPose(w.type, drawK);
-      let ip = null, trick = null;
-      if (V.inspectAt >= 0) {
-        ip = inspectPose(V.weapon, w.type, this.clock - V.inspectAt);
-        if (!ip || !V.alive) { ip = null; V.inspectAt = -1; }
-        else {
-          trick = inspectTrick(V.weapon, w.type, this.clock - V.inspectAt);
-          this.vmInspect = { vm, ip, trick, at: this.clock };
-        }
+      // looking the gun over (a clip in vmclips.js): over once it has played, or as soon as you do something else
+      const show = V.show || 'inspect';
+      if (V.inspectAt >= 0 && (!V.alive || this.clock - V.inspectAt >= inspectLength(V.weapon, show))) V.inspectAt = -1;
+      const looking = V.inspectAt >= 0 ? this.clock - V.inspectAt : -1;
+      if (V === me && (this.inspectOn ?? -1) !== V.inspectAt) {
+        if (this.inspectSfx) this.inspectSfx();
+        this.inspectOn = V.inspectAt; this.inspectSfx = looking >= 0 ? sfx.inspectSequence(V.weapon, show) : null;
       }
-      // an inspect cut short (shooting, reloading…) blends back in a moment instead of snapping
-      if (!ip && this.vmInspect) {
-        const L = this.vmInspect, f = 1 - (this.clock - L.at) / 0.13;
-        if (L.vm !== vm || f <= 0 || !V.alive) this.vmInspect = null;
-        else {
-          const e = f * f * (3 - 2 * f), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-          ip = L.ip.map((v, i) => (i < 3 ? v : wrap(v)) * e);
-          if (L.trick) trick = { ...L.trick, oneHand: L.trick.oneHand * e, spin: wrap(L.trick.spin) * e, wrist: L.trick.wrist * e };
-        }
-      }
-      let P = ip ? dp.map((v, i) => v + ip[i]) : dp;
+      let P = dp;
       // swinging the spoon
       const sp = w.type === 'melee' ? swingPose(V.swingStab, this.clock - V.swingAt, V.swingDir) : null;
       if (sp) P = P.map((v, i) => v + sp[i]);
       // breathing while standing still
-      this.vmBreathe = (this.vmBreathe ?? 1) + ((ip ? 0 : 1) - (this.vmBreathe ?? 1)) * Math.min(1, dt * 4);
+      this.vmBreathe = (this.vmBreathe ?? 1) + ((looking >= 0 ? 0 : 1) - (this.vmBreathe ?? 1)) * Math.min(1, dt * 4);
       const breathe = (1 - bobAmt) * this.vmBreathe;
       const t = this.clock;
       // where each kind of gun sits on screen: x, y, z, then the turn the arms are posed for (the elbows
@@ -3603,7 +3592,7 @@ export class Game {
       const airY = V.onGround ? 0 : Math.max(-0.025, Math.min(0.025, -V.vel.y * 0.004));
       vm.position.set(
         H[0] + Math.sin(b) * 0.011 * bobAmt + P[0] + Math.sin(t * 1.1) * 0.003 * breathe + SW.x * 0.25,
-        H[1] - Math.abs(Math.cos(b)) * 0.009 * bobAmt - rel * 0.015 + P[1] - this.vmLand * 0.035 + Math.sin(t * 2.2) * 0.002 * breathe - SW.y * 0.2 + airY,
+        H[1] - Math.abs(Math.cos(b)) * 0.009 * bobAmt + P[1] - this.vmLand * 0.035 + Math.sin(t * 2.2) * 0.002 * breathe - SW.y * 0.2 + airY,
         H[2] + R.z + P[2],
       );
       // the camera shows half the recoil; the gun takes the other half so it keeps pointing where the
@@ -3626,8 +3615,7 @@ export class Game {
         hold: H,
         dt,
         cam: this.camera,     // (where the view is in the world: a hanging sling swings in world space)
-        // the Deagle spin: one-handed, the gun turns forwards round the trigger finger
-        trick,
+        inspect: looking, show,
         bolt: w.bolt && sinceShot < w.interval ? sinceShot / w.interval : -1,
         pump: V.weapon === 'mag7' && sinceShot > 0.12 && sinceShot < 0.12 + w.interval * 0.7 ? (sinceShot - 0.12) / (w.interval * 0.7) : -1,
       });
