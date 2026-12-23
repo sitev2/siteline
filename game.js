@@ -485,6 +485,7 @@ export class Game {
     if (this.viewModel) this.vmScene.remove(this.viewModel);
     const skin = this.skinOf(who, weapon);
     this.vmKey = weapon + '|' + team + '|' + (skin || '');
+    if (this.br) { this.viewModel = null; return; }      // (empty hands in the Backrooms, never drawn: not built either)
     this.viewModel = makeViewModel(weapon, team);
     if (skin) skinGun(this.viewModel.userData.gun, skinLook(skin));
     this.viewModel.scale.setScalar(0.85);
@@ -4004,6 +4005,21 @@ export class Game {
     });
   }
 
+  // Level 0: people and the monster behind walls aren't sent to the graphics chip (its model alone is a hundred pieces, drawn
+  // every frame wherever it was). Only for this one picture: the rest of the game still sees them as visible. brview.js sees().
+  hideUnseen() {
+    const off = [], sees = this.world.def.theme === 'backrooms' && this.builtMap.group.userData.sees;
+    if (!sees) return off;
+    for (const r of this.remotes.values()) {
+      const o = r.model && r.model.root;
+      if (!o || !o.visible) continue;
+      // (each one is drawn a few times first, so nothing has to be prepared the moment it comes round a corner)
+      if ((r.model.drawn = (r.model.drawn || 0) + 1) < 4 || sees(o.position.x, o.position.z, 2.6)) continue;
+      o.visible = false; off.push(o);
+    }
+    return off;
+  }
+
   loop(now) {
     if (!this.running) return;
     requestAnimationFrame(this.loop);
@@ -4062,12 +4078,14 @@ export class Game {
       this.shadowMe.visible = me.alive; this.shadowMe.position.set(me.pos.x, me.pos.y + 0.86, me.pos.z);
       ud.preRender(this.renderer, this.scene, this.camera);
     }
+    const unseen = this.hideUnseen();
     if (this.post) this.post.render(this.scene, this.camera);
     else {
       this.renderer.setRenderTarget(null);
       this.renderer.clear();
       this.renderer.render(this.scene, this.camera);
     }
+    for (const o of unseen) o.visible = true;
     // no gun in your hands in the Backrooms (in the Poolrooms: your arms while you swim or climb)
     if (this.water && this.poolHands) {
       const me = this.me;

@@ -312,6 +312,42 @@ vec3 flashLight(vec3 P, vec3 N) {
   return material;
 }
 
+// ---------- which cells can be seen from a spot ----------
+// Walls go floor to ceiling, so what can be seen is a flat question: from (x, z), in cells, light runs out through the open
+// cells and stops at solid ones. Worked out exactly: going out column by column in each of the four directions, only the
+// slopes still open are followed, and each solid cell shuts the slopes it covers. A cell is marked as soon as any line of
+// sight touches it, so nothing you could see is ever left out. Marks cells with `mark` in seen and lists them in out; false =
+// the spot is in a wall.
+export function seeCells(solid, W, D, x, z, seen, mark, out = []) {
+  out.length = 0;
+  if (x < 0 || z < 0 || x >= W || z >= D || solid[Math.floor(z) * W + Math.floor(x)]) return false;
+  for (let dir = 0; dir < 4; dir++) {
+    const alongX = dir < 2, fwd = dir % 2 === 0;
+    const u = alongX ? x : z, v = alongX ? z : x, U = alongX ? W : D, V = alongX ? D : W, du = alongX ? 1 : W, dv = alongX ? W : 1;
+    let open = [-1, 1];                                      // pairs of slopes: from, to
+    for (let i = Math.floor(u); open.length && i >= 0 && i < U; i += fwd ? 1 : -1) {
+      const a = Math.max(0, fwd ? i - u : u - i - 1), b = fwd ? i + 1 - u : u - i;      // the column's near and far side
+      const next = [];
+      for (let k = 0; k < open.length; k += 2) {
+        const s0 = open[k], s1 = open[k + 1];
+        let from = s0;
+        const j0 = Math.max(0, Math.floor(v + Math.min(s0 * a, s0 * b))), j1 = Math.min(V - 1, Math.floor(v + Math.max(s1 * a, s1 * b)));
+        for (let j = j0; j <= j1; j++) {
+          const lo = j - v, hi = lo + 1, L = lo >= 0 ? lo / b : lo / a, R = hi >= 0 ? hi / a : hi / b;      // the slopes that touch this cell
+          if (R < s0 || L > s1) continue;
+          const c = i * du + j * dv;
+          if (!solid[c]) { if (seen[c] !== mark) { seen[c] = mark; out.push(c); } continue; }
+          if (L > from) next.push(from, L);
+          if (R > from) from = R;
+        }
+        if (s1 > from) next.push(from, s1);
+      }
+      open = next;
+    }
+  }
+  return true;
+}
+
 // ---------- baked lighting ----------
 // Each section of Level 0 looks different, so you always know where you are: its own light (owner: the walls and the
 // floor stay the same colour everywhere). The panels' colour, what they light, and the haze. A is the old look.
@@ -478,14 +514,21 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
   // the exit glows green-white
   const door = world.exit;
   if (door) lights.push({ x: door.x + door.nx * 0.5, z: door.z + door.nz * 0.5, y: 1.4, omni: true, I: 1.3, col: [0.7, 1.0, 0.78], state: 'on' });
-  // spatial lookup: lights by 4 m bucket
-  const bucket = new Map();
-  const bk = (x, z) => `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
-  lights.forEach((L, i) => { if (L.I > 0) { const k = bk(L.x, L.z); if (!bucket.has(k)) bucket.set(k, []); bucket.get(k).push(i); } });
-  const RANGE = 10;
+  // spatial lookup: the lights round each 4 m square (listed the first time one is asked for)
+  const RANGE = 10, NB = Math.ceil(RANGE / 4), BW = Math.floor((Wc * CELL) / 4) + 3;
+  const bucket = new Map(), around = new Map();
+  const bk = (bx, bz) => (bz + 1) * BW + bx + 1;
+  lights.forEach((L, i) => { if (L.I > 0) { const k = bk(Math.floor(L.x / 4), Math.floor(L.z / 4)); if (!bucket.has(k)) bucket.set(k, []); bucket.get(k).push(i); } });
   const near = (x, z) => {
-    const out = [], bx = Math.floor(x / 4), bz = Math.floor(z / 4), r = Math.ceil(RANGE / 4);
-    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) { const l = bucket.get(`${bx + dx},${bz + dz}`); if (l) out.push(...l); }
+    const bx = Math.floor(x / 4), bz = Math.floor(z / 4), key = bk(bx, bz);
+    let out = around.get(key);
+    if (out) return out;
+    out = [];
+    for (let dz = -NB; dz <= NB; dz++) for (let dx = -NB; dx <= NB; dx++) {
+      if (bx + dx < 0 || bx + dx >= BW - 1) continue;
+      const l = bucket.get(bk(bx + dx, bz + dz)); if (l) out.push(...l);
+    }
+    around.set(key, out);
     return out;
   };
   // 2D line of sight through the cell grid (walls go floor to ceiling, so 2D is exact)
@@ -502,38 +545,46 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
       let enter;
       if (tmx < tmz) { enter = tmx; ix += sx; tmx += tdx; } else { enter = tmz; iz += sz; tmz += tdz; }
       if (enter > 1) return true;
-      if (isSolid(ix, iz)) return false;
+      if (ix < 0 || iz < 0 || ix >= Wc || iz >= Dc || solid[iz * Wc + ix] === 1) return false;
     }
     return true;
   };
   const OFF = soft ? [-0.45, 0, 0.45] : [0];
-  // direct light at a point with normal n: returns [r, g, b]
-  const direct = (px, py, pz, nx, ny, nz, out) => {
-    let r = 0, g = 0, b = 0;
+  // Direct light on a surface with normal n at (px, pz), at each of the n heights in ys: sum = [r, g, b] a height. (Whether a
+  // light reaches a spot depends only on where it stands, not on how high: worked out once for the whole column.)
+  const NO = [0], ys = new Float64Array(16), sum = new Float64Array(48), part = new Float64Array(16);
+  const direct = (px, pz, nx, ny, nz, n) => {
+    sum.fill(0, 0, n * 3);
     for (const i of near(px, pz)) {
-      const L = lights[i];
-      let acc = 0;
-      const offs = L.omni ? [0] : OFF;
+      const L = lights[i], omni = !!L.omni, offs = omni ? NO : OFF;
+      let any = false;
       for (const o of offs) {
         const lx = L.x + (L.ax === 'x' ? o : 0), lz = L.z + (L.ax === 'z' ? o : 0);
-        const dx = lx - px, dy = L.y - py, dz = lz - pz;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 > RANGE * RANGE) continue;
-        const d = Math.sqrt(d2) || 1e-3;
-        const cr = (nx * dx + ny * dy + nz * dz) / d;
-        if (cr <= 0) continue;
-        const ce = L.omni ? 1 : dy / d;
-        if (ce <= 0) continue;
-        if (!vis(px, pz, lx, lz)) continue;
-        acc += cr * (L.omni ? 1 : 0.35 + 0.65 * ce) / (1 + d2 * 0.16);
+        const dx = lx - px, dz = lz - pz;
+        if (dx * dx + dz * dz > RANGE * RANGE + 0.001) continue;
+        let clear = -1;                                       // -1 not looked yet, 0 a wall in between, 1 clear
+        for (let k = 0; k < n; k++) {
+          const dy = L.y - ys[k];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > RANGE * RANGE) continue;
+          const d = Math.sqrt(d2) || 1e-3;
+          const cr = (nx * dx + ny * dy + nz * dz) / d;
+          if (cr <= 0) continue;
+          const ce = omni ? 1 : dy / d;
+          if (ce <= 0) continue;
+          if (clear < 0) clear = vis(px, pz, lx, lz) ? 1 : 0;
+          if (!clear) break;
+          if (!any) { any = true; part.fill(0, 0, n); }
+          part[k] += cr * (omni ? 1 : 0.35 + 0.65 * ce) / (1 + d2 * 0.16);
+        }
       }
-      acc *= L.I / offs.length;
-      r += acc * L.col[0]; g += acc * L.col[1]; b += acc * L.col[2];
+      if (!any) continue;
+      for (let k = 0; k < n; k++) {
+        const acc = part[k] * (L.I / offs.length);
+        sum[k * 3] += acc * L.col[0]; sum[k * 3 + 1] += acc * L.col[1]; sum[k * 3 + 2] += acc * L.col[2];
+      }
     }
-    out[0] = r; out[1] = g; out[2] = b;
-    return out;
   };
-  const tmp = [0, 0, 0];
 
   // floor light at every grid corner (sampled just off the corner, into the open)
   const FW = Wc + 1, FD = Dc + 1;
@@ -548,8 +599,9 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     if (!n) continue;
     const x = ix * CELL, z = iz * CELL;
     const px = x + (ox / n - x) * 0.3, pz = z + (oz / n - z) * 0.3;
-    direct(px, 0, pz, 0, 1, 0, tmp);
-    floorL[k * 3] = tmp[0]; floorL[k * 3 + 1] = tmp[1]; floorL[k * 3 + 2] = tmp[2];
+    ys[0] = 0;
+    direct(px, pz, 0, 1, 0, 1);
+    floorL[k * 3] = sum[0]; floorL[k * 3 + 1] = sum[1]; floorL[k * 3 + 2] = sum[2];
     // corners and wall feet are darker
     let wallsNear = 0;
     for (let dz = -2; dz <= 1; dz++) for (let dx = -2; dx <= 1; dx++) if (isSolid(ix + dx, iz + dz)) wallsNear++;
@@ -631,6 +683,46 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     return 1 - 0.2 * f * f * (3 - 2 * f) * (0.75 + 0.5 * hash2(Math.round(x / CELL) + 3, Math.round(z / CELL) + 11));
   };
 
+  // ---------- only what you can see is drawn ----------
+  // The floor, ceiling, walls and skirting are cut into squares of PIECE x PIECE rooms; every bit belongs to the open cell it
+  // is in or faces. update() asks which cells can be seen from where the camera is and shows only their squares (and doors).
+  const PIECE = 1, PC = PIECE * BR.cell / CELL, B0 = BR.border / CELL;
+  const PW = Math.ceil((Wc - B0) / PC) + 1, PD = Math.ceil((Dc - B0) / PC) + 1;
+  const pieceOf = (ix, iz) => Math.floor((iz - B0) / PC + 1) * PW + Math.floor((ix - B0) / PC + 1);
+  const pieces = new Map();                // piece → the group with its bits
+  const rooms = new THREE.Group();         // (all of them; they never move, so three.js needn't go through a thousand of them every frame)
+  rooms.updateMatrixWorld = () => {};
+  group.add(rooms);
+  const byPiece = () => { const m = new Map(); return { m, of: (p) => { let a = m.get(p); if (!a) m.set(p, a = []); return a; } }; };
+  // one shape for the whole place (one set of points on the graphics chip), drawn a piece at a time: idx = byPiece() lists
+  const cutUp = (attrs, idx, material) => {
+    let n = 0;
+    for (const a of idx.m.values()) n += a.length;
+    const points = attrs.position.count, all = points < 65535 ? new Uint16Array(n) : new Uint32Array(n), index = new THREE.BufferAttribute(all, 1);
+    const P = attrs.position.array, lo = new THREE.Vector3(), hi = new THREE.Vector3();
+    let at0 = 0;
+    for (const [p, a] of idx.m) {
+      const g = new THREE.BufferGeometry();
+      for (const k in attrs) g.setAttribute(k, attrs[k]);
+      g.setIndex(index); g.setDrawRange(at0, a.length);
+      lo.setScalar(Infinity); hi.setScalar(-Infinity);
+      for (let i = 0; i < a.length; i++) {
+        const v = a[i] * 3; all[at0 + i] = a[i];
+        for (let c = 0; c < 3; c++) { const q = P[v + c], k = 'xyz'[c]; if (q < lo[k]) lo[k] = q; if (q > hi[k]) hi[k] = q; }
+      }
+      at0 += a.length;
+      g.boundingBox = new THREE.Box3(lo.clone(), hi.clone());
+      g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
+      const m = new THREE.Mesh(g, material);
+      m.matrixAutoUpdate = false;
+      let box = pieces.get(p);
+      if (!box) { pieces.set(p, box = new THREE.Group()); rooms.add(box); }
+      box.add(m);
+    }
+  };
+  const floats = (a, n) => new THREE.Float32BufferAttribute(a, n);
+  const flat = (n, x, y, z) => { const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = x; a[i * 3 + 1] = y; a[i * 3 + 2] = z; } return a; };
+
   // ---------- floor (carpet) and ceiling ----------
   const fPos = [], fUV = [], fCol = [], cPos = [], cUV = [], cCol = [];
   for (let iz = 0; iz < FD; iz++) for (let ix = 0; ix < FW; ix++) {
@@ -652,12 +744,12 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     const cr = bounceT[k * 3] * 0.62 + glow * gk[0], cg = bounceT[k * 3 + 1] * 0.62 + glow * 0.97 * gk[1], cb = bounceT[k * 3 + 2] * 0.62 + glow * 0.88 * gk[2];
     cPos.push(x, H, z); cUV.push(x / 1.2, z / 1.2); cCol.push(...finish(cr, cg, cb, 0.55 + floorAO[k] * 0.45, gr));
   }
-  const fIdx = [], cIdx = [];
+  const fIdx = byPiece(), cIdx = byPiece();
   for (let iz = 0; iz < Dc; iz++) for (let ix = 0; ix < Wc; ix++) {
     if (isSolid(ix, iz)) continue;
-    const a = iz * FW + ix, b = a + 1, c = a + FW, d = c + 1;
-    cIdx.push(a, b, d, a, d, c);
-    if (!isPit(ix, iz)) fIdx.push(a, c, d, a, d, b);
+    const a = iz * FW + ix, b = a + 1, c = a + FW, d = c + 1, p = pieceOf(ix, iz);
+    cIdx.of(p).push(a, b, d, a, d, c);
+    if (!isPit(ix, iz)) fIdx.of(p).push(a, c, d, a, d, b);
   }
   const mesh = (pos, uv, col, idx, material) => {
     const g = new THREE.BufferGeometry();
@@ -672,11 +764,12 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     return m;
   };
   const baked = (map) => addFlash(new THREE.MeshBasicMaterial({ map, vertexColors: true }));
-  const surfaces = [];
+  const surfMats = [];                     // (their materials: update() keeps them at their brightness)
   const floorMat = baked(carpetTexture(renderer));
-  surfaces.push(mesh(fPos, fUV, fCol, fIdx, floorMat));
+  cutUp({ position: floats(fPos, 3), uv: floats(fUV, 2), color: floats(fCol, 3), normal: floats(flat(FW * FD, 0, 1, 0), 3) }, fIdx, floorMat);
   const ceilMat = baked(ceilingTexture(renderer));
-  surfaces.push(mesh(cPos, cUV, cCol, cIdx, ceilMat));
+  cutUp({ position: floats(cPos, 3), uv: floats(cUV, 2), color: floats(cCol, 3), normal: floats(flat(FW * FD, 0, -1, 0), 3) }, cIdx, ceilMat);
+  surfMats.push(floorMat, ceilMat);
 
   // ---------- walls, pillars, the wall above doorways, skirting boards and outlets ----------
   // bottom of the wall in each cell: 0 for a wall, the doorway height for the wall above a doorway, none for open floor
@@ -688,22 +781,34 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
   }
   const bot = (ix, iz) => (ix < 0 || iz < 0 || ix >= Wc || iz >= Dc ? 0 : bottom[iz * Wc + ix]);
   const BASE_ROWS = [0, 0.11, 0.35, 0.8, 1.4, 2.0, 2.45, 2.72, H];
-  const wPos = [], wUV = [], wCol = [], bPos = [], bCol = [];
+  const wPos = [], wUV = [], wCol = [], wNor = [], wIdx = byPiece(), bPos = [], bCol = [], bNor = [], bIdx = byPiece();
   const outlets = [];                     // [x, y, z, nx, nz, colour]
   const RO = rng(plan.seed * 17 + 9);
   const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  const wallLight = (px, pz, nx, nz, y, corner, gr) => {
-    fx_ = px; fz_ = pz;
-    direct(px, Math.max(0.05, Math.min(H - 0.05, y)), pz, nx, 0, nz, tmp);
-    const bk2 = 0.3 * (1 - y / H * 0.4), up = 0.12 * (y / H);
-    const r = tmp[0] + bounceAt(px, pz, 0) * (bk2 + up), g = tmp[1] + bounceAt(px, pz, 1) * (bk2 + up), b = tmp[2] + bounceAt(px, pz, 2) * (bk2 + up);
-    const ao = corner * (y < 0.3 ? 0.72 + y : 1) * (y > H - 0.3 ? 0.8 + (H - y) * 0.6 : 1);
-    return finish(r, g, b, Math.min(1, ao), gr);
-  };
-  const quadPush = (P, UV, COL, A, B, C, Dv, ua, ub, va, vb, ca, cb, cc, cd) => {
-    for (const [p, u, v, c] of [[A, ua, va, ca], [B, ub, va, cb], [C, ub, vb, cc], [A, ua, va, ca], [C, ub, vb, cc], [Dv, ua, vb, cd]]) {
-      P.push(...p); if (UV) UV.push(u, v); COL.push(...c);
+  // the light on a wall at (px, pz), at each height in rows: out = [r, g, b] a row
+  const wallColumn = (px, pz, nx, nz, rows, corner, gr, out) => {
+    const n = rows.length;
+    for (let k = 0; k < n; k++) ys[k] = Math.max(0.05, Math.min(H - 0.05, rows[k]));
+    direct(px, pz, nx, 0, nz, n);
+    const dk = darkK(px, pz), b0 = bounceAt(px, pz, 0), b1 = bounceAt(px, pz, 1), b2 = bounceAt(px, pz, 2);
+    for (let k = 0; k < n; k++) {
+      const y = rows[k], bk2 = 0.3 * (1 - y / H * 0.4), up = 0.12 * (y / H);
+      const ao = corner * (y < 0.3 ? 0.72 + y : 1) * (y > H - 0.3 ? 0.8 + (H - y) * 0.6 : 1);
+      const m = Math.min(1, ao) * gr * EXPO * dk;
+      out[k * 3] = Math.min(1.6, (sum[k * 3] + b0 * (bk2 + up) + AMB) * m);
+      out[k * 3 + 1] = Math.min(1.6, (sum[k * 3 + 1] + b1 * (bk2 + up) + AMB) * m);
+      out[k * 3 + 2] = Math.min(1.6, (sum[k * 3 + 2] + b2 * (bk2 + up) + AMB * 0.8) * m);
     }
+    return out;
+  };
+  const endA = new Float64Array(48), endB = new Float64Array(48);
+  // a skirting board's flat piece: four corners, each with its colour, facing n
+  const board = (list, A, B, C, Dv, ca, cb, cc, cd, nx, ny, nz) => {
+    const v = bPos.length / 3;
+    bPos.push(A[0], A[1], A[2], B[0], B[1], B[2], C[0], C[1], C[2], Dv[0], Dv[1], Dv[2]);
+    bCol.push(ca[0], ca[1], ca[2], cb[0], cb[1], cb[2], cc[0], cc[1], cc[2], cd[0], cd[1], cd[2]);
+    for (let i = 0; i < 4; i++) bNor.push(nx, ny, nz);
+    list.push(v, v + 1, v + 2, v, v + 2, v + 3);
   };
   for (let iz = 0; iz < Dc; iz++) for (let ix = 0; ix < Wc; ix++) {
     const bc = bottom[iz * Wc + ix];
@@ -714,7 +819,10 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
       const k = Math.min(FD - 1, iz) * FW + Math.min(FW - 1, ix);
       fx_ = x0; fz_ = z0;
       const c = finish(bounce[k * 3] * 0.5, bounce[k * 3 + 1] * 0.48, bounce[k * 3 + 2] * 0.4, 0.8, 1);
-      quadPush(wPos, wUV, wCol, [x0, bc, z0], [x1, bc, z0], [x1, bc, z1], [x0, bc, z1], x0, x1, z0, z1, c, c, c, c);
+      const v = wPos.length / 3;
+      wPos.push(x0, bc, z0, x1, bc, z0, x1, bc, z1, x0, bc, z1); wUV.push(x0, z0, x1, z0, x1, z1, x0, z1);
+      for (let i = 0; i < 4; i++) { wCol.push(c[0], c[1], c[2]); wNor.push(0, -1, 0); }
+      wIdx.of(pieceOf(ix, iz)).push(v, v + 1, v + 2, v, v + 2, v + 3);
     }
     for (const [nx, nz] of SIDES) {
       const ox = ix + nx, oz = iz + nz;
@@ -725,26 +833,32 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
       const ends = nx === 1 ? [[x1, z1], [x1, z0]] : nx === -1 ? [[x0, z0], [x0, z1]] : nz === 1 ? [[x0, z1], [x1, z1]] : [[x1, z0], [x0, z0]];
       const rows = [bc, ...BASE_ROWS.filter(y => y > bc + 0.01 && y < top - 0.01), top];
       const gr0 = grime(ends[0][0], ends[0][1]), gr1 = grime(ends[1][0], ends[1][1]);
-      const cols = ends.map(([ex, ez], e) => {
+      for (let e = 0; e < 2; e++) {
         // light along this end of the face, bottom to top; the sample point sits just off the wall
+        const ex = ends[e][0], ez = ends[e][1];
         const px = ex + nx * 0.06 - (nx ? 0 : Math.sign(ex - (x0 + x1) / 2) * 0.04), pz = ez + nz * 0.06 - (nz ? 0 : Math.sign(ez - (z0 + z1) / 2) * 0.04);
         // an inside corner next to this end darkens it
         const sx = nz !== 0 ? Math.sign(ex - (x0 + x1) / 2) : 0, sz = nx !== 0 ? Math.sign(ez - (z0 + z1) / 2) : 0;
         const corner = bot(ox + sx, oz + sz) === 0 ? 0.78 : 1;
-        return rows.map(y => wallLight(px, pz, nx, nz, y, corner, e ? gr1 : gr0));
-      });
+        wallColumn(px, pz, nx, nz, rows, corner, e ? gr1 : gr0, e ? endB : endA);
+      }
       const ua = nx ? ends[0][1] : ends[0][0], ub = nx ? ends[1][1] : ends[1][0];
       const flip = nx === -1 || nz === 1 ? 1 : -1;      // keep the paper running the same way on every wall
-      for (let r = 0; r < rows.length - 1; r++) {
-        const ya = rows[r], yb = rows[r + 1];
-        quadPush(wPos, wUV, wCol, [ends[0][0], ya, ends[0][1]], [ends[1][0], ya, ends[1][1]], [ends[1][0], yb, ends[1][1]], [ends[0][0], yb, ends[0][1]],
-          ua * flip, ub * flip, ya, yb, cols[0][r], cols[1][r], cols[1][r + 1], cols[0][r + 1]);
+      // two points a row (left, right), shared by the strips above and below it
+      const piece = pieceOf(ox, oz), wl = wIdx.of(piece), v0 = wPos.length / 3;
+      for (let r = 0; r < rows.length; r++) {
+        const y = rows[r], c = r * 3, v = v0 + r * 2;
+        wPos.push(ends[0][0], y, ends[0][1], ends[1][0], y, ends[1][1]);
+        wUV.push(ua * flip, y, ub * flip, y);
+        wCol.push(endA[c], endA[c + 1], endA[c + 2], endB[c], endB[c + 1], endB[c + 2]);
+        wNor.push(nx, 0, nz, nx, 0, nz);
+        if (r) wl.push(v - 2, v - 1, v + 1, v - 2, v + 1, v);
       }
       if (bc > 0) continue;
       // skirting board along the foot of the wall. At the outside corner of a wall end or pillar the board on the
       // face pointing along x runs on past the corner and gets an end, so the two boards meet with no gap.
       const o = 0.02, hgt = 0.1;
-      const ca = cols[0][1], cb = cols[1][1];
+      const ca = [endA[3], endA[4], endA[5]], cb = [endB[3], endB[4], endB[5]], bl = bIdx.of(piece);
       const A = [...ends[0]], B = [...ends[1]];
       const tx = Math.sign(B[0] - A[0]), tz = Math.sign(B[1] - A[1]);
       const caps = [];
@@ -753,53 +867,54 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
         if (bot(ix + tx, iz + tz) !== 0) { B[0] += tx * o; B[1] += tz * o; caps.push([B, tx, tz]); }
       }
       const Af = [A[0] + nx * o, A[1] + nz * o], Bf = [B[0] + nx * o, B[1] + nz * o];
-      quadPush(bPos, null, bCol, [Af[0], 0, Af[1]], [Bf[0], 0, Bf[1]], [Bf[0], hgt, Bf[1]], [Af[0], hgt, Af[1]], 0, 0, 0, 0, ca, cb, cb, ca);
+      board(bl, [Af[0], 0, Af[1]], [Bf[0], 0, Bf[1]], [Bf[0], hgt, Bf[1]], [Af[0], hgt, Af[1]], ca, cb, cb, ca, nx, 0, nz);
       const ta = ca.map(v => v * 0.95), tb = cb.map(v => v * 0.95);
-      quadPush(bPos, null, bCol, [Af[0], hgt, Af[1]], [Bf[0], hgt, Bf[1]], [B[0], hgt, B[1]], [A[0], hgt, A[1]], 0, 0, 0, 0, ta, tb, tb, ta);
-      for (const [E] of caps) {
+      board(bl, [Af[0], hgt, Af[1]], [Bf[0], hgt, Bf[1]], [B[0], hgt, B[1]], [A[0], hgt, A[1]], ta, tb, tb, ta, 0, 1, 0);
+      for (const [E, ex, ez] of caps) {
         const F = [E[0] + nx * o, E[1] + nz * o], c = E === A ? ca : cb;
-        quadPush(bPos, null, bCol, [E[0], 0, E[1]], [F[0], 0, F[1]], [F[0], hgt, F[1]], [E[0], hgt, E[1]], 0, 0, 0, 0, c, c, c, c);
+        board(bl, [E[0], 0, E[1]], [F[0], 0, F[1]], [F[0], hgt, F[1]], [E[0], hgt, E[1]], c, c, c, c, ex, 0, ez);
       }
       // now and then a power outlet just above the skirting (not on pillars, not next to a hole)
       if (kind[iz * Wc + ix] === 1 && bn === Infinity && !isPit(ox, oz) && RO() < 0.012) {
         const cx = (ends[0][0] + ends[1][0]) / 2, cz = (ends[0][1] + ends[1][1]) / 2;
-        if (!outlets.some(q => Math.hypot(q[0] - cx, q[2] - cz) < 6)) outlets.push([cx + nx * 0.004, 0.32, cz + nz * 0.004, nx, nz, cols[0][2]]);
+        if (!outlets.some(q => Math.hypot(q[0] - cx, q[2] - cz) < 6)) outlets.push([cx + nx * 0.004, 0.32, cz + nz * 0.004, nx, nz, [endA[6], endA[7], endA[8]]]);
       }
     }
   }
   const wallTex = wallpaperTexture(renderer);
   let skirtMat = null;
   const wallMat = baked(wallTex);
-  surfaces.push(mesh(wPos, wUV, wCol, null, wallMat));
-  surfaces[surfaces.length - 1].material.userData.base = 0.95;       // the wallpaper a touch darker (owner's request)
+  cutUp({ position: floats(wPos, 3), uv: floats(wUV, 2), color: floats(wCol, 3), normal: floats(wNor, 3) }, wIdx, wallMat);
+  wallMat.userData.base = 0.95;            // the wallpaper a touch darker (owner's request)
+  surfMats.push(wallMat);
   if (bPos.length) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(bCol, 3));
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, addFlash(new THREE.MeshBasicMaterial({ color: '#b9ae84', vertexColors: true, side: THREE.DoubleSide })));
-    surfaces.push(m); group.add(m);
-    skirtMat = m.material;
+    skirtMat = addFlash(new THREE.MeshBasicMaterial({ color: '#b9ae84', vertexColors: true, side: THREE.DoubleSide }));
+    cutUp({ position: floats(bPos, 3), color: floats(bCol, 3), normal: floats(bNor, 3) }, bIdx, skirtMat);
+    surfMats.push(skirtMat);
   }
 
   // ---------- doors ----------
   // light at a spot on a wall (for things fixed to walls: they use the same baked light)
-  const spotLight = (x, y, z, nx, nz) => { const c = wallLight(x + nx * 0.06, z + nz * 0.06, nx, nz, y, 1, 1); return new THREE.Color(c[0], c[1], c[2]); };
+  const spotLight = (x, y, z, nx, nz) => { const c = wallColumn(x + nx * 0.06, z + nz * 0.06, nx, nz, [y], 1, 1, endA); return new THREE.Color(c[0], c[1], c[2]); };
   const frameM = addFlash(new THREE.MeshBasicMaterial({ color: '#cfc6a2' }));
   const doorTex = doorTexture(renderer);
   const steelTex = steelTexture(renderer), stripeTex = stripeTexture(renderer);
+  let into = group;                        // (what box() and the leaves are put in: each door's own group)
   const box = (w, h, d, m, x, y, z, ry = 0, tint = null) => {
     const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), tint ? addFlash(m.clone()) : m);
     if (tint) o.material.color.multiply(tint);
-    o.position.set(x, y, z); o.rotation.y = ry; group.add(o); return o;
+    o.position.set(x, y, z); o.rotation.y = ry; into.add(o); return o;
   };
   // Every door (world.doors) swings on a hinge: doorways have double doors, doors to nowhere a single one.
   // A leaf's local x runs from its hinge to its free edge; its angle turns it about the hinge.
   const leaves = [];                       // per door: [{ pivot, shut, open: [angle when swung to + side, to - side], now, to }]
   const dirAngle = (dx, dz) => Math.atan2(-dz, dx);       // the y rotation that points local +x along (dx, dz)
   const brickTex = bricksTexture(renderer);
+  const doorGroups = [];
   world.doors.forEach((d, i) => {
     const list = [];
+    into = doorGroups[i] = new THREE.Group();
+    group.add(into);
     if (d.kind === 'way') {
       const v = d.v, g0 = v ? d.z0 : d.x0, g1 = v ? d.z1 : d.x1, wl = v ? d.cx : d.cz, mid = (g0 + g1) / 2;
       const DH = BR.door, depth = CELL + 0.06;
@@ -830,7 +945,7 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
             const kh = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 0.004), hole); kh.position.set(dw - 0.08, 1.03, sgn * 0.036); pivot.add(kh);
           }
         }
-        group.add(pivot);
+        into.add(pivot);
         const shut = v ? dirAngle(0, toward) : dirAngle(toward, 0);
         // open: turned a quarter, so the free edge points into one room or the other
         const nx = v ? 1 : 0, nz = v ? 0 : 1;
@@ -844,7 +959,7 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
       // the bricked-up hole you find behind it, then the frame and the door itself
       const back = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.04), addFlash(new THREE.MeshBasicMaterial({ map: brickTex })));
       back.material.color.copy(tint).multiplyScalar(0.8);
-      back.position.set(px + nx * 0.004, 1.02, pz + nz * 0.004); back.rotation.y = ry; group.add(back);
+      back.position.set(px + nx * 0.004, 1.02, pz + nz * 0.004); back.rotation.y = ry; into.add(back);
       for (const s of [-1, 1]) box(0.07, 2.12, 0.06, frameM, px + nx * 0.03 + (d.v ? 0 : s * 0.5), 1.06, pz + nz * 0.03 + (d.v ? s * 0.5 : 0), ry, tint);
       box(1.07, 0.07, 0.06, frameM, px + nx * 0.03, 2.12, pz + nz * 0.03, ry, tint);
       // hinge on the left edge (seen from the room), the door lying flat over the bricks when shut
@@ -857,7 +972,7 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
       leaf.material.color.copy(tint);
       leaf.position.set(0.46, 1.025, 0);
       pivot.add(leaf);
-      group.add(pivot);
+      into.add(pivot);
       const shut = dirAngle(tx * sgn, tz * sgn);
       // swings 100° out into the room: try both ways, keep the one whose free edge ends up in front of the wall
       const out = [shut + 1.75, shut - 1.75].find(a => Math.cos(a) * nx + -Math.sin(a) * nz > 0);
@@ -866,6 +981,7 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     for (const L of list) { L.now = L.to = d.open ? L.open[0] : L.shut; L.pivot.rotation.y = L.now; }
     leaves[i] = list;
   });
+  into = group;
   // open / shut a door (swing: +1 opens towards +x / +z, −1 the other way); instant: no animation (joining a game)
   const turnTo = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d; };
   // which way a leaf tips (+1/-1 about its bottom edge) to fall towards the side `swing` points at
@@ -927,6 +1043,7 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
 
   // ---------- pitfalls: a dark shaft going down ----------
   const pPos = [], pCol = [];
+  let pitMesh = null, arrowMesh = null;
   const DEEP = 9;
   for (let iz = 0; iz < Dc; iz++) for (let ix = 0; ix < Wc; ix++) {
     if (!isPit(ix, iz)) continue;
@@ -956,7 +1073,8 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     g.setAttribute('color', new THREE.Float32BufferAttribute(pCol, 3));
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#7a6a45', vertexColors: true, side: THREE.DoubleSide, fog: false }));
-    surfaces.push(m); group.add(m);
+    surfMats.push(m.material); group.add(m);
+    pitMesh = m;
   }
 
   // ---------- the fluorescent panels ----------
@@ -1086,6 +1204,7 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
     const arrows = new THREE.Mesh(ag, am);
     arrows.renderOrder = 1;
     group.add(arrows);
+    arrowMesh = arrows;
   }
 
   // ---------- holes in the ceiling: a missing tile, or one pushed aside (something up there) ----------
@@ -1165,14 +1284,52 @@ export function buildBackroomsScene(world, renderer, gfx = {}) {
   let burst = null;                        // a hallucinated burst: every light near (x, z) goes mad for a moment
   group.userData.flickerBurst = (x, z, secs = 1.4) => { burst = { x, z, until: t + secs }; };
 
+  // ---------- show only what can be seen (seeCells) ----------
+  // things that stand somewhere (doors, the key and its shelf, levers, the exit, shifted ceiling tiles): each with the cells it covers
+  const things = [], whole = new Set([rooms, ...doorGroups]);
+  const cells = (x0, z0, x1, z1) => [Math.max(0, Math.floor(x0 / CELL)), Math.max(0, Math.floor(z0 / CELL)), Math.min(Wc - 1, Math.floor(x1 / CELL)), Math.min(Dc - 1, Math.floor(z1 / CELL))];
+  group.updateMatrixWorld(true);
+  world.doors.forEach((d, i) => {
+    // (a leaf swings out up to 0.8 m; kicked in, it lies 2.2 m into the room)
+    const x0 = d.v ? d.cx : d.x0, x1 = d.v ? d.cx : d.x1, z0 = d.v ? d.z0 : d.cz, z1 = d.v ? d.z1 : d.cz, r = (m) => cells(x0 - m, z0 - m, x1 + m, z1 + m);
+    things.push({ g: doorGroups[i], at: r(d.kind === 'way' ? 0.85 : 1.3), down: r(2.5), door: i });
+  });
+  for (const o of [...group.children]) {
+    if (whole.has(o) || !o.isMesh && !o.isGroup || o.isInstancedMesh || o === pitMesh || o === arrowMesh) continue;
+    const b = new THREE.Box3().setFromObject(o), g = new THREE.Group();
+    g.add(o); group.add(g);
+    things.push({ g, at: cells(b.min.x - 0.1, b.min.z - 0.1, b.max.x + 0.1, b.max.z + 0.1) });
+  }
+  const seen = new Int32Array(Wc * Dc), list = [], pieceAt = new Int32Array(Wc * Dc), pieceSeen = new Int32Array(PW * PD);
+  for (let iz = 0; iz < Dc; iz++) for (let ix = 0; ix < Wc; ix++) pieceAt[iz * Wc + ix] = pieceOf(ix, iz);
+  let mark = 0, all = true, lx = NaN, lz = NaN, wrecks = 0;      // wrecks: doors kicked in so far (they lie further into the room)
+  let first = 2;                           // (the first pictures, behind the loading screen, show everything: all is ready before you walk)
+  const anySeen = (r) => { for (let z = r[1]; z <= r[3]; z++) for (let x = r[0]; x <= r[2]; x++) if (seen[z * Wc + x] === mark) return true; return false; };
+  const showAll = group.userData.showAll = () => { for (const p of pieces.values()) p.visible = true; for (const t of things) t.g.visible = true; all = true; lx = NaN; };
+  const look = (cam) => {
+    if (first > 0) { first--; return; }
+    // (in the ceiling, dragged up through a hole, or in a wall: no telling, so everything)
+    if (cam.y > H - 0.01) { if (!all) showAll(); return; }
+    let down = 0;
+    for (const l of leaves) if (l && l[0] && l[0].broken) down++;
+    if (cam.x === lx && cam.z === lz && down === wrecks) return;
+    if (!seeCells(solid, Wc, Dc, cam.x / CELL, cam.z / CELL, seen, ++mark, list)) { if (!all) showAll(); return; }
+    lx = cam.x; lz = cam.z; wrecks = down; all = false;
+    for (const c of list) pieceSeen[pieceAt[c]] = mark;
+    for (const [p, box] of pieces) box.visible = pieceSeen[p] === mark;
+    for (const t of things) t.g.visible = anySeen(t.door != null && leaves[t.door].some(L => L.broken) ? t.down : t.at);
+  };
+  // can anything within r metres of (x, z) be seen from the camera's last spot? (for the people and the monster)
+  group.userData.sees = (x, z, r) => all || anySeen(cells(x - r, z - r, x + r, z + r));
+
   // ---------- runtime: flickering panels, and the whole place dimming when "it" is near ----------
   const flick = panelMats.flicker, flickBase = flick.color.clone();
-  const surfMats = surfaces.map(m => m.material);
   let t = 0;
   let wasOn = 1;
   group.userData.update = (dt, dread = 0, cam = null) => {
     t += dt;
     animateDoors(dt);
+    if (cam) look(cam);
     // a fluorescent tube that won't stay on: mostly on, with stutters and short blackouts
     const s = Math.sin(t * 13.1) + Math.sin(t * 31.7) * 0.6 + Math.sin(t * 2.3) * 1.4;
     let on = s > -1.2 ? 1 : 0.08;

@@ -427,6 +427,14 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   Phones may take the picture away (another app open) and give it back empty: three.js sends everything again except what was drawn ONCE at the start, so draw such a thing in a
   function and pass it to `whenBack(renderer, draw)` (envmap.js) too (`keptEnv` = the reflection, `drawSun` in poolview.js); `watchPicture()` tells the player when it never comes back.
   `node check_page.mjs inarow taken` checks both.
+- **Level 0 draws only what can be seen** (v14.8; before, all ~440k triangles of the maze and the ~100-piece monster went to the graphics chip for every picture): `brview.js`
+  `seeCells(solid, W, D, x, z, seen, mark, out)` = every 0.5 m cell a line of sight from (x, z) touches (2D, walls only: doors count as open, so it never leaves out anything
+  you could see). `byPiece` / `cutUp` cut each surface into one piece a room (`PIECE`; all share one set of points), kept in the group `rooms`; doors, the key, levers etc. are `things`
+  with the cells they cover. `look(cam)` (from `userData.update` when it gets the camera) shows the ones in sight; the first two pictures, and a camera in the ceiling or in a wall,
+  show everything (`userData.showAll`). **Something new in the maze that isn't on a wall / floor / ceiling: add it to `things` or keep it always drawn.** `userData.sees(x, z, r)` →
+  `Game.hideUnseen()`: people and the monster behind walls are hidden just while the picture is drawn (`root.visible` is put back right after; their lamps hang on the scene, not on
+  them). The Backrooms deathmatch map gets all of it. Also: no view model is built in the Backrooms (`this.br`), the lamps' buzz is read from one drawn-up wave (`ambienceBed`),
+  and `backroomsMap` remembers which try of a seed passed. `node check_page.mjs rooms` = the same picture with and without, from many spots, and every line of sight covered.
 - `envmap.js` — `skyEnv(renderer, { night })` = the sky + sun reflection picture (PMREM) the 3D client uses for metal (moved out of
   game.js); `metalEnv(scene, env)` gives it to every metallic material that has none (Deathrun, Board games and Estates call it once a
   second; without it their steel drew nearly black). `userData.noEnv` on a material opts out.
@@ -2035,7 +2043,7 @@ Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhos
 - `node check_page.mjs [names] [--part 1/3] [--shots folder] [--list]` opens the real page in a browser (nothing reaches the internet) and
   starts every mode, map kind and Backrooms level: no errors, and the picture isn't blank; `opening` / `openingold` = the menu before the rest has
   arrived (loader.js); `buttons` = the touch buttons of every kind of game on six screen sizes (568 × 320 … iPad): none on top of another or off the
-  screen (v14.4). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
+  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
   touch button goes in `TOUCH` there. Run it in parts side by side (~2 min in 3 parts).
   **Add a line to its `GAMES` for a new mode or map.**
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

@@ -608,14 +608,16 @@ const CELL = 0.5;
 // Every maze is checked before it is used: a player can walk from the start to the exit without
 // falling, and the monster (which needs more room) can reach the start. If not, a variation of the
 // seed is tried instead; every computer makes the same choice, so everyone still gets the same maze.
+let last = { variant: null, k: 0 };       // (the host's page asks for the same maze twice: the second time it need not be checked again)
 export function backroomsMap(variant) {
   const { seed, level } = parseBrVariant(variant);
-  for (let k = 0; k < 40; k++) {
+  const known = last.variant === variant;
+  for (let k = known ? last.k : 0; k < 40; k++) {
     const def = mazeDef(k ? ((seed * 7919 + k * 104729) >>> 0) || 1 : seed, level);
     def.variant = variant;
     def.level = level;
     if (def.br.bad && k < 39) continue;             // (the sections and gates couldn't be laid out: next seed)
-    if (k === 39 || mazeOk(def)) return def;
+    if (known || k === 39 || mazeOk(def)) { last = { variant, k }; return def; }
   }
 }
 
