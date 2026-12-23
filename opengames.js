@@ -1,7 +1,9 @@
 // "Open games" (v14.5): rooms on the game servers whose host opened them to everyone, listed on the home screen so that
 // players without a friend's room code can find somebody to play with. The list is GET <server>/rooms (server/server.mjs
 // openRooms); a room only gets on it when its leader ticks "Open game" (lobby or pause menu) or makes it from this screen.
-// The home screen's button carries a badge with how many there are.
+// The home screen's button carries a badge with how many there are. Somebody playing Practice alone is told once about each
+// room that is waiting for players (v14.6: few people wait in a lobby, more of them play the bots), and can join it from
+// the pause menu; Settings → General switches that off.
 import { cleanChat } from './filter.js';
 
 const EVERY = 5000, EVERY_MENU = 20000;      // ms between looks: with the list open, on the home screen
@@ -23,10 +25,12 @@ export function readRooms(data, modes) {
 export const sortRooms = (list) => [...list].sort((a, b) => a.on - b.on || b.n - a.n || (a.code < b.code ? -1 : 1));
 
 let H = null, timer = 0, last = null, touched = 0, shownKey = '', run = 0;
+const told = new Set();                      // rooms this player has been told about
 const $ = (id) => document.getElementById(id);
 
 // hooks: servers() → [{ index, url, up }], wake() (a promise: a server answered or none did), modes, describe(room) →
-// { title, detail, state }, join(code), host(), isOpen(), onMenu()
+// { title, detail, state }, join(code), host(), isOpen(), onMenu(), alone() (in Practice by themselves, wants to be told),
+// found(room) (tell them), offer() (the room on offer changed)
 export function initOpenGames(hooks) {
   H = hooks;
   $('open-refresh').addEventListener('click', () => { shownKey = ''; look(true); });
@@ -47,8 +51,16 @@ export function openOpenGames() {
 function plan(ms) { clearTimeout(timer); timer = setTimeout(tick, ms); }
 function tick() {
   const open = H.isOpen();
-  if (!document.hidden && (open || H.onMenu()) && performance.now() - touched < IDLE) look(false);
+  if (!document.hidden && (open || H.onMenu() || H.alone()) && performance.now() - touched < IDLE) look(false);
   plan(open ? EVERY : EVERY_MENU);
+}
+// the room to offer somebody in Practice: still in its lobby, the fullest first
+export const waiting = () => (last || []).find(r => !r.on) || null;
+// is it still there, with a place? (asked again before leaving a Practice game for it)
+export async function stillOpen(code) {
+  const s = H.servers()[Number(code[0]) - 1], got = s ? await ask(s) : null;
+  if (got) { last = sortRooms([...(last || []).filter(r => r.code[0] !== code[0]), ...got]); render(); }
+  return !!got && got.some(r => r.code === code);
 }
 // a server has just answered (main.js): no need to wait for the next look
 export function serverReady() { if (H && last === null) plan(0); }
@@ -88,6 +100,11 @@ function render(problem = '') {
   badge.textContent = String(n);
   badge.classList.toggle('hidden', !n);
   $('btn-open').title = n ? `${n} open game${n > 1 ? 's' : ''} right now` : '';
+  if (H.alone()) {
+    const r = waiting();
+    if (r && !told.has(r.code)) { told.add(r.code); H.found(r); }
+    H.offer();
+  }
   if (!H.isOpen()) return;
   message(problem || (last === null ? 'Looking for open games…' : n ? '' : 'Nobody has an open game right now. Open one yourself: others will see it here and can join you.'));
   const key = JSON.stringify(last);

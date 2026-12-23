@@ -42,23 +42,39 @@ export async function afterFailure(store = sessionStorage) {
 // Fetch the files (their names without .js) a few at a time in this order, so what a tap may need next comes first.
 // 'modulepreload' fetches and reads a file without running it, and the page then uses exactly that copy later on.
 // Browsers without it (Safari before 17): bring the parts in one by one instead.
+// A file (or part) that didn't come is tried again after each of WAITS, so a connection that drops for a moment leaves no
+// hole that only shows once somebody is offline.
+const WAITS = [1500, 4000, 10000, 30000];
 export async function loadRest(files, version, atOnce = 10) {
   const links = document.createElement('link').relList;
   if (!(links && links.supports && links.supports('modulepreload'))) {
-    for (const n of Object.keys(parts)) { try { await need(n); } catch (e) { return; } await pause(50); }
+    let left = Object.keys(parts);
+    for (let i = 0; left.length; i++) {
+      const lost = [];
+      for (const n of left) { try { await need(n); } catch (e) { lost.push(n); } await pause(50); }
+      left = lost;
+      if (!left.length || i >= WAITS.length) return;
+      await pause(WAITS[i]);
+    }
     return;
   }
-  const todo = files.slice();
+  let todo = files.slice(), lost = [];
   const lane = async () => {
     for (let f; (f = todo.shift());) {
       await new Promise(next => {
         const l = document.createElement('link');
         l.rel = 'modulepreload'; l.href = `${f}.js${/^(three|cannon)/.test(f) ? '' : `?v=${version}`}`;
         l.setAttribute('fetchpriority', 'low');
-        l.onload = l.onerror = next;
+        l.onload = next;
+        l.onerror = () => { l.remove(); lost.push(f); next(); };
         document.head.appendChild(l);
       });
     }
   };
-  await Promise.all(Array.from({ length: atOnce }, lane));
+  for (let i = 0; ; i++) {
+    await Promise.all(Array.from({ length: atOnce }, lane));
+    if (!lost.length || i >= WAITS.length) return;
+    await pause(WAITS[i]);
+    todo = lost; lost = [];
+  }
 }

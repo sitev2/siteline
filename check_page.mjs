@@ -23,6 +23,7 @@ const br = (stage) => ({ kind: 'br', level: 'easy', stage, l1: true, l2: true, l
 const bg = (game) => ({ kind: 'bg', game, level: 'easy', bots: 1, clock: 0, move: 0 });
 const GAMES = {
   menu: null, opening: 'opening', openingold: 'opening',      // (…old: as an iPad from before 2023 sees it)
+  blip: 'blip',            // (the connection drops while the page opens)
   buttons: 'buttons',      // (the touch buttons of every kind of game, on phones and an iPad: none on top of another)
   range: { kind: 'range', map: 'outpost', level: 'easy', behavior: 'still', count: 3 },
   outpost: match('outpost'), foundry: match('foundry'), frostline: match('frostline'), canal: match('canal'), flame: match('flame'),
@@ -65,6 +66,10 @@ async function opening(ctx, page, errors, old) {
   if (old) await page.addInitScript(() => { const s = DOMTokenList.prototype.supports; DOMTokenList.prototype.supports = function (t) { return t === 'modulepreload' ? false : s.call(this, t); }; });
   let hold = true, fail = false, waiting = [];
   const rest = new Set(readFileSync(join(ROOT, 'index.html'), 'utf8').match(/var rest = \[([^\]]*)\]/)[1].replace(/\/\/.*/g, '').match(/[\w.-]+(?=')/g));
+  // (which of those files have really arrived. "The network is quiet" isn't enough: it is quiet too while a file that was lost
+  // waits to be fetched again, and the connection was then cut too early: failed twice on GitHub, Dec 2026)
+  const got = new Set();
+  page.on('requestfinished', r => { const u = new URL(r.url()); if (isRest(u)) got.add(u.pathname.slice(1).replace(/\.js$/, '')); });
   const isRest = (u) => String(u).startsWith(HOME) && rest.has(u.pathname.slice(1).replace(/\.js$/, ''));
   await ctx.route(isRest, r => { if (fail) r.abort(); else if (hold) waiting.push(r); else r.continue(); });
   const release = () => { hold = false; for (const r of waiting.splice(0)) r.continue(); };
@@ -85,8 +90,10 @@ async function opening(ctx, page, errors, old) {
   release(); await until('practice'); want(!(await open('loading')), 'the loading box stays after Practice opened');
   await page.evaluate(() => document.querySelector('#practice .back').click());
   // everything arrives by itself; then no connection at all, and games from three different parts start
-  if (!old) await page.waitForFunction(n => document.querySelectorAll('link[rel="modulepreload"]').length >= n, rest.size, { timeout: START });
-  await page.waitForLoadState('networkidle');
+  for (const end = Date.now() + START; got.size < rest.size;) {
+    if (Date.now() > end) throw new Error(`these files never arrived by themselves: ${[...rest].filter(f => !got.has(f)).join(', ')}`);
+    await page.waitForTimeout(100);
+  }
   fail = true;
   for (const n of ['chess', 'deathrun']) {
     await page.evaluate(c => window.__app.practice(c), GAMES[n]);
@@ -102,6 +109,34 @@ async function opening(ctx, page, errors, old) {
   want(/didn't load/.test(await page.textContent('#toasts')), 'a part that fails to load isn\'t explained'); want(!(await open('loading')), 'the loading box stays after a part failed');
   fail = false; await ctx.unroute(offline);
   await tap('btn-practice'); await until('practice');
+}
+
+// The connection drops while the page opens: whatever was lost, the player ends up with a home screen whose buttons work and
+// nothing missing behind it, or (the file never comes) with words and a button, not with a dead screen.
+async function blip(ctx, page, errors) {
+  const lose = async (files, times, what, then) => {
+    const left = Object.fromEntries(files.map(f => [f, times]));
+    const mine = (u) => u.pathname.slice(1) in left;
+    await ctx.route(mine, r => { const f = new URL(r.request().url()).pathname.slice(1); if (left[f]-- > 0) r.abort('connectionreset'); else r.continue(); });
+    try { await page.goto(HOME + '?debug', { waitUntil: 'domcontentloaded', timeout: START }); await then(); } catch (e) { errors.push(`${what}: ${String(e.message || e).split('\n')[0]}`); }
+    await page.evaluate(() => sessionStorage.clear()); await ctx.unroute(mine);
+  };
+  const works = async () => {
+    await page.waitForFunction(() => window.__app && !document.getElementById('boot-note') && getComputedStyle(document.body).margin === '0px', null, { timeout: START });
+    await page.evaluate(() => document.getElementById('btn-practice').click());
+    await page.waitForFunction(() => !document.getElementById('practice').classList.contains('hidden'), null, { timeout: START });
+  };
+  await lose(['net.js'], 1, 'one file lost once', works);
+  await lose(['net.js', 'friends.js'], 2, 'two files lost twice', works);
+  await lose(['style.css', 'ui.css'], 2, 'the style sheets lost twice', works);
+  await lose(['maps.js', 'three.core.js', 'bgchess.js'], 1, 'files behind the menu lost', async () => {
+    const come = page.waitForEvent('requestfinished', { predicate: r => r.url().includes('/bgchess.js'), timeout: START });
+    await works(); await come;      // (the last of the three comes by itself, nobody asked for it)
+  });
+  await lose(['opengames.js'], 99, 'a file that never comes', async () => {
+    await page.waitForSelector('#boot-note button', { timeout: START });
+    if (!/didn't load completely/.test(await page.textContent('#boot-note'))) errors.push('a file that never comes: the note doesn\'t say so');
+  });
 }
 
 // Touch buttons: with every button up that can be up at the same time, on screens from the smallest phone to an iPad, no two
@@ -139,7 +174,7 @@ async function buttons(page, errors) {
 
 const START = 60_000, PLAY = 2500;        // longest wait for a mode to be ready; how long it then runs (ms)
 async function check(name) {
-  const t0 = Date.now(), errors = [];
+  const t0 = Date.now(), errors = [], lost = [];
   const ctx = await browser.newContext({ viewport: { width: 640, height: 360 }, serviceWorkers: 'block' });
   await ctx.route(u => !String(u).startsWith(HOME) && !/^(data|blob):/.test(String(u)), r => r.abort());
   await ctx.routeWebSocket(/.*/, ws => ws.close());        // (matchmaking and game servers: answered here, never reached)
@@ -147,9 +182,13 @@ async function check(name) {
   page.on('pageerror', e => errors.push(String((e && e.stack) || e).split('\n').slice(0, 4).join('\n      ')));
   page.on('console', m => { if (m.type() === 'error' && !/^Failed to load resource|ERR_FAILED|WebSocket connection|^ERROR PeerJS/.test(m.text())) errors.push('console: ' + m.text().slice(0, 400)); });
   page.on('response', r => { if (r.url().startsWith(HOME) && r.status() >= 400) errors.push(`missing file: ${r.url().slice(HOME.length)}`); });
+  // (a download the browser lost by itself: shown when the check fails, so a bad moment of the build computer can be told from a
+  // mistake in the game. ERR_FAILED = held back by a check here, ERR_ABORTED = the page went elsewhere)
+  page.on('requestfailed', r => { const why = (r.failure() || {}).errorText || ''; if (r.url().startsWith(HOME) && !/ERR_FAILED|ERR_ABORTED/.test(why)) lost.push(`${r.url().slice(HOME.length).split('?')[0]} ${why}`); });
   let what = 'opening the home screen';
   try {
     if (GAMES[name] === 'opening') { await opening(ctx, page, errors, name === 'openingold'); what = 'ok'; throw null; }      // (done: straight to the end)
+    if (GAMES[name] === 'blip') { await blip(ctx, page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'buttons') { await buttons(page, errors); what = 'ok'; throw null; }
     // (the graphics stay on "auto", like a new player's; the picture is small because build computers have no graphics card)
     await page.addInitScript(() => { try { localStorage.setItem('siteline-tutorial', '1'); } catch (e) { /* ignore */ } });
@@ -187,9 +226,15 @@ async function check(name) {
       what = 'ok';
     }
   } catch (e) { if (e) errors.push(`stopped while ${what}: ${String(e.message || e).split('\n')[0]}`); }
+  if (errors.length) {
+    if (lost.length) errors.push(`lost downloads: ${lost.slice(0, 6).join(', ')}`);
+    const at = await page.evaluate(() => ({ up: [...document.querySelectorAll('.screen:not(.hidden), .overlay:not(.hidden), #game-loading:not(.hidden), #boot-note')].map(e => e.id), says: document.getElementById('toasts').textContent.slice(0, 200) })).catch(() => null);
+    if (at) errors.push(`on the screen then: ${at.up.join(', ') || 'no menu'}${at.says ? ` · "${at.says}"` : ''}`);
+    if (shots) await page.screenshot({ path: join(shots, name + '-failed.png'), timeout: 5000 }).catch(() => {});
+  }
   await ctx.close();
   console.log(`${errors.length ? 'FAIL' : ' ok '} ${name.padEnd(12)} ${((Date.now() - t0) / 1000).toFixed(1)} s${errors.length ? '' : ', ' + what}`);
-  for (const e of [...new Set(errors)].slice(0, 8)) console.log('    ' + e);
+  for (const e of [...new Set(errors)].slice(0, 10)) console.log('    ' + e);
   return !errors.length;
 }
 let bad = 0;
