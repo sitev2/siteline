@@ -27,7 +27,7 @@
       var home = ['config', 'netlog', 'net', 'nettest', 'icons', 'keys', 'crosshair', 'touchlayout', 'graphics', 'accounts', 'weapons', 'filter', 'friends', 'push', 'menudata', 'padnav', 'patchnotes', 'uitheme', 'dailyreward', 'update', 'adminpanel', 'loader', 'main'];
       var rest = [
         // the Practice menu, the lobby, the Skins screen and the sound; the match rules for games hosted on this device
-        'world', 'brmap', 'garmap', 'cymap', 'cyphoto', 'poolmap', 'ghmap', 'flymaps', 'brdm', 'maps', 'minimap', 'dronephys', 'cdphys', 'dronemaps', 'drphys', 'drtraps', 'drmaps', 'drhost', 'hdlogic', 'hdmaps', 'hxrules', 'hxhost', 'estatesrules', 'eshost', 'bgpics', 'chessrules', 'checkrules', 'c4rules', 'shiprules', 'bghost', 'kdmap', 'skins', 'vmpaths', 'vmclips', 'audio', 'shop', 'droneboard', 'admin',
+        'world', 'brmap', 'garmap', 'cymap', 'cyphoto', 'poolmap', 'ghmap', 'flymaps', 'brdm', 'maps', 'minimap', 'dronephys', 'cdphys', 'dronemaps', 'drphys', 'drtraps', 'drmaps', 'drhost', 'hdlogic', 'hdmaps', 'hxrules', 'hxhost', 'estatesrules', 'eshost', 'bgpics', 'chessrules', 'checkrules', 'c4rules', 'shiprules', 'bghost', 'kdmap', 'skins', 'vmpaths', 'vmclips', 'audio', 'shop', 'ranked', 'droneboard', 'admin',
         'bots', 'monster', 'shifter', 'figure', 'ghhost', 'ghcart', 'poolhost', 'dronehost', 'laserhost', 'cdhost', 'kdunits', 'kdbuild', 'kdwar', 'kdbot', 'kdhost', 'hdhost', 'server',
         // the shooter and the Backrooms
         'three.core', 'three.module', 'textures', 'housestyles', 'houses', 'mapdeco', 'flashshadow', 'brview', 'garprops', 'garview', 'poolprops', 'poolfx', 'poolview', 'cyview', 'ghgrass', 'ghview', 'mapview', 'spraywall', 'skinfx', 'glovefits', 'gloves', 'anim', 'models', 'figmodel', 'cannon-es', 'ragdoll', 'envmap', 'post', 'input', 'hud', 'buy', 'brfx', 'ghplay', 'ghcartview', 'poolplay', 'shiftmodel', 'game',
@@ -39,7 +39,7 @@
       window.SITELINE_V = v;
       window.SITELINE_REST = rest;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '14.2';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '14.3';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       window.SITELINE_NUMBER = NUMBER;   // update.js compares it with the published page's NUMBER (keep this line's form: var NUMBER = '…';)
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
@@ -272,7 +272,7 @@
           <button id="btn-settings" class="link"><i data-icon="gear" class="ui-mi"></i><span class="ui-ml">Settings</span></button>
           <button id="btn-nettest" class="link"><i data-icon="signal" class="ui-mi"></i><span class="ui-ml">Connection check</span></button>
           <button id="btn-shop" class="link"><i data-icon="cart" class="ui-mi"></i><span class="ui-ml">Skins</span></button>
-          <button id="btn-dboard" class="link"><i data-icon="trophy" class="ui-mi"></i><span class="ui-ml">Drone leaderboard</span></button>
+          <button id="btn-dboard" class="link"><i data-icon="trophy" class="ui-mi"></i><span class="ui-ml">Leaderboards</span></button>
           <button id="btn-admin" class="link hidden"><i data-icon="shield" class="ui-mi"></i><span class="ui-ml">Admin</span></button>
         </div>
         <div id="version" class="version"></div>
@@ -323,6 +323,7 @@
           <div class="lobby-row">
             <div class="match-rules" id="match-rules"><b>2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw</div>
             <label class="check night-toggle"><input type="checkbox" id="lobby-night"> <i data-icon="moon"></i> Night mode</label>
+            <label class="check ranked-toggle hidden"><input type="checkbox" id="lobby-ranked"> <i data-icon="trophy"></i> Ranked</label>
             <label class="field br-level br-stage hidden"><span>Level</span><select id="lobby-stage"><option value="0">Level 0: the yellow rooms</option><option value="1">Level 1: the garage</option><option value="2">Level 2: The Poolrooms</option><option value="3" hidden>The Courtyard</option><option value="4" hidden>The Courtyard (galleries)</option><option value="5" hidden>Green Hills</option></select></label>
             <label class="field br-level"><span>Difficulty</span><select id="lobby-level"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
             <label class="field fpv-opt"><span>Laps</span><select id="lobby-fpvlaps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="3">3 laps</option><option value="5">5 laps</option></select></label>
@@ -663,8 +664,9 @@
 
     <section id="dboard" class="screen hidden">
       <div class="panel admin-panel">
-        <div class="admin-top"><h2>Drone leaderboard</h2><button id="dboard-refresh" class="secondary small">Refresh</button></div>
+        <div class="admin-top"><h2>Leaderboards</h2><button id="dboard-refresh" class="secondary small">Refresh</button></div>
         <div id="dboard-tabs" class="tabs" role="tablist"></div>
+        <div id="dboard-card" class="rk-card hidden"></div>
         <p id="dboard-how" class="note"></p>
         <p id="dboard-msg" class="note friend-msg"></p>
         <div class="admin-table-wrap">
@@ -785,6 +787,7 @@
         <div class="eyebrow">Match over</div>
         <h2 id="over-title"></h2>
         <div id="over-score" class="over-score"></div>
+        <div id="over-rank" class="over-rank hidden" role="status"></div>
         <div id="over-stats"></div>
         <button id="btn-play-again" class="primary host-only">Play again</button>
         <button id="btn-to-lobby" class="primary host-only">Back to lobby</button>

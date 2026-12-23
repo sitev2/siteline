@@ -107,9 +107,15 @@ How it works, in short: the button asks the device for permission and saves its 
 
 Notes: the text in a notification is the message as it was saved (the swear filter runs when it is written and shown in the game). Supabase's free plan includes 500,000 function calls a month, far more than friend messages will use.
 
+## Ranked 2v2
+
+The host of a 2v2 room can switch on **Ranked** in the lobby. It needs the newer `supabase.sql` (run it again as in *Updating the database after a game update*); until then the switch says ranked isn't set up yet. Points and ranks live in the database only: a result counts once both teams' games have reported the same one, so nobody can give themselves points. **Menu → Leaderboards → Ranked 2v2** shows the best 50 players with at least 3 matches.
+
+To set everyone back to 1,000 points (a new season), open the **SQL Editor** and run: `delete from public.ranked_players;`
+
 ## Drone leaderboard
 
-Menu → **Drone leaderboard** shows the best laps on each race circuit and the Laser Drones table (online matches without bots). It needs the newer `supabase.sql` (run it again as in *Updating the database after a game update*). Until then the screen says the leaderboard isn't set up yet. A logged-in player's results are added when a race or match ends; laps under 4 seconds are refused, and a Laser Drones match counts at most once a minute.
+Menu → **Leaderboards** (it was called Drone leaderboard before version 14.3) also shows the best laps on each race circuit and the Laser Drones table (online matches without bots). It needs the newer `supabase.sql` (run it again as in *Updating the database after a game update*). Until then the screen says the leaderboard isn't set up yet. A logged-in player's results are added when a race or match ends; laps under 4 seconds are refused, and a Laser Drones match counts at most once a minute.
 
 ## Kingdoms stats
 
@@ -144,6 +150,9 @@ Matches run in a player's browser: the host's browser runs the match, and each p
 - Trading skins and cases: only between friends, and only skins and unopened cases (balance can never be traded).
   An offer is checked again when the friend accepts it, and everything moves in one step (`trade_accept`), or
   nothing does if either side no longer has what was offered. Every finished trade is written to `skin_log`.
+- Ranked points: only the database changes them (`ranked_settle`), and only after **both teams'** games have reported the same result, so a
+  fake "I won" makes the match void instead of paying. Two accounts of the same person could still play each other, which is why only
+  8 matches a day against the same opponent count.
 
 **Not protected:**
 

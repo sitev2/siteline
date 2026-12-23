@@ -1969,3 +1969,232 @@ begin
 end $$;
 revoke all on function public.duel_list() from public, anon;
 grant execute on function public.duel_list() to authenticated;
+
+-- ---------- Ranked 2v2 (v14.3) ----------
+-- A rating per player (starts at 1000, Elo), changed only here and only by whole ranked matches played on a game server.
+-- The game server makes a code for each ranked match and tells everyone in it. Each player's own game then calls
+-- ranked_start(code, squad) as the match begins and ranked_end(code, …) when it ends. Nobody can move their rating alone:
+--   * the result counts once both teams have reported the same one;
+--   * different results from the two teams = the match doesn't count;
+--   * if only one team reports (the other shut the page), it counts 45 minutes after the start, or at once when everyone
+--     on the other team pressed Leave;
+--   * whoever pressed Leave and didn't come back loses the match, whatever the score;
+--   * at most 8 counted matches a day against the same opponent, so two accounts can't push each other up.
+create table if not exists public.ranked_players (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  rating  integer not null default 1000 check (rating >= 0),
+  peak    integer not null default 1000,
+  played  integer not null default 0,
+  won     integer not null default 0,
+  lost    integer not null default 0,
+  drawn   integer not null default 0,
+  last_at timestamptz
+);
+create index if not exists ranked_players_rating on public.ranked_players (rating desc);
+create table if not exists public.ranked_matches (
+  id         text primary key check (id ~ '^[a-z0-9]{24}$'),
+  started_at timestamptz not null default now(),
+  status     text not null default 'open' check (status in ('open', 'done', 'void')),
+  why        text,                    -- why it doesn't count
+  winner     smallint,                -- the squad that won (0 / 1), -1 = a draw
+  score      smallint[],
+  done_at    timestamptz
+);
+create index if not exists ranked_matches_open on public.ranked_matches (started_at) where status = 'open';
+create table if not exists public.ranked_seats (
+  match_id    text not null references public.ranked_matches(id) on delete cascade,
+  user_id     uuid not null references public.profiles(id) on delete cascade,
+  squad       smallint not null check (squad in (0, 1)),
+  gone        boolean not null default false,       -- pressed Leave
+  reported_at timestamptz,
+  winner      smallint, score smallint[], reason text,      -- what this player's game says
+  before      integer, delta integer,                       -- filled in when it counts
+  primary key (match_id, user_id)
+);
+create index if not exists ranked_seats_user on public.ranked_seats (user_id);
+alter table public.ranked_players enable row level security;
+alter table public.ranked_matches enable row level security;
+alter table public.ranked_seats enable row level security;
+revoke all on public.ranked_players, public.ranked_matches, public.ranked_seats from anon, authenticated;
+
+-- (inside only) settle one match if it can be settled
+create or replace function public.ranked_settle(p_match text) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  m public.ranked_matches%rowtype; r0 integer; r1 integer; n0 integer; n1 integer; kinds integer; w smallint; sc smallint[]; rs text; last_rep timestamptz;
+  a0 numeric; a1 numeric; e0 numeric; s record; res numeric; k integer; d integer; reason_ text;
+begin
+  select * into m from public.ranked_matches where id = p_match for update;
+  if not found or m.status <> 'open' then return; end if;
+  select count(*) filter (where squad = 0), count(*) filter (where squad = 1),
+         count(*) filter (where squad = 0 and reported_at is not null), count(*) filter (where squad = 1 and reported_at is not null),
+         count(distinct (winner, score)) filter (where reported_at is not null), max(reported_at)
+    into n0, n1, r0, r1, kinds, last_rep from public.ranked_seats where match_id = p_match;
+  if r0 + r1 = 0 then
+    if m.started_at < now() - interval '3 hours' then update public.ranked_matches set status = 'void', why = 'no result', done_at = now() where id = p_match; end if;
+    return;
+  end if;
+  if n0 = 0 or n1 = 0 then reason_ := 'the other team was not logged in';
+  elsif kinds > 1 then reason_ := 'the teams reported different results';
+  end if;
+  select winner, score, reason into w, sc, rs from public.ranked_seats where match_id = p_match and reported_at is not null order by reported_at limit 1;
+  if reason_ is null and (r0 = 0 or r1 = 0) then
+    -- only one team has said how it ended: is the other one gone for good, or do we wait a little?
+    if not exists (select 1 from public.ranked_seats where match_id = p_match and squad = (case when r0 = 0 then 0 else 1 end) and not gone)
+       or m.started_at < now() - interval '45 minutes' then null;
+    else return; end if;
+  end if;
+  -- (a match that was over before it had begun)
+  if reason_ is null and last_rep < m.started_at + (case when rs = 'forfeit' then interval '60 seconds' else interval '3 minutes' end) then reason_ := 'it was too short'; end if;
+  if reason_ is null and exists (
+    select 1 from public.ranked_seats x join public.ranked_seats y on y.match_id = x.match_id and y.squad <> x.squad
+    where x.match_id = p_match and x.squad = 0 and (
+      select count(*) from public.ranked_seats p join public.ranked_seats q on q.match_id = p.match_id and q.squad <> p.squad
+        join public.ranked_matches o on o.id = p.match_id
+      where p.user_id = x.user_id and q.user_id = y.user_id and o.status = 'done' and o.done_at > now() - interval '24 hours') >= 8)
+  then reason_ := 'you have played each other 8 times today'; end if;
+  if reason_ is not null then
+    update public.ranked_matches set status = 'void', why = reason_, done_at = now() where id = p_match;
+    return;
+  end if;
+  insert into public.ranked_players (user_id) select user_id from public.ranked_seats where match_id = p_match on conflict do nothing;
+  perform 1 from public.ranked_players where user_id in (select user_id from public.ranked_seats where match_id = p_match) order by user_id for update;
+  select avg(p.rating) filter (where t.squad = 0), avg(p.rating) filter (where t.squad = 1) into a0, a1
+    from public.ranked_seats t join public.ranked_players p on p.user_id = t.user_id where t.match_id = p_match;
+  e0 := 1 / (1 + power(10::numeric, (a1 - a0) / 400));       -- how much of the match team 0 was expected to win
+  for s in select t.user_id, t.squad, t.gone, p.rating, p.played from public.ranked_seats t join public.ranked_players p on p.user_id = t.user_id where t.match_id = p_match order by t.user_id loop
+    res := case when s.gone then 0 when w = -1 then 0.5 when w = s.squad then 1 else 0 end;
+    k := case when s.played < 10 then 48 else 32 end;        -- the first ten matches move you faster
+    d := round(k * (res - case when s.squad = 0 then e0 else 1 - e0 end));
+    if res = 1 then d := greatest(d, 1); elsif res = 0 then d := least(d, -1); end if;
+    d := greatest(d, -s.rating);
+    update public.ranked_players set rating = rating + d, peak = greatest(peak, rating + d), played = played + 1,
+      won = won + (res = 1)::int, lost = lost + (res = 0)::int, drawn = drawn + (res = 0.5)::int, last_at = now() where user_id = s.user_id;
+    update public.ranked_seats set before = s.rating, delta = d where match_id = p_match and user_id = s.user_id;
+  end loop;
+  update public.ranked_matches set status = 'done', winner = w, score = sc, done_at = now() where id = p_match;
+end $$;
+revoke all on function public.ranked_settle(text) from public, anon, authenticated;
+
+-- (inside only) matches of mine that waited for the other team long enough
+create or replace function public.ranked_due(p_user uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare x text;
+begin
+  for x in select m.id from public.ranked_matches m join public.ranked_seats t on t.match_id = m.id
+    where t.user_id = p_user and m.status = 'open' and m.started_at < now() - interval '45 minutes' order by m.started_at limit 20 loop
+    perform public.ranked_settle(x);
+  end loop;
+end $$;
+revoke all on function public.ranked_due(uuid) from public, anon, authenticated;
+
+-- (inside only) what one match did for one player
+create or replace function public.ranked_line(p_match text, p_user uuid) returns json
+language sql security definer set search_path = public stable as $$
+  select json_build_object('status', m.status, 'why', m.why, 'delta', t.delta, 'before', t.before, 'left', t.gone,
+    'rating', coalesce(p.rating, 1000), 'played', coalesce(p.played, 0))
+  from public.ranked_matches m join public.ranked_seats t on t.match_id = m.id and t.user_id = p_user
+  left join public.ranked_players p on p.user_id = p_user where m.id = p_match;
+$$;
+revoke all on function public.ranked_line(text, uuid) from public, anon, authenticated;
+
+-- a ranked match has begun and I am in it (also when I come back into it: then I haven't left after all)
+create or replace function public.ranked_start(p_match text, p_squad integer) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); m public.ranked_matches%rowtype; mine integer;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  if p_match is null or p_match !~ '^[a-z0-9]{24}$' or p_squad is null or p_squad not in (0, 1) then raise exception 'bad match'; end if;
+  perform public.ranked_due(me);
+  if (select count(*) from public.ranked_seats t join public.ranked_matches x on x.id = t.match_id where t.user_id = me and x.started_at > now() - interval '10 minutes') > 12 then raise exception 'too many matches'; end if;
+  insert into public.ranked_matches (id) values (p_match) on conflict (id) do nothing;
+  select * into m from public.ranked_matches where id = p_match for update;
+  update public.ranked_seats set gone = false where match_id = p_match and user_id = me and m.status = 'open' returning squad into mine;
+  if mine is null and m.status = 'open' and m.started_at > now() - interval '3 minutes'
+     and (select count(*) from public.ranked_seats where match_id = p_match and squad = p_squad) < 2 then
+    insert into public.ranked_seats (match_id, user_id, squad) values (p_match, me, p_squad) on conflict do nothing;
+    mine := p_squad;
+  end if;
+  return json_build_object('in', mine is not null);
+end $$;
+revoke all on function public.ranked_start(text, integer) from public, anon;
+grant execute on function public.ranked_start(text, integer) to authenticated;
+
+-- how it ended: the squad that won (0 / 1, -1 = a draw), the rounds of squad 0 and squad 1, and 'score' / 'draw' / 'forfeit'.
+-- Ask again with the same numbers to see whether the other team's result has come in.
+create or replace function public.ranked_end(p_match text, p_winner integer, p_a integer, p_b integer, p_reason text) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  perform 1 from public.ranked_matches where id = p_match for update;
+  if not found or not exists (select 1 from public.ranked_seats where match_id = p_match and user_id = me) then return null; end if;
+  if p_winner is null or p_a is null or p_b is null or p_a not between 0 and 9 or p_b not between 0 and 9 or not (case p_reason
+      when 'score' then (p_winner = 0 and p_a = 9 and p_b < 9) or (p_winner = 1 and p_b = 9 and p_a < 9)
+      when 'draw' then p_winner = -1 and p_a = 8 and p_b = 8
+      when 'forfeit' then p_winner in (0, 1) and p_a < 9 and p_b < 9
+      else false end) then raise exception 'bad result'; end if;
+  update public.ranked_seats t set reported_at = now(), winner = p_winner, score = array[p_a, p_b]::smallint[], reason = p_reason, gone = false
+    from public.ranked_matches m where m.id = p_match and m.status = 'open' and t.match_id = p_match and t.user_id = me and t.reported_at is null;
+  perform public.ranked_settle(p_match);
+  return public.ranked_line(p_match, me);
+end $$;
+revoke all on function public.ranked_end(text, integer, integer, integer, text) from public, anon;
+grant execute on function public.ranked_end(text, integer, integer, integer, text) to authenticated;
+
+-- I pressed Leave in the middle of it
+create or replace function public.ranked_leave(p_match text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not logged in'; end if;
+  perform 1 from public.ranked_matches where id = p_match for update;
+  update public.ranked_seats t set gone = true from public.ranked_matches m
+    where m.id = p_match and m.status = 'open' and t.match_id = p_match and t.user_id = auth.uid() and t.reported_at is null;
+  perform public.ranked_settle(p_match);
+end $$;
+revoke all on function public.ranked_leave(text) from public, anon;
+grant execute on function public.ranked_leave(text) to authenticated;
+
+-- my rating, my last matches, how many still wait for the other team's result
+create or replace function public.ranked_me() returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); p public.ranked_players%rowtype;
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  perform public.ranked_due(me);
+  select * into p from public.ranked_players where user_id = me;
+  return json_build_object('rating', coalesce(p.rating, 1000), 'peak', coalesce(p.peak, 1000), 'played', coalesce(p.played, 0),
+    'won', coalesce(p.won, 0), 'lost', coalesce(p.lost, 0), 'drawn', coalesce(p.drawn, 0),
+    'waiting', (select count(*) from public.ranked_seats t join public.ranked_matches m on m.id = t.match_id where t.user_id = me and m.status = 'open' and t.reported_at is not null),
+    'last', coalesce((select json_agg(x) from (
+      select m.done_at as at, t.delta, m.winner = -1 and not t.gone as drawn, m.winner = t.squad and not t.gone as won, t.gone as "left",
+        case when t.squad = 0 then m.score[1] else m.score[2] end as mine, case when t.squad = 0 then m.score[2] else m.score[1] end as theirs,
+        (select string_agg(q.username, ', ' order by q.username) from public.ranked_seats o join public.profiles q on q.id = o.user_id where o.match_id = m.id and o.squad <> t.squad) as versus
+      from public.ranked_seats t join public.ranked_matches m on m.id = t.match_id
+      where t.user_id = me and m.status = 'done' order by m.done_at desc limit 10) x), '[]'::json));
+end $$;
+revoke all on function public.ranked_me() from public, anon;
+grant execute on function public.ranked_me() to authenticated;
+
+-- the board: the best 50 with at least 3 matches, and my own line even if I am further down. Anyone can look.
+create or replace function public.ranked_board() returns json
+language sql security definer set search_path = public stable as $$
+  select json_build_object(
+    'top', coalesce((select json_agg(x) from (select q.username as name, p.rating, p.played, p.won, p.lost, p.drawn from public.ranked_players p join public.profiles q on q.id = p.user_id
+      where p.played >= 3 order by p.rating desc, p.won desc, q.username limit 50) x), '[]'::json),
+    'me', (select json_build_object('name', q.username, 'rating', p.rating, 'played', p.played, 'won', p.won, 'lost', p.lost, 'drawn', p.drawn,
+      'rank', case when p.played >= 3 then (select count(*) + 1 from public.ranked_players o where o.played >= 3 and o.rating > p.rating) end)
+      from public.ranked_players p join public.profiles q on q.id = p.user_id where p.user_id = auth.uid()));
+$$;
+revoke all on function public.ranked_board() from public;
+grant execute on function public.ranked_board() to anon, authenticated;
+
+-- the ranks of the people in a room, by the same tickets their skins are looked up with
+create or replace function public.ranked_cards(p_tickets text[]) returns json
+language sql security definer set search_path = public stable as $$
+  select coalesce(json_object_agg(q.skin_ticket, json_build_array(coalesce(p.rating, 1000), coalesce(p.played, 0))), '{}'::json)
+  from public.profiles q left join public.ranked_players p on p.user_id = q.id
+  where q.skin_ticket = any ((coalesce(p_tickets, '{}'::text[]))[1:16]);
+$$;
+revoke all on function public.ranked_cards(text[]) from public;
+grant execute on function public.ranked_cards(text[]) to anon, authenticated;

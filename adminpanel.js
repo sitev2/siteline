@@ -18,11 +18,13 @@ export const SPEED_K = 1.6;
 
 const on = {};
 let verified = false;      // the host checked this account in the database (admOk)
+let off = false;           // a ranked match: no cheats at all, for nobody
 let used = false;          // a cheat was on at some point in the current game
 let send = () => {};
 
-export const cheat = (k) => verified && !!on[k];
-export const isVerified = () => verified;
+export const cheat = (k) => verified && !off && !!on[k];
+export const isVerified = () => verified && !off;
+export function setOff(v) { off = !!v; }
 export const anyOn = () => CHEATS.some(([k]) => on[k]);
 export const usedThisGame = () => used;
 export const isOn = (k) => !!on[k];
@@ -41,11 +43,14 @@ export function setVerified(v) {
 }
 
 // a game starts: it only counts as cheated if a cheat is on (or gets switched on) during it
-export function newGame() { used = verified && anyOn(); }
+export function newGame() {
+  used = isVerified() && anyOn();
+  if (isVerified() && on.god) send({ t: 'cheat', god: true });      // (a ranked match had switched it off on the host)
+}
 
 export function set(k, v) {
   if (!CHEATS.some(([c]) => c === k)) return;
   on[k] = !!v;
-  if (on[k] && verified) used = true;
-  if (k === 'god' && verified) send({ t: 'cheat', god: on[k] });
+  if (on[k] && isVerified()) used = true;
+  if (k === 'god' && isVerified()) send({ t: 'cheat', god: on[k] });
 }

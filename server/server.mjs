@@ -98,6 +98,8 @@ function joinRoom(ws, room, name) {
     send(ws, { t: 'error', text: `That room is full (${max} players max).` });
     return;
   }
+  const no = room.game.joinProblem ? room.game.joinProblem(name) : null;      // (a ranked match: only its own players)
+  if (no) { send(ws, { t: 'error', text: no }); return; }
   const id = `p${nextId++}`;
   const key = randomBytes(12).toString('hex');
   ws.player = { id, room };

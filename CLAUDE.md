@@ -1251,7 +1251,21 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     v4.7: the stick dead zone and curve, turning that eases in and stops when let go, the pilot's time passed on in `dsnap`); full races on the real host code with
     pretend pilots (countdown, out-of-order / far-away gates turned down, laps, places, the 45 s, late joiners, leaving, Play again, free
     flight online, fpvOk, the room size, ending free flight). Changes to `server.js`, `config.js` or the drone files need the home server updated.
-- Drone leaderboard (owner's request, v7.1): `droneboard.js` (Menu → "Drone leaderboard", `#dboard` screen, `#btn-dboard` shown wherever
+- **Ranked 2v2** (v14.3; ranks + a leaderboard for the main game). The host switches on `#lobby-ranked` in a 2v2 lobby (`settings.ranked`: the key exists
+  only in rooms on a game server, `localId === null`; rooms in someone's own browser never have it). `Server.rankedProblem()`: even teams (1v1 or
+  2v2), everyone logged in (their skin ticket `p.sk`; `sendTicket()` in main.js sends it already in the lobby), a different account each.
+  A ranked match = `Server.rk = { id }` (24 random characters) → start message `rk: { id, squads: { playerId: 0 | 1 } }`, `over` message `rk: { id, winner:
+  squad | -1, a, b, reason }` (by squad, not side: the sides swap). While it runs `joinProblem(name)` (server.mjs) lets only its own players back in, and the
+  admin panel is off for everyone (`adminp.setOff`, `cheat` ignored on the host).
+  Points: `supabase.sql` "Ranked 2v2" = tables `ranked_players` (rating from 1000, Elo, K 48 for ten matches then 32), `ranked_matches`, `ranked_seats`; RPCs
+  `ranked_start(id, squad)`, `ranked_end(id, winner, a, b, reason)` (called by each player's own game, again to poll), `ranked_leave(id)` (the Leave button,
+  asked twice), `ranked_me()`, `ranked_board()`, `ranked_cards(tickets)`; `ranked_settle` / `ranked_due` / `ranked_line` are inside only. It counts when both teams
+  report the SAME result; different = void; only one team reports = 45 min after the start (or at once if all the others pressed Leave); too short (3 min,
+  forfeit 1 min) = void; at most 8 counted matches a day against the same opponent; whoever pressed Leave loses whatever the score.
+  `ranked.js` (part `menus`): `RANKS` (Bronze … Diamond in 3 steps of 50 points, Master 1500, Legend 1650; no rank before 3 matches), `badge` / `rankTag`, the ranks in
+  the lobby, `begin` / `left` / `over` (`#over-rank` on the results), `drawRanked` (the first tab of Leaderboards). `node check_ranked.mjs` (host + ranks),
+  `node check_sql.mjs` (the whole of supabase.sql run twice on a real Postgres + every ranked rule; run it after ANY change to supabase.sql).
+- Drone leaderboard (owner's request, v7.1): `droneboard.js` (Menu → "Leaderboards", `#dboard` screen, `#btn-dboard` shown wherever
   `dronesAllowed()`): tabs for each race circuit (`DRONE_MAPS` kind 'race': best lap, fastest first) + Laser Drones (wins, then kills).
   Supabase (`supabase.sql`): tables `drone_laps` (best lap per player per map) / `drone_laser`, RPCs `drone_lap(map, ms)` (≥ 4 s, keeps
   the best, returns best + rank), `drone_laser_report(won, rounds, kills)` (once a minute, clamped), `drone_board(map | 'laser')` (top

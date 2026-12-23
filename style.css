@@ -1960,6 +1960,8 @@ body.touch .hd-spec { bottom: calc(110px + var(--sab)); }
 .daily-day.big { border-width: 2px; }
 .daily-day.big span { color: var(--accent, #ff8a2a); }
 @media (max-width: 420px) { .daily-day { font-size: .66rem; } }
+/* a phone on its side: all of it on one screen, the Collect button too */
+@media (max-height: 500px) { .daily-panel { gap: 10px; padding: 14px 20px; width: min(640px, 94vw); max-width: none; } .daily-panel h2 { font-size: 1.3rem; } .daily-day { padding: 5px 2px; } .daily-panel .muted { font-size: .82rem; margin: 0; } }
 
 /* ---------- the tutorial (tutorial.js): a coach card at the top of the screen, the last card in the middle ---------- */
 body.tut-mode #topbar { display: none; }      /* (no score in the tutorial: the card sits where it was) */
@@ -2024,3 +2026,32 @@ body.touch .tut:not(.tut-end) .tut-foot button { padding: 5px 14px; font-size: .
 .pause-admin .eyebrow { display: block; margin-bottom: 6px; }
 .pause-admin .check { display: block; margin: 6px 0; }
 .pause-admin .check small { display: block; margin-left: 24px; opacity: 0.7; font-size: 12px; }
+
+/* ---------- Ranked 2v2 (ranked.js): the badge, ranks in the lobby, the results line, the rank card ---------- */
+.rk-tag { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.rk-tag b { font-weight: 600; }
+.rk-tag small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.rk-badge { flex: none; display: block; }
+.team li .rk-tag, .team li .rk-guest { margin-left: 10px; font-size: .8rem; color: var(--muted); vertical-align: middle; }
+.team li .rk-guest { color: var(--danger); }
+.over-rank { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 30px; }
+.over-rank.hidden { display: none; }
+.over-rank .rk-tag { font-size: 1.1rem; gap: 8px; }
+.rk-wait { color: var(--muted); }
+.rk-delta { font: 700 1.3rem var(--display); font-variant-numeric: tabular-nums; }
+.rk-delta.up, .rk-note.up, .rk-last b.up { color: #6fdc8c; }
+.rk-delta.down, .rk-last b.down { color: var(--danger); }
+.rk-note { color: var(--muted); }
+.rk-card { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; padding: 14px 16px; background: rgba(255, 255, 255, .04); border: 1px solid var(--line); border-radius: 6px; }
+.rk-card.hidden { display: none; }
+.rk-mid { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.rk-mid .ui-progress { margin: 4px 0; max-width: 320px; }
+.rk-name { font: 700 1.5rem var(--display); }
+.rk-sub { color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
+.rk-last { flex: 2 1 280px; list-style: none; margin: 0; padding: 0; font-size: .85rem; }
+.rk-last li { display: flex; gap: 10px; padding: 4px 0; border-top: 1px solid var(--line); }
+.rk-last li:first-child { border-top: 0; }
+.rk-last b { flex: 0 0 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.rk-last span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-last small { color: var(--muted); }
+#dboard .admin-table td { vertical-align: middle; }

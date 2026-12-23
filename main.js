@@ -30,14 +30,15 @@ import { setParts, need, here, afterFailure, loadRest } from './loader.js';
 let MAPS, mapsFor, isDmMap, isFlyMap, dmVariant, resolveMap, World, drawMinimap,
   DRONE_MAPS, existingMaps, droneMapName, droneKind, DR_MAPS, DR_MAP_IDS, DR_TEST_MAP_IDS, drMapName, DR,
   HD_MAPS, HD_MAP_IDS, hdMapName, HD, HD_MODES, HX_REASONS, ES_REASONS, BG_CARDS, paintBgCard, BG_GAMES, BG_REASONS,
-  KD_MAPS, KD_MAP_IDS, kdReady, kdMapName, paintKdPreview, openShop, openDroneBoard, submitDroneResult, openAdmin,
-  audio = null;
+  KD_MAPS, KD_MAP_IDS, kdReady, kdMapName, paintKdPreview, openShop, openDroneBoard, submitDroneResult, openAdmin, skinTicket,
+  audio = null, ranked = null;
 let Server, Game, DroneGame, DeathrunGame, HideGame, KingdomsGame, BoardGame, EstatesGame, HexlandsGame, Tutorial;
 setParts({
   menus: async () => {
-    const [maps, world, mini, dmaps, drm, drh, hdm, hdl, hxh, esh, pics, bgh, kdm, shop, board, admin, snd] = await Promise.all([
+    const [maps, world, mini, dmaps, drm, drh, hdm, hdl, hxh, esh, pics, bgh, kdm, shop, board, admin, snd, skins, rk] = await Promise.all([
       import('./maps.js'), import('./world.js'), import('./minimap.js'), import('./dronemaps.js'), import('./drmaps.js'), import('./drhost.js'), import('./hdmaps.js'), import('./hdlogic.js'),
       import('./hxhost.js'), import('./eshost.js'), import('./bgpics.js'), import('./bghost.js'), import('./kdmap.js'), import('./shop.js'), import('./droneboard.js'), import('./admin.js'), import('./audio.js'),
+      import('./skins.js'), import('./ranked.js'),
     ]);
     ({ MAPS, mapsFor, isDmMap, isFlyMap, dmVariant, resolveMap } = maps); ({ World } = world); ({ drawMinimap } = mini);
     ({ DRONE_MAPS, existingMaps, droneMapName, droneKind } = dmaps);
@@ -45,7 +46,8 @@ setParts({
     ({ HD_MAPS, HD_MAP_IDS, hdMapName } = hdm); ({ HD, HD_MODES } = hdl);
     ({ HX_REASONS } = hxh); ({ ES_REASONS } = esh); ({ BG_CARDS, paintBgCard } = pics); ({ BG_GAMES, BG_REASONS } = bgh);
     ({ KD_MAPS, KD_MAP_IDS, kdReady, kdMapName, paintKdPreview } = kdm);
-    ({ openShop } = shop); ({ openDroneBoard, submitDroneResult } = board); ({ openAdmin } = admin);
+    ({ openShop } = shop); ({ openDroneBoard, submitDroneResult } = board); ({ openAdmin } = admin); ({ skinTicket } = skins);
+    ranked = rk; skins.onSkinTicket(sendTicket);
     audio = snd;
     audio.setVolume(settings.volume); audio.setAmbienceVolume(ambienceVolume());
     if (audioWanted) audio.initAudio();
@@ -394,6 +396,7 @@ function deliver(msg) {
       app.myId = msg.id;
       app.roster = msg.roster;
       app.lobby = msg.settings;
+      app.sentTicket = null; sendTicket();
       if (app.mode !== 'practice' && msg.phase === 'lobby') { loading(null); showLobby(); }
       return;
     case 'roster':
@@ -1282,6 +1285,20 @@ function startAutoUpdate() {
   if (upd.rejoin) joinGame(upd.rejoin);
 }
 
+// Leave in the middle of a ranked match = a lost match, so the button asks once more first
+function leaveMatch() {
+  const b = $('btn-leave');
+  if (ranked && ranked.inRanked() && app.game) {
+    if (!b.dataset.sure) {
+      b.dataset.sure = '1'; b.textContent = 'Leave and lose this ranked match?';
+      setTimeout(() => { delete b.dataset.sure; b.textContent = 'Leave match'; }, 5000);
+      return;
+    }
+    ranked.left(app.game.score && { atk: app.game.score[0], def: app.game.score[1] });
+  }
+  leaveToMenu();
+}
+
 function leaveToMenu() {
   cleanup();
   $('pause').classList.add('hidden');
@@ -1293,6 +1310,27 @@ function leaveToMenu() {
 }
 
 // ---------- lobby ----------
+// my ticket (skins, ranked): the room only learns from it that I'm logged in, the database knows who it belongs to
+function sendTicket() {
+  if (!app.mode || !app.myId || !skinTicket || app.mode === 'practice') return;
+  const k = skinTicket();
+  if (k !== app.sentTicket) { app.sentTicket = k; sendToServer({ t: 'sk', k }); }
+}
+// Ranked 2v2: why it can't start yet (the same rules as server.js rankedProblem, which has the last word)
+function rankedProblem() {
+  const all = app.roster.filter(p => !p.dummy && !p.bot), a = all.filter(p => p.team === 'atk').length, d = all.filter(p => p.team === 'def').length;
+  const guests = all.filter(p => !p.sk).map(p => p.name);
+  if (guests.length) return `Ranked needs everyone logged in to an account: ${guests.join(', ')} ${guests.length > 1 ? 'are' : 'is'} not.`;
+  return a !== d || !a ? 'Ranked needs even teams: 1 against 1 or 2 against 2.' : null;
+}
+async function toggleRanked(e) {
+  const box = e.target, on = box.checked;
+  if (!on) { sendToServer({ t: 'settings', ranked: false }); return; }
+  box.checked = false;
+  if (!acct.accountsEnabled() || !acct.loggedIn()) { toast('Log in to an account first (Leave, then Account): ranks belong to accounts', 5000); return; }
+  try { await acct.rankedMe(); } catch (err) { toast(ranked && ranked.notSetUp(err) ? ranked.NOT_SET_UP : `Ranked isn't available right now: ${err.message}`, 7000); return; }
+  sendToServer({ t: 'settings', ranked: true });
+}
 function showLobby() {
   show('lobby');
   renderLobby();
@@ -1475,6 +1513,12 @@ function renderLobby() {
   $('lobby').classList.toggle('br', br);
   $('lobby-night').checked = !!app.lobby.night;
   $('lobby-night').disabled = !isLeader();
+  // Ranked: only a room on a game server knows it (settings.ranked is there), and only 2v2 has it
+  const rkRoom = app.lobby.ranked !== undefined && (app.lobby.mode || 'wingman') === 'wingman' && acct.accountsEnabled(), rkOn = rkRoom && !!app.lobby.ranked;
+  document.querySelector('.ranked-toggle').classList.toggle('hidden', !rkRoom);
+  $('lobby-ranked').checked = rkOn;
+  $('lobby-ranked').disabled = !isLeader();
+  if (rkOn && ranked) ranked.wantCards(app.roster.map(p => p.sk), () => { if (!$('lobby').classList.contains('hidden')) renderLobby(); });
   $('lobby-level').value = app.lobby.level || 'normal';
   $('lobby-level').disabled = !isLeader();
   // the Backrooms level: the host tells the room whether Level 1 may be played at all (everyone now),
@@ -1528,6 +1572,11 @@ function renderLobby() {
       const name = document.createElement('span');
       name.textContent = p.name;
       li.appendChild(name);
+      if (rkOn && ranked) {
+        const c = p.sk && ranked.cardOf(p.sk);
+        if (c) name.appendChild(ranked.rankTag(c[0], c[1]));
+        else if (!p.sk) { const g = document.createElement('small'); g.className = 'rk-guest'; g.textContent = 'not logged in'; name.appendChild(g); }
+      }
       const tags = [];
       if (p.owner) tags.push('host');
       if (p.id === app.myId) tags.push('you');
@@ -1582,6 +1631,7 @@ function renderLobby() {
       : app.lobby.stage === 1 && app.lobby.l1 ? '<b>The Backrooms, Level 1</b> · 2–6 players together · the garage · find the fuses, wind the shutter up, take the lift'
       : '<b>The Backrooms</b> · 2–6 players together · a new random maze every game · no guns · find the exit before it finds you')
     : dm ? `<b>Deathmatch</b> · everyone for themselves · first to <b>${D.killLimit}</b> kills or <b>${D.timeLimit / 60}</b> minutes · ${n === 3 ? 'played on a 2v2 map with 3 players' : `small map for 2, large for 4 to ${D.maxPlayers}`}`
+    : rkOn ? '<b>Ranked 2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw · the result changes everyone\'s rank · leaving counts as a loss'
     : '<b>2v2</b> · first to <b>9</b> · sides swap after round <b>8</b> · 8–8 is a draw';
   let note, ready;
   if (app.lobby.mode === 'hx') {
@@ -1656,6 +1706,7 @@ function renderLobby() {
         : n > CONFIG.maxPlayers ? `2v2 takes ${CONFIG.maxPlayers} players at most (${n} are here). Pick deathmatch or the Backrooms, or ask someone to leave.`
         : !ready ? 'Each team needs at least one player.' : `${n} players ready. Start when everyone's in.`;
     } else note = 'Waiting for the host to start the match…';
+    if (rkOn && ready && rankedProblem()) { ready = false; note = rankedProblem(); }
   }
   $('lobby-note').textContent = note;
   $('btn-start').disabled = !ready;
@@ -1707,7 +1758,7 @@ function gameLoading(step, frac, msg = null) {
     const def = msg.mode === 'hx' ? { name: 'Hexlands' } : msg.mode === 'es' ? { name: 'Estates' } : msg.mode === 'bg' ? { name: BG_NAMES[msg.bg && msg.bg.g] || 'Board Games' } : msg.mode === 'kd' ? { name: kdMapName(msg.map) } : msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'hd' ? { name: hdMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
     const lv = msg.mode === 'br' && typeof msg.variant === 'string' ? msg.variant.split(':').pop() : '';
     $('gl-title').textContent = def ? def.name : 'Loading';
-    $('gl-sub').textContent = [msg.practice ? 'Practice' : '', MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : droneKind(msg.map) === 'cart' ? 'cd' : 'fpv') : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : droneKind(msg.map) === 'cart' ? `${(msg.fpv && msg.fpv.rounds) || 4} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
+    $('gl-sub').textContent = [msg.practice ? 'Practice' : '', msg.rk ? 'Ranked' : '', MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : droneKind(msg.map) === 'cart' ? 'cd' : 'fpv') : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : droneKind(msg.map) === 'cart' ? `${(msg.fpv && msg.fpv.rounds) || 4} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
     el.dataset.mode = msg.mode || '';
     el.dataset.map = msg.map || '';
     $('gl-fill').style.transition = 'none'; $('gl-fill').style.width = '0';
@@ -1719,6 +1770,7 @@ function gameLoading(step, frac, msg = null) {
   $('gl-fill').style.width = `${Math.round(frac * 100)}%`;
 }
 async function beginGame(msg) {
+  adminp.setOff(!!msg.rk);      // (Ranked 2v2: no admin help, for nobody)
   adminp.newGame();      // (admin panel: this game counts as cheated if a cheat is on during it)
   const queue = app.starting = [];
   gameLoading(msg.mode === 'hx' ? 'Raising the island…' : msg.mode === 'es' ? 'Laying out the board…' : msg.mode === 'bg' ? 'Setting up the table…' : msg.map === 'pool' ? 'Filling the pools…' : msg.map === 'garage' ? 'Pouring the concrete…' : msg.mode === 'br' ? 'Building the maze…' : 'Building the map…', 0.15, msg);
@@ -1745,6 +1797,7 @@ async function beginGame(msg) {
     throw e;
   }
   app.starting = null;
+  if (ranked) ranked.begin(msg.rk, app.myId, toast);      // (a ranked match: my account is in it; anything else: not)
   gameLoading('Getting ready…', 0.85);
   for (const m of queue) deliver(m);             // what arrived meanwhile (your spawn, other players…)
   await nextPaint(); await nextPaint();          // the first pictures are drawn (graphics warmed up)
@@ -1861,7 +1914,7 @@ function endGame() {
 function showPause(first = false) {
   if (!app.game) return;
   app.game.paused = true;
-  const titles = { cd: 'Carts vs Drones', hd: 'Blend In', bg: 'Board Games', kd: 'Kingdoms', range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones', cd: 'Carts vs Drones' };
+  const titles = { cd: 'Carts vs Drones', hd: 'Blend In', bg: 'Board Games', kd: 'Kingdoms', range: 'Practice range', match: 'Bot match', dm: 'Bot deathmatch', fpv: 'FPV drones', dr: 'Deathrun', lz: 'Laser drones' };
   const drm = !!app.game.drMode, kn = (a) => keyLabel(keyMap(settings.keys)[a]);
   const fpv = !!app.game.fpvMode;
   // FPV drones: the leader can end free flight online; the flight mode can be changed right here
@@ -1918,6 +1971,8 @@ function resume() {
 
 function showOver(msg) {
   reportToAccount(msg);
+  $('over-rank').classList.add('hidden');
+  if (msg.rk && ranked) ranked.over(msg.rk, $('over-rank'), () => !$('over').classList.contains('hidden'));
   const names = { atk: 'Attackers', def: 'Defenders' };
   if (msg.mode === 'dm') return showDmOver(msg);
   if (msg.mode === 'br') return showBrOver(msg);
@@ -2847,6 +2902,7 @@ function init() {
   $('lobby-fpvother').addEventListener('change', e => { if (e.target.value) sendToServer({ t: 'settings', fpvMap: e.target.value }); });
   $('pause-fpvmap').addEventListener('change', e => { const m = e.target.value; if (!m) return; if (app.mode === 'practice') { settings.practice.fpvMap = m; saveSettings(); } $('pause').classList.add('hidden'); sendToServer({ t: 'fpvMap', map: m }); });
   $('btn-fpv-end').addEventListener('click', () => sendToServer({ t: 'fpvEnd' }));
+  $('lobby-ranked').addEventListener('change', toggleRanked);
   $('lobby-night').addEventListener('change', e => sendToServer({ t: 'settings', night: e.target.checked }));
   $('lobby-level').addEventListener('change', e => sendToServer({ t: 'settings', level: e.target.value }));
   $('lobby-stage').addEventListener('change', e => { const v = Number(e.target.value) || 0; sendToServer({ t: 'settings', stage: (v === 1 && level1Unlocked()) || (v === 2 && level2Unlocked()) || (v === 3 && courtyardOpen()) || (v === 4 && courtyardOpen() && galleriesAllowed()) || (v === 5 && greenhillsOpen()) ? v : 0 }); });
@@ -2861,7 +2917,7 @@ function init() {
     else if (req) req.call(el).catch?.(() => toast('Full screen is not available here.'));
   });
   $('btn-pause-settings').addEventListener('click', () => openSub('settings'));
-  $('btn-leave').addEventListener('click', leaveToMenu);
+  $('btn-leave').addEventListener('click', leaveMatch);
   $('btn-to-lobby').addEventListener('click', () => sendToServer({ t: app.botGame ? 'restart' : 'toLobby' }));
   $('btn-play-again').addEventListener('click', () => sendToServer({ t: 'playAgain' }));
   $('btn-pause-invite').addEventListener('click', shareInvite);

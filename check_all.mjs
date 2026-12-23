@@ -26,7 +26,7 @@ const JOBS = [
   ...[0, 15, 30, 45].map(n => J(`check_br 15 0 all ${n}`, 20)),
   ...['easy', 'normal', 'hard'].map(l => J(`check_br_monster ${l} ${SEED}`, 4)),
   ...['easy', 'normal', 'hard'].map(l => J(`check_shifter ${l} 12 ${SEED}`, 4)),
-  J('check_greenhills', 25), J('check_gloves', 100), J('check_anim', 30), J('check_pool', 8), J('check_cy_run', 7), J('check_deathrun', 6), J('check_gar', 5),
+  J('check_greenhills', 25), J('check_gloves', 100), J('check_anim', 30), J('check_pool', 8), J('check_cy_run', 7), J('check_deathrun', 6), J('check_gar', 5), J('check_sql', 12),
   J(`check_cartdrones ${SEED}`, 4),
   J('check_figure', 6, true), J(`check_hide ${SEED}`, 9, true), J(`check_boardgames ${SEED}`, 12, true), J(`check_estates ${SEED}`, 2, true), J(`check_hexlands ${SEED}`, 8, true), J(`check_kingdoms ${SEED}`, 16, true),
 ];

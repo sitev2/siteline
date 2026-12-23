@@ -257,6 +257,13 @@ export const bgReport = (game, won, draw) => rpc('bg_report', { p_game: String(g
 export const esReport = (won, rank) => rpc('es_report', { p_won: !!won, p_rank: rank | 0 }).then(() => loadProfile()).catch(() => null);
 export const kdReport = (won, kills, lost, built, wrecked) => rpc('kd_report', { p_won: !!won, p_kills: kills | 0, p_lost: lost | 0, p_built: built | 0, p_wrecked: wrecked | 0 }).then(() => loadProfile()).catch(() => null);
 export const droneBoard = (map) => call('/rest/v1/rpc/drone_board', { method: 'POST', body: { p_map: map }, auth: loggedIn() });
+// Ranked 2v2 (supabase.sql ranked_*; used through ranked.js)
+export const rankedStart = (id, squad) => rpc('ranked_start', { p_match: String(id), p_squad: squad | 0 });
+export const rankedEnd = (id, winner, a, b, reason) => rpc('ranked_end', { p_match: String(id), p_winner: winner | 0, p_a: a | 0, p_b: b | 0, p_reason: String(reason) });
+export const rankedLeave = (id) => rpc('ranked_leave', { p_match: String(id) });
+export const rankedMe = () => rpc('ranked_me');
+export const rankedBoard = () => call('/rest/v1/rpc/ranked_board', { method: 'POST', body: {}, auth: loggedIn() });
+export const rankedCards = (tickets) => call('/rest/v1/rpc/ranked_cards', { method: 'POST', body: { p_tickets: tickets }, auth: loggedIn() });
 // Gun skins and cases (supabase.sql: skins_mine / buy_case / open_case / equip_skin / unequip_skin / skin_loadouts).
 // Every buy and every roll is decided by the database; these only ask. The balance in the profile follows the answers.
 const setBalance = (r) => { if (r && profile && typeof r.balance === 'number') profile.balance_cents = r.balance; return r; };

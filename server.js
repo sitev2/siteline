@@ -91,6 +91,11 @@ export class Server {
     this.players = new Map();
     this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, lzRounds: 5, cdHalf: 2, drRounds: 10, drOk: false, kdOk: false, bgOk: false, bgGame: 'chess', bgClock: 0, bgMove: 0, bgTurn: 0, bgColor: 'random', esOk: false, esTime: 0, esShort: false, esPark: false, esTurn: 0, hxOk: false, hxTurn: 0, hdOk: false, hdRounds: 8, hdMode: 'task', hdMap: 'random' };   // hd: Blend In (hdhost.js): hdOk = the host's game says this host may play it; rounds (5 / 8 / 12), Task mode or Gem grab, the map (or a random one each round)   // es: Estates (eshost.js): esOk = the host's game says this host may play it; a timed game (minutes), the short game (properties dealt at the start), taxes into the Picnic Park pot, a turn timer (s)   // bg: Board Games (bghost.js): the game, its options, bgOk = the host's game says this host may play them   // kd: Kingdoms (kdhost.js; test account only: kdOk; the map is voted for: p.kdVote)   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
       // fpv: FPV drones (dronehost.js): fpvMap, fpvLaps; fpvOk = the host's game says this host may play it (public since v5.0)   // level: Backrooms difficulty   // mode: 'wingman' (2v2 bomb), 'dm' (deathmatch), 'br' (Backrooms)
+    // Ranked 2v2 (supabase.sql ranked_*, ranked.js): only in a room on a game server, where nobody playing runs the rules.
+    // settings.ranked is there at all only in such a room (that is how a page knows it may offer the switch); this.rk =
+    // the running ranked match's code ({ id }), which every player's own game reports the result under.
+    if (!practice && localId === null) this.settings.ranked = false;
+    this.rk = null;
     this.dm = false;               // true while a deathmatch is being played
     this.br = false;               // true while a Backrooms escape is being played
     this.fpv = false;              // true while FPV drones are flying (dronehost.js: this.droneHost)
@@ -314,6 +319,30 @@ export class Server {
     });
   }
 
+  // Ranked: why this match can't start yet (null = it can)
+  rankedProblem() {
+    const all = this.humans(), a = all.filter(p => p.team === 'atk'), d = all.filter(p => p.team === 'def');
+    if (a.length !== d.length || !a.length) return 'Ranked needs even teams: 1 against 1 or 2 against 2.';
+    const guests = all.filter(p => !p.sk).map(p => p.name);
+    if (guests.length) return `Ranked needs everyone logged in to an account: ${guests.join(', ')} ${guests.length > 1 ? 'are' : 'is'} not.`;
+    if (new Set(all.map(p => p.sk)).size < all.length) return 'Ranked needs a different account for each player.';
+    return null;
+  }
+
+  // why this name can't come in right now (null = they can): in the middle of a ranked match only its own players may come back
+  joinProblem(name) {
+    if (!this.rk || this.phase === 'lobby' || this.phase === 'over') return null;
+    return this.gone && this.gone.has(cleanName(name).toLowerCase()) ? null : 'A ranked match is being played in that room. Try again when it is over.';
+  }
+
+  // what every screen needs to report a ranked match: its code and who is on which side of the score
+  rankedStart() {
+    if (!this.rk || this.phase === 'over') return undefined;
+    const squads = {};
+    for (const p of this.humans()) squads[p.id] = p.squad;
+    return { id: this.rk.id, squads };
+  }
+
   restoreLeaver(p) {
     const rec = this.gone && this.gone.get(p.name.toLowerCase());
     if (!rec || rec.dm !== this.dm || this.botCfg) return false;
@@ -397,7 +426,7 @@ export class Server {
       }).catch(() => {}).finally(() => { p.admChecking = false; });
       return;
     }
-    if (msg.t === 'cheat') { if (p.admin) p.god = !!msg.god; return; }      // (the only cheat the host applies)
+    if (msg.t === 'cheat') { if (p.admin && !this.rk) p.god = !!msg.god; return; }      // (the only cheat the host applies)
     // FPV drones: where your drone is, gates, crashes go to dronehost.js; the room's leader can end free flight
     // Deathrun: positions, trap buttons, deaths and the finish go to drhost.js
     // Kingdoms: orders go to kdhost.js; nothing of the shooter applies
@@ -562,6 +591,7 @@ export class Server {
         if (isDroneMapId(msg.fpvMap) && droneKind(msg.fpvMap) !== 'laser' && droneKind(msg.fpvMap) !== 'cart') this.settings.fpvMap = msg.fpvMap;
         if (FPV.laps.includes(msg.fpvLaps)) this.settings.fpvLaps = msg.fpvLaps;
         if (typeof msg.night === 'boolean') this.settings.night = msg.night;
+        if (typeof msg.ranked === 'boolean' && this.settings.ranked !== undefined) this.settings.ranked = msg.ranked;
         if (BR_LEVELS[msg.level]) this.settings.level = msg.level;
         // the Backrooms level to start at (0 or 1), and whether this host may play Level 1 at all (their game
         // says so: Level 1 is public now, so every host's does)
@@ -1167,6 +1197,7 @@ export class Server {
     return {
       t: 'start', map: this.hx ? 'hexlands' : this.es ? 'estates' : this.bg ? 'table' : this.fpv ? this.fpvMap : this.dr && this.drHost ? this.drHost.mapId : this.hd && this.hdHost ? this.hdHost.mapId : this.kd && this.kdHost ? this.kdHost.mapId : this.settings.map, settings: this.settings, roster: this.roster(), practice: this.practice, phase: this.phase,
       mode: this.hx ? 'hx' : this.es ? 'es' : this.bg ? 'bg' : this.fpv ? 'fpv' : this.dr ? 'dr' : this.hd ? 'hd' : this.kd ? 'kd' : this.br ? 'br' : this.dm ? 'dm' : 'wingman', variant: this.variant,
+      rk: this.rankedStart(),                                                      // Ranked 2v2: the match's code, everyone's squad
       es: this.es && this.esHost ? this.esHost.stateFor(id) : undefined,
       hx: this.hx && this.hxHost ? this.hxHost.stateFor(id) : undefined,          // Hexlands: the island's seed, the seats, this player's own view, the timers          // Estates: the board, the seats (me = this player's seat), the timers
       bg: this.bg && this.bgHost ? this.bgHost.stateFor(id) : undefined,          // Board Games: this player's own view (seats, the board, clocks)
@@ -2878,6 +2909,14 @@ export class Server {
       this.send(this.ownerId, { t: 'toast', text: 'You need at least one player on each team.' });
       return;
     }
+    this.rk = null;
+    if (this.settings.ranked && !this.practice) {
+      const why = this.rankedProblem();
+      if (why) { this.send(this.ownerId, { t: 'toast', text: why }); return; }
+      this.rk = { id: adminNonce() };
+      this.gone = new Map();                                    // (nobody from an earlier match gets in as "coming back")
+      for (const p of this.players.values()) p.god = false;     // (no admin help in a ranked match)
+    }
     this.fixMap();
     this.world = new World(MAPS[this.settings.map]);
     this.swapped = false;
@@ -3085,11 +3124,17 @@ export class Server {
     if (this.br) for (const s of stats) { const p = this.players.get(s.id); s.escaped = !!(p && p.escaped); s.time = p && p.escapeTime; s.how = p && p.brDeath; }
     // (the Backrooms: each level of this run and its time, for "Run complete")
     const run = this.br ? [...(this.run || []), { level: this.gh ? 4 : this.cy ? 3 : this.pool ? 2 : this.gar ? 1 : 0, time: Math.round((this.levelEnd ?? this.timer) - (this.levelAt || 0)) }] : undefined;
-    this.broadcast({ t: 'over', winner, reason, score: this.score, stats, map: this.settings.map, mode: this.br ? 'br' : this.dm ? 'dm' : 'wingman', time: this.br ? Math.round(this.timer) : undefined, run, runTotal: this.br ? Math.round(this.levelEnd ?? this.timer) : undefined });      // (runTotal: the run's clock when the last one got out, rides between levels included)
+    // (ranked: how it ended by squad, not by side; every player's own game reports it: supabase.sql ranked_end)
+    // (a team that has its 9 rounds has won, also when the others walk out in the seconds before this screen)
+    const nine = this.squadScore.findIndex(v => v >= this.settings.winRounds);
+    const rk = this.rk ? { id: this.rk.id, winner: nine >= 0 ? nine : winner === null ? -1 : this.squadOf(winner), a: this.squadScore[0], b: this.squadScore[1], reason: nine >= 0 ? 'score' : reason } : undefined;
+    this.rk = null;
+    this.broadcast({ t: 'over', winner, reason, rk, score: this.score, stats, map: this.settings.map, mode: this.br ? 'br' : this.dm ? 'dm' : 'wingman', time: this.br ? Math.round(this.timer) : undefined, run, runTotal: this.br ? Math.round(this.levelEnd ?? this.timer) : undefined });      // (runTotal: the run's clock when the last one got out, rides between levels included)
   }
 
   toLobby() {
     this.phase = 'lobby';
+    this.rk = null;
     if (this.fpv) this.fpvEnd();
     if (this.dr) this.drEnd();
     if (this.hd) this.hdEnd();

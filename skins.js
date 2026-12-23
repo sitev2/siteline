@@ -240,7 +240,9 @@ export function onLoadoutChange(fn) { listeners.add(fn); return () => listeners.
 // The ticket this account shows in game rooms (supabase.sql skin_ticket): others' screens look up what it has equipped
 // with it (skin_loadouts), so what they see comes from the database, never from what a player's browser claims.
 let ticket = null;
-export const setSkinTicket = (t) => { ticket = typeof t === 'string' && /^[a-z0-9]{16}$/.test(t) ? t : null; };
+let onTicket = () => {};
+export function onSkinTicket(fn) { onTicket = fn; }      // (main.js: tell the room I'm in)
+export const setSkinTicket = (t) => { const was = ticket; ticket = typeof t === 'string' && /^[a-z0-9]{16}$/.test(t) ? t : null; if (ticket !== was) onTicket(); };
 export const skinTicket = () => ticket;
 export const TICKET_RE = /^[a-z0-9]{16}$/;
 

@@ -1,11 +1,12 @@
-// FPV drone leaderboard (owner's request, v7.0): Menu → Drone leaderboard. Best lap on each race circuit, and Laser Drones
+// Leaderboards: Menu → Leaderboards. Ranked 2v2 (ranked.js draws that tab), and the FPV drones' (owner's request, v7.0): best lap on each race circuit, and Laser Drones
 // (online matches without bots: wins, then kills). Read from Supabase (supabase.sql: drone_board); guests can look, a
 // logged-in player's results are added when a race / match ends (submitDroneResult, from main.js's results screen).
 import * as acct from './accounts.js';
 import { DRONE_MAPS } from './dronemaps.js';
+import { drawRanked } from './ranked.js';
 
 const $ = (id) => document.getElementById(id);
-const BOARDS = [...Object.entries(DRONE_MAPS).filter(([, m]) => m.kind === 'race').map(([id, m]) => [id, m.name]), ['laser', 'Laser Drones']];
+const BOARDS = [['ranked', 'Ranked 2v2'], ...Object.entries(DRONE_MAPS).filter(([, m]) => m.kind === 'race').map(([id, m]) => [id, m.name]), ['laser', 'Laser Drones']];
 let current = BOARDS[0][0], hooks = null;
 
 export const fmtLap = (ms) => { if (!(ms >= 0)) return '—'; const s = ms / 1000, m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`; };
@@ -31,7 +32,13 @@ export function openDroneBoard(board) {
 async function draw() {
   for (const t of $('dboard-tabs').children) t.classList.toggle('selected', t.dataset.board === current);
   const msg = $('dboard-msg'), body = $('dboard-rows'), head = $('dboard-head'), mine = $('dboard-me');
-  const laser = current === 'laser';
+  const laser = current === 'laser', card = $('dboard-card');
+  card.classList.add('hidden');
+  if (current === 'ranked') {
+    const turn = draw.turn = {};
+    body.replaceChildren(); mine.textContent = '';
+    return drawRanked({ head, body, mine, how: $('dboard-how'), msg, card, live: () => draw.turn === turn && current === 'ranked' });
+  }
   head.replaceChildren(...(laser ? ['#', 'Pilot', 'Wins', 'Rounds won', 'Kills', 'Matches'] : ['#', 'Pilot', 'Best lap']).map(t => cell('th', t)));
   body.replaceChildren();
   mine.textContent = '';
@@ -40,7 +47,7 @@ async function draw() {
     : 'Your best lap on this circuit, from any race (Practice too). Fastest first.';
   if (!acct.accountsEnabled()) { msg.textContent = 'The leaderboard needs player accounts, which aren\'t set up for this game.'; return; }
   msg.textContent = 'Loading…';
-  const want = current;
+  const want = current; draw.turn = null;
   let res;
   try { res = await acct.droneBoard(current); } catch (e) {
     if (want !== current) return;
