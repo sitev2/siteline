@@ -1,6 +1,6 @@
 // App controller: menus, lobby, hosting/joining, starting and leaving games.
 // Only what the home screen needs is imported here; the rest comes in behind it (PARTS below, loader.js).
-import { HostNet, ClientNet, ServerNet, normaliseCode } from './net.js';
+import { HostNet, ClientNet, ServerNet, normaliseCode, deviceId } from './net.js';
 import { STEPS as NET_STEPS, runNetTest, summarise as netVerdict, resultsText as netResultsText } from './nettest.js';
 import { logEntries, logText, entryText, clearLog } from './netlog.js';
 import { CONFIG, RULES } from './config.js';
@@ -20,6 +20,7 @@ import { UI_DEFAULTS, uiCfg, applyUi, bindAppearance, showUiKit } from './uithem
 import { checkDaily } from './dailyreward.js';
 import { initAutoUpdate } from './update.js';
 import * as adminp from './adminpanel.js';
+import { initOpenGames, openOpenGames, serverReady } from './opengames.js';
 import { setParts, need, here, afterFailure, loadRest } from './loader.js';
 
 // ---------- the parts that come in after the home screen ----------
@@ -106,7 +107,7 @@ function unlockAudio() {
 }
 
 const $ = (id) => document.getElementById(id);
-const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard', 'shop'];
+const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard', 'shop', 'opengames'];
 
 // The Backrooms is open to everyone (the owner made it public). Set this to false to show it only to the
 // test accounts below again (friends who join their room play along; the lock is only in the page).
@@ -378,12 +379,21 @@ function makeLocalServer(practice) {
       if (id === 'host') queueMicrotask(() => deliver(msg));
       else if (app.hostNet) app.hostNet.send(id, msg);
     },
+    onKick: (id) => { if (app.hostNet) app.hostNet.kick(id); },
   });
 }
 
 // Every message from the host (or local server) to this player lands here.
 function deliver(msg) {
   if (!msg || typeof msg !== 'object') return;
+  // the host removed you from the room
+  if (msg.t === 'kicked') {
+    const code = app.code;
+    leaveToMenu();
+    forgetRoom(code);
+    showNetError('The host removed you from the room.');
+    return;
+  }
   // while a game is being built (beginGame) everything else waits its turn, so nothing is lost
   if (app.starting && msg.t !== 'ping') { app.starting.push(msg); return; }
   if (app.tutorial) app.tutorial.onMessage(msg);
@@ -397,11 +407,12 @@ function deliver(msg) {
       if (app.mode !== 'practice' && msg.phase === 'lobby') { loading(null); showLobby(); }
       return;
     case 'roster':
+      someoneJoined(msg.roster);
       app.roster = msg.roster;
       if (app.mode === 'client') app.botGame = msg.botGame || null;
       app.lobby = msg.settings;
       document.body.classList.toggle('is-host', isLeader());
-      if (app.game) app.game.onMessage(msg);
+      if (app.game) { app.game.onMessage(msg); renderPauseRoom(); }
       else if (app.mode !== 'practice') renderLobby();
       return;
     case 'start':
@@ -531,7 +542,7 @@ function wakeOne(url, limit = WAKE_LIMIT) {
   st.waking = (async () => {
     // (a sleeping server usually answers its second or third ask: try again soon, then a little less often)
     for (let wait = 1500; performance.now() - t0 < limit; wait = Math.min(8000, wait * 1.6)) {
-      if (await pingServer(url, Math.min(20000, limit))) { st.up = true; st.checkedAt = performance.now(); return true; }
+      if (await pingServer(url, Math.min(20000, limit))) { st.up = true; st.checkedAt = performance.now(); serverReady(); return true; }
       st.up = false;
       await new Promise(r => setTimeout(r, wait));
     }
@@ -547,7 +558,7 @@ async function pickServer(onTick) {
     const st = stateOf(s.url);
     if (st.up && performance.now() - st.checkedAt < 5 * 60000) return true;
     st.up = await pingServer(s.url, 4000);
-    if (st.up) st.checkedAt = performance.now();
+    if (st.up) { st.checkedAt = performance.now(); serverReady(); }
     return st.up;
   }));
   const i = quick.indexOf(true);
@@ -613,7 +624,7 @@ function initServerWake() {
 function watchNetTestButton() {
   const btn = $('btn-nettest'), err = $('net-error'), wake = $('server-wake');
   const update = () => {
-    const bad = navigator.onLine === false || !err.classList.contains('hidden')
+    const bad = navigator.onLine === false || (!err.classList.contains('hidden') && !err.classList.contains('plain'))
       || (!wake.classList.contains('hidden') && wake.dataset.state === 'failed');
     btn.classList.toggle('hidden', !bad);
   };
@@ -633,7 +644,7 @@ function roomRoute(code) {
   return null;
 }
 
-async function serverGame(index, action, code) {
+async function serverGame(index, action, code, open = false) {
   const name = playerName();
   const srv = serverList()[index];
   cleanup();
@@ -661,7 +672,7 @@ async function serverGame(index, action, code) {
     },
   });
   try {
-    await app.clientNet.connect(srv.url, { t: action, code, name });
+    await app.clientNet.connect(srv.url, { t: action, code, name, dev: deviceId(), ...(open ? { open: true } : {}) });
   } catch (e) {
     loading(null);
     cleanup();
@@ -674,7 +685,10 @@ async function serverGame(index, action, code) {
 // with a button to test this Wi-Fi.
 function showNetError(text) {
   $('net-error-text').textContent = text;
+  $('net-error').classList.toggle('plain', /removed you|room is full/.test(text));      // (nothing wrong with the connection: no Wi-Fi check)
   $('net-error').classList.remove('hidden');
+  // (it is on the home screen: go there if the join began somewhere else, and on phones scroll to it, it was below the edge)
+  if (!app.mode && !app.game) { show('menu'); $('net-error').scrollIntoView({ block: 'center' }); }
 }
 function hideNetError() { $('net-error').classList.add('hidden'); }
 
@@ -753,7 +767,8 @@ async function copyText(text, done) {
 }
 
 // ---------- host / join / practice ----------
-async function hostGame() {
+// open: from the Open games screen: the room is on that list from the start (a room on a game server only)
+async function hostGame(open = false) {
   initAudio();
   tryFullscreen();
   if (!(await ready('menus'))) return;
@@ -761,8 +776,9 @@ async function hostGame() {
     hideNetError();
     loading('Finding a game server…');
     const i = await pickServer(text => loading(text));
-    if (i >= 0) return serverGame(i, 'create');
+    if (i >= 0) return serverGame(i, 'create', undefined, open);
     loading(null);
+    if (open) { show('menu'); showNetError('Open games need the game server, and it isn\'t answering. It may be offline, or this Wi-Fi blocks it. You can still use "Host a game" and share the code.'); return; }
     if (CONFIG.serverUrl) {
       showNetError('The game server did not answer. It may be offline, or this Wi-Fi blocks it. Try opening the server address in a new tab to check.');
       return;
@@ -1365,6 +1381,89 @@ function renderMapCards() {
 
 function humans() { return app.roster.filter(p => !p.dummy); }
 
+// ---------- the room: open to everyone or not, and removing a player ----------
+// Both are the leader's (server.js 'openRoom' / 'kick'). A game server from before v14.5 doesn't know them: settings.open is
+// missing there, so nothing shows. Only rooms on a game server can be open: a direct room isn't on any list.
+const roomTools = () => typeof app.lobby.open === 'boolean';
+const canOpen = () => roomTools() && app.mode === 'client' && app.serverIdx != null;
+const setOpen = (on) => sendToServer({ t: 'openRoom', on });
+// a Remove button for one player: the first tap asks "Sure?", the second within 4 s does it
+let kickAsk = null;
+function removeButton(p) {
+  if (!isLeader() || !roomTools() || p.id === app.myId || p.bot || p.dummy) return null;
+  const b = document.createElement('button');
+  const sure = () => !!kickAsk && kickAsk.id === p.id && performance.now() < kickAsk.until;
+  const paint = () => { b.textContent = sure() ? 'Sure?' : 'Remove'; b.className = `${sure() ? 'danger' : 'ghost'} small kick`; };
+  b.type = 'button';
+  b.setAttribute('aria-label', `Remove ${p.name} from the room`);
+  b.addEventListener('click', () => {
+    if (sure()) { kickAsk = null; b.disabled = true; sendToServer({ t: 'kick', id: p.id }); return; }
+    kickAsk = { id: p.id, until: performance.now() + 4000 };
+    paint();
+    setTimeout(() => { if (b.isConnected) paint(); }, 4050);
+  });
+  paint();
+  return b;
+}
+// the pause menu's "Players" part: only for the leader, with somebody else in the room (or a room that can be opened)
+function renderPauseRoom() {
+  if ($('pause').classList.contains('hidden')) return;
+  const others = humans().filter(p => p.id !== app.myId && !p.bot), box = $('pause-room');
+  const on = !!app.game && !app.tutorial && isLeader() && roomTools() && (others.length > 0 || canOpen());
+  box.classList.toggle('hidden', !on);
+  if (!on) return;
+  $('pause-roomsum').textContent = `Players: ${others.length + 1}${canOpen() && app.lobby.open ? ' · open game' : ''}`;
+  $('pause-openrow').classList.toggle('hidden', !canOpen());
+  $('pause-openbox').checked = !!app.lobby.open;
+  const key = others.map(p => `${p.id} ${p.name}`).join('\n');
+  if ($('pause-people').dataset.key === key) return;      // (the same people: a button being pressed stays under the finger)
+  $('pause-people').dataset.key = key;
+  $('pause-people').replaceChildren(...others.map(p => { const li = document.createElement('li'), n = document.createElement('span'); n.textContent = p.name; li.append(n, removeButton(p)); return li; }));
+}
+// waiting in a lobby: say who came in, and show it in the tab's title while you are looking at something else
+let titleWas = '';
+function someoneJoined(roster) {
+  if (app.game || app.starting || app.mode === 'practice' || !app.myId || !app.roster.length || $('lobby').classList.contains('hidden')) return;
+  const had = new Set(app.roster.map(p => p.id));
+  const fresh = roster.filter(p => !p.dummy && !p.bot && !had.has(p.id) && p.id !== app.myId);
+  if (!fresh.length) return;
+  for (const p of fresh) toast(`${p.name} joined`);
+  if (audio && audio.playCue) audio.playCue('count');
+  if (document.hidden) {
+    if (!titleWas) { titleWas = document.title; document.addEventListener('visibilitychange', () => { document.title = titleWas; titleWas = ''; }, { once: true }); }
+    document.title = `${fresh[0].name} joined · SITELINE`;
+  }
+}
+
+// ---------- open games: what the list says about a room (opengames.js) ----------
+const OPEN_MODES = ['wingman', 'dm', 'br', 'fpv', 'lz', 'cd', 'dr', 'hd', 'bg', 'es', 'hx', 'kd'];
+const BR_STAGES = ['Level 0: the yellow rooms', 'Level 1: the garage', 'Level 2: The Poolrooms', 'The Courtyard', 'The Courtyard', 'Green Hills'];
+// joining a game that is already on, by mode
+const JOIN_NOW = { dm: 'you play straight away', fpv: 'you fly straight away', wingman: 'you play from the next round', lz: 'you play from the next round', cd: 'you play from the next round', dr: 'you play from the next round', hd: 'you play from the next round' };
+function describeRoom(r) {
+  const what = r.what, map = (id) => (Object.hasOwn(MAPS, id) ? MAPS[id].name : '');
+  const detail = r.mode === 'wingman' || r.mode === 'dm' ? map(String(what)) : r.mode === 'br' ? BR_STAGES[what] || '' : r.mode === 'fpv' ? (Object.hasOwn(DRONE_MAPS, String(what)) ? droneMapName(what) : map(String(what))) : '';
+  const now = r.mode === 'br' ? (what === 2 ? 'you watch until they start again' : 'you join them inside') : JOIN_NOW[r.mode] || 'you watch until the next game';
+  return {
+    title: r.mode === 'br' ? 'The Backrooms' : r.mode === 'bg' && Object.hasOwn(BG_NAMES, String(what)) ? BG_NAMES[what] : MODE_NAMES[r.mode],
+    detail, state: r.on ? `Playing now: ${now}` : 'Waiting to start',
+  };
+}
+function bindOpenGames() {
+  initOpenGames({
+    servers: () => serverList().map((s, index) => ({ index, url: s.url, up: stateOf(s.url).up })),
+    wake: () => pickServer().catch(() => -1),
+    modes: OPEN_MODES, describe: describeRoom,
+    join: (code) => joinGame(code),
+    host: () => hostGame(true),
+    isOpen: () => !$('opengames').classList.contains('hidden'),
+    onMenu: () => !app.mode && !$('menu').classList.contains('hidden'),
+  });
+  $('btn-open').addEventListener('click', async () => { if (await ready('menus')) { openSub('opengames'); openOpenGames(); } });
+  $('btn-open').classList.toggle('hidden', !serverList().length);
+  for (const id of ['lobby-openbox', 'pause-openbox']) $(id).addEventListener('change', e => setOpen(e.target.checked));
+}
+
 // the lobby's drone maps: the six drone maps as cards, then the game's other maps as a list
 function renderDroneLobby(on) {
   const wrap = $('fpv-maps');
@@ -1401,6 +1500,11 @@ function renderLobby() {
   if ($('lobby').classList.contains('hidden')) return;
   document.body.classList.toggle('is-host', isLeader());
   $('room-code').textContent = app.code || '-----';
+  // open to everyone: the leader's switch; the others only see it while it is on
+  $('lobby-openrow').classList.toggle('hidden', !canOpen() || (!isLeader() && !app.lobby.open));
+  $('lobby-openbox').checked = !!app.lobby.open;
+  $('lobby-openbox').disabled = !isLeader();
+  $('lobby-opentext').textContent = app.lobby.open ? 'Anyone can find this room under Open games and join.' : 'Only people with the code can join. Tick this to let anyone find it.';
   const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz', kd = app.lobby.mode === 'kd', cd = app.lobby.mode === 'cd';
   // Carts vs Drones: two teams (Orange starts in the carts), rounds a side (the leader picks)
   $('lobby').classList.toggle('cd', cd);
@@ -1513,6 +1617,8 @@ function renderLobby() {
     const li = document.createElement('li');
     li.textContent = p.name + (p.id === app.myId ? '  (you)' : '') + (p.owner ? '  · host' : '');
     ffa.appendChild(li);
+    const rm = removeButton(p);
+    if (rm) li.appendChild(rm);
   }
   // Board Games: the first ones in join order sit down, the rest watch
   if (app.lobby.mode === 'bg') {
@@ -1537,6 +1643,8 @@ function renderLobby() {
         t.textContent = tags.join(' · ');
         li.appendChild(t);
       }
+      const rm = removeButton(p);
+      if (rm) li.appendChild(rm);
       ul.appendChild(li);
     }
     if (!members.length) {
@@ -1905,6 +2013,9 @@ function showPause(first = false) {
   $('btn-resume').textContent = first === true ? 'Play' : 'Resume';
   $('btn-fullscreen').classList.toggle('hidden', !(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen));
   $('pause').classList.remove('hidden');
+  $('pause-room').open = false;
+  delete $('pause-people').dataset.key;
+  renderPauseRoom();
   app.pauseAt = performance.now();
 }
 
@@ -2791,7 +2902,8 @@ function init() {
     $('btn-host').classList.replace('primary', 'secondary');
   }
 
-  $('btn-host').addEventListener('click', hostGame);
+  $('btn-host').addEventListener('click', () => hostGame());
+  bindOpenGames();
   initServerWake();
   $('btn-rejoin').addEventListener('click', () => { const code = lastRoom(); if (code) joinGame(code); else updateRejoin(); });
   updateRejoin();

@@ -84,7 +84,9 @@ const AUTO_DOOR = { reach: 2.6, shut: 3 };
 export class Server {
   // ownerId: the player allowed to change settings and start the match.
   // localId: a player running in the same browser (no ping needed) — null on a dedicated server.
-  constructor({ send, practice = false, ownerId = 'host', localId = 'host' }) {
+  // onKick(id): the leader removed this player: the connection side closes their seat (it calls removePlayer).
+  constructor({ send, practice = false, ownerId = 'host', localId = 'host', onKick = null }) {
+    this.onKick = onKick;
     // messages to bots go nowhere: their state lives right here on the host
     this.send = (id, msg) => { if (!this.bots.has(id)) send(id, msg); };
     this.bots = new Map();         // bot id → BotBrain (practice games only)
@@ -93,7 +95,8 @@ export class Server {
     this.ownerId = ownerId;
     this.localId = localId;
     this.players = new Map();
-    this.settings = { map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, lzRounds: 5, cdHalf: 2, drRounds: 10, drOk: false, kdOk: false, bgOk: false, bgGame: 'chess', bgClock: 0, bgMove: 0, bgTurn: 0, bgColor: 'random', esOk: false, esTime: 0, esShort: false, esPark: false, esTurn: 0, hxOk: false, hxTurn: 0, hdOk: false, hdRounds: 8, hdMode: 'task', hdMap: 'random' };   // hd: Blend In (hdhost.js): hdOk = the host's game says this host may play it; rounds (5 / 8 / 12), Task mode or Gem grab, the map (or a random one each round)   // es: Estates (eshost.js): esOk = the host's game says this host may play it; a timed game (minutes), the short game (properties dealt at the start), taxes into the Picnic Park pot, a turn timer (s)   // bg: Board Games (bghost.js): the game, its options, bgOk = the host's game says this host may play them   // kd: Kingdoms (kdhost.js; test account only: kdOk; the map is voted for: p.kdVote)   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
+    // open: on the home screen's Open games list, anyone may join (only the leader switches it, any time; rooms start closed)
+    this.settings = { open: false, map: 'outpost', winRounds: RULES.winRounds, mode: 'wingman', level: 'normal', fpvMap: 'meadow', fpvLaps: 3, fpvOk: false, lzRounds: 5, cdHalf: 2, drRounds: 10, drOk: false, kdOk: false, bgOk: false, bgGame: 'chess', bgClock: 0, bgMove: 0, bgTurn: 0, bgColor: 'random', esOk: false, esTime: 0, esShort: false, esPark: false, esTurn: 0, hxOk: false, hxTurn: 0, hdOk: false, hdRounds: 8, hdMode: 'task', hdMap: 'random' };   // hd: Blend In (hdhost.js): hdOk = the host's game says this host may play it; rounds (5 / 8 / 12), Task mode or Gem grab, the map (or a random one each round)   // es: Estates (eshost.js): esOk = the host's game says this host may play it; a timed game (minutes), the short game (properties dealt at the start), taxes into the Picnic Park pot, a turn timer (s)   // bg: Board Games (bghost.js): the game, its options, bgOk = the host's game says this host may play them   // kd: Kingdoms (kdhost.js; test account only: kdOk; the map is voted for: p.kdVote)   // dr: Deathrun (drhost.js): drRounds; drOk = the host's game says this host may play it (test account only for now)
       // fpv: FPV drones (dronehost.js): fpvMap, fpvLaps; fpvOk = the host's game says this host may play it (public since v5.0)   // level: Backrooms difficulty   // mode: 'wingman' (2v2 bomb), 'dm' (deathmatch), 'br' (Backrooms)
     this.dm = false;               // true while a deathmatch is being played
     this.br = false;               // true while a Backrooms escape is being played
@@ -331,6 +334,15 @@ export class Server {
     return true;
   }
 
+  // the leader removes a player (never themselves or a bot): told why first, then their seat goes like anyone's who leaves
+  kick(id) {
+    const q = this.players.get(id);
+    if (!q || q.dummy || q.bot || id === this.ownerId) return;
+    q.kicked = true;
+    this.send(id, { t: 'kicked' });
+    if (this.onKick) this.onKick(id); else this.removePlayer(id);
+  }
+
   removePlayer(id) {
     const p = this.players.get(id);
     if (!p) return;
@@ -367,7 +379,7 @@ export class Server {
       }
     }
     this.broadcastRoster();
-    this.broadcast({ t: 'toast', text: `${p.name} left the game` });
+    this.broadcast({ t: 'toast', text: p.kicked ? `${p.name} was removed by the host` : `${p.name} left the game` });
     if (this.phase === 'br') {
       this.brCheck();
     } else if (this.phase === 'dm' && this.humanCount() < RULES.dm.minPlayers) {
@@ -402,6 +414,12 @@ export class Server {
       return;
     }
     if (msg.t === 'cheat') { if (p.admin) p.god = !!msg.god; return; }      // (the only cheat the host applies)
+    // the room itself, in any mode, in the lobby or in a game: the leader opens it to everyone (or closes it), or removes someone
+    if (msg.t === 'openRoom') {
+      if (id === this.ownerId && !this.practice && !this.botCfg && typeof msg.on === 'boolean' && msg.on !== this.settings.open) { this.settings.open = msg.on; this.broadcastRoster(); }
+      return;
+    }
+    if (msg.t === 'kick') { if (id === this.ownerId) this.kick(msg.id); return; }
     // FPV drones: where your drone is, gates, crashes go to dronehost.js; the room's leader can end free flight
     // Deathrun: positions, trap buttons, deaths and the finish go to drhost.js
     // Kingdoms: orders go to kdhost.js; nothing of the shooter applies

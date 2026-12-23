@@ -51,6 +51,16 @@ function randomKey() {
   return [...a].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// A random number this page makes up for itself once (it says nothing about who you are): a room's host can remove someone,
+// and the room then knows this device if it tries to come back.
+let device = null;
+export function deviceId() {
+  if (device) return device;
+  try { const d = localStorage.getItem('siteline-dev'); if (/^[a-z0-9]{24}$/.test(d || '')) device = d; } catch (e) { /* storage blocked */ }
+  if (!device) { device = randomKey(); try { localStorage.setItem('siteline-dev', device); } catch (e) { /* storage blocked: new on every visit */ } }
+  return device;
+}
+
 export class HostNet {
   // logKind: 'host' logs from the start; 'invite' (a practice game's quiet invite room) only starts a log
   // when something goes wrong or a friend tries to join, so practice games don't fill the log
@@ -59,6 +69,7 @@ export class HostNet {
     Object.assign(this, { onJoin, onMessage, onLeave, onError, capacity, logKind });
     this.conns = new Map();      // game id -> the live connection
     this.seats = new Map();      // game id -> { key, sent, log, head, first, bytes, held } (see keep())
+    this.removed = new Set();    // devices the host removed: they can't come back into this room
     this.peer = null;
     this.code = null;
     this.log = logKind === 'host' ? startLog('host', { matchmaker: matchmaker() }) : null;
@@ -122,6 +133,13 @@ export class HostNet {
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'hello') {
         if (gid) return;
+        const dev = typeof msg.dev === 'string' ? msg.dev.slice(0, 40) : null;
+        if (dev && this.removed.has(dev)) {
+          this.note(`${who}: was removed from this room, turned away`);
+          conn.send({ t: 'full', removed: 1 });
+          setTimeout(() => conn.close(), 300);
+          return;
+        }
         if (this.seats.size >= (this.capacity ? this.capacity() : CONFIG.maxPlayers) - 1) {
           this.note(`${who}: room full, turned away`);
           conn.send({ t: 'full' });
@@ -135,7 +153,7 @@ export class HostNet {
         for (const [sid, st] of [...this.seats]) if (st.held && nm && st.name === nm) this.drop(sid, 'came back on a new connection');
         gid = conn.peer;
         const key = randomKey();
-        this.seats.set(gid, { key, sent: 0, log: [], head: 0, first: 0, bytes: 0, held: null, name: nm });
+        this.seats.set(gid, { key, sent: 0, log: [], head: 0, first: 0, bytes: 0, held: null, name: nm, dev });
         this.conns.set(gid, conn);
         try { conn.send({ t: 'session', id: gid, key }); } catch (e) { /* closing */ }
         this.onJoin(gid, msg.name);
@@ -182,6 +200,15 @@ export class HostNet {
     if (seat.held) clearTimeout(seat.held);
     seat.held = setTimeout(() => this.drop(id, 'did not come back'), RESUME_GRACE);
     this.note(`seat ${String(id).slice(0, 8)}: connection lost, keeping the seat ${RESUME_GRACE / 1000} s`);
+  }
+
+  // the host removed this player (server.js kick; they were just told): the link closes once that has gone out
+  kick(id) {
+    const seat = this.seats.get(id), c = this.conns.get(id);
+    if (!seat) return;
+    if (seat.dev) this.removed.add(seat.dev);
+    if (c) { c.replaced = true; this.conns.delete(id); setTimeout(() => { try { c.close(); } catch (e) { /* gone */ } }, 500); }
+    this.drop(id, 'removed by the host');
   }
 
   drop(id, why) {
@@ -365,13 +392,13 @@ export class ClientNet {
           log.event(`${label}: connected to the host after ${Math.round(performance.now() - t0)} ms; saying hello`);
           report();
           this.status('Waiting for the host…');
-          conn.send({ t: 'hello', name });
+          conn.send({ t: 'hello', name, dev: deviceId() });
           // the host answers straight away; don't wait the whole timeout for an answer that isn't coming
           clearTimeout(timer);
           replyTimer = setTimeout(() => fail('Connected to the host, but no answer came back. Try again.'), 10000);
         });
         conn.on('data', (msg) => {
-          if (msg && msg.t === 'full') { fail('That room is full.', true); return; }
+          if (msg && msg.t === 'full') { fail(msg.removed ? 'The host removed you from that room.' : 'That room is full.', true); return; }
           const session = msg && msg.t === 'session';
           if (!settled && opened && !session) { settled = true; clearTimeout(timer); clearTimeout(replyTimer); log.event(`${label}: the host answered (${msg && msg.t})`); this.report = report; resolve(); }
           this.take(conn, msg);

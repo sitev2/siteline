@@ -39,11 +39,12 @@ function send(ws, msg) {
 
 function createRoom() {
   const code = newCode();
-  const room = { code, sockets: new Map(), keys: new Map(), held: new Map(), game: null };
+  const room = { code, sockets: new Map(), keys: new Map(), held: new Map(), devs: new Map(), removed: new Set(), game: null };
   room.game = new Server({
     ownerId: null,
     localId: null,
     send: (id, msg) => { const ws = room.sockets.get(id); if (ws) send(ws, msg); else holdMessage(room, id, msg); },
+    onKick: (id) => kickPlayer(room, id),
   });
   // a game that throws stays inside its own room: the error is logged and that one message / tick is dropped
   const tick = room.game.tick;
@@ -80,7 +81,33 @@ function closeRoom(room) {
   log(`room ${room.code} closed (${rooms.size} open)`);
 }
 
-function joinRoom(ws, room, name) {
+// ---------- open games ----------
+// The home screen's "Open games" list: GET /rooms → { rooms: [...] }. Only rooms whose leader opened them to everyone
+// (settings.open), with somebody connected and a free place. Just what the list shows: the leader's name, the mode, `what`
+// (the map, level or board game), how many are in; nobody else's name.
+function openRooms() {
+  const out = [];
+  for (const room of rooms.values()) {
+    const g = room.game, s = g.settings, n = g.humans().length, max = g.roomMax(), lead = g.players.get(g.ownerId);
+    if (!s.open || !room.sockets.size || !lead || n >= max || (s.mode === 'br' && s.stage === 4)) continue;      // (stage 4: a test version)
+    const what = { wingman: s.map, dm: s.map, br: s.stage || 0, fpv: s.fpvMap, bg: s.bgGame }[s.mode];
+    out.push({ code: room.code, host: lead.name, mode: s.mode, what: what ?? null, n, max, on: g.phase !== 'lobby' });
+  }
+  return out;
+}
+
+// The leader removed someone (server.js kick): their seat goes at once, and this device can't come back into this room.
+// (dev: a random number their page made up for itself, net.js deviceId; kept only as long as the room is open)
+function kickPlayer(room, id) {
+  const ws = room.sockets.get(id), dev = room.devs.get(id);
+  if (dev) room.removed.add(dev);
+  if (ws) { ws.player = null; setTimeout(() => { if (!ws.player) try { ws.close(4001, 'removed by the host'); } catch { /* gone */ } }, 1000); }
+  dropPlayer(room, id, 'was removed by the leader');
+}
+
+function joinRoom(ws, room, name, dev) {
+  dev = typeof dev === 'string' && /^[a-z0-9]{16,40}$/.test(dev) ? dev : null;
+  if (dev && room.removed.has(dev)) { send(ws, { t: 'error', text: 'The host removed you from that room.' }); return; }
   // the same player back on a new connection (left without a goodbye, reloaded) while their old seat is still
   // held: that old seat goes first (the room stays open for them), or the room would show them twice
   // (a room leader who comes back this way, e.g. after the page updated itself in the lobby, stays the leader)
@@ -88,7 +115,8 @@ function joinRoom(ws, room, name) {
   let wasLeader = false;
   for (const hid of [...room.held.keys()]) {
     const old = room.game.players.get(hid);
-    if (old && old.name.toLowerCase() === nm) {
+    // (somebody else with the same name, on another device, doesn't get their seat)
+    if (old && old.name.toLowerCase() === nm && !(dev && room.devs.get(hid) && room.devs.get(hid) !== dev)) {
       if (hid === room.game.ownerId) { wasLeader = true; room.game.ownerId = null; }   // (no "you are now the leader" to the others)
       dropPlayer(room, hid, 'came back on a new connection', true);
     }
@@ -103,6 +131,7 @@ function joinRoom(ws, room, name) {
   ws.player = { id, room };
   room.sockets.set(id, ws);
   room.keys.set(id, key);
+  if (dev) room.devs.set(id, dev);
   if (wasLeader || !room.game.ownerId || !room.game.players.has(room.game.ownerId)) room.game.ownerId = id;
   send(ws, { t: 'room', code: room.code, id, key });
   room.game.addPlayer(id, name);
@@ -134,6 +163,7 @@ function dropPlayer(room, id, why = 'left', keepOpen = false) {
   const hold = room.held.get(id);
   if (hold) { clearTimeout(hold.timer); room.held.delete(id); }
   room.keys.delete(id);
+  room.devs.delete(id);
   room.sockets.delete(id);
   if (!rooms.has(room.code)) return;
   try { room.game.removePlayer(id); } catch (e) { gameError(room, 'leave', e); }
@@ -173,6 +203,11 @@ function resume(ws, msg) {
 
 // ---------- HTTP: status page + WebSocket upgrade ----------
 const httpServer = http.createServer((req, res) => {
+  if (String(req.url).split('?')[0] === '/rooms') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ rooms: openRooms() }));
+    return;
+  }
   const players = [...rooms.values()].reduce((n, r) => n + r.sockets.size + r.held.size, 0);   // (a player whose connection dropped a moment ago still counts)
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
   res.end(`SITELINE server is running.\nRooms: ${rooms.size}\nPlayers online: ${players}\nUp since: ${started.toLocaleString()}\n`);
@@ -196,12 +231,13 @@ wss.on('connection', (ws, req) => {
       if (msg.t === 'create') {
         if (rooms.size >= MAX_ROOMS) { send(ws, { t: 'error', text: 'The server is full right now. Try again later.' }); return; }
         const room = createRoom();
-        try { joinRoom(ws, room, msg.name); } catch (e) { gameError(room, 'create', e); }
+        if (msg.open === true) room.game.settings.open = true;      // (made from the Open games screen)
+        try { joinRoom(ws, room, msg.name, msg.dev); } catch (e) { gameError(room, 'create', e); }
       } else if (msg.t === 'join') {
         const code = String(msg.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
         const room = rooms.get(code);
         if (!room) send(ws, { t: 'error', text: 'Room not found. Check the code and that the room is still open.' });
-        else { try { joinRoom(ws, room, msg.name); } catch (e) { gameError(room, 'join', e); } }
+        else { try { joinRoom(ws, room, msg.name, msg.dev); } catch (e) { gameError(room, 'join', e); } }
       } else if (msg.t === 'resume') {
         resume(ws, msg);
       }
