@@ -17,6 +17,7 @@ import { resolveGraphics } from './graphics.js';
 import { skyEnv, metalEnv } from './envmap.js';
 import { icon } from './icons.js';
 import * as sfx from './audio.js';
+import { BG_NAMES, BG_SETTINGS_DEFAULTS } from './menudata.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -25,7 +26,6 @@ const DRAG = 7;                              // px a finger / the mouse may move
 const PITCH_MIN = 0.12, PITCH_MAX = 1.5;     // never under the table, never past straight down
 const DIST_MIN = 5, DIST_MAX = 34;
 
-export const BG_NAMES = { chess: 'Chess', check: 'Checkers', c4: 'Connect 4', ships: 'Battleship', estates: 'Estates' };
 // each game's seat colours and names on the screen
 const SIDES = {
   chess: [['White', '#f2ead6'], ['Black', '#3a332e']],
@@ -34,7 +34,6 @@ const SIDES = {
   ships: [['Blue fleet', '#4a8fd8'], ['Orange fleet', '#d86a3a']],
 };
 const VIEWS = { chess: ChessView, check: CheckersView, c4: C4View, ships: ShipsView };
-export const BG_SETTINGS_DEFAULTS = { autoQueen: false, showLegal: true, pieces: 'classic', board: 'wood', camSens: 1 };
 
 export class BoardGame {
   constructor({ transport, myId, roster, practice, settings, quality, onPause, bg }) {

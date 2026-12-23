@@ -7,7 +7,7 @@
 // Chrome / Chromium (Playwright's own, or CHROME=/path/to/chrome).
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdirSync, readFile } from 'node:fs';
+import { mkdirSync, readFile, readFileSync } from 'node:fs';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +22,7 @@ const dm = (map) => ({ kind: 'dm', map, level: 'easy', behavior: 'move', side: '
 const br = (stage) => ({ kind: 'br', level: 'easy', stage, l1: true, l2: true, l3: true, cyOk: true, ghOk: true, l5: true });
 const bg = (game) => ({ kind: 'bg', game, level: 'easy', bots: 1, clock: 0, move: 0 });
 const GAMES = {
-  menu: null,
+  menu: null, opening: 'opening', openingold: 'opening',      // (…old: as an iPad from before 2023 sees it)
   range: { kind: 'range', map: 'outpost', level: 'easy', behavior: 'still', count: 3 },
   outpost: match('outpost'), foundry: match('foundry'), frostline: match('frostline'), canal: match('canal'), flame: match('flame'),
   quarry: dm('quarry'), railyard: dm('railyard'), backroomsdm: dm('backroomsdm'),
@@ -56,6 +56,53 @@ const browser = await pw.chromium.launch({ ...(process.env.CHROME ? { executable
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });       // (no address can be looked up, for WebRTC too)
 if (shots) mkdirSync(shots, { recursive: true });
 
+// The home screen opens before the rest of the game is here (loader.js): with everything else held back it must work, a
+// button must wait for its part and then carry on by itself, Cancel must work, and so must trying again after the internet
+// was gone; once the rest is here, a game starts without any connection at all.
+async function opening(ctx, page, errors, old) {
+  // (Safari before 17 can't fetch a file without running it: loader.js then brings the parts in one by one)
+  if (old) await page.addInitScript(() => { const s = DOMTokenList.prototype.supports; DOMTokenList.prototype.supports = function (t) { return t === 'modulepreload' ? false : s.call(this, t); }; });
+  let hold = true, fail = false, waiting = [];
+  const rest = new Set(readFileSync(join(ROOT, 'index.html'), 'utf8').match(/var rest = \[([^\]]*)\]/)[1].replace(/\/\/.*/g, '').match(/[\w.-]+(?=')/g));
+  const isRest = (u) => String(u).startsWith(HOME) && rest.has(u.pathname.slice(1).replace(/\.js$/, ''));
+  await ctx.route(isRest, r => { if (fail) r.abort(); else if (hold) waiting.push(r); else r.continue(); });
+  const release = () => { hold = false; for (const r of waiting.splice(0)) r.continue(); };
+  const open = (id) => page.evaluate(i => !document.getElementById(i).classList.contains('hidden'), id);
+  const until = (id, on = true) => page.waitForFunction(([i, o]) => document.getElementById(i).classList.contains('hidden') !== o, [id, on], { timeout: START });
+  const tap = (id) => page.evaluate(i => document.getElementById(i).click(), id);
+  const want = (c, t) => { if (!c) errors.push(t); };
+  await page.goto(HOME + '?debug', { waitUntil: 'domcontentloaded', timeout: START });
+  await until('menu');
+  for (const [b, s] of [['btn-settings', 'settings'], ['btn-account', 'account'], ['btn-friends', 'friends']]) {
+    await tap(b); want(await open(s), `with the rest held back, ${b} doesn't open its screen`);
+    if (s === 'settings') await page.evaluate(() => { for (const t of document.querySelectorAll('#settings .tab')) t.click(); });
+    await page.evaluate(i => document.querySelector(`#${i} .back`).click(), s); want(await open('menu'), `${s}: Back doesn't go to the menu`);
+  }
+  await tap('btn-practice'); want(await open('loading') && !(await open('practice')), 'Practice pressed too early: no loading box');
+  await tap('btn-cancel-load'); want(await open('menu') && !(await open('loading')), 'Cancel while a part loads doesn\'t go back to the menu');
+  await tap('btn-practice');
+  release(); await until('practice'); want(!(await open('loading')), 'the loading box stays after Practice opened');
+  await page.evaluate(() => document.querySelector('#practice .back').click());
+  // everything arrives by itself; then no connection at all, and games from three different parts start
+  if (!old) await page.waitForFunction(n => document.querySelectorAll('link[rel="modulepreload"]').length >= n, rest.size, { timeout: START });
+  await page.waitForLoadState('networkidle');
+  fail = true;
+  for (const n of ['chess', 'deathrun']) {
+    await page.evaluate(c => window.__app.practice(c), GAMES[n]);
+    await page.waitForFunction(() => window.__app.game && !window.__app.state.starting, null, { timeout: START });
+    await tap('btn-leave'); want(await open('menu'), `${n}: Leave doesn't go to the menu`);
+  }
+  // a page opened while the internet fails: it says so, and works once it is back
+  await page.goto(HOME + '?debug&again', { waitUntil: 'domcontentloaded', timeout: START });
+  await until('menu');
+  const offline = u => String(u).includes('vcheck=');
+  await ctx.route(offline, r => r.abort());
+  await tap('btn-practice'); await page.waitForSelector('#toasts .toast', { timeout: START });
+  want(/didn't load/.test(await page.textContent('#toasts')), 'a part that fails to load isn\'t explained'); want(!(await open('loading')), 'the loading box stays after a part failed');
+  fail = false; await ctx.unroute(offline);
+  await tap('btn-practice'); await until('practice');
+}
+
 const START = 60_000, PLAY = 2500;        // longest wait for a mode to be ready; how long it then runs (ms)
 async function check(name) {
   const t0 = Date.now(), errors = [];
@@ -68,6 +115,7 @@ async function check(name) {
   page.on('response', r => { if (r.url().startsWith(HOME) && r.status() >= 400) errors.push(`missing file: ${r.url().slice(HOME.length)}`); });
   let what = 'opening the home screen';
   try {
+    if (GAMES[name] === 'opening') { await opening(ctx, page, errors, name === 'openingold'); what = 'ok'; throw null; }      // (done: straight to the end)
     // (the graphics stay on "auto", like a new player's; the picture is small because build computers have no graphics card)
     await page.addInitScript(() => { try { localStorage.setItem('siteline-tutorial', '1'); } catch (e) { /* ignore */ } });
     await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
@@ -103,7 +151,7 @@ async function check(name) {
       if (!/^Version \d/.test(v || '')) errors.push('the home screen shows no version');
       what = 'ok';
     }
-  } catch (e) { errors.push(`stopped while ${what}: ${String(e.message || e).split('\n')[0]}`); }
+  } catch (e) { if (e) errors.push(`stopped while ${what}: ${String(e.message || e).split('\n')[0]}`); }
   await ctx.close();
   console.log(`${errors.length ? 'FAIL' : ' ok '} ${name.padEnd(12)} ${((Date.now() - t0) / 1000).toFixed(1)} s${errors.length ? '' : ', ' + what}`);
   for (const e of [...new Set(errors)].slice(0, 8)) console.log('    ' + e);

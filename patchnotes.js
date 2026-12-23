@@ -4,6 +4,7 @@
 // Everyone gets a "Detailed" switch (setPatchDetail, from main.js; it can be limited to some accounts again): it shows PATCH_DETAILS (patchdetails.js, loaded
 // only then) instead of the short lines. Add a detailed entry there too with every update.
 export const PATCH_NOTES = [
+  { v: '14.2', date: '2026-12-23', items: ['The game opens much faster, most of all on phones. The menu used to wait for every mode to download first; now it is ready almost at once and the rest arrives quietly behind it. On a slow phone connection that is about 2 seconds instead of 12.', 'The home screen no longer waits for the website the lettering comes from, which some school networks block.'] },
   { v: '14.1', date: '2026-12-22', items: ['Fixed Flame\'s buildings sometimes lagging one update behind: right after an update, some players could get the new game with the old building files.', 'Every update is now tested automatically before it goes out: the rules of every mode, and whether every mode starts.'] },
   { v: '14.0', date: '2026-12-22', items: ['Fixed the crosshair on phones and iPads. After turning your device it could stay far away from the middle of the screen for the rest of the game. It is back in the middle, where your bullets go.'] },
   { v: '13.9', date: '2026-12-22', items: ['Minigames and Volleyball have been removed from the game.', 'The Pool Hall, Sandbar, Piazza and Summit are still there to fly round with FPV drones.'] },

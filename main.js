@@ -1,16 +1,10 @@
 // App controller: menus, lobby, hosting/joining, starting and leaving games.
-import { Server } from './server.js';
+// Only what the home screen needs is imported here; the rest comes in behind it (PARTS below, loader.js).
 import { HostNet, ClientNet, ServerNet, normaliseCode } from './net.js';
 import { STEPS as NET_STEPS, runNetTest, summarise as netVerdict, resultsText as netResultsText } from './nettest.js';
 import { logEntries, logText, entryText, clearLog } from './netlog.js';
-import { CONFIG } from './config.js';
-import { Game } from './game.js';
+import { CONFIG, RULES } from './config.js';
 import { fillIcons, setIconText } from './icons.js';
-import { MAPS, mapsFor, isDmMap, isFlyMap, dmVariant, resolveMap } from './maps.js';
-import { initAudio, setVolume, setAmbienceVolume, playClick } from './audio.js';
-import { World } from './world.js';
-import { drawMinimap } from './hud.js';
-import { RULES } from './config.js';
 import { ACTIONS, DEFAULT_KEYS, keyMap, keyLabel } from './keys.js';
 import { DEFAULT_CROSSHAIR, crosshairCfg, drawCrosshair, crosshairCode, parseCrosshairCode } from './crosshair.js';
 import { applyTouchLayout, openLayoutEditor } from './touchlayout.js';
@@ -18,35 +12,98 @@ import { GFX_OPTIONS, PRESETS, resolveGraphics } from './graphics.js';
 import * as acct from './accounts.js';
 import { initFriends, openFriends, activityChanged } from './friends.js';
 import { initPush, releaseDevice } from './push.js';
-import { initAdmin, openAdmin } from './admin.js';
-import { initDroneBoard, openDroneBoard, submitDroneResult } from './droneboard.js';
 import { WEAPONS } from './weapons.js';
-import { DroneGame, droneSettings, DRONE_DEFAULTS, STICK_MODES } from './drone.js';
-import { DRONE_MAPS, existingMaps, droneMapName, droneKind } from './dronemaps.js';
-import { FLIGHT_NAMES } from './dronephys.js';
-import { DeathrunGame } from './drgame.js';
-import { DR_MAPS, DR_MAP_IDS, DR_TEST_MAP_IDS, drMapName } from './drmaps.js';
-import { DR } from './drhost.js';
-import { HideGame } from './hdgame.js';
-import { HD_MAPS, HD_MAP_IDS, hdMapName } from './hdmaps.js';
-import { HD, HD_MODES } from './hdlogic.js';
-import { KingdomsGame } from './kdgame.js';
-import { BoardGame, BG_NAMES, BG_SETTINGS_DEFAULTS } from './bggame.js';
-import { EstatesGame } from './esgame.js';
-import { HexlandsGame } from './hxgame.js';
-import { HX_REASONS } from './hxhost.js';
-import { ES_REASONS } from './eshost.js';
-import { BG_CARDS, paintBgCard } from './bgpics.js';
-import { BG_GAMES, BG_REASONS } from './bghost.js';
-import { KD_MAPS, KD_MAP_IDS, kdReady, kdMapName, paintKdPreview } from './kdmap.js';
+import { droneSettings, DRONE_DEFAULTS, STICK_MODES, BG_NAMES, BG_SETTINGS_DEFAULTS, tutorialDone } from './menudata.js';
 import { initPadNav } from './padnav.js';
 import { renderPatchNotes, setPatchDetail } from './patchnotes.js';
 import { UI_DEFAULTS, uiCfg, applyUi, bindAppearance, showUiKit } from './uitheme.js';
-import { initShop, openShop } from './shop.js';
 import { checkDaily } from './dailyreward.js';
 import { initAutoUpdate } from './update.js';
-import { Tutorial, tutorialDone } from './tutorial.js';
 import * as adminp from './adminpanel.js';
+import { setParts, need, here, afterFailure, loadRest } from './loader.js';
+
+// ---------- the parts that come in after the home screen ----------
+// 'menus' = what the Practice menu, the lobby and the results screens list (maps, courses, rules), the sound and the
+// Skins / leaderboard / Admin screens; 'server' = the match rules, for a game hosted on this device; then one part per
+// kind of game. The names below are empty until their part is here: `await ready(…)` before opening anything that uses
+// them (hostGame, joinGame, practice and the menu buttons do), and beginGame waits for the game's own part.
+let MAPS, mapsFor, isDmMap, isFlyMap, dmVariant, resolveMap, World, drawMinimap,
+  DRONE_MAPS, existingMaps, droneMapName, droneKind, DR_MAPS, DR_MAP_IDS, DR_TEST_MAP_IDS, drMapName, DR,
+  HD_MAPS, HD_MAP_IDS, hdMapName, HD, HD_MODES, HX_REASONS, ES_REASONS, BG_CARDS, paintBgCard, BG_GAMES, BG_REASONS,
+  KD_MAPS, KD_MAP_IDS, kdReady, kdMapName, paintKdPreview, openShop, openDroneBoard, submitDroneResult, openAdmin,
+  audio = null;
+let Server, Game, DroneGame, DeathrunGame, HideGame, KingdomsGame, BoardGame, EstatesGame, HexlandsGame, Tutorial;
+setParts({
+  menus: async () => {
+    const [maps, world, mini, dmaps, drm, drh, hdm, hdl, hxh, esh, pics, bgh, kdm, shop, board, admin, snd] = await Promise.all([
+      import('./maps.js'), import('./world.js'), import('./minimap.js'), import('./dronemaps.js'), import('./drmaps.js'), import('./drhost.js'), import('./hdmaps.js'), import('./hdlogic.js'),
+      import('./hxhost.js'), import('./eshost.js'), import('./bgpics.js'), import('./bghost.js'), import('./kdmap.js'), import('./shop.js'), import('./droneboard.js'), import('./admin.js'), import('./audio.js'),
+    ]);
+    ({ MAPS, mapsFor, isDmMap, isFlyMap, dmVariant, resolveMap } = maps); ({ World } = world); ({ drawMinimap } = mini);
+    ({ DRONE_MAPS, existingMaps, droneMapName, droneKind } = dmaps);
+    ({ DR_MAPS, DR_MAP_IDS, DR_TEST_MAP_IDS, drMapName } = drm); ({ DR } = drh);
+    ({ HD_MAPS, HD_MAP_IDS, hdMapName } = hdm); ({ HD, HD_MODES } = hdl);
+    ({ HX_REASONS } = hxh); ({ ES_REASONS } = esh); ({ BG_CARDS, paintBgCard } = pics); ({ BG_GAMES, BG_REASONS } = bgh);
+    ({ KD_MAPS, KD_MAP_IDS, kdReady, kdMapName, paintKdPreview } = kdm);
+    ({ openShop } = shop); ({ openDroneBoard, submitDroneResult } = board); ({ openAdmin } = admin);
+    audio = snd;
+    audio.setVolume(settings.volume); audio.setAmbienceVolume(ambienceVolume());
+    if (audioWanted) audio.initAudio();
+    shop.initShop({ toast });
+    board.initDroneBoard();
+    admin.initAdmin({ isOpen: () => !$('admin').classList.contains('hidden') });
+  },
+  server: async () => { ({ Server } = await import('./server.js')); },
+  game: async () => { ({ Game } = await import('./game.js')); },
+  drone: async () => { ({ DroneGame } = await import('./drone.js')); },
+  dr: async () => { ({ DeathrunGame } = await import('./drgame.js')); },
+  hd: async () => { ({ HideGame } = await import('./hdgame.js')); },
+  kd: async () => { ({ KingdomsGame } = await import('./kdgame.js')); },
+  bg: async () => { ({ BoardGame } = await import('./bggame.js')); },
+  es: async () => { ({ EstatesGame } = await import('./esgame.js')); },
+  hx: async () => { ({ HexlandsGame } = await import('./hxgame.js')); },
+  tutorial: async () => { ({ Tutorial } = await import('./tutorial.js')); },
+});
+// a game's own part, by its mode (the start message) or its kind (Practice)
+const GAME_PART = { fpv: 'drone', lz: 'drone', cd: 'drone', dr: 'dr', hd: 'hd', kd: 'kd', bg: 'bg', es: 'es', hx: 'hx' };
+const gamePart = (mode) => GAME_PART[mode] || 'game';
+
+// Wait for parts before opening something. Usually they are here already; otherwise the loading box shows (Cancel works).
+// false = cancelled, something else was tapped meanwhile, or they didn't come (the player has been told).
+async function ready(...names) {
+  const turn = app.turn = {};
+  if (here(...names)) return true;
+  loading('Loading…');
+  try { await need(...names); } catch (e) {
+    if (app.turn !== turn) return false;
+    if (await partFailed()) loading(null);
+    return false;
+  }
+  if (app.turn !== turn) return false;
+  loading(null);
+  return true;
+}
+// → true: the player can try again; otherwise the page is opening itself again (loader.js afterFailure)
+async function partFailed() {
+  if (!(await afterFailure())) { location.reload(); return false; }
+  toast('That part of the game didn\'t load. Check your internet and try again.', 6000);
+  return true;
+}
+
+// The sound comes with the menus. Browsers only switch it on during a tap or a key press, so keep trying on each until it runs.
+let audioWanted = false;     // (asked for before it was here: switched on the moment it is, a game's sounds need it)
+function initAudio() { audioWanted = true; if (audio) audio.initAudio(); }
+const ambienceVolume = () => (settings.ambience == null ? 0.6 : settings.ambience);
+function setVolume(v) { if (audio) audio.setVolume(v); }
+function setAmbienceVolume(v) { if (audio) audio.setAmbienceVolume(v); }
+function unlockAudio() {
+  const evs = ['pointerdown', 'pointerup', 'keydown'];
+  const go = () => {
+    if (audio && audio.audioRunning()) { for (const e of evs) document.removeEventListener(e, go, true); return; }
+    initAudio();
+  };
+  for (const e of evs) document.addEventListener(e, go, true);
+}
 
 const $ = (id) => document.getElementById(id);
 const screens = ['menu', 'lobby', 'settings', 'practice', 'account', 'nettest', 'friends', 'admin', 'dboard', 'shop'];
@@ -259,8 +316,6 @@ const settings = loadSettings();
 const isTouchDevice = () => (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) || /iPad|iPhone|Android/i.test(navigator.userAgent);
 function resolvedTouch() { return settings.touchMode === 'on' || (settings.touchMode === 'auto' && isTouchDevice()); }
 function resolvedQuality() { return resolveGraphics(settings.graphics, isTouchDevice()); }
-setVolume(settings.volume);
-setAmbienceVolume(settings.ambience == null ? 0.6 : settings.ambience);
 applyUi(settings.ui);
 
 // ---------- app state ----------
@@ -701,6 +756,7 @@ async function copyText(text, done) {
 async function hostGame() {
   initAudio();
   tryFullscreen();
+  if (!(await ready('menus'))) return;
   if (serverList().length) {
     hideNetError();
     loading('Finding a game server…');
@@ -713,6 +769,7 @@ async function hostGame() {
     }
     toast('The game servers are offline or blocked here, so this room uses a direct connection. Friends on school Wi-Fi may not be able to join.', 9000);
   }
+  if (!(await ready('server'))) return;
   const name = playerName();
   cleanup();
   app.mode = 'host';
@@ -744,6 +801,7 @@ async function joinGame(rawCode) {
   const code = normaliseCode(rawCode);
   if (code.length < 4) { toast('Enter the room code from the host.'); $('code').focus(); return; }
   tryFullscreen();
+  if (!(await ready('menus'))) return;
   const route = roomRoute(code);
   if (route) {
     const srv = serverList()[route.server];
@@ -798,9 +856,11 @@ async function joinGame(rawCode) {
 }
 
 // cfg: { kind: 'range' | 'match' | 'dm', map, count, behavior, side, level } — see Server.startBotGame
-function practice(cfg) {
+async function practice(cfg) {
   initAudio();
   tryFullscreen();
+  need(gamePart(cfg.kind)).catch(() => {});      // (its own part comes at the same time; beginGame waits for it)
+  if (!(await ready('menus', 'server'))) return;
   const name = playerName();
   cleanup();
   app.mode = 'practice';
@@ -1152,6 +1212,7 @@ function bindPracticeMenu() {
 
 function cleanup() {
   app.starting = null;
+  app.turn = null;           // (Cancel while a part was still loading)
   gameLoading(null);
   endGame();
   if (app.server) { app.server.destroy(); app.server = null; }
@@ -1661,6 +1722,18 @@ async function beginGame(msg) {
   adminp.newGame();      // (admin panel: this game counts as cheated if a cheat is on during it)
   const queue = app.starting = [];
   gameLoading(msg.mode === 'hx' ? 'Raising the island…' : msg.mode === 'es' ? 'Laying out the board…' : msg.mode === 'bg' ? 'Setting up the table…' : msg.map === 'pool' ? 'Filling the pools…' : msg.map === 'garage' ? 'Pouring the concrete…' : msg.mode === 'br' ? 'Building the maze…' : 'Building the map…', 0.15, msg);
+  // the game's own files, if they aren't here yet (a slow connection, straight from an invite link)
+  const parts = [gamePart(msg.mode), ...(app.tutorialOn ? ['tutorial'] : [])];
+  if (!here(...parts)) {
+    gameLoading('Loading the game…', 0.1);
+    try { await need(...parts); } catch (e) {
+      if (app.starting !== queue) return;
+      leaveToMenu();
+      partFailed();
+      return;
+    }
+    if (app.starting !== queue) return;
+  }
   await nextPaint(); await nextPaint();
   if (app.starting !== queue) return;            // left before it was ready
   try {
@@ -2535,7 +2608,7 @@ function onLogin() {
     settings.ui = applyUi(settings.ui);
     app.syncUi && app.syncUi();
     setVolume(settings.volume);
-    setAmbienceVolume(settings.ambience == null ? 0.6 : settings.ambience);
+    setAmbienceVolume(ambienceVolume());
     try { const { touch, ...rest } = settings; localStorage.setItem(STORE, JSON.stringify(rest)); } catch (e) { /* ignore */ }
     app.syncGeneral && app.syncGeneral(); app.syncDrones && app.syncDrones(); app.renderKeys && app.renderKeys(); app.syncCrosshair && app.syncCrosshair(); app.renderGfx && app.renderGfx(); app.liveGfx && app.liveGfx();
     applyTouchLayout(settings.touchLayout);
@@ -2726,7 +2799,7 @@ function init() {
   $('btn-join').addEventListener('click', () => joinGame($('code').value));
   $('code').addEventListener('keydown', e => { if (e.key === 'Enter') joinGame($('code').value); });
   $('code').addEventListener('input', e => { e.target.value = normaliseCode(e.target.value); });
-  $('btn-practice').addEventListener('click', () => { renderPracticeMenu(); openSub('practice'); });
+  $('btn-practice').addEventListener('click', async () => { if (await ready('menus')) { renderPracticeMenu(); openSub('practice'); } });
   $('btn-tutorial').addEventListener('click', () => startTutorial());
   updateTutorialBadge();
   $('btn-settings').addEventListener('click', () => openSub('settings'));
@@ -2807,12 +2880,9 @@ function init() {
   $('btn-account').addEventListener('click', () => { renderAccount(); openSub('account'); });
   $('btn-friends').addEventListener('click', () => { openSub('friends'); openFriends(); });
   $('btn-invite-friends').addEventListener('click', () => { openSub('friends'); openFriends(); });
-  $('btn-admin').addEventListener('click', () => { openSub('admin'); openAdmin(); });
-  initDroneBoard();
-  $('btn-dboard').addEventListener('click', () => { openSub('dboard'); openDroneBoard(); });
-  $('btn-shop').addEventListener('click', () => { openSub('shop'); openShop(); });
-  initShop({ toast });
-  initAdmin({ isOpen: () => !$('admin').classList.contains('hidden') });
+  $('btn-admin').addEventListener('click', async () => { if (await ready('menus')) { openSub('admin'); openAdmin(); } });
+  $('btn-dboard').addEventListener('click', async () => { if (await ready('menus')) { openSub('dboard'); openDroneBoard(); } });
+  $('btn-shop').addEventListener('click', async () => { if (await ready('menus')) { openSub('shop'); openShop(); } });
   initFriends({
     joinGame: (code) => { if (app.mode) leaveToMenu(); joinGame(code); },
     activity: activityText,
@@ -2825,11 +2895,12 @@ function init() {
   });
   // notifications for friends' messages and invites when the game is closed (the switch in the lobby and Friends screens)
   initPush({ toast, wake: activityChanged });
-  document.addEventListener('pointerdown', () => initAudio(), { once: true });
+  unlockAudio();
   window.addEventListener('beforeunload', () => { if (!app.updating) cleanup(); });
-  void playClick;
   show('menu');
   startAutoUpdate();
+  // the home screen works: now the rest, quietly (loader.js); the menus first, they are what a tap needs next
+  need('menus').catch(() => {}).then(() => loadRest(window.SITELINE_REST || [], window.SITELINE_V));
 }
 
 window.__debug = new URLSearchParams(location.search).has('debug');
