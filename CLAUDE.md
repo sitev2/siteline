@@ -332,6 +332,10 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   contain "trig" (`findTrigger`). Earlier hands that fitted themselves live every frame (v12.5–12.8) were rolled back at the owner's request: don't
   bring them back.
   `rightWayOut` in models.js: three.js builds the inside walls of a `profile()` hole inside out when outline and hole both run clockwise.
+- `bombmodel.js` — the bomb's look (v14.9; the owner compared it with the old one first, then said "add it to the game"): `makeBombModel({ hi })` (on the ground; `userData.light` = the armed
+  screen, the lit lamp and its glow, switched on for each beep by `Game.updateBomb`; `userData.setPlanted(on)` = the screen between beeps) and `bombBody(hi)` (in hands, 0.55 of the size, `bombInHand` in models.js). One painted picture (1024 px, Low 512) +
+  one metal mesh, built once and shared by every bomb: never dispose or recolour its geometry / materials. The screen must never show the real time left (it would give the timer away).
+  Keep the footprint (0.38 × 0.26 m, stands on y = 0, read from +z) or the hands need new fits. Maps with no bomb site don't build one.
 - `ragdoll.js` — death ragdolls (cannon-es physics), client only; the host never runs it. A ragdoll can be held by one end (`hold`): the Backrooms entity swings it about; `keepTogether` closes every joint again after each physics step while it is held (+2.5 s), because swung hard the joints stretched and limbs came away from the body (owner saw it)
 - `three.module.js`, `three.core.js`, `peerjs.min.js`, `cannon-es.js` — bundled libraries, don't edit
 - Gun skin slots: every gun mesh in `models.js` carries `userData.slot` (one of `GUN_SKIN_SLOTS`: body, furniture,

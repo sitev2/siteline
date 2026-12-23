@@ -1,10 +1,10 @@
-// The bomb, second design (our own): four paper-wrapped charge blocks in a steel tray, held by two orange ratchet straps,
+// The bomb (v14.9, our own design): four paper-wrapped charge blocks in a steel tray, held by two orange ratchet straps,
 // with a control unit on top (screen, keypad, arming switch under a red cover, key switch, warning light in a cage),
 // a battery pack and wires that really go from the unit's terminals into each block. All built and painted in code.
-// NOT in the game yet: the owner is comparing it with the old one (buildBomb in models.js).
-// Same size, middle and way round as the old one (0.38 × 0.26 m, standing on y = 0, read from +z), so the hands that carry
-// it and the places it is put down need no changes.
+// 0.38 × 0.26 m, standing on y = 0, read from +z: the hands that carry it (`tray` in gloves.js) and check_gloves.mjs count on that.
+// models.js uses it for both: makeBombModel() and bombInHand() (0.55 of the size).
 //   makeBombModel({ hi })  -> the one on the ground; userData.light = everything that lights up on a beep (`.visible`)
+//                             userData.setPlanted(on) = the screen between beeps: ARMED instead of SAFE
 //   bombBody(hi)           -> the same without the lights (in somebody's hands)
 // It is drawn as three meshes: painted things (one picture for all of them), metal, and the screen's glass.
 import * as THREE from 'three';
@@ -147,9 +147,10 @@ function atlas(hi) {
 
 // ---------- the screen: seven-segment digits behind smoked glass (never the real time: that would tell too much) ----------
 const SEG = { '-': [6], 8: [0, 1, 2, 3, 4, 5, 6] };
-function screenPicture(armed) {
-  const W = 448, H = 152, c = canvas(W, H), g = c.getContext('2d'), on = armed ? '#ff4a2a' : '#ff9a3a', off = 'rgba(255,120,60,0.075)';
-  g.fillStyle = armed ? '#1d0705' : '#0d0a08'; g.fillRect(0, 0, W, H);
+// armed: the red flash of a beep; planted: between two beeps (never SAFE once it is planted)
+function screenPicture(armed, planted = armed) {
+  const W = 448, H = 152, c = canvas(W, H), g = c.getContext('2d'), on = planted ? '#ff4a2a' : '#ff9a3a', off = 'rgba(255,120,60,0.075)';
+  g.fillStyle = armed ? '#1d0705' : planted ? '#0f0706' : '#0d0a08'; g.fillRect(0, 0, W, H);
   if (armed) { const s = g.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, W * 0.6); s.addColorStop(0, 'rgba(255,60,30,0.34)'); s.addColorStop(1, 'rgba(255,60,30,0)'); g.fillStyle = s; g.fillRect(0, 0, W, H); }
   const bar = (x, y, l, up) => { g.save(); g.translate(x, y); if (up) g.rotate(Math.PI / 2); g.beginPath(); g.moveTo(0, 0); g.lineTo(5, -5); g.lineTo(l - 5, -5); g.lineTo(l, 0); g.lineTo(l - 5, 5); g.lineTo(5, 5); g.fill(); g.restore(); };
   const digit = (x, lit) => { const w = 44, h = 40, y = 22, P = [[2, 0, w, 0], [w + 4, 2, h, 1], [w + 4, h + 6, h, 1], [2, h * 2 + 8, w, 0], [0, h + 6, h, 1], [0, 2, h, 1], [2, h + 4, w, 0]]; P.forEach(([a, b, l, u], i) => { const o = lit.includes(i); g.fillStyle = o ? on : off; g.shadowColor = on; g.shadowBlur = o ? 14 : 0; bar(x + a, y + b, l, u); }); g.shadowBlur = 0; };
@@ -158,7 +159,7 @@ function screenPicture(armed) {
   g.fillStyle = on; g.shadowColor = on; g.shadowBlur = 12; for (const y of [48, 84]) { g.beginPath(); g.arc(176, y, 6, 0, 7); g.fill(); } g.shadowBlur = 0;
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.font = `bold 21px ${FONT}`; g.textAlign = 'left'; g.textBaseline = 'middle';
-  [['SAFE', !armed], ['ARMED', armed], ['CODE', armed]].forEach(([t, l], i) => { g.fillStyle = l ? on : 'rgba(255,130,70,0.16)'; g.shadowColor = on; g.shadowBlur = l ? 10 : 0; g.fillText(t, 362, 34 + i * 36); });
+  [['SAFE', !planted], ['ARMED', planted], ['CODE', armed]].forEach(([t, l], i) => { g.fillStyle = l ? on : 'rgba(255,130,70,0.16)'; g.shadowColor = on; g.shadowBlur = l ? 10 : 0; g.fillText(t, 362, 34 + i * 36); });
   g.shadowBlur = 0; g.fillStyle = on; for (let i = 0; i < 22; i++) { g.globalAlpha = armed || i < 5 ? 0.9 : 0.13; g.fillRect(28 + i * 17.8, 132, 13, 7); } g.globalAlpha = 1;
   // a soft slanting reflection on the glass
   const s = g.createLinearGradient(0, 0, W, H); s.addColorStop(0.0, 'rgba(200,220,255,0.13)'); s.addColorStop(0.32, 'rgba(200,220,255,0.05)'); s.addColorStop(0.33, 'rgba(200,220,255,0)'); g.fillStyle = s; g.fillRect(0, 0, W, H);
@@ -411,7 +412,7 @@ function parts(hi) {
   const P = {
     paint: A.mesh(new S(hi ? { map, bumpMap: bump, bumpScale: 1.1, vertexColors: true, roughness: 0.74, metalness: 0.02 } : { map, vertexColors: true })),
     metal: M.mesh(new S(hi ? { vertexColors: true, roughness: 0.36, metalness: 0.78 } : { vertexColors: true })),
-    idle: new THREE.MeshBasicMaterial({ map: screenPicture(false) }), armed: new THREE.MeshBasicMaterial({ map: screenPicture(true) }),
+    idle: new THREE.MeshBasicMaterial({ map: screenPicture(false) }), armed: new THREE.MeshBasicMaterial({ map: screenPicture(true) }), wait: new THREE.MeshBasicMaterial({ map: screenPicture(false, true) }),
     lamp: new THREE.MeshBasicMaterial({ color: '#ff5038' }), halo: new THREE.SpriteMaterial({ map: haloPicture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
     glass: flat(SCREEN[3], SCREEN[4]), dome: dome(0.0131, hi),
   };
@@ -422,6 +423,7 @@ export function bombBody(hi = true) {
   const P = parts(hi), g = new THREE.Group(), scr = new THREE.Mesh(P.glass, P.idle);
   scr.position.set(SCREEN[0], SCREEN[1], SCREEN[2]);
   g.add(P.paint.clone(), P.metal.clone(), scr);
+  g.userData.setPlanted = on => { scr.material = on ? P.wait : P.idle; };
   return g;
 }
 export function makeBombModel({ hi = true } = {}) {

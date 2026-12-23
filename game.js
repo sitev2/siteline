@@ -214,7 +214,7 @@ export class Game {
     this.roundElapsed = 0;
     this.score = [0, 0];
     this.bomb = { state: 'none', carrier: null, x: 0, y: 0, z: 0, prog: 0, user: null, site: null, need: RULES.defuseTime };
-    this.bombModel = makeBombModel();
+    this.bombModel = Object.keys(this.world.sites).length ? makeBombModel() : new THREE.Object3D();      // (no bomb site: there is never a bomb to show)
     this.bombModel.visible = false;
     this.scene.add(this.bombModel);
     this.beepTimer = 0;
@@ -3959,6 +3959,7 @@ export class Game {
     if (b.state === 'planted' && !this.blast) this.prepareBlast();   // joined after the plant
     if (b.state !== 'planted' && this.blast && this.blast.mode === 0) this.clearBlast();
     if (!visible) return;
+    m.userData.setPlanted(b.state === 'planted');
     m.position.set(b.x, b.y, b.z);
     if (this.bombThrow && b.state === 'dropped') {
       const { from, to, t } = this.bombThrow;
