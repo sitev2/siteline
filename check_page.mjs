@@ -6,7 +6,8 @@
 // no game servers, no test rooms). Needs Playwright (`npm install playwright-core` anywhere NODE_PATH points to) and a
 // Chrome / Chromium (Playwright's own, or CHROME=/path/to/chrome).
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
+import { EventEmitter } from 'node:events';
+import { createRequire, register } from 'node:module';
 import { mkdirSync, readFile, readFileSync } from 'node:fs';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +26,7 @@ const GAMES = {
   menu: null, opening: 'opening', openingold: 'opening',      // (…old: as an iPad from before 2023 sees it)
   blip: 'blip',            // (the connection drops while the page opens)
   inarow: 'inarow',        // (many games in one visit: nothing of them stays in the graphics memory)
+  warmup: 'warmup', warmguest: 'warmup',      // (warming up on the practice range while you wait in a room's lobby, yours or somebody else's)
   rooms: 'rooms',          // (Level 0 draws only the rooms you can see: nothing you should see may be missing)
   taken: 'taken',          // (a phone takes the 3D picture away for a moment, e.g. while another app is open)
   buttons: 'buttons',      // (the touch buttons of every kind of game, on phones and an iPad: none on top of another)
@@ -200,6 +202,107 @@ async function taken(page, errors) {
   }
 }
 
+// The real game server (server/server.mjs) in this process, with a pretend 'ws': the page's connection is handed to it, and so
+// are pretend friends (friend(code, name) → { say(message), got, last(type) }).
+let gameServer = null;
+async function realServer() {
+  if (gameServer) return gameServer;
+  globalThis.__fakeWss = [];
+  register('data:text/javascript,' + encodeURIComponent(`export async function resolve(spec, ctx, next) {
+    if (spec === 'ws') return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent('import { EventEmitter } from "node:events"; export class WebSocketServer extends EventEmitter { constructor() { super(); this.clients = new Set(); globalThis.__fakeWss.push(this); } } export default { WebSocketServer };') };
+    return next(spec, ctx); }`));
+  const port = process.env.PORT = String(20000 + process.pid % 20000), say = console.log;
+  console.log = () => {};
+  await import('./server/server.mjs');
+  await new Promise(r => setTimeout(r, 100));
+  console.log = (...a) => { if (!/^\d+:\d\d:\d\d/.test(String(a[0]))) say(...a); };      // (not its log of rooms and players)
+  const wss = globalThis.__fakeWss[0];
+  const seat = (send) => { const w = new EventEmitter(); Object.assign(w, { readyState: 1, ping() {}, send, close: () => w.terminate(), terminate: () => { if (w.readyState === 1) { w.readyState = 3; w.emit('close'); } } }); wss.emit('connection', w, {}); return w; };
+  let n = 0;
+  gameServer = {
+    port, seat,
+    friend(code, name) {
+      const got = [], w = seat(t => got.push(JSON.parse(t))), say = (m) => w.emit('message', JSON.stringify(m));
+      say({ t: code ? 'join' : 'create', code, name, dev: `f${String(++n).padStart(23, '0')}` });
+      return { say, got, last: (t) => [...got].reverse().find(m => m.t === t), leave: () => { say({ t: 'bye' }); w.terminate(); } };
+    },
+  };
+  return gameServer;
+}
+async function warmup(page, errors, guest) {
+  const S = await realServer(), addr = `127.0.0.1:${S.port}`;
+  await page.route(u => u.host === addr, r => r.continue());
+  await page.routeWebSocket(u => u.host === addr, ws => { const w = S.seat(t => ws.send(t)); ws.onMessage(t => w.emit('message', t)); ws.onClose(() => w.terminate()); });
+  const want = (c, t) => { if (!c) errors.push(t); if (process.env.SHOW) console.log(`    ${c ? 'ok  ' : 'FAIL'} ${t}`); };
+  const open = (id) => page.evaluate(i => !document.getElementById(i).classList.contains('hidden'), id);
+  const until = (id, on = true) => page.waitForFunction(([i, o]) => document.getElementById(i).classList.contains('hidden') !== o, [id, on], { timeout: START });
+  const tap = (id) => page.evaluate(i => document.getElementById(i).click(), id), text = (id) => page.evaluate(i => document.getElementById(i).textContent, id);
+  const inGame = (warm) => page.waitForFunction(w => { const a = window.__app; return a.game && !a.state.starting && !!a.state.warm === w && document.getElementById('game-loading').classList.contains('hidden'); }, warm, { timeout: START });
+  const now = () => page.evaluate(() => { const a = window.__app.state, g = a.game; return { warm: !!a.warm, game: !!g, targets: g ? [...g.remotes.values()].length : 0, map: g && g.world.def.name, mode: a.mode, roster: a.roster.map(p => p.name).join(' '), canvases: document.querySelectorAll('canvas#game-canvas').length }; });
+  const warm = async () => { await tap('btn-warm'); await inGame(true); };
+  const asGuest = async () => {
+    // as a guest: the host starts while you are on the range, or while it is still loading; the host removes you; the host leaves
+    for (const how of ['ready', 'loading', 'removed', 'gone']) {
+      const host = S.friend(null, 'Hal'), room = host.last('room').code;
+      await page.evaluate(c => { document.getElementById('code').value = c; document.getElementById('btn-join').click(); }, `1${room}`); await until('lobby');
+      if (how === 'ready') want(/straight into the match/.test(await text('warm-text')), 'a guest is told that the match starts by itself');
+      if (how === 'loading') { await tap('btn-warm'); await page.waitForFunction(() => window.__app.state.warm, null, { timeout: START }); } else { await warm(); await tap('btn-resume'); }
+      if (how === 'removed') {
+        host.say({ t: 'kick', id: host.last('roster').roster.find(p => p.name === 'Ann').id }); await until('menu');
+        s = await now(); want(!s.warm && !s.game && /removed you/.test(await text('net-error-text')), 'removed from the room: the home screen says so');
+      } else if (how === 'gone') {
+        host.leave(); await page.waitForFunction(() => window.__app.state.roster.length === 1, null, { timeout: START });
+        want((await now()).warm && await page.evaluate(() => document.body.classList.contains('is-host')), 'the host leaves: you stay on the range, and the room is yours');
+        const eve = S.friend(room, 'Eve'); await until('lobby'); want((await now()).roster === 'Ann Eve', 'and the next one who joins brings you back to its lobby');
+        eve.leave(); await tap('btn-leave-lobby'); await until('menu');
+      } else {
+        host.say({ t: 'startMatch' });
+        await inGame(false); s = await now();
+        want(!s.warm && s.game && s.roster.includes('Hal') && s.targets === 1 && s.canvases === 1 && !(await page.evaluate(() => window.__app.game.practice)), `the host starts ${how === 'loading' ? 'while the range is still loading' : 'while you are on the range'}: you are in the match`);
+        want(await open('pause') && await text('btn-leave') === 'Leave match', 'and its menu is the match\'s again');
+        await tap('btn-leave'); await until('menu');
+      }
+      host.leave();
+    }
+  };
+  await page.goto(`${HOME}?debug&server=ws://${addr}`, { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app, null, { timeout: START });
+  await page.fill('#name', 'Ann');
+  let s;
+  if (guest) { await asGuest(); return; }
+  // alone in your own room
+  await tap('btn-host'); await until('lobby');
+  const code = (await text('room-code')).slice(1);
+  want(/as soon as somebody joins/.test(await text('warm-text')), 'the lobby offers the warm-up');
+  await warm();
+  s = await now();
+  want(s.targets >= 3 && s.mode === 'client' && s.roster === 'Ann' && !(await open('lobby')), 'the range opens with targets, and you are still in the room');
+  want(await open('pause') && /Back to the lobby/.test(await text('btn-leave')) && await text('pause-title') === 'Warm-up' && await open('pause-invite'), 'its menu says so, with the way back and the invite link');
+  await tap('btn-resume');
+  // (your shots reach the range, not the room)
+  const shot = await page.evaluate(() => { const W = window.__app.state.warm, f = W.server.receive.bind(W.server); return new Promise(r => { let n = 0; W.server.receive = (id, m) => { f(id, m); if (m.t === 'st' && ++n > 3) r(true); }; setTimeout(() => r(false), 8000); }); });
+  want(shot, 'the range runs on this device');
+  await tap('btn-leave'); await until('lobby');
+  s = await now(); want(!s.warm && !s.game && s.canvases === 0 && s.roster === 'Ann', 'Back to the lobby: the range is gone, the room is not');
+  // somebody joins: back to the lobby after 5 s
+  await warm(); await tap('btn-resume');
+  let ben = S.friend(code, 'Ben');
+  await page.waitForFunction(() => /Ben joined. Back to the lobby/.test(document.getElementById('toasts').textContent), null, { timeout: START });
+  want((await now()).warm, 'a friend joins: told at once, still on the range');
+  await until('lobby'); s = await now();
+  want(!s.warm && !s.game && s.roster === 'Ann Ben' && !(await page.evaluate(() => document.getElementById('btn-start').disabled)), 'and then back in the lobby, ready to start');
+  // not alone any more: a third player doesn't pull you out, and one who leaves again within the 5 s doesn't either
+  await warm(); await tap('btn-resume');
+  const cat = S.friend(code, 'Cat'); await page.waitForTimeout(6000);
+  want((await now()).warm && (await now()).roster === 'Ann Ben Cat', 'with company already there, the next one who joins doesn\'t pull you out');
+  cat.leave(); ben.leave(); await page.waitForFunction(() => window.__app.state.roster.length === 1, null, { timeout: START });
+  ben = S.friend(code, 'Ben'); await page.waitForTimeout(1500); ben.leave(); await page.waitForTimeout(5000);
+  want((await now()).warm, 'somebody who is gone again within the 5 seconds: you stay');
+  // leaving the page's room from the lobby after a warm-up
+  await tap('btn-leave'); await until('lobby'); await tap('btn-leave-lobby'); await until('menu');
+  s = await now(); want(!s.warm && !s.game && s.mode === null, 'Leave still leaves the room');
+}
+
 // Level 0 and the Backrooms deathmatch map draw only the rooms that can be seen from where you are (brview.js seeCells). From
 // many spots, with doors shut, open and kicked in: 1. every cell a line of sight runs through is among the ones it lists;
 // 2. the picture is the same as with everything drawn; 3. it really draws a lot less.
@@ -294,6 +397,7 @@ async function check(name) {
     if (GAMES[name] === 'opening') { await opening(ctx, page, errors, name === 'openingold'); what = 'ok'; throw null; }      // (done: straight to the end)
     if (GAMES[name] === 'blip') { await blip(ctx, page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'inarow') { await inarow(page, errors); what = 'ok'; throw null; }
+    if (GAMES[name] === 'warmup') { await warmup(page, errors, name === 'warmguest'); what = 'ok'; throw null; }
     if (GAMES[name] === 'rooms') { await rooms(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'taken') { await taken(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'buttons') { await buttons(page, errors); what = 'ok'; throw null; }

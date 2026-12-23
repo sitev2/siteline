@@ -2057,6 +2057,9 @@ body.touch .tut:not(.tut-end) .tut-foot button { padding: 5px 14px; font-size: .
 .lobby-open.hidden { display: none; }
 .lobby-open b { color: var(--text); }
 .lobby-open small { font-size: .86rem; }
+/* warming up on the practice range while you wait in a lobby (v15.0) */
+.lobby-warm { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+.lobby-warm small { font-size: .86rem; color: var(--muted); flex: 1 1 260px; }
 .kick { flex: none; padding: 4px 10px !important; font-size: .74rem !important; }
 .team li .kick { margin-left: auto; }
 #pause .pause-room .kick { width: auto; }

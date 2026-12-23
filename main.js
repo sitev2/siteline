@@ -394,8 +394,10 @@ function deliver(msg) {
     showNetError('The host removed you from the room.');
     return;
   }
+  // the match starts (or the room goes back to its lobby) while you are warming up: that ends first
+  if (app.warm && (msg.t === 'start' || msg.t === 'lobby')) stopWarm();
   // while a game is being built (beginGame) everything else waits its turn, so nothing is lost
-  if (app.starting && msg.t !== 'ping') { app.starting.push(msg); return; }
+  if (app.starting && !app.warm && msg.t !== 'ping') { app.starting.push(msg); return; }
   if (app.tutorial) app.tutorial.onMessage(msg);
   switch (msg.t) {
     case 'welcome':
@@ -412,7 +414,8 @@ function deliver(msg) {
       if (app.mode === 'client') app.botGame = msg.botGame || null;
       app.lobby = msg.settings;
       document.body.classList.toggle('is-host', isLeader());
-      if (app.game) { app.game.onMessage(msg); renderPauseRoom(); }
+      if (app.warm) renderPauseRoom();                // (the range has its own players)
+      else if (app.game) { app.game.onMessage(msg); renderPauseRoom(); }
       else if (app.mode !== 'practice') renderLobby();
       return;
     case 'start':
@@ -446,8 +449,51 @@ function deliver(msg) {
       toast('Admin panel ready: open it from the pause menu (Esc)');
       return;
     default:
-      if (app.game) app.game.onMessage(msg);
+      if (app.game && !app.warm) app.game.onMessage(msg);
   }
+}
+
+// ---------- warming up in a lobby (v15.0) ----------
+// "Warm up while you wait": the practice range on this device while you stay in the room. app.warm = { server } is a second,
+// local match server next to the room's connection: the range's messages go to deliverWarm and nowhere else, the room's keep
+// going through deliver(). The room notices nothing (friends still see "In a lobby"), so it works with every game server.
+// It ends by itself when the match starts, and for a host who was alone when somebody joins (someoneJoined).
+const inLobby = () => (app.mode === 'client' || app.mode === 'host') && !app.game && !app.starting && !$('lobby').classList.contains('hidden');
+async function startWarm() {
+  if (!inLobby() || app.warm) return;
+  initAudio();
+  tryFullscreen();
+  need('game').catch(() => {});
+  app.warmAsk = true;                  // (Cancel on the loading box then only stops this, you stay in the room)
+  const ok = await ready('menus', 'server');
+  app.warmAsk = false;
+  if (!ok || !inLobby() || app.warm) return;      // (the match has started meanwhile, or you left)
+  const p = settings.practice || {}, W = app.warm = { back: 0, server: null };
+  W.server = new Server({ practice: true, onKick: () => {}, send: (id, m) => { if (id === 'host') queueMicrotask(() => { if (app.warm === W) deliverWarm(m); }); } });
+  W.server.addPlayer('host', settings.name);
+  W.server.startBotGame({ kind: 'range', map: app.lobby.mode === 'wingman' && practiceMaps('range', 0).includes(app.lobby.map) ? app.lobby.map : 'outpost', count: Math.max(3, Math.min(8, p.count || 6)), behavior: p.behavior || 'still', level: p.level || 'normal' });
+}
+function deliverWarm(msg) {
+  if (msg.t === 'ping') { app.warm.server.receive('host', { t: 'pong', ts: msg.ts }); return; }
+  if (app.starting) { app.starting.push(msg); return; }
+  if (msg.t === 'start') beginGame(msg);
+  else if (msg.t === 'toast') toast(msg.text);
+  else if (app.game && !['welcome', 'room', 'admNonce', 'admOk', 'over', 'lobby', 'kicked'].includes(msg.t)) app.game.onMessage(msg);
+}
+// the range is gone, you are still in the room (what shows next is up to the caller)
+function stopWarm() {
+  const W = app.warm;
+  if (!W) return;
+  app.warm = null;
+  clearTimeout(W.back);
+  W.server.destroy();
+  app.starting = app.run = null;
+  gameLoading(null);
+  endGame();
+}
+function warmToLobby() {
+  stopWarm();
+  if (app.mode) showLobby();
 }
 
 // Admin panel (adminpanel.js): only an admin account (supabase.sql public.admins) registers the host's one-time code
@@ -925,7 +971,7 @@ async function openInviteRoom() {
 }
 
 function updatePauseInvite() {
-  const show = app.mode === 'practice' && !!app.code;
+  const show = (app.mode === 'practice' || !!app.warm) && !!app.code;
   $('pause-invite').classList.toggle('hidden', !show);
   if (show) $('pause-code').textContent = app.code;
 }
@@ -1227,6 +1273,7 @@ function bindPracticeMenu() {
 }
 
 function cleanup() {
+  stopWarm();
   app.starting = null;
   app.turn = null;           // (Cancel while a part was still loading)
   gameLoading(null);
@@ -1317,6 +1364,7 @@ function showLobby() {
 
 // what friends see next to your name (friends.js)
 function activityText() {
+  if (app.warm) return 'In a lobby';
   if (app.game && app.game.lz) return 'Playing Laser drones';
   if (app.game && app.game.cd) return 'Playing Carts vs Drones';
   if (app.game && app.game.fpvMode) return 'Flying FPV drones';
@@ -1423,11 +1471,14 @@ function renderPauseRoom() {
 // waiting in a lobby: say who came in, and show it in the tab's title while you are looking at something else
 let titleWas = '';
 function someoneJoined(roster) {
-  if (app.game || app.starting || app.mode === 'practice' || !app.myId || !app.roster.length || $('lobby').classList.contains('hidden')) return;
-  const had = new Set(app.roster.map(p => p.id));
+  if (app.mode === 'practice' || !app.myId || !app.roster.length || (!app.warm && (app.game || app.starting || $('lobby').classList.contains('hidden')))) return;
+  const had = new Set(app.roster.map(p => p.id)), alone = humans().length < 2;
   const fresh = roster.filter(p => !p.dummy && !p.bot && !had.has(p.id) && p.id !== app.myId);
   if (!fresh.length) return;
-  for (const p of fresh) toast(`${p.name} joined`);
+  // (warming up on your own in your own room: back to the lobby, you are the one who starts the match)
+  const W = alone && isLeader() ? app.warm : null;
+  for (const p of fresh) toast(`${p.name} joined${W && p === fresh[0] ? '. Back to the lobby in 5 seconds.' : ''}`, W ? 5000 : undefined);
+  if (W && !W.back) W.back = setTimeout(() => { W.back = 0; if (app.warm === W && humans().length > 1) warmToLobby(); }, 5000);
   if (audio && audio.playCue) audio.playCue('count');
   if (document.hidden) {
     if (!titleWas) { titleWas = document.title; document.addEventListener('visibilitychange', () => { document.title = titleWas; titleWas = ''; }, { once: true }); }
@@ -1525,6 +1576,7 @@ function renderLobby() {
   $('lobby-openbox').checked = !!app.lobby.open;
   $('lobby-openbox').disabled = !isLeader();
   $('lobby-opentext').textContent = app.lobby.open ? 'Anyone can find this room under Open games and join. People playing Practice alone are told about it too.' : 'Only people with the code can join. Tick this to let anyone find it.';
+  $('warm-text').textContent = `Shoot targets on the practice range. ${!isLeader() ? 'When the host starts, you go straight into the match.' : humans().length < 2 ? 'You come back here as soon as somebody joins.' : 'Come back here when you want to start.'}`;
   const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz', kd = app.lobby.mode === 'kd', cd = app.lobby.mode === 'cd';
   // Carts vs Drones: two teams (Orange starts in the carts), rounds a side (the leader picks)
   $('lobby').classList.toggle('cd', cd);
@@ -1835,7 +1887,7 @@ function gameLoading(step, frac, msg = null) {
     const def = msg.mode === 'hx' ? { name: 'Hexlands' } : msg.mode === 'es' ? { name: 'Estates' } : msg.mode === 'bg' ? { name: BG_NAMES[msg.bg && msg.bg.g] || 'Board Games' } : msg.mode === 'kd' ? { name: kdMapName(msg.map) } : msg.mode === 'dr' ? { name: drMapName(msg.map) } : msg.mode === 'hd' ? { name: hdMapName(msg.map) } : msg.mode === 'fpv' ? { name: droneMapName(msg.map) } : msg.map === 'backrooms' ? { name: 'The Backrooms' } : msg.map === 'garage' ? { name: 'Level 1: The Garage' } : msg.map === 'pool' ? { name: 'The Poolrooms' } : msg.map === 'arena' ? { name: 'The Pool Hall' } : MAPS[msg.map];
     const lv = msg.mode === 'br' && typeof msg.variant === 'string' ? msg.variant.split(':').pop() : '';
     $('gl-title').textContent = def ? def.name : 'Loading';
-    $('gl-sub').textContent = [msg.practice ? 'Practice' : '', MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : droneKind(msg.map) === 'cart' ? 'cd' : 'fpv') : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : droneKind(msg.map) === 'cart' ? `${(msg.fpv && msg.fpv.rounds) || 4} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
+    $('gl-sub').textContent = [app.warm ? 'Warm-up' : msg.practice ? 'Practice' : '', app.warm ? '' : MODE_NAMES[msg.mode === 'fpv' ? (droneKind(msg.map) === 'laser' ? 'lz' : droneKind(msg.map) === 'cart' ? 'cd' : 'fpv') : msg.mode] || '', msg.mode === 'fpv' ? (droneKind(msg.map) === 'race' ? 'Race' : droneKind(msg.map) === 'laser' ? `${(msg.fpv && msg.fpv.rounds) || 5} rounds` : droneKind(msg.map) === 'cart' ? `${(msg.fpv && msg.fpv.rounds) || 4} rounds` : 'Free flight') : '', lv ? lv[0].toUpperCase() + lv.slice(1) : ''].filter(Boolean).join(' · ');
     el.dataset.mode = msg.mode || '';
     el.dataset.map = msg.map || '';
     $('gl-fill').style.transition = 'none'; $('gl-fill').style.width = '0';
@@ -1848,7 +1900,7 @@ function gameLoading(step, frac, msg = null) {
 }
 async function beginGame(msg) {
   adminp.newGame();      // (admin panel: this game counts as cheated if a cheat is on during it)
-  const queue = app.starting = [];
+  const queue = app.starting = app.run = [], hand = app.warm ? deliverWarm : deliver;
   gameLoading(msg.mode === 'hx' ? 'Raising the island…' : msg.mode === 'es' ? 'Laying out the board…' : msg.mode === 'bg' ? 'Setting up the table…' : msg.map === 'pool' ? 'Filling the pools…' : msg.map === 'garage' ? 'Pouring the concrete…' : msg.mode === 'br' ? 'Building the maze…' : 'Building the map…', 0.15, msg);
   // the game's own files, if they aren't here yet (a slow connection, straight from an invite link)
   const parts = [gamePart(msg.mode), ...(app.tutorialOn ? ['tutorial'] : [])];
@@ -1856,7 +1908,7 @@ async function beginGame(msg) {
     gameLoading('Loading the game…', 0.1);
     try { await need(...parts); } catch (e) {
       if (app.starting !== queue) return;
-      leaveToMenu();
+      if (app.warm) warmToLobby(); else leaveToMenu();
       partFailed();
       return;
     }
@@ -1871,15 +1923,17 @@ async function beginGame(msg) {
   } catch (e) {
     app.starting = null;
     gameLoading(null);
+    if (app.warm) warmToLobby();
     throw e;
   }
   app.starting = null;
   gameLoading('Getting ready…', 0.85);
-  for (const m of queue) deliver(m);             // what arrived meanwhile (your spawn, other players…)
+  for (const m of queue) hand(m);                // what arrived meanwhile (your spawn, other players…)
   await nextPaint(); await nextPaint();          // the first pictures are drawn (graphics warmed up)
+  if (app.run && app.run !== queue) return;      // (another game has begun: the loading screen is that one's)
   if (!app.game) { gameLoading(null); return; }
   gameLoading('Ready', 1);
-  setTimeout(() => { gameLoading(null); if (app.game && app.game.onLoaded) app.game.onLoaded(); }, 250);
+  setTimeout(() => { if (app.run && app.run !== queue) return; gameLoading(null); if (app.game && app.game.onLoaded) app.game.onLoaded(); }, 250);
 }
 
 function startGame(msg) {
@@ -1942,9 +1996,10 @@ function startGame(msg) {
     activityChanged();
     return;
   }
+  const W = app.warm;
   app.game = new Game({
-    transport: { send: sendToServer },
-    myId: app.myId,
+    transport: { send: W ? (m) => W.server.receive('host', m) : sendToServer },
+    myId: W ? 'host' : app.myId,
     roster: msg.roster,
     map: msg.map,
     practice: !!msg.practice,
@@ -1964,7 +2019,7 @@ function startGame(msg) {
     night: !!(msg.settings && msg.settings.night),
     settings,
     quality: resolvedQuality(),
-    isHost: app.mode !== 'client',
+    isHost: !!W || app.mode !== 'client',
     onPause: showPause,
   });
   if (window.__debug) window.__game = app.game;
@@ -1977,6 +2032,7 @@ function startGame(msg) {
     });
   }
   if (!settings.touch) showPause(true);
+  else if (W) toast(`You are still in room ${app.code}. Open the menu to go back to the lobby.`, 6000);
   activityChanged();
 }
 
@@ -2029,11 +2085,14 @@ function showPause(first = false) {
   if (canMap) $('pause-fpvgame').value = lz ? 'lz' : 'fpv';
   $('pause-fpvmap-row').classList.toggle('hidden', !canMap || lz);
   if (canMap) { fillDroneMaps($('pause-fpvmap')); $('pause-fpvmap').value = app.game.mapId || app.lobby.fpvMap || 'meadow'; }
-  $('pause-title').textContent = first === true ? (app.tutorial ? 'Tutorial' : titles[app.botGame] || 'Ready?') : 'Paused';
+  $('btn-leave').textContent = app.warm ? 'Back to the lobby' : 'Leave match';
+  $('btn-leave').className = app.warm ? 'secondary' : 'danger';
+  $('pause-title').textContent = app.warm ? 'Warm-up' : first === true ? (app.tutorial ? 'Tutorial' : titles[app.botGame] || 'Ready?') : 'Paused';
   const bgm = !!app.game.bgMode, esm = !!app.game.esMode, hxm = !!app.game.hxMode;
   $('btn-bg-resign').classList.toggle('hidden', !((bgm || esm || hxm) && app.game.canResign()));
   $('btn-bg-resign').textContent = esm || hxm ? 'Give up' : 'Resign';
-  $('pause-sub').textContent = hxm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap Road, Village or Town, then tap a glowing spot twice to build there. Trade makes offers to the others or trades with the bank and your harbours; tap a charter to play it.' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Space rolls / ends your turn; 1 road, 2 village, 3 town (then click a glowing spot), 4 buys a charter, T trade, G quick messages, Enter chat.')
+  $('pause-sub').textContent = app.warm ? `You are still in the room. ${!isLeader() ? 'When the host starts, you go straight into the match.' : humans().length < 2 ? 'When somebody joins, you go back to the lobby by yourself.' : 'Go back to the lobby to start the match.'} Everything in the buy menu is free.`
+    : hxm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap Road, Village or Town, then tap a glowing spot twice to build there. Trade makes offers to the others or trades with the bank and your harbours; tap a charter to play it.' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Space rolls / ends your turn; 1 road, 2 village, 3 town (then click a glowing spot), 4 buys a charter, T trade, G quick messages, Enter chat.')
     : esm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap a square for its card. The big buttons roll, buy and end your turn; My properties builds, sells and mortgages; Trade makes an offer.' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Click a square for its card. Space rolls / ends your turn, B buys, N sends it to auction, P your properties, T trade, G quick messages, Enter chat.')
     : bgm ? (settings.touch ? 'The game keeps going while you\'re in this menu. One finger turns the camera, two fingers zoom and move it. Tap a piece, then where it goes (Connect 4: tap a column; Battleship: tap a ship, then your sea, then fire at theirs).' : 'The game keeps going while you\'re in this menu. Drag to turn the camera, right drag to move it, wheel to zoom (V top view, H reset). Click a piece, then where it goes (Connect 4: click a column; Battleship: click a ship, then your sea, R turns it, then fire at theirs). G quick messages, Enter chat, M the move list.')
     : app.game.kdMode ? (settings.touch ? 'The match keeps going while you\'re in this menu. One finger moves the map, two fingers zoom and turn. Tap a troop to select it (the box button selects several, the swords button your army), then tap the ground to send them, an enemy to attack it, a tree, rock or building to put workers to work, or your boat to board it. The hammer builds, the flask researches.' : 'The match keeps going while you\'re in this menu. Left click selects (drag a box, double click for every one of a kind, F for your army); right click sends them, attacks an enemy, puts workers to work, boards your boat (or, with a boat selected, lands its troops). B builds (R turns, Shift keeps building), U researches, right drag or W A S D moves the map, wheel zooms, Q / E turn, Space goes home, C your castle, X stop, V home, G quick messages, Enter chat.')
@@ -3018,12 +3077,13 @@ function init() {
     else if (req) req.call(el).catch?.(() => toast('Full screen is not available here.'));
   });
   $('btn-pause-settings').addEventListener('click', () => openSub('settings'));
-  $('btn-leave').addEventListener('click', leaveToMenu);
+  $('btn-leave').addEventListener('click', () => (app.warm ? warmToLobby() : leaveToMenu()));
+  $('btn-warm').addEventListener('click', startWarm);
   $('btn-to-lobby').addEventListener('click', () => sendToServer({ t: app.botGame ? 'restart' : 'toLobby' }));
   $('btn-play-again').addEventListener('click', () => sendToServer({ t: 'playAgain' }));
   $('btn-pause-invite').addEventListener('click', shareInvite);
   $('btn-over-leave').addEventListener('click', leaveToMenu);
-  $('btn-cancel-load').addEventListener('click', leaveToMenu);
+  $('btn-cancel-load').addEventListener('click', () => { if (app.warmAsk) { app.turn = null; loading(null); } else leaveToMenu(); });
   // a tap on the dark background resumes, but not the tap that just opened the menu: on phones the same tap on the
   // pause button arrives here as a click on the background, so the menu used to shut at once (no way to Leave)
   $('pause').addEventListener('click', e => { if (e.target === $('pause') && app.game && performance.now() - (app.pauseAt || 0) > 500) resume(); });
