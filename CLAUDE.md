@@ -9,11 +9,11 @@ Still say what changed and anything they must do themselves (e.g. re-run `supaba
 ## Layout — keep it flat
 Every website file sits at the repo root (no folders). `index.html` loads them by
 bare name (`main.js`, `style.css`, `three.module.js`…), so new files go in the root too.
-The only folder is `server/` (the optional home game server).
+The only folders are `server/` (the optional home game server) and `.github/` (the automatic checks, see **Testing**).
 
 - `index.html`, `style.css` — page, menus, HUD, touch controls. A small script at the top of `index.html` loads `style.css`, `main.js`
   and every game module with `?v=<page publish time>` (`document.lastModified`, import map), so an update never mixes new and saved
-  old files (that crashed to a black screen). **Add every new game .js file to its `files` list** (`node check_update.mjs` fails if one that the game loads is missing). The same script fills the small "Version 1.0 · 2026.11.22" line at the bottom of the home page (`#version`, owner's request). The number is `NUMBER` in that script: **raise it with every update you merge** (1.0 → 1.1 → …; owner asked for numbered versions); the date is the publish time, automatic.
+  old files (that crashed to a black screen). **Add every new game .js file to its `files` list.** The same script fills the small "Version 1.0 · 2026.11.22" line at the bottom of the home page (`#version`, owner's request). The number is `NUMBER` in that script: **raise it with every update you merge** (1.0 → 1.1 → …; owner asked for numbered versions); the date is the publish time, automatic.
 - UI style system (UI revamp; owner: one consistent look, "slick like before but updated", NOT soft / glassy / glowing):
   `ui.css` (loaded after `style.css`, link in `index.html`) = 1. tokens `--ui-*` (colours, rarity `--ui-r-common…mythic`, fonts,
   sizes, spacing, radii, `--ui-cut` clipped corner, `--ui-tap` 44 px), 2. shared pieces `.ui-*` for NEW screens (shop, cases,
@@ -69,7 +69,7 @@ The only folder is `server/` (the optional home game server).
 - `main.js` — menus, lobby, hosting/joining, starting games
 - `game.js` — 3D client: movement, shooting, effects, HUD updates
 - `server.js` — match rules (rounds, halftime swap, bomb, damage, hit checks). Runs in the
-  host's browser AND on the home server. `Server.receive` drops any message with an impossibly big number in it (`scrambled`, v14.0:
+  host's browser AND on the home server. `Server.receive` drops any message with an impossibly big number in it (`scrambled`, v14.2:
   rounded for the snapshot it became "not a number" on the other screens)
 - `net.js` — connections: PeerJS peer-to-peer (direct rooms: practice invites, or a room made when no game server answers) and
   WebSocket server mode. NO relay: the owner removed Metered (Nov 2026, "I use the cloud server"): no TURN, no `turnApp` /
@@ -162,7 +162,7 @@ The only folder is `server/` (the optional home game server).
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
   each bomb map once (`tactics()`: routes into the site, hidden gathering points, holding spots). Difficulty knobs in `BOT_LEVELS`.
   `node check_bots.mjs foundry hard 5` plays fast bot-vs-bot matches with no graphics (add `dm` for deathmatch).
-  They aim at a part of you they can see (`aimHeight`, v14.0: over a crate only the head shows; aiming at the chest anyway emptied every gun into
+  They aim at a part of you they can see (`aimHeight`, v14.2: over a crate only the head shows; aiming at the chest anyway emptied every gun into
   the crate and ended in minutes-long standoffs), and outside bomb matches a bot with no bullets left in either gun gets new magazines
   (`updateWeapon`). `node check_bots.mjs aim [seed]` (~10 s) checks both.
 - `accounts.js` (+ `supabase.sql`, `SUPABASE.md`) — optional Supabase accounts; `config.js` `supabaseUrl` / `supabaseAnonKey`
@@ -222,7 +222,7 @@ The only folder is `server/` (the optional home game server).
 - `padnav.js` — menus with a game controller (owner's request, v5.1): while no game is being played (menus, pause, results) the D-pad / left stick moves a white highlight (`.pad-focus`) to the nearest button / field that way (inside the top open `.overlay`, else the page), A presses, B = the screen's `.back` button (else Esc), left/right changes drop-downs and sliders, Start = Resume in the pause menu or opens it in a game (not drones: they use Start themselves). `initPadNav` in `main.js` (also active while the buy menu is open).
 - Playing with a controller (v5.2): `Input.pollPad` (input.js, read once a frame from `takeLook`): left stick move, right stick look (`PAD_LOOK`), RT fire, LT/RB scope, A jump, X reload, B use, Y next weapon, D-pad right previous, LB flashlight (held: run in the Poolrooms), R3 inspect, L3 toggles walk/sprint, View scoreboard, D-pad up buy / down drop / left map; Start = pause (padnav). No lock-error hint while a controller is in use.
 - `keys.js` (rebindable keys; turnL / turnR / lookU / lookD = , . PgUp PgDn turn the camera with keys, 2.5 rad/s × sensitivity,
-  for browsers without mouse lock; `me.yaw` is wrapped to −π…π after each turn), `crosshair.js` (incl. "follow recoil": HUD moves it to the next bullet's spot; drawn and placed in whole SCREEN pixels, `crosshairScale` / `crosshairEdge`, so it is sharp at any display scaling; v13.8: on 150 % laptops it was stretched and ~100 px too low, because an untouched canvas is 300 × 150 and only its width was compared with the 300 it needed: when resizing any canvas check BOTH sides; `node check_crosshair.mjs`), `touchlayout.js` (phone button layout), `graphics.js` (presets),
+  for browsers without mouse lock; `me.yaw` is wrapped to −π…π after each turn), `crosshair.js` (incl. "follow recoil": HUD moves it to the next bullet's spot; drawn and placed in whole SCREEN pixels, `crosshairScale` / `crosshairEdge`, so it is sharp at any display scaling; v13.8: on 150 % laptops it was stretched and ~100 px too low, because an untouched canvas is 300 × 150 and only its width was compared with the 300 it needed: when resizing any canvas check BOTH sides; v14.0: placed by the page's size from a `ResizeObserver` on `#hud` (`pageSize()` in hud.js), never measured when the window's size changes: a phone being turned still has its old layout then, and the crosshair stayed off the middle; centring it with CSS 50 % instead blurs it on laptops; `node check_crosshair.mjs`), `touchlayout.js` (phone button layout), `graphics.js` (presets),
   `post.js` (own AO / bloom / FXAA, no three.js add-ons; plus the 'look' shaders in the composite pass (owner: "add shaders to make the game look better"; graphics option `look` "Picture shaders", on from Medium up: a little sharpening, a gentle S-curve + 10 % more colour, warm highlights / cool shadows, a faint colour fringe and a soft vignette in the corners, less-than-one-step dither against banding — NOT film grain, the owner removed grain —, and one wider bloom round); the scene and FXAA targets are sRGB 8-bit (`colorSpace: SRGBColorSpace`): plain
   8-bit linear had only a few steps near black, so dark areas showed hard bands and dark yellow broke into red streaks), `anim.js` (draw + inspect poses, `poseViewModel`: plays the clips of `vmclips.js` on hands, magazines, slides, bolts, pumps), `filter.js` (chat filter)
 - **Reloads and inspects** (v13.5, owner: "make better reload and inspect animations", "remember racking the gun, make sure the hand moves in a slick
@@ -1567,7 +1567,7 @@ The only folder is `server/` (the optional home game server).
     'attack' (unit | b | castle), 'board' (ship) and 'unload' (x, z; none = the shore nearest the boat) — boats fixed in a
     later pass (owner: "buggy, don't work on mobile"): `dockNear` picks a place to lie (`s.dock` = water `x, z` + the shore
     spot `lx, lz`): water the BOAT can sail to (the sea's flow field from it; the inland lake / closed bays are other water)
-    with dry land within 9 m the TROOPS can walk to; for boarding the shortest WALK decides, not the straight line (v14.0: on
+    with dry land within 9 m the TROOPS can walk to; for boarding the shortest WALK decides, not the straight line (v14.2: on
     Seven Isles they were sent up to 590 m round the bay and gave up). Boarding troops walk to that fixed shore spot
     (they used to chase the moving boat and give up mid-way) and get on once the boat lies there (`getOn`), or whenever they
     are within 5.5 m of it; no such place → `kdEv` boatfar at once; a boat sent elsewhere meanwhile (`shipTo` clears
@@ -1990,6 +1990,19 @@ the menu's Wake server row handles that). Say so whenever a change touches
 Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhost.js`, `kdmap.js`, `kdunits.js`, `kdbuild.js`, `kdwar.js`, Carts vs Drones' `cdhost.js`, `cdphys.js`, Board Games' `bghost.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js`, Estates' `eshost.js`, `estatesrules.js`, Hexlands' `hxhost.js`, `hxrules.js`, Blend In's `hdhost.js`, `hdlogic.js`, `hdmaps.js`, …).
 
 ## Testing
+- **Automatic checks (v14.1).** `.github/workflows/checks.yml` runs on every pull request and on main: "Rules 1–3" (`check_all.mjs --part n/3`)
+  and "Browser 1–4" (`check_page.mjs --part n/4`). **Merge only when all of them are green** (the owner wants updates merged without being
+  asked, so this is what stands between a mistake and the players). A red one: read its log, find out whether the game or the check is
+  wrong, fix that; never loosen a check without showing it was the check.
+- `node check_all.mjs` (~2 min on 4 cores) = every check with no graphics, side by side; `--part 1/3`, `--list`, names pick some
+  (`node check_all.mjs kingdoms cy_`). The random numbers are fixed (`--seed 5` for others), so a failure repeats; checks marked timed (they
+  measure the host's thinking time) get a second try alone. A new `check_*.mjs` runs by itself with no arguments; give it a line in `JOBS` if it
+  needs some or takes long, or put it in `NOT` if it isn't a check. Every check must exit 1 when it fails.
+- `node check_files.mjs` (~2 s) = the things easy to forget: every file reads, every game file is in the `files` list of `index.html`,
+  `NUMBER` = the newest patch note and has its detailed one.
+- `node check_page.mjs [names] [--part 1/3] [--shots folder] [--list]` opens the real page in a browser (nothing reaches the internet) and
+  starts every mode, map kind and Backrooms level: no errors, and the picture isn't blank. Run it in parts side by side (~2 min in 3 parts).
+  **Add a line to its `GAMES` for a new mode or map.**
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
 - `?debug` exposes `window.__app` / `window.__game`; practice and bot games need no network (invites do)
 - `?server=ws://localhost:8787` uses a local game server

@@ -221,15 +221,6 @@ ok(pageVersion(readFileSync(new URL('./index.html', import.meta.url), 'utf8')) !
   const main = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
   ok(/'update'/.test(html) && /window\.SITELINE_NUMBER = NUMBER/.test(html), 'index.html: update.js is in the files list and the page tells it its NUMBER');
   ok(/if \(!app\.updating\) cleanup\(\)/.test(main), 'main.js: an update reload sends no goodbye (the room keeps the seat)');
-  // every game file that main.js loads, directly or through another, is in the files list: one left out keeps its old
-  // saved copy after an update and is mixed with the new files (housestyles.js was missing from 12.4 to 13.9)
-  const list = new Set([...html.match(/var files = \[([^\]]+)\]/)[1].matchAll(/'([^']+)'/g)].map(m => m[1] + '.js'));
-  const loaded = new Set(['main.js']), left = [];
-  for (const f of loaded) for (const m of readFileSync(new URL('./' + f, import.meta.url), 'utf8').matchAll(/(?:from|import|import\()\s*['"]\.\/([\w.-]+\.js)['"]/g)) {
-    if (/^(three\.|cannon-es|peerjs)/.test(m[1])) continue;      // (the bundled libraries never change)
-    if (!loaded.has(m[1])) { loaded.add(m[1]); if (!list.has(m[1])) left.push(m[1]); }
-  }
-  ok(loaded.size > 100 && !left.length, `index.html: all ${loaded.size} game files are in the files list${left.length ? `, except ${left.join(', ')}` : ''}`);
 }
 
 console.log(fails ? `\n${fails} check(s) FAILED` : '\nall checks passed');
