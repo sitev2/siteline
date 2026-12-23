@@ -298,6 +298,7 @@ body.br-mode #topbar { display: none !important; }
 #crank-ring.hidden { display: none; }
 #touch #btn-crank { background: rgba(240,160,64,.22); border-color: rgba(255,255,255,.55); font-size: 2rem; }
 #touch #btn-crank.hidden, body.layout-edit #touch #btn-crank { display: none !important; }
+body.cranking #touch #btn-light, body.cranking #touch #btn-note { display: none !important; }      /* (they lay over the ring) */
 #br-task-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .35em; }
 #br-task-list li { display: flex; gap: .55em; align-items: baseline; font: 600 1em var(--body); color: rgba(255,255,255,.8); line-height: 1.25; }
 #br-task-list li .n { flex: none; width: 1.1em; text-align: right; font-variant-numeric: tabular-nums; }
@@ -447,7 +448,8 @@ body.touch.in-game #touch { display: block; }
 #btn-reload { width: 56px; height: 56px; right: calc(26px + var(--sar)); bottom: calc(196px + var(--sab)); }
 #btn-alt { width: 62px; height: 62px; right: calc(136px + var(--sar)); bottom: calc(128px + var(--sab)); font-size: 1.4rem; }
 #btn-swap { width: 54px; height: 54px; right: calc(200px + var(--sar)); bottom: calc(206px + var(--sab)); font-size: 1.4rem; }
-#btn-use { width: 72px; height: 72px; right: calc(110px + var(--sar)); bottom: calc(214px + var(--sab)); background: rgba(240,160,64,.35); border-color: var(--accent); font-size: 1.8rem; animation: pulse 1.2s infinite; }
+/* (never higher than just under the row of small buttons at the top: on phones under 350 px high it covered Chat) */
+#btn-use { width: 72px; height: 72px; right: calc(110px + var(--sar)); bottom: min(calc(214px + var(--sab)), calc(100% - 132px - var(--sat))); background: rgba(240,160,64,.35); border-color: var(--accent); font-size: 1.8rem; animation: pulse 1.2s infinite; }
 #btn-buy { width: 50px; height: 50px; left: calc(184px + var(--sal)); top: calc(12px + var(--sat)); font-size: 1.3rem; }
 #btn-drop { width: 44px; height: 44px; right: calc(32px + var(--sar)); bottom: calc(262px + var(--sab)); font-size: 1.2rem; }
 #touch button.on { background: rgba(240,160,64,.38); border-color: var(--accent); }
@@ -545,6 +547,7 @@ body.br-mode #touch #btn-swap, body.br-mode #touch #btn-drop, body.br-mode #touc
 /* the Poolrooms: the inspect button is the hold-to-sprint button there (the jump button jumps) */
 body.br-mode.pool-mode #touch #btn-inspect { display: grid !important; }
 body.br-mode.pool-mode.pool-ring #touch #btn-fire { display: grid !important; }      /* holding a floatie: the fire button throws it */
+body.pool-mode.pool-ring #btn-fire { bottom: calc(120px + var(--sab)); }      /* (it lay over the run button) */
 body.pool-mode #btn-inspect { width: 58px; height: 58px; right: calc(60px + var(--sar)); bottom: calc(46px + var(--sab)); top: auto; border-radius: 50%; font-size: 1.25rem; }
 #practice .panel { display: grid; gap: 12px; }
 #practice .p-range, #practice .p-match, #practice .p-count, #practice .p-botopt, #practice .p-behavior { display: none; }
@@ -609,6 +612,12 @@ body.no-chat #chat-feed { display: none; }
 
 /* new touch buttons */
 #btn-inspect { width: 44px; height: 44px; right: calc(178px + var(--sar)); top: calc(10px + var(--sat)); font-size: 1rem; border-radius: 10px; }
+/* phones under 370 px high (an iPhone held sideways in Safari): Drop reached up into the pause button and Switch weapon under the
+   flashlight, so there they stand beside Scope and Jump instead (check_page.mjs `buttons` checks every size) */
+@media (max-height: 369px) {
+  #btn-swap { right: calc(206px + var(--sar)); bottom: calc(134px + var(--sab)); }
+  #btn-drop { right: calc(218px + var(--sar)); bottom: calc(82px + var(--sab)); }
+}
 #btn-chat { width: 44px; height: 44px; right: calc(124px + var(--sar)); top: calc(10px + var(--sat)); font-size: 1rem; border-radius: 10px; }
 #btn-light { width: 44px; height: 44px; right: calc(178px + var(--sar)); top: calc(62px + var(--sat)); font-size: 1rem; border-radius: 10px; }
 #btn-light.on { background: rgba(255,230,140,.4); border-color: #ffe08a; }
@@ -843,7 +852,8 @@ body.cy-arrive #touch, body.cy-arrive #br-tasks, body.cy-arrive #crosshair, body
   background: repeating-linear-gradient(180deg, rgba(0,0,0,0) 0 13px, rgba(255,246,222,var(--slat, .035)) 13px 15px); }
 #gh-closet.hidden { display: none; }
 /* (and the lock button on phones: lock / unlock the front door you are at, from inside) */
-#btn-lock { width: 60px; height: 60px; right: calc(196px + var(--sar)); bottom: calc(220px + var(--sab)); background: rgba(255,255,255,.16); font-size: 1.5rem; }
+/* (always below the note and flashlight buttons: it sat on top of them on phones held sideways) */
+#btn-lock { width: 60px; height: 60px; right: calc(196px + var(--sar)); bottom: min(calc(220px + var(--sab)), calc(100% - 172px - var(--sat))); background: rgba(255,255,255,.16); font-size: 1.5rem; }
 #touch #btn-lock.hidden, body.layout-edit #touch #btn-lock { display: none !important; }
 
 /* the highlight a game controller moves round the menus (padnav.js) */
@@ -1960,6 +1970,8 @@ body.touch .hd-spec { bottom: calc(110px + var(--sab)); }
 .daily-day.big { border-width: 2px; }
 .daily-day.big span { color: var(--accent, #ff8a2a); }
 @media (max-width: 420px) { .daily-day { font-size: .66rem; } }
+/* a phone on its side: all of it on one screen, the Collect button too */
+@media (max-height: 500px) { .daily-panel { gap: 10px; padding: 14px 20px; width: min(640px, 94vw); max-width: none; } .daily-panel h2 { font-size: 1.3rem; } .daily-day { padding: 5px 2px; } .daily-panel .muted { font-size: .82rem; margin: 0; } }
 
 /* ---------- the tutorial (tutorial.js): a coach card at the top of the screen, the last card in the middle ---------- */
 body.tut-mode #topbar { display: none; }      /* (no score in the tutorial: the card sits where it was) */
