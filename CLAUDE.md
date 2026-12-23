@@ -13,7 +13,8 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
 
 - `index.html`, `style.css` — page, menus, HUD, touch controls. A small script at the top of `index.html` loads `style.css`, `main.js`
   and every game module with `?v=<page publish time>` (`document.lastModified`, import map), so an update never mixes new and saved
-  old files (that crashed to a black screen). **Add every new game .js file to its `files` list.** The same script fills the small "Version 1.0 · 2026.11.22" line at the bottom of the home page (`#version`, owner's request). The number is `NUMBER` in that script: **raise it with every update you merge** (1.0 → 1.1 → …; owner asked for numbered versions); the date is the publish time, automatic.
+  old files (that crashed to a black screen). **Add every new game .js file to its lists**: `home` (what `main.js` imports at its top; the menu
+  waits for these) or `rest` (everything else, in the order it is fetched). The same script fills the small "Version 1.0 · 2026.11.22" line at the bottom of the home page (`#version`, owner's request). The number is `NUMBER` in that script: **raise it with every update you merge** (1.0 → 1.1 → …; owner asked for numbered versions); the date is the publish time, automatic.
 - UI style system (UI revamp; owner: one consistent look, "slick like before but updated", NOT soft / glassy / glowing):
   `ui.css` (loaded after `style.css`, link in `index.html`) = 1. tokens `--ui-*` (colours, rarity `--ui-r-common…mythic`, fonts,
   sizes, spacing, radii, `--ui-cut` clipped corner, `--ui-tap` 44 px), 2. shared pieces `.ui-*` for NEW screens (shop, cases,
@@ -66,10 +67,22 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   `patchdetails.js` (`PATCH_DETAILS`, keyed by version, or by date for entries without one; loaded with a dynamic import only then).
   **Add a detailed entry there too with every update** (a few lines on what changed and how it works, numbers welcome), same rules:
   plain words, no emojis, no spoon, test-only things only as "experimental, test account only" (never name the test account).
+- `loader.js` — the game opens in parts (v14.2; before, the menu waited for all ~140 files: 12 s on a slow phone line, now under 2).
+  `main.js` imports at its top ONLY what the home screen needs (the `home` list, < 200 kB zipped: `check_files.mjs` fails above that or if a
+  file is in the wrong list). Everything else is a part in `setParts({…})` at the top of main.js: `menus` (maps, courses, rules, audio, shop,
+  leaderboard, admin: what the Practice menu, lobby and results list), `server` (match rules for games hosted on this device), and one per kind
+  of game (`game`, `drone`, `dr`, `hd`, `kd`, `bg`, `es`, `hx`, `tutorial`; `GAME_PART`). Their names are plain `let`s, empty until the part is
+  here: `await ready('menus')` before opening anything that uses them (host, join, practice and the menu buttons do; it shows the loading box,
+  Cancel works), and `beginGame` waits for the game's own part (messages queue in `app.starting`). `loadRest` then fetches all the other files
+  quietly (`modulepreload`; Safari before 17: imports them one by one), so an update published meanwhile can't mix versions and a mode starts
+  at once, even offline. **A new mode = a new part**; small constants the home screen needs from a mode go in `menudata.js` (imports nothing).
+  A part that fails: tried again once, then a message, or (internet fine, file stuck) the page opens itself again, once a minute at most.
+  Sound arrives with `menus`: `initAudio()` in main.js remembers it was asked for, `unlockAudio` retries on every tap until it really runs.
+  `minimap.js` = the map pictures (radar, lobby cards). `shop.js` brings in three.js only when the Skins screen opens (`needPics`).
 - `main.js` — menus, lobby, hosting/joining, starting games
 - `game.js` — 3D client: movement, shooting, effects, HUD updates
 - `server.js` — match rules (rounds, halftime swap, bomb, damage, hit checks). Runs in the
-  host's browser AND on the home server. `Server.receive` drops any message with an impossibly big number in it (`scrambled`, v14.2:
+  host's browser AND on the home server. `Server.receive` drops any message with an impossibly big number in it (`scrambled`, v14.3:
   rounded for the snapshot it became "not a number" on the other screens)
 - `net.js` — connections: PeerJS peer-to-peer (direct rooms: practice invites, or a room made when no game server answers) and
   WebSocket server mode. NO relay: the owner removed Metered (Nov 2026, "I use the cloud server"): no TURN, no `turnApp` /
@@ -162,7 +175,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
   each bomb map once (`tactics()`: routes into the site, hidden gathering points, holding spots). Difficulty knobs in `BOT_LEVELS`.
   `node check_bots.mjs foundry hard 5` plays fast bot-vs-bot matches with no graphics (add `dm` for deathmatch).
-  They aim at a part of you they can see (`aimHeight`, v14.2: over a crate only the head shows; aiming at the chest anyway emptied every gun into
+  They aim at a part of you they can see (`aimHeight`, v14.3: over a crate only the head shows; aiming at the chest anyway emptied every gun into
   the crate and ended in minutes-long standoffs), and outside bomb matches a bot with no bullets left in either gun gets new magazines
   (`updateWeapon`). `node check_bots.mjs aim [seed]` (~10 s) checks both.
 - `accounts.js` (+ `supabase.sql`, `SUPABASE.md`) — optional Supabase accounts; `config.js` `supabaseUrl` / `supabaseAnonKey`
@@ -217,7 +230,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   `node check_admin.mjs` (real server.js, pretend database).
 - `icons.js` — white line icons (SVG drawn in code) used INSTEAD of emojis everywhere (owner's choice): `<i data-icon="cart">` in HTML
   (`fillIcons()` at start-up), `[[cart]]` tokens in hint / centre / toast text (`iconHTML()` escapes the rest), `icon(name)` in code.
-  Don't add emojis to the UI; add an icon to `PATHS` instead. New game .js files must also go in the `files` list in `index.html`. Plain text marks (✓ ✕ → arrows) are fine.
+  Don't add emojis to the UI; add an icon to `PATHS` instead. New game .js files must also go in a file list in `index.html`. Plain text marks (✓ ✕ → arrows) are fine.
 - No crouching (the owner removed it): no crouch key/button, no `duck` anywhere; everyone is always standing (`PLAYER_HEIGHT`, `EYE`).
 - `padnav.js` — menus with a game controller (owner's request, v5.1): while no game is being played (menus, pause, results) the D-pad / left stick moves a white highlight (`.pad-focus`) to the nearest button / field that way (inside the top open `.overlay`, else the page), A presses, B = the screen's `.back` button (else Esc), left/right changes drop-downs and sliders, Start = Resume in the pause menu or opens it in a game (not drones: they use Start themselves). `initPadNav` in `main.js` (also active while the buy menu is open).
 - Playing with a controller (v5.2): `Input.pollPad` (input.js, read once a frame from `takeLook`): left stick move, right stick look (`PAD_LOOK`), RT fire, LT/RB scope, A jump, X reload, B use, Y next weapon, D-pad right previous, LB flashlight (held: run in the Poolrooms), R3 inspect, L3 toggles walk/sprint, View scoreboard, D-pad up buy / down drop / left map; Start = pause (padnav). No lock-error hint while a controller is in use.
@@ -1567,7 +1580,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     'attack' (unit | b | castle), 'board' (ship) and 'unload' (x, z; none = the shore nearest the boat) — boats fixed in a
     later pass (owner: "buggy, don't work on mobile"): `dockNear` picks a place to lie (`s.dock` = water `x, z` + the shore
     spot `lx, lz`): water the BOAT can sail to (the sea's flow field from it; the inland lake / closed bays are other water)
-    with dry land within 9 m the TROOPS can walk to; for boarding the shortest WALK decides, not the straight line (v14.2: on
+    with dry land within 9 m the TROOPS can walk to; for boarding the shortest WALK decides, not the straight line (v14.3: on
     Seven Isles they were sent up to 590 m round the bay and gave up). Boarding troops walk to that fixed shore spot
     (they used to chase the moving boat and give up mid-way) and get on once the boat lies there (`getOn`), or whenever they
     are within 5.5 m of it; no such place → `kdEv` boatfar at once; a boat sent elsewhere meanwhile (`shipTo` clears
@@ -1998,10 +2011,11 @@ Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhos
   (`node check_all.mjs kingdoms cy_`). The random numbers are fixed (`--seed 5` for others), so a failure repeats; checks marked timed (they
   measure the host's thinking time) get a second try alone. A new `check_*.mjs` runs by itself with no arguments; give it a line in `JOBS` if it
   needs some or takes long, or put it in `NOT` if it isn't a check. Every check must exit 1 when it fails.
-- `node check_files.mjs` (~2 s) = the things easy to forget: every file reads, every game file is in the `files` list of `index.html`,
+- `node check_files.mjs` (~2 s) = the things easy to forget: every file reads, every game file is in a file list of `index.html` and the `home` list is right and small,
   `NUMBER` = the newest patch note and has its detailed one.
 - `node check_page.mjs [names] [--part 1/3] [--shots folder] [--list]` opens the real page in a browser (nothing reaches the internet) and
-  starts every mode, map kind and Backrooms level: no errors, and the picture isn't blank. Run it in parts side by side (~2 min in 3 parts).
+  starts every mode, map kind and Backrooms level: no errors, and the picture isn't blank; `opening` / `openingold` = the menu before the rest has
+  arrived (loader.js). Run it in parts side by side (~2 min in 3 parts).
   **Add a line to its `GAMES` for a new mode or map.**
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
 - `?debug` exposes `window.__app` / `window.__game`; practice and bot games need no network (invites do)

@@ -38,6 +38,9 @@ export function initAudio() {
   ambBus.connect(master);
 }
 
+// is the sound really on? (browsers keep it off until the player taps or presses something)
+export const audioRunning = () => !!ctx && ctx.state === 'running';
+
 // background sound level (0 = off), separate from the main volume
 export function setAmbienceVolume(v) {
   ambVolume = v;

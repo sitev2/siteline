@@ -8,10 +8,9 @@ import { iconHTML } from './icons.js';
 import { keyMap, keyLabel } from './keys.js';
 import { RULES } from './config.js';
 import { MONEY } from './weapons.js';
+import { TUTORIAL_KEY } from './menudata.js';
 
-const DONE_KEY = 'siteline-tutorial';      // '1' once the tutorial was finished or skipped on this device
-export function tutorialDone() { try { return localStorage.getItem(DONE_KEY) === '1'; } catch (e) { return false; } }
-function markDone() { try { localStorage.setItem(DONE_KEY, '1'); } catch (e) { /* storage blocked */ } }
+function markDone() { try { localStorage.setItem(TUTORIAL_KEY, '1'); } catch (e) { /* storage blocked */ } }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
