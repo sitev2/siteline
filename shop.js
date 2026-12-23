@@ -48,6 +48,7 @@ function picOf(gun, skinId) {
   if (pics.has(key)) return pics.get(key);
   let url = '';
   try {
+    if (R && R.getContext().isContextLost()) { R.dispose(); R = null; }      // (taken away by the phone meanwhile)
     if (!R) {
       R = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
       R.setPixelRatio(1);
@@ -76,7 +77,7 @@ function picOf(gun, skinId) {
     scene.remove(holder);
     g.traverse(o => { if (o.isMesh && o.userData.skinMat) o.userData.skinMat.dispose(); });
   } catch (e) { url = ''; }
-  pics.set(key, url);
+  if (url) pics.set(key, url);
   return url;
 }
 const picHTML = (gun, skinId) => { const u = picOf(gun, skinId); return u ? `<img src="${u}" alt="" draggable="false">` : '<i data-icon="star"></i>'; };

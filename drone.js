@@ -16,6 +16,7 @@ import { radialTexture } from './textures.js';
 import * as sfx from './audio.js';
 import { icon } from './icons.js';
 import { LaserClient } from './dronelaser.js';
+import { whenBack } from './envmap.js';
 import { CartClient, CD_TEAM_COL } from './cdclient.js';
 
 import { droneSettings, stickAxes } from './menudata.js';      // (the player's drone settings: settings.drone)
@@ -291,11 +292,12 @@ export class DroneGame {
     document.getElementById('stage').appendChild(this.canvas);
     this.scene = new THREE.Scene();
     // a soft sky-and-sun reflection for the metal and plastic of the drones
-    const pm = new THREE.PMREMGenerator(this.renderer), env = new THREE.Scene();
+    const env = new THREE.Scene();
     env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 16, 8), new THREE.MeshBasicMaterial({ color: '#b8c4d0', side: THREE.BackSide })));
     const sp = new THREE.Mesh(new THREE.PlaneGeometry(5, 5), new THREE.MeshBasicMaterial({ color: '#fff6e0', side: THREE.DoubleSide })); sp.position.set(3, 7, 2); sp.lookAt(0, 0, 0); env.add(sp);
-    this.scene.environment = pm.fromScene(env, 0.04).texture; this.scene.environmentIntensity = 0.7;
-    pm.dispose();
+    const reflect = () => { const pm = new THREE.PMREMGenerator(this.renderer); this.scene.environment = pm.fromScene(env, 0.04).texture; pm.dispose(); };
+    reflect(); whenBack(this.renderer, reflect);
+    this.scene.environmentIntensity = 0.7;
     this.buildScene();
     this.camera = new THREE.PerspectiveCamera(this.ds.fov, window.innerWidth / window.innerHeight, 0.03, this.far + 60);
     this.camera.rotation.order = 'YXZ';

@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { CELL } from './world.js';
 import { rng } from './brmap.js';
+import { whenBack } from './envmap.js';
 import { POOL, towerH, slideCurve } from './poolmap.js';
 import { makeValve, makeDrain, makeFloatie, makeHatch } from './poolprops.js';
 import { poolUniforms, tileMaterial, waterMaterial, shaftMaterial, dustMaterial, chromeMaterial, plainMaterial, glowMaterial, steamMaterial, MAX_RIPPLES } from './poolfx.js';
@@ -1045,7 +1046,7 @@ export function buildPoolScene(world, renderer, gfx = {}) {
     return rt;
   };
   const shadowRT = mkDepthRT(shadowSize);
-  {
+  const drawSun = () => {
     const sb = plan.sunBox || { c: [32, 6.5, 26], box: [1.5, 0, 1.5, 64, ROOFT, 50.5] };
     fitSun(sunCam, sb.c[0], sb.c[1], sb.c[2], sb.box);
     const sc = new THREE.Scene();
@@ -1062,7 +1063,8 @@ export function buildPoolScene(world, renderer, gfx = {}) {
     UNI.uShadow.value = shadowRT.depthTexture;
     UNI.uShadowMat.value.multiplyMatrices(sunCam.projectionMatrix, sunCam.matrixWorldInverse);
     UNI.uShadowTexel.value = 1 / shadowSize;
-  }
+  };
+  drawSun(); whenBack(renderer, drawSun);
 
   // ================= water =================
   const waterMat = waterMaterial(UNI, Q);

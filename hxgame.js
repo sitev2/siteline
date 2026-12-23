@@ -15,7 +15,7 @@ import { makeRoad, makeVillage, makeTown, makeBandit, ghostOf } from './hxmodels
 import { makeDie, dieQuat, DIE_SIZE } from './esmodels.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
-import { skyEnv, metalEnv } from './envmap.js';
+import { keptEnv, metalEnv } from './envmap.js';
 import { icon } from './icons.js';
 import * as sfx from './audio.js';
 
@@ -80,7 +80,7 @@ export class HexlandsGame {
     this.canvas.classList.add('hx-canvas');
     document.getElementById('stage').appendChild(this.canvas);
     this.scene = new THREE.Scene();
-    this.metalEnv = skyEnv(this.renderer);
+    keptEnv(this.renderer, {}, (t) => { this.metalEnv = t; });
     this.camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 400);
     this.world = buildWorld(this.B, G);
     this.scene.add(this.world.group);

@@ -12,7 +12,7 @@ import * as R from './estatesrules.js';
 import { ES_SAYS, ES_TOKENS, ES_TOKEN_NAMES, ES_REASONS, esPace } from './eshost.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
-import { skyEnv, metalEnv } from './envmap.js';
+import { keptEnv, metalEnv } from './envmap.js';
 import { icon } from './icons.js';
 import * as sfx from './audio.js';
 
@@ -74,7 +74,7 @@ export class EstatesGame {
     this.canvas.classList.add('es-canvas');
     document.getElementById('stage').appendChild(this.canvas);
     this.scene = new THREE.Scene();
-    this.metalEnv = skyEnv(this.renderer);          // (reflections for the metal parts only: envmap.js)
+    keptEnv(this.renderer, {}, (t) => { this.metalEnv = t; });          // (reflections for the metal parts only: envmap.js)
     this.camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 400);
     this.world = buildWorld(G);
     this.scene.add(this.world.group);
