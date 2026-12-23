@@ -3085,6 +3085,7 @@ export class Game {
     this.ring = null; this.ringAsk = 0;
     document.getElementById('crank-ring').classList.add('hidden');
     document.getElementById('btn-crank').classList.add('hidden');
+    document.body.classList.remove('cranking');
   }
   ringCheck() {
     const me = this.me, c = this.world.def.gar.crank, sh = this.world.doors.find(d => d.lock === 'shutter');
@@ -3107,12 +3108,13 @@ export class Game {
     // (paused at the crank: the ring goes, or missed turns would keep slipping the shutter back)
     if (this.paused && (this.ring || this.ringAsk)) this.closeRing();
     const cv = document.getElementById('crank-ring'), btn = document.getElementById('btn-crank'), r = this.ring;
+    document.body.classList.toggle('cranking', !!r);
     if (!r) { cv.classList.add('hidden'); btn.classList.add('hidden'); return; }
     const touch = this.settings.touch, W = innerWidth, H = innerHeight, now = performance.now();
     const R = Math.round(Math.min(H * (touch ? 0.21 : 0.18), W * 0.3, 150));
     let cx = W / 2, cy = H / 2;
     if (touch && this.ringAt) { cx = this.ringAt.x; cy = this.ringAt.y; }
-    cx = Math.max(R + 8, Math.min(W - R - 8, cx)); cy = Math.max(R + 8, Math.min(H - R - 8, cy));
+    cx = Math.max(R + 8, Math.min(W - R - 8, cx)); cy = Math.max(R + (touch ? 62 : 8), Math.min(H - R - 8, cy));      // (phones: below the small buttons at the top)
     const dpr = Math.min(2, window.devicePixelRatio || 1), size = Math.round(R * 2 * dpr);
     if (cv.width !== size || cv.height !== size) { cv.width = size; cv.height = size; }      // (both: an untouched canvas is 300 x 150)
     const f = r.flash, fa = f ? (now - f.at) / 1000 : 9, bad = f && !f.ok && fa < 0.4, good = f && f.ok && fa < 0.3;

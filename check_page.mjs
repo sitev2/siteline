@@ -23,6 +23,7 @@ const br = (stage) => ({ kind: 'br', level: 'easy', stage, l1: true, l2: true, l
 const bg = (game) => ({ kind: 'bg', game, level: 'easy', bots: 1, clock: 0, move: 0 });
 const GAMES = {
   menu: null, opening: 'opening', openingold: 'opening',      // (…old: as an iPad from before 2023 sees it)
+  buttons: 'buttons',      // (the touch buttons of every kind of game, on phones and an iPad: none on top of another)
   range: { kind: 'range', map: 'outpost', level: 'easy', behavior: 'still', count: 3 },
   outpost: match('outpost'), foundry: match('foundry'), frostline: match('frostline'), canal: match('canal'), flame: match('flame'),
   quarry: dm('quarry'), railyard: dm('railyard'), backroomsdm: dm('backroomsdm'),
@@ -103,6 +104,39 @@ async function opening(ctx, page, errors, old) {
   await tap('btn-practice'); await until('practice');
 }
 
+// Touch buttons: with every button up that can be up at the same time, on screens from the smallest phone to an iPad, no two
+// may lie on top of each other and none may stick out of the screen (Green Hills' lock button covered two others, v14.4).
+const PHONES = [[568, 320], [667, 331], [750, 342], [844, 390], [932, 430], [1024, 768]];
+const TOUCH = {      // the page's classes in that game: the buttons that come and go there
+  '': ['btn-use', 'btn-alt', 'btn-light', 'btn-buy'], 'br-mode': ['btn-use', 'btn-light', 'btn-note', 'btn-map'], 'br-mode (Green Hills)': ['btn-use', 'btn-light', 'btn-note', 'btn-lock'],
+  'br-mode pool-mode': ['btn-use'], 'br-mode pool-mode pool-ring': ['btn-use'], 'dr-mode': ['btn-slide', 'btn-trigger'], 'hd-mode hd-hide': ['btn-use', 'btn-alt', 'btn-emote'], 'hd-mode hd-hunt': ['btn-alt'],
+};
+async function buttons(page, errors) {
+  await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app && !document.getElementById('menu').classList.contains('hidden'), null, { timeout: START });
+  for (const [width, height] of PHONES) {
+    await page.setViewportSize({ width, height });
+    for (const [mode, up] of Object.entries(TOUCH)) errors.push(...await page.evaluate(([mode, up, size]) => {
+      const cls = ['touch', 'in-game', ...mode.replace(/ \(.*/, '').split(' ').filter(Boolean)], all = [...document.querySelectorAll('#touch button')], was = document.body.className;
+      document.body.classList.add(...cls);
+      const hid = all.map(b => b.classList.contains('hidden')), out = [], at = `${mode || '2v2'}, ${size}`;
+      for (const b of all) b.classList.toggle('hidden', b.classList.contains('hidden') && !up.includes(b.id));
+      const L = all.map(b => ({ id: b.id, r: b.getBoundingClientRect(), round: /^50%|999/.test(getComputedStyle(b).borderRadius) })).filter(b => b.r.width > 0);
+      if (L.length < 4) out.push(`${at}: only ${L.length} touch buttons show`);
+      L.forEach((a, i) => {
+        if (a.r.left < -1 || a.r.top < -1 || a.r.right > innerWidth + 1 || a.r.bottom > innerHeight + 1) out.push(`${at}: ${a.id} is partly off the screen`);
+        for (const b of L.slice(i + 1)) {
+          let o = Math.min(a.r.right - b.r.left, b.r.right - a.r.left, a.r.bottom - b.r.top, b.r.bottom - a.r.top);
+          if (a.round && b.round) o = Math.min(o, (a.r.width + b.r.width) / 2 - Math.hypot((a.r.left + a.r.right - b.r.left - b.r.right) / 2, (a.r.top + a.r.bottom - b.r.top - b.r.bottom) / 2));
+          if (o > 5) out.push(`${at}: ${a.id} and ${b.id} lie ${Math.round(o)} px over each other`);
+        }
+      });
+      all.forEach((b, i) => b.classList.toggle('hidden', hid[i])); document.body.className = was;
+      return out;
+    }, [mode, up, `${width} x ${height}`]));
+  }
+}
+
 const START = 60_000, PLAY = 2500;        // longest wait for a mode to be ready; how long it then runs (ms)
 async function check(name) {
   const t0 = Date.now(), errors = [];
@@ -116,6 +150,7 @@ async function check(name) {
   let what = 'opening the home screen';
   try {
     if (GAMES[name] === 'opening') { await opening(ctx, page, errors, name === 'openingold'); what = 'ok'; throw null; }      // (done: straight to the end)
+    if (GAMES[name] === 'buttons') { await buttons(page, errors); what = 'ok'; throw null; }
     // (the graphics stay on "auto", like a new player's; the picture is small because build computers have no graphics card)
     await page.addInitScript(() => { try { localStorage.setItem('siteline-tutorial', '1'); } catch (e) { /* ignore */ } });
     await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });

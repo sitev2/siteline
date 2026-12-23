@@ -355,7 +355,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
             put(sd, s, gy - gh / 2 - 0.1, gw + 0.34, 0.07, 0.14, stoneTrim);
             if (hs.shutters && r < 0.4 && !lowDetail) {
               const sc = col(hs.shutters);
-              put(sd, s - gw / 2 - 0.22, gy, 0.4, gh + 0.1, 0.05, sc); put(sd, s + gw / 2 + 0.22, gy, 0.4, gh + 0.1, 0.05, sc);
+              for (const e of [-1, 1]) put(sd, s + e * (gw / 2 + 0.22), gy, 0.4, gh + 0.1, 0.065, sc);      // (over the frame's edge, 1.5 cm in front of it: level with it they flickered)
             } else for (let b = -1; b <= 1; b++) put(sd, s + b * gw / 4, gy, 0.035, gh, 0.1, '#2a2a2a');
             continue;
           }
@@ -374,7 +374,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
           put(sd, s, wy - wh / 2 - 0.05, 1.22, 0.07, 0.15, stoneTrim);               // sill
           if (hs.shutters && !lowDetail) {
             const sc = col(hs.shutters);
-            if (shutClosed) { put(sd, s - 0.22, wy, 0.42, wh - 0.08, 0.1, sc); put(sd, s + 0.22, wy, 0.42, wh - 0.08, 0.1, sc); }
+            if (shutClosed) for (const e of [-1, 1]) put(sd, s + e * 0.23, wy, 0.44, wh - 0.02, 0.1, sc);
             else { put(sd, s - 0.76, wy, 0.44, wh, 0.05, sc); put(sd, s + 0.76, wy, 0.44, wh, 0.05, sc); }
           }
           // one balcony on the front, flower boxes under a couple of windows
@@ -916,7 +916,7 @@ export function villageDeco(world, d, I, group, { night = false, shadows = false
     for (let s = 0.4; s < len; s += 1.1) {
       const x = alongX ? x0 + s : (x0 + x1) / 2, z = alongX ? (z0 + z1) / 2 : z0 + s;
       box.add(x, y - 0.55, z, alongX ? 0.18 : 0.5, 0.5, alongX ? 0.5 : 0.18, '#d7cfc1');
-      box.add(x, y - 0.22, z, alongX ? 0.22 : 0.7, 0.16, alongX ? 0.7 : 0.22, '#e1dacd');
+      box.add(x, y - 0.24, z, alongX ? 0.22 : 0.7, 0.2, alongX ? 0.7 : 0.22, '#e1dacd');      // (reaches 4 cm below the floor it carries)
     }
   } else if (d.type === 'painta') {
     // [x, y, z, ry (which way the wall faces), arrow 'left' | 'right' | '']

@@ -203,7 +203,7 @@ export function styledFace(C, sd) {
       put(sd, s, gy, gw, gh, 0.07, glassCol(r, 1), night && r < 0.3);
       if (!lowDetail) {
         if (S === 'palazzo' || S === 'tower') { for (let b = -1; b <= 1; b++) put(sd, s + b * gw / 4, gy, 0.03, gh, 0.12, IRON); for (const yy of [-gh / 4, gh / 4]) put(sd, s, gy + yy, gw, 0.03, 0.12, IRON); }
-        else if (shut) { put(sd, s - gw / 2 - 0.2, gy, 0.38, gh + 0.06, 0.05, shut); put(sd, s + gw / 2 + 0.2, gy, 0.38, gh + 0.06, 0.05, shut); }
+        else if (shut) for (const e of [-1, 1]) put(sd, s + e * (gw / 2 + 0.2), gy, 0.38, gh + 0.06, 0.065, shut);      // (they lie over the frame's edge: 1.5 cm in front of it, or it flickers)
       }
       put(sd, s, gy - gh / 2 - 0.12, gw + 0.34, 0.07, 0.14, S === 'townhouse' ? trim : stoneTrim);
     }
@@ -295,7 +295,7 @@ export function styledFace(C, sd) {
           archS(s, wy + wh / 2 + 0.2, (ww + 0.55) / 2, 0.28, 0.14, stoneTrim);
         }
         if (shut && !lowDetail && kind !== 'mezz') {
-          if (shutClosed) { put(sd, s - ww / 4, wy, ww / 2, wh - 0.05, 0.11, shut); put(sd, s + ww / 4, wy, ww / 2, wh - 0.05, 0.11, shut); }
+          if (shutClosed) for (const e of [-1, 1]) put(sd, s + e * (ww / 4 + 0.01), wy, ww / 2 + 0.02, wh + 0.04, 0.11, shut);      // (a little bigger than the glass, never the same size)
           else for (const e of [-1, 1]) { put(sd, s + e * (ww / 2 + 0.38), wy, 0.46, wh, 0.05, shut); for (let k = 0; k < 8; k++) put(sd, s + e * (ww / 2 + 0.38), wy - wh / 2 + 0.15 + k * (wh - 0.3) / 7, 0.4, 0.025, 0.065, col(hs.shutters, -0.08)); }
         }
         // the main floor's middle window opens onto a stone balcony on the front
@@ -314,7 +314,7 @@ export function styledFace(C, sd) {
         put(sd, s, wy - wh / 2 - 0.04, ww + 0.2, 0.08, 0.12, col('#bdb4a4'));
         if (shut) {
           // plank shutters, one leaf often pulled to
-          if (shutClosed) put(sd, s, wy, ww, wh, 0.08, shut);
+          if (shutClosed) put(sd, s, wy, ww + 0.04, wh + 0.04, 0.08, shut);
           else for (const e of [-1, 1]) { put(sd, s + e * (ww / 2 + 0.2), wy, 0.38, wh, 0.05, shut); if (!lowDetail) for (const yy of [-0.25, 0.25]) put(sd, s + e * (ww / 2 + 0.2), wy + yy, 0.36, 0.06, 0.07, col(hs.shutters, -0.1)); }
         }
       } else if (kind === 'grid') {
@@ -337,7 +337,7 @@ export function styledFace(C, sd) {
         put(sd, s, wy, 0.04, wh, 0.075, trim);
         put(sd, s, wy - wh / 2 - 0.06, ww + 0.3, 0.07, 0.14, trim);
         if (shut) {
-          if (shutClosed) { put(sd, s - ww / 4, wy, ww / 2, wh - 0.04, 0.09, shut); put(sd, s + ww / 4, wy, ww / 2, wh - 0.04, 0.09, shut); }
+          if (shutClosed) for (const e of [-1, 1]) put(sd, s + e * (ww / 4 + 0.01), wy, ww / 2 + 0.02, wh + 0.04, 0.09, shut);
           else for (const e of [-1, 1]) { put(sd, s + e * (ww / 2 + 0.22), wy, 0.4, wh, 0.05, shut); if (!lowDetail) for (let k = 0; k < 6; k++) put(sd, s + e * (ww / 2 + 0.22), wy - wh / 2 + 0.15 + k * (wh - 0.3) / 5, 0.34, 0.025, 0.065, col(hs.shutters, -0.08)); }
         }
       }

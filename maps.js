@@ -589,7 +589,7 @@ export const MAPS = {
   // Shapes only for now (beta): a two-storey building with three staircases and an upstairs
   // corridor to a balcony over a small truck, a site boxed in by an L-shaped block, roofed passages.
   flame: {
-    name: 'Flame (beta)',
+    name: 'Flame',
     description: 'Wingman. The site sits in the corner of an L-shaped block. Go round by the north street, down the middle corridor to the truck yard, or up through the two-storey building and out onto the balcony over the truck (barrel → truck → cab roof → balcony also works).',
     theme: 'tuscan',
     size: [62, 62],
