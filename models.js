@@ -7,6 +7,7 @@ import { paintPattern, tickSkins } from './skinfx.js';
 import { labelTexture } from './textures.js';
 import { makeGlove, gunGlove, makeCuff, rigGlove, bendFingers } from './gloves.js';
 import { poseHeld } from './anim.js';
+import { makeBombModel as bombOnGround, bombBody } from './bombmodel.js';
 
 export const TEAM_COLORS = {
   atk: {
@@ -3236,35 +3237,14 @@ export function modelSwing(model, stab) { model.swingT = 0; model.swingStab = !!
 // ---------- the bomb ----------
 function bombInHand() {
   const g = new THREE.Group();
-  buildBomb(g, 0.55);
+  const b = bombBody(HI()); b.scale.setScalar(0.55); g.add(b);
   g.position.set(0, -0.03, -0.06);
   g.userData = { kind: 'bomb', grip: V(0.065, -0.03, 0.0), gripTilt: 0, fore: V(-0.065, -0.03, -0.02), foreKind: 'cup', muzzleAt: V(0, 0, -0.1) };
   const mz = new THREE.Object3D(); mz.position.copy(g.userData.muzzleAt); g.add(mz); g.userData.muzzle = mz;
   return g;
 }
-// explosive charge: wrapped blocks, timer with a screen and keypad, wires
-function buildBomb(g, s = 1) {
-  const wrap = mat('#5b4a3a', { rough: 0.9 }), tape = mat('#2a2a2a', { rough: 0.6 }), body = mat('#3b3f44', { metal: 0.3, rough: 0.5 });
-  for (let i = 0; i < 4; i++) P(g, rbox(0.09 * s, 0.11 * s, 0.26 * s, 0.012 * s), wrap, (-0.135 + i * 0.09) * s, 0.055 * s, 0);
-  for (const z of [-0.08, 0.08]) P(g, rbox(0.38 * s, 0.115 * s, 0.03 * s, 0.006 * s), tape, 0, 0.056 * s, z * s);
-  P(g, rbox(0.17 * s, 0.035 * s, 0.13 * s, 0.008 * s), body, 0.06 * s, 0.125 * s, 0);
-  P(g, rbox(0.08 * s, 0.006 * s, 0.035 * s, 0.002 * s), mat('#1a3a20', { emissive: '#2bd65a', rough: 0.4 }), 0.06 * s, 0.1435 * s, -0.035 * s);   // timer screen
-  if (HI()) for (let i = 0; i < 9; i++) P(g, rbox(0.016 * s, 0.006 * s, 0.014 * s, 0.002 * s), mat('#cfcfcf', { rough: 0.5 }), (0.035 + (i % 3) * 0.022) * s, 0.1435 * s, (0.005 + Math.floor(i / 3) * 0.02) * s);
-  // wires: loops from the side of the timer down into the blocks
-  for (const [col, z, r] of [['#c0392b', -0.035, 0.03], ['#2e86c1', 0.0, 0.04], ['#f1c40f', 0.035, 0.05]]) {
-    D(g, new THREE.TorusGeometry(r * s, 0.004 * s, 5, 12, Math.PI), mat(col, { rough: 0.6 }), (-0.024 - r) * s, 0.112 * s, z * s);
-  }
-  return g;
-}
-export function makeBombModel() {
-  const g = new THREE.Group();
-  buildBomb(g, 1);
-  const light = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshBasicMaterial({ color: '#ff2a1a' }));
-  light.position.set(0.12, 0.155, -0.04);
-  g.add(light);
-  g.userData.light = light;
-  return g;
-}
+// the one on the ground (dropped or planted); userData.light = what lights up on a beep
+export function makeBombModel() { return bombOnGround({ hi: HI() }); }
 
 // A gun or defuse kit lying on the floor
 export function makeDropModel(kind, weapon) {
