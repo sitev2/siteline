@@ -183,6 +183,9 @@ async function taken(page, errors) {
   for (const n of ['range', 'poolrooms', 'chess', 'drones']) {
     await startGame(page, n);
     await page.waitForTimeout(1200);
+    // (your gun comes up during the first second of the game's own clock, which runs slower on a slow computer: with the first
+    // picture taken before that, the second one "looked different" by just the gun)
+    await page.waitForFunction(() => { const g = window.__app.game, up = g.me && g.me.deployUntil; return !up || g.clock > up + 0.3; }, null, { timeout: START, polling: 100 });
     const before = await look();
     const back = await page.evaluate(async () => {
       const c = window.__app.game.renderer.getContext(), x = c.getExtension('WEBGL_lose_context'), rest = (ms) => new Promise(r => setTimeout(r, ms));
