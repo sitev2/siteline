@@ -20,7 +20,7 @@ import { Ragdolls } from './ragdoll.js';
 import { keyMap, keyLabel, reverseMap } from './keys.js';
 import { radialTexture } from './textures.js';
 import { resolveGraphics } from './graphics.js';
-import { skyEnv } from './envmap.js';
+import { keptEnv } from './envmap.js';
 import { PostFX } from './post.js';
 import { inspectLength, drawPose, swingPose, poseViewModel } from './anim.js';
 import * as sfx from './audio.js';
@@ -126,7 +126,7 @@ export class Game {
     setModelDetail(G.modelDetail);
     this.warm = this.br ? null : warmGloves(modelDetailHigh());      // (the gloves for every gun, built bit by bit in loop())
     // soft reflections for metal and plastic (guns, gear): a tiny sky-and-sun scene baked once
-    if (G.modelDetail !== 'low') this.envMap = skyEnv(this.renderer, { night: this.night });
+    if (G.modelDetail !== 'low') keptEnv(this.renderer, { night: this.night }, (t) => { this.envMap = t; if (this.vmScene) this.vmScene.environment = this.scene.environment = t; });
     this.post = usePost ? new PostFX(this.renderer, { ao: !!G.ao, bloom: !!G.bloom, fxaa: G.aa === 'fxaa', msaa: G.aa === 'msaa', look: !!G.look }) : null;
     this.canvas = this.renderer.domElement;
     this.canvas.id = 'game-canvas';

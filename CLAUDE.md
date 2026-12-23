@@ -422,6 +422,11 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     buying or a fresh loadout clears it. Screens: `Game.skinOf(who, gun)` looks at `gs` first, `ticketSkin(ticket, gun)`, `askSkins()` also asks for the
     tickets of guns lying about; the pick-up hint names the skin and its rarity (`skinTitle`). An older game server sends none of it: plain, as before.
     `node check_drops.mjs` (~1 s, the real server.js: drop, swap, die, pick up again, buy, give back; and the reload flags).
+- **Graphics memory** (v14.7): every game makes its own renderer; `freeGraphics()` in main.js (from `endGame`) hands it back (`forceContextLoss`, canvas 0 × 0), because
+  `renderer.dispose()` alone left ~50 MB a game behind (textures / shapes that all games share still point at it). A new mode only has to keep its renderer in `game.renderer`.
+  Phones may take the picture away (another app open) and give it back empty: three.js sends everything again except what was drawn ONCE at the start, so draw such a thing in a
+  function and pass it to `whenBack(renderer, draw)` (envmap.js) too (`keptEnv` = the reflection, `drawSun` in poolview.js); `watchPicture()` tells the player when it never comes back.
+  `node check_page.mjs inarow taken` checks both.
 - `envmap.js` — `skyEnv(renderer, { night })` = the sky + sun reflection picture (PMREM) the 3D client uses for metal (moved out of
   game.js); `metalEnv(scene, env)` gives it to every metallic material that has none (Deathrun, Board games and Estates call it once a
   second; without it their steel drew nearly black). `userData.noEnv` on a material opts out.

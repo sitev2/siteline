@@ -14,7 +14,7 @@ import { makeDrModel, animateDr } from './drmodel.js';
 import { Ragdolls } from './ragdoll.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
-import { skyEnv, metalEnv } from './envmap.js';
+import { keptEnv, metalEnv } from './envmap.js';
 import * as sfx from './audio.js';
 import { icon, iconHTML } from './icons.js';
 
@@ -60,7 +60,7 @@ export class DeathrunGame {
     this.canvas.id = 'game-canvas';
     document.getElementById('stage').appendChild(this.canvas);
     this.scene = new THREE.Scene();
-    this.metalEnv = skyEnv(this.renderer);          // (reflections for the metal parts only: envmap.js)
+    keptEnv(this.renderer, {}, (t) => { this.metalEnv = t; });          // (reflections for the metal parts only: envmap.js)
     this.camera = new THREE.PerspectiveCamera(settings.fov || 75, window.innerWidth / window.innerHeight, 0.05, 400);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);

@@ -17,7 +17,7 @@ import { poseViewModel } from './anim.js';
 import { Ragdolls } from './ragdoll.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
-import { skyEnv, metalEnv } from './envmap.js';
+import { keptEnv, metalEnv } from './envmap.js';
 import * as sfx from './audio.js';
 import { icon, iconHTML } from './icons.js';
 
@@ -87,7 +87,7 @@ export class HideGame {
     this.canvas.id = 'game-canvas';
     document.getElementById('stage').appendChild(this.canvas);
     this.scene = new THREE.Scene();
-    this.envTex = skyEnv(this.renderer);
+    keptEnv(this.renderer, {}, (t) => { this.envTex = t; if (this.vmScene) this.vmScene.environment = t; });
     this.camera = new THREE.PerspectiveCamera(settings.fov || 75, window.innerWidth / window.innerHeight, 0.05, 700);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);

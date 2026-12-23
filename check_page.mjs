@@ -24,6 +24,8 @@ const bg = (game) => ({ kind: 'bg', game, level: 'easy', bots: 1, clock: 0, move
 const GAMES = {
   menu: null, opening: 'opening', openingold: 'opening',      // (…old: as an iPad from before 2023 sees it)
   blip: 'blip',            // (the connection drops while the page opens)
+  inarow: 'inarow',        // (many games in one visit: nothing of them stays in the graphics memory)
+  taken: 'taken',          // (a phone takes the 3D picture away for a moment, e.g. while another app is open)
   buttons: 'buttons',      // (the touch buttons of every kind of game, on phones and an iPad: none on top of another)
   range: { kind: 'range', map: 'outpost', level: 'easy', behavior: 'still', count: 3 },
   outpost: match('outpost'), foundry: match('foundry'), frostline: match('frostline'), canal: match('canal'), flame: match('flame'),
@@ -139,6 +141,61 @@ async function blip(ctx, page, errors) {
   });
 }
 
+// Several games one after another, without closing the page: each must give its 3D picture back when it ends. (Each used to stay
+// behind: ~50 MB a game on a phone, until the browser closed the page, v14.7.)
+const startGame = async (page, n) => {
+  await page.evaluate(c => window.__app.practice(c), GAMES[n]);
+  await page.waitForFunction(() => window.__app.game && !window.__app.state.starting && document.getElementById('game-loading').classList.contains('hidden'), null, { timeout: START, polling: 200 });
+};
+async function inarow(page, errors) {
+  await page.addInitScript(() => {
+    const all = window.__pictures = [], get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, o) { const c = get.call(this, kind, o); if (c && /webgl/.test(kind) && !all.includes(c)) all.push(c); return c; };
+  });
+  await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app, null, { timeout: START });
+  // (one of every kind of game: each has its own way of ending)
+  for (const n of ['chess', 'outpost', 'drones', 'deathrun', 'kingdoms', 'estates', 'hexlands', 'blendin']) {
+    await startGame(page, n);
+    const now = await page.evaluate(() => { const on = window.__pictures.filter(c => !c.isContextLost()).length; document.getElementById('btn-leave').click(); return on; });
+    const left = await page.evaluate(() => window.__pictures.filter(c => !c.isContextLost() || c.canvas.width > 1).length);
+    if (now !== 1) errors.push(`${n}: ${now} 3D pictures in use during the game, not 1`);
+    if (left) errors.push(`${n}: its 3D picture stays in memory after leaving`);
+  }
+}
+// The 3D picture goes and comes back empty: the game must look the same again (Outpost's walls stayed darker without their
+// reflections, the Poolrooms lost their patches of sunlight).
+async function taken(page, errors) {
+  await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app, null, { timeout: START });
+  await page.addStyleTag({ content: 'body.check *{visibility:hidden!important} body.check #stage canvas{visibility:visible!important}' });
+  const look = async () => {
+    await page.evaluate(() => document.body.classList.add('check'));
+    const png = (await page.screenshot()).toString('base64');
+    return page.evaluate(async b => {
+      document.body.classList.remove('check');
+      const im = new Image(); im.src = 'data:image/png;base64,' + b; await im.decode();
+      const c = document.createElement('canvas'); c.width = 32; c.height = 18; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 32, 18);
+      return [...g.getImageData(0, 0, 32, 18).data].filter((v, i) => i % 4 < 3);
+    }, png);
+  };
+  for (const n of ['range', 'poolrooms', 'chess', 'drones']) {
+    await startGame(page, n);
+    await page.waitForTimeout(1200);
+    const before = await look();
+    const back = await page.evaluate(async () => {
+      const c = window.__app.game.renderer.getContext(), x = c.getExtension('WEBGL_lose_context'), rest = (ms) => new Promise(r => setTimeout(r, ms));
+      x.loseContext(); await rest(400); x.restoreContext(); await rest(2500);
+      return !c.isContextLost();
+    });
+    const after = await look(), off = before.reduce((s, v, i) => s + Math.abs(v - after[i]), 0) / before.length;
+    if (!back) errors.push(`${n}: the 3D picture didn't come back`);
+    else if (off > 5) errors.push(`${n}: looks different after the 3D picture came back (${off.toFixed(1)} of 255 on average)`);
+    if (process.env.SHOW) console.log(`    ${n}: ${off.toFixed(2)}`);
+    await page.evaluate(() => document.getElementById('btn-leave').click());
+  }
+}
+
 // Touch buttons: with every button up that can be up at the same time, on screens from the smallest phone to an iPad, no two
 // may lie on top of each other and none may stick out of the screen (Green Hills' lock button covered two others, v14.4).
 const PHONES = [[568, 320], [667, 331], [750, 342], [844, 390], [932, 430], [1024, 768]];
@@ -189,6 +246,8 @@ async function check(name) {
   try {
     if (GAMES[name] === 'opening') { await opening(ctx, page, errors, name === 'openingold'); what = 'ok'; throw null; }      // (done: straight to the end)
     if (GAMES[name] === 'blip') { await blip(ctx, page, errors); what = 'ok'; throw null; }
+    if (GAMES[name] === 'inarow') { await inarow(page, errors); what = 'ok'; throw null; }
+    if (GAMES[name] === 'taken') { await taken(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'buttons') { await buttons(page, errors); what = 'ok'; throw null; }
     // (the graphics stay on "auto", like a new player's; the picture is small because build computers have no graphics card)
     await page.addInitScript(() => { try { localStorage.setItem('siteline-tutorial', '1'); } catch (e) { /* ignore */ } });

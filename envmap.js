@@ -27,6 +27,18 @@ export function skyEnv(renderer, { night = false, top, mid, low, sun } = {}) {
   return tex;
 }
 
+// A phone or iPad may take the whole 3D picture away while you are in another app, and give it back empty. three.js then
+// sends everything again by itself, except what was drawn only once at the start (a reflection, the Poolrooms' sunlight):
+// whenBack(renderer, draw) draws that again.
+export const whenBack = (renderer, draw) => renderer.domElement.addEventListener('webglcontextrestored', draw);
+// skyEnv for the whole game: put(texture) now, and again with a new one each time the picture comes back
+export function keptEnv(renderer, opts, put) {
+  let tex = null;
+  const draw = () => { if (tex) { tex.userData.gone = true; tex.dispose(); } put(tex = skyEnv(renderer, opts)); };
+  draw();
+  whenBack(renderer, draw);
+}
+
 // Give every metal Standard material in `root` that has no reflections of its own the texture `env`
 // (cheap: run it after building, and now and then for pieces made later). Returns how many it changed.
 export function metalEnv(root, env, min = 0.3, intensity = 1) {
@@ -35,6 +47,7 @@ export function metalEnv(root, env, min = 0.3, intensity = 1) {
   root.traverse(o => {
     const list = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     for (const m of list) {
+      if (m.envMap && m.envMap.userData.gone) { m.envMap = env; n++; continue; }      // (the one before the picture was taken away)
       if (!m.isMeshStandardMaterial || m.envMap || m.metalness < min || m.userData.noEnv) continue;
       m.envMap = env; m.envMapIntensity = intensity; m.needsUpdate = true; n++;
     }

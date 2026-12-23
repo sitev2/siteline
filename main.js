@@ -1867,6 +1867,7 @@ async function beginGame(msg) {
   try {
     gameLoading(msg.map === 'pool' ? 'Letting the light in…' : msg.mode === 'br' ? 'Wiring the lights…' : 'Lighting the map…', 0.45);
     startGame(msg);
+    if (app.game && app.game.renderer) watchPicture(app.game.renderer);
   } catch (e) {
     app.starting = null;
     gameLoading(null);
@@ -1979,9 +1980,30 @@ function startGame(msg) {
   activityChanged();
 }
 
+// Give a finished game's 3D picture back to the browser. renderer.dispose() alone doesn't: textures and shapes that all games
+// share still point at it, so every game left its whole picture behind (a phone or iPad closes the page after enough of them).
+function freeGraphics(renderer) {
+  if (!renderer) return;
+  try { renderer.forceContextLoss(); } catch (e) { /* already gone */ }
+  renderer.domElement.width = renderer.domElement.height = 0;      // (iPads keep a canvas's memory until it is this small)
+}
+
+// The 3D picture can also go while you play: a phone takes it when you are in another app, or when it is short of memory.
+// Nearly always it comes back by itself (three.js, envmap.js whenBack). If not, say what helps instead of staying black.
+function watchPicture(renderer) {
+  renderer.domElement.addEventListener('webglcontextlost', () => {
+    const look = () => {
+      if (!app.game || app.game.renderer !== renderer || !renderer.getContext().isContextLost()) return;
+      if (document.hidden) { document.addEventListener('visibilitychange', () => setTimeout(look, 4000), { once: true }); return; }
+      toast('Your device stopped the 3D picture. Leave this game and start it again to get it back.', 9000);
+    };
+    setTimeout(look, 4000);
+  });
+}
+
 function endGame() {
   if (app.tutorial) { app.tutorial.destroy(); app.tutorial = null; updateTutorialBadge(); }
-  if (app.game) { app.game.destroy(); app.game = null; saveSettings(); }
+  if (app.game) { const r = app.game.renderer; app.game.destroy(); app.game = null; freeGraphics(r); saveSettings(); }
   document.body.classList.remove('in-game');
   $('pause').classList.add('hidden');
 }

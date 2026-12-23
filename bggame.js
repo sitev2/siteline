@@ -14,7 +14,7 @@ import { ShipsView } from './bgships.js';
 import { BG_SAYS, BG_REASONS } from './bghost.js';
 import { PostFX } from './post.js';
 import { resolveGraphics } from './graphics.js';
-import { skyEnv, metalEnv } from './envmap.js';
+import { keptEnv, metalEnv } from './envmap.js';
 import { icon } from './icons.js';
 import * as sfx from './audio.js';
 import { BG_NAMES, BG_SETTINGS_DEFAULTS } from './menudata.js';
@@ -65,7 +65,7 @@ export class BoardGame {
     this.canvas.classList.add('bg-canvas');
     document.getElementById('stage').appendChild(this.canvas);
     this.scene = new THREE.Scene();
-    this.metalEnv = skyEnv(this.renderer);          // (reflections for the metal parts only: envmap.js)
+    keptEnv(this.renderer, {}, (t) => { this.metalEnv = t; });          // (reflections for the metal parts only: envmap.js)
     this.scene.background = new THREE.Color(0x140e0a);
     this.scene.fog = new THREE.Fog(0x140e0a, 45, 110);
     this.camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 300);
