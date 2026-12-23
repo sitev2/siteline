@@ -25,6 +25,7 @@ const GAMES = {
   menu: null, opening: 'opening', openingold: 'opening',      // (…old: as an iPad from before 2023 sees it)
   blip: 'blip',            // (the connection drops while the page opens)
   inarow: 'inarow',        // (many games in one visit: nothing of them stays in the graphics memory)
+  rooms: 'rooms',          // (Level 0 draws only the rooms you can see: nothing you should see may be missing)
   taken: 'taken',          // (a phone takes the 3D picture away for a moment, e.g. while another app is open)
   buttons: 'buttons',      // (the touch buttons of every kind of game, on phones and an iPad: none on top of another)
   range: { kind: 'range', map: 'outpost', level: 'easy', behavior: 'still', count: 3 },
@@ -182,6 +183,9 @@ async function taken(page, errors) {
   for (const n of ['range', 'poolrooms', 'chess', 'drones']) {
     await startGame(page, n);
     await page.waitForTimeout(1200);
+    // (your gun comes up during the first second of the game's own clock, which runs slower on a slow computer: with the first
+    // picture taken before that, the second one "looked different" by just the gun)
+    await page.waitForFunction(() => { const g = window.__app.game, up = g.me && g.me.deployUntil; return !up || g.clock > up + 0.3; }, null, { timeout: START, polling: 100 });
     const before = await look();
     const back = await page.evaluate(async () => {
       const c = window.__app.game.renderer.getContext(), x = c.getExtension('WEBGL_lose_context'), rest = (ms) => new Promise(r => setTimeout(r, ms));
@@ -192,6 +196,49 @@ async function taken(page, errors) {
     if (!back) errors.push(`${n}: the 3D picture didn't come back`);
     else if (off > 5) errors.push(`${n}: looks different after the 3D picture came back (${off.toFixed(1)} of 255 on average)`);
     if (process.env.SHOW) console.log(`    ${n}: ${off.toFixed(2)}`);
+    await page.evaluate(() => document.getElementById('btn-leave').click());
+  }
+}
+
+// Level 0 and the Backrooms deathmatch map draw only the rooms that can be seen from where you are (brview.js seeCells). From
+// many spots, with doors shut, open and kicked in: 1. every cell a line of sight runs through is among the ones it lists;
+// 2. the picture is the same as with everything drawn; 3. it really draws a lot less.
+async function rooms(page, errors) {
+  await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app, null, { timeout: START });
+  for (const n of ['backrooms', 'backroomsdm']) {
+    await startGame(page, n);
+    const r = await page.evaluate(async () => {
+      const THREE = await import('three'), { seeCells } = await import('./brview.js');
+      const g = window.__app.game, w = g.world, ud = g.mapGroup.userData, R = g.renderer, cam = g.camera.clone(), W = 320, H = 160;
+      let s = 42; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      const solid = new Uint8Array(w.w * w.h); for (let z = 0; z < w.h; z++) for (let x = 0; x < w.w; x++) if (w.cellSpans(x, z).some(q => q.m[0] !== '_' && q.y0 < 1 && q.y1 > 1.5)) solid[z * w.w + x] = 1;
+      const spot = () => { for (;;) { let x = rnd() * w.w, z = rnd() * w.h; if (rnd() < 0.5) { const d = w.doors[Math.floor(rnd() * w.doors.length)]; x = d.cx * 2 + (rnd() - 0.5) * 10; z = d.cz * 2 + (rnd() - 0.5) * 10; } if (x > 1 && z > 1 && x < w.w - 1 && z < w.h - 1 && [-0.4, 0.4].every(a => [-0.4, 0.4].every(b => !solid[Math.floor(z + b) * w.w + Math.floor(x + a)]))) return [x, z]; } };      // (20 cm off the walls: nobody's eyes get nearer)
+      let missed = 0; const seen = new Int32Array(w.w * w.h);
+      for (let k = 1; k <= 300; k++) {
+        const [x, z] = spot(); seeCells(solid, w.w, w.h, x, z, seen, k);
+        for (let a = 0; a < 720; a++) { const dx = Math.cos(a / 360 * Math.PI + 0.001), dz = Math.sin(a / 360 * Math.PI + 0.001); let ix = Math.floor(x), iz = Math.floor(z), tx = (dx > 0 ? ix + 1 - x : ix - x) / dx, tz = (dz > 0 ? iz + 1 - z : iz - z) / dz; for (;;) { const c = iz * w.w + ix; if (ix < 0 || iz < 0 || ix >= w.w || iz >= w.h || solid[c]) break; if (seen[c] !== k) { missed++; break; } if (tx < tz) { ix += Math.sign(dx); tx += Math.abs(1 / dx); } else { iz += Math.sign(dz); tz += Math.abs(1 / dz); } } }
+      }
+      w.doors.forEach((d, i) => ud.setDoor(i, i % 3 !== 0, i % 2 ? 1 : -1, true, i % 5 === 0));
+      const rt = new THREE.WebGLRenderTarget(W, H), a = new Uint8Array(W * H * 4), b = new Uint8Array(W * H * 4), was = R.getRenderTarget(), auto = R.autoClear;
+      cam.aspect = W / H; cam.updateProjectionMatrix(); R.autoClear = true; R.setRenderTarget(rt);
+      for (const r of g.remotes.values()) if (r.model) r.model.root.visible = false;      // (only the place itself)
+      const out = []; let some = 0, whole = 0;
+      for (let k = 0; k < 40; k++) {
+        const [x, z] = spot(); cam.position.set(x / 2, k % 8 === 7 ? 0.4 : k % 8 === 6 ? 2.1 : 1.6, z / 2); cam.rotation.set((rnd() - 0.5) * 0.9, rnd() * 6.283, 0, 'YXZ'); cam.updateMatrixWorld(true);
+        ud.update(0, 0, cam.position, cam); R.render(g.scene, cam); some += R.info.render.triangles; R.readRenderTargetPixels(rt, 0, 0, W, H, a);
+        ud.showAll(); R.render(g.scene, cam); whole += R.info.render.triangles; R.readRenderTargetPixels(rt, 0, 0, W, H, b);
+        let off = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 12) { off++; i |= 3; }
+        out.push(off);
+      }
+      R.setRenderTarget(was); R.autoClear = auto; rt.dispose();
+      return { missed, worst: Math.max(...out), sum: out.reduce((p, q) => p + q, 0), share: some / whole };
+    });
+    // (a stray dot or two is what the old way showed through the hairline between two walls at the picture's edge)
+    if (r.missed) errors.push(`${n}: ${r.missed} lines of sight reach cells it calls hidden`);
+    if (r.worst > 12 || r.sum > 60) errors.push(`${n}: something you should see is missing (up to ${r.worst} dots in a picture, ${r.sum} in all)`);
+    if (r.share > 0.3) errors.push(`${n}: still draws ${Math.round(r.share * 100)} % of the place`);
+    if (process.env.SHOW) console.log(`    ${n}: ${JSON.stringify(r)}`);
     await page.evaluate(() => document.getElementById('btn-leave').click());
   }
 }
@@ -247,6 +294,7 @@ async function check(name) {
     if (GAMES[name] === 'opening') { await opening(ctx, page, errors, name === 'openingold'); what = 'ok'; throw null; }      // (done: straight to the end)
     if (GAMES[name] === 'blip') { await blip(ctx, page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'inarow') { await inarow(page, errors); what = 'ok'; throw null; }
+    if (GAMES[name] === 'rooms') { await rooms(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'taken') { await taken(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'buttons') { await buttons(page, errors); what = 'ok'; throw null; }
     // (the graphics stay on "auto", like a new player's; the picture is small because build computers have no graphics card)
