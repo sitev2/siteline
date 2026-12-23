@@ -13,7 +13,7 @@
 //     do jobs and grab gems, the host's time per tick and what each screen is sent
 let simNow = 0;
 globalThis.performance = { now: () => simNow };
-const { HD, A, TASKS, POWERS, HIDE_POWERS, HUNT_POWERS, rayBoxes, NAV_CELL } = await import('./hdlogic.js');
+const { HD, A, TASKS, POWERS, HIDE_POWERS, HUNT_POWERS, rayBoxes, rayPerson, lowPose, NAV_CELL } = await import('./hdlogic.js');
 const { HD_MAP_IDS, loadHdMap } = await import('./hdmaps.js');
 const { Collider, free: isFree, RUN } = await import('./drphys.js');
 const { Server } = await import('./server.js');
@@ -23,6 +23,9 @@ let fails = 0, checks = 0;
 const ok = (c, msg) => { checks++; if (!c) { fails++; console.log('  FAIL', msg); } };
 const say = (...a) => console.log(...a);
 const SEED = Number(process.argv[2]) || 7;
+// (every random number comes from the seed, so a run that fails can be repeated)
+let seed = SEED;
+Math.random = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
 // ---------- 1. the maps ----------
 say('== the maps ==');
@@ -88,30 +91,26 @@ const place = (srv, id, x, z, anim = A.stand) => srv.receive(id, { t: 'hds', s: 
 // the hunter stands at (x, z) and shoots at figure f (claiming it); returns what the host made of it
 function spotFor(H, f) {
   const m = H.map, [bx, bz] = H.body(f);
-  let spot = null;
-  for (let k = 0; k < 24 && !spot; k++) {
-    const a = k * Math.PI / 12, x = bx + Math.sin(a) * 4, z = bz + Math.cos(a) * 4;
+  // (nobody else standing about in between; in a crowd: at least nobody the shot would meet first)
+  const wide = (o) => H.figs.some(q => q !== f && q.alive && Math.hypot(q.x - (o[0] + bx) / 2, q.z - (o[2] + bz) / 2) < 2.2);
+  const first = (o, u) => {
+    const t = (q) => { const [qx, qz] = H.body(q); return rayPerson(o, u, qx, q.y, qz, 0, lowPose(q.anim, q.arg)); };
+    const tf = t(f);
+    return !(tf < Infinity) || H.figs.some(q => q !== f && q.alive && t(q) < tf);
+  };
+  for (const [far, inWay] of [[4, wide], [4, first], [3, first], [5.5, first], [2, first], [7, first]]) for (let k = 0; k < 24; k++) {
+    const a = k * Math.PI / 12, x = bx + Math.sin(a) * far, z = bz + Math.cos(a) * far;
     if (!m.nav.reachable(x, z)) continue;
-    const o = [x, 1.6, z], d = [bx - x, f.y + 1.2 - 1.6, bz - z], l = Math.hypot(...d);
-    if (rayBoxes(m.boxes, o, d.map(v => v / l), l + 1) < l) continue;
-    if (H.figs.some(q => q !== f && q.alive && Math.hypot(q.x - (x + bx) / 2, q.z - (z + bz) / 2) < 2.2)) continue;
-    spot = [x, z];
+    const o = [x, 1.6, z], d = [bx - x, f.y + 1.2 - 1.6, bz - z], l = Math.hypot(...d), u = d.map(v => v / l);
+    if (rayBoxes(m.boxes, o, u, l + 1) < l) continue;
+    if (!inWay(o, u)) return [x, z];
   }
-  return spot;
+  return null;
 }
 function shootAt(srv, f, { claim = true, from = null } = {}) {
-  const H = Hof(srv), h = H.hunter, m = H.map;
+  const H = Hof(srv), h = H.hunter;
   const [bx, bz] = H.body(f);
-  let spot = from;
-  for (let k = 0; k < 24 && !spot; k++) {
-    const a = k * Math.PI / 12, x = bx + Math.sin(a) * 4, z = bz + Math.cos(a) * 4;
-    if (!m.nav.reachable(x, z)) continue;
-    const o = [x, 1.6, z], d = [bx - x, f.y + 1.2 - 1.6, bz - z], l = Math.hypot(...d);
-    if (rayBoxes(m.boxes, o, d.map(v => v / l), l + 1) < l) continue;
-    // (nobody else standing in the way)
-    if (H.figs.some(q => q !== f && q.alive && Math.hypot(q.x - (x + bx) / 2, q.z - (z + bz) / 2) < 2.2)) continue;
-    spot = [x, z];
-  }
+  const spot = from || spotFor(H, f);
   if (!spot) return 'no spot';
   const [x, z] = spot;
   srv.receive(h, { t: 'hds', s: [x, 0, z, Math.atan2(-(bx - x), -(bz - z)), 0, 0, 0, 0] });
@@ -302,6 +301,8 @@ for (const [n, rounds] of [[4, 12], [5, 12], [3, 8], [2, 5], [8, 8]]) {
     target.x = fx; target.z = fz; target.hist = [];
     place(srv, hiderIds(H)[0], fx, fz);
     tick(srv, 0.3);
+    // (a townsperson strolling past on the hunter's own side would be a fair hit: try the next building then)
+    if (H.figs.some(f => f !== target && Math.hypot(f.x - hx, f.z - hz) < 3)) continue;
     const r = shootAt(srv, target, { from: [hx, hz] });
     ok(r.caught === 0 && r.used === 0, 'a shot through a wall hits nobody (even claiming the one behind it)');
     done = true;
@@ -339,7 +340,11 @@ for (const [n, rounds] of [[4, 12], [5, 12], [3, 8], [2, 5], [8, 8]]) {
 {
   const srv = online(3, { map: 'market', mode: 'task' });
   const H = toPlay(srv), id = hiderIds(H)[0], p = srv.players.get(id), f = H.figOf.get(id);
-  const freeSt = (kind) => H.map.stations.find(s => (!kind || s.kind === kind) && H.stBy[s.i] == null);
+  // (the townspeople may be at every spot of a kind just now: wait until one is free)
+  const freeSt = (kind) => {
+    for (let k = 0; k < 120; k++) { const s = H.map.stations.find(q => (!kind || q.kind === kind) && H.stBy[q.i] == null); if (s) return s; tick(srv, 0.5); }
+    return null;
+  };
   const job = (s) => { place(srv, id, s.x, s.z); srv.receive(id, { t: 'hdTask', i: s.i }); };
   // far away: refused
   const s0 = freeSt(p.list[0].k);
@@ -379,8 +384,9 @@ for (const [n, rounds] of [[4, 12], [5, 12], [3, 8], [2, 5], [8, 8]]) {
   srv.receive(id, { t: 'hdTaskStop' });
   ok(!f.task && H.st.get(id).tasks === 3, 'stopping a job half way earns nothing');
   // the townspeople do jobs too
-  tick(srv, 20);
-  ok(H.figs.some(q => !q.pid && q.task), 'townspeople do the same jobs');
+  let working = false;
+  for (let k = 0; k < 40; k++) { tick(srv, 0.5); working ||= H.figs.some(q => !q.pid && q.task); }
+  ok(working, 'townspeople do the same jobs');
   // caught mid-job
   const s3 = freeSt(p.list[0].k);
   job(s3); tick(srv, 0.5);
@@ -415,6 +421,12 @@ for (const [n, rounds] of [[4, 12], [5, 12], [3, 8], [2, 5], [8, 8]]) {
   const n0 = H.gems.length;
   const r = shootAt(srv, H.figOf.get(b));
   ok(r.caught === 1 && H.gems.length === n0 + 2 && H.st.get(b).pts === 0, 'caught: the gems you carry spill on the ground (lost)');
+  // (even squeezed in where there is no room round them)
+  const nav = H.nav, n2 = H.gems.length;
+  H.nav = { reachable: () => false };
+  H.spill(g.x, g.z, 3);
+  H.nav = nav;
+  ok(H.gems.length === n2 + 3 && H.gems.slice(-3).every(q => Math.hypot(q.x - g.x, q.z - g.z) < 0.1), 'spilled gems are never lost: with no room round them they lie at the feet');
   // gems come back by themselves
   tick(srv, 40);
   ok(H.gems.length >= 5, 'gems keep turning up');
@@ -476,11 +488,12 @@ for (const [n, rounds] of [[4, 12], [5, 12], [3, 8], [2, 5], [8, 8]]) {
   srv.receive(H.hunter, { t: 'hds', s: [hp.x + 6, 0, hp.z, 0, 0, 0, 0, 0] });
   const victim = outfit, vp = srv.players.get(victim), vf = H.figOf.get(victim);
   vp.carried = 5;
-  const gems0 = H.gems.length, owner0 = H.st.get(mine).pts;
+  const gems0 = new Set(H.gems), owner0 = H.st.get(mine).pts;
   place(srv, victim, M.x + 0.2, M.z);
   tick(srv, 0.1);
   ok(H.mines.length === 0 && vp.stuckUntil > H.clock, 'another hider steps on it: stuck');
-  ok(vp.carried === 5 - HD.mineDrop && H.gems.length === gems0 + HD.mineDrop, `and drops ${HD.mineDrop} gems (Gem grab)`);
+  // (the new ones round the victim: elsewhere on the map gems come and go by themselves meanwhile)
+  ok(vp.carried === 5 - HD.mineDrop && H.gems.filter(g => !gems0.has(g) && Math.hypot(g.x - vf.x, g.z - vf.z) < 2.8).length >= HD.mineDrop, `and drops ${HD.mineDrop} gems (Gem grab)`);
   ok(H.st.get(mine).pts === owner0 + HD.points.trap && H.st.get(mine).traps === 1, `the mine's owner gets ${HD.points.trap}`);
   ok(sent.some(([, m]) => m.t === 'hdTrap' && m.f === vf.f), 'everyone sees someone stuck (that is the danger)');
   place(srv, victim, M.x + 4, M.z);
@@ -488,8 +501,9 @@ for (const [n, rounds] of [[4, 12], [5, 12], [3, 8], [2, 5], [8, 8]]) {
   srv.receive(victim, { t: 'hdGemTake', id: H.gems[H.gems.length - 1].id });
   ok(vp.carried === 5 - HD.mineDrop, 'nor grab gems');
   tick(srv, HD.stuck + 0.1);
-  place(srv, victim, M.x + 4, M.z);
-  ok(Math.abs(vf.x - M.x - 4) < 0.01, `free again after ${HD.stuck} s`);
+  const off = M.x > H.map.W / 2 ? -4 : 4;    // (towards the middle: the map's edge would stop it)
+  place(srv, victim, M.x + off, M.z);
+  ok(Math.abs(vf.x - M.x - off) < 0.01, `free again after ${HD.stuck} s`);
   // at most 3 mines each (the oldest goes)
   mp.cdUntil = 0;
   for (let k = 0; k < 4; k++) { place(srv, mine, 5 + k * 3, 5); mp.cdUntil = 0; srv.receive(mine, { t: 'hdPower' }); }
@@ -544,6 +558,20 @@ for (const [n, rounds] of [[4, 12], [5, 12], [3, 8], [2, 5], [8, 8]]) {
   ok(H.figs.every(f => f.pid == null || H.hiders.includes(f.pid)), 'every hider\'s figure is in the crowd');
 }
 
+// a tampered page can't make a figure vanish from the hunter's screen with an impossible angle
+{
+  const srv = online(3, { map: 'market', mode: 'task' });
+  const H = toPlay(srv), id = hiderIds(H)[0], f = H.figOf.get(id);
+  const x = f.x, z = f.z, n = sent.length;
+  srv.receive(id, { t: 'hds', s: [x, 0, z, 1e308, 0, 0, 0, 0] });
+  srv.receive(H.hunter, { t: 'hds', s: [x, 0, z, -1e308, 0, 0, 0, 0] });
+  tick(srv, 0.2);
+  const seen = sent.slice(n).filter(([, m]) => m.t === 'hds');
+  ok(seen.length > 0 && seen.every(([, m]) => m.d.every(Number.isFinite) && (!m.h || m.h.every(Number.isFinite))), 'an impossible facing angle is ignored (nobody turns invisible)');
+  srv.receive(id, { t: 'hds', s: [x, 0, z, 1.5, 0, 0, 0, 0] });
+  ok(Math.abs(f.yaw - 1.5) < 1e-6, 'and an ordinary one still counts');
+}
+
 // joining and leaving
 {
   const srv = online(3, { map: 'market', rounds: 8 });
@@ -595,7 +623,7 @@ for (const [mode, level, bots, map] of [['task', 'normal', 3, 'random'], ['gem',
   srv.receive('host', { t: 'hdReady' });
   srv.receive('host', { t: 'hdPick', hide: 'smoke', hunt: 'hint', ready: true });
   let ticks = 0, rounds = 0, hunts = 0;
-  const maps = new Set();
+  const maps = new Set(), order = [];
   for (let s = 0; s < 1500 && srv.phase === 'hd'; s++) {
     for (let k = 0; k < 20; k++) {
       simNow += 50;
@@ -603,7 +631,7 @@ for (const [mode, level, bots, map] of [['task', 'normal', 3, 'random'], ['gem',
       if (t > maxTick) maxTick = t;
       ticks++;
     }
-    if (H.round !== rounds) { rounds = H.round; maps.add(H.mapId); if (H.hunter === 'host') hunts++; }
+    if (H.round !== rounds) { rounds = H.round; maps.add(H.mapId); order.push(H.mapId); if (H.hunter === 'host') hunts++; }
     // the human hunter: shoots at whoever is nearest now and then (to see bots get caught or use up tries)
     if (H.ph === 'play' && H.hunter === 'host' && H.phT > 70 && s % 6 === 3) {
       const f = H.figs.find(q => q.pid && H.role.get(q.pid) === 'hide') || npcOf(H);
@@ -627,7 +655,7 @@ for (const [mode, level, bots, map] of [['task', 'normal', 3, 'random'], ['gem',
   if (mode === 'task') ok(st.filter(e => e.bot).some(e => e.tasks > 0), `${mode}/${level}: bot hiders do their jobs`);
   else ok(st.filter(e => e.bot).some(e => e.gems > 0), `${mode}/${level}: bot hiders grab gems`);
   if (map !== 'random') ok(maps.size === 1 && maps.has(map), `${mode}/${level}: stays on the map picked`);
-  else ok(maps.size >= 3, `${mode}/${level}: a different map each round`);
+  else ok(order.length > 1 && order.every((q, i) => !i || q !== order[i - 1]), `${mode}/${level}: a different map each round (${order.join(' ')})`);
   ok(kbs < 60, `${mode}/${level}: what a screen is sent stays small (${kbs.toFixed(1)} KB/s)`);
   // play again
   srv.receive('host', { t: 'again' });

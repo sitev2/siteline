@@ -19,7 +19,7 @@ export const KD_MAPS = {
   reach: { name: 'Seven Isles', desc: 'A ring of islands round a sheltered bay, linked by narrow causeways.' },
 };
 export const KD_MAP_IDS = Object.keys(KD_MAPS);
-export const kdReady = (id) => !!KD_MAPS[id];   // a known map (all three are playable)
+export const kdReady = (id) => Object.hasOwn(KD_MAPS, id);   // a known map (all three are playable)
 export const kdMapName = (id) => (KD_MAPS[id] ? KD_MAPS[id].name : 'Kingdoms');
 
 // ---- noise (integer hashing + smooth interpolation: plain arithmetic, the same everywhere) ----

@@ -831,6 +831,18 @@ ok(over && over.winner === 'host' && over.reason === 'last', 'the other one left
       if (!B.nav.free(x, z, K.i)) continue;
       if ([[3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => heightAt(B.map, x + a, z + b) < 0)) shores.push({ x, z });
     }
+    // the boat meets them where their walk is short: from any shore the nearest place in a straight line can be across the water
+    // (Seven Isles: they walked right round the bay for it and gave up on the way)
+    {
+      const boat = B.spawnShip(K, 'boat', ...(() => { const p = B.sea.nearestFree(KD_SIZE / 2, 20, 60); return [p.x, p.z]; })(), 0), sf = B.sea.flow(boat.x, boat.z);
+      let far = 0, at = null;
+      for (const s of shores) {
+        const tf = B.nav.flow(s.x, s.z, K.i), d = tf && B.dockNear(s.x, s.z, sf, K.i, tf);
+        if (d && B.nav.left(tf, d.lx, d.lz) > far) { far = B.nav.left(tf, d.lx, d.lz); at = s; }
+      }
+      ok(far < 110, `${map}: troops at ${at && at.x}, ${at && at.z} have to walk ${far.toFixed(0)} m to the boat`);
+      B.kill(boat, null);
+    }
     let tries = 0, boarded = 0, refused = 0, stuck = 0, landed = 0, landTries = 0, minGap = Infinity, follow = true;
     for (let trial = 0; trial < 6; trial++) {
       const a = shores[Math.floor(Math.random() * shores.length)];

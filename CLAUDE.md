@@ -82,7 +82,8 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
 - `main.js` — menus, lobby, hosting/joining, starting games
 - `game.js` — 3D client: movement, shooting, effects, HUD updates
 - `server.js` — match rules (rounds, halftime swap, bomb, damage, hit checks). Runs in the
-  host's browser AND on the home server
+  host's browser AND on the home server. `Server.receive` drops any message with an impossibly big number in it (`scrambled`, v14.3:
+  rounded for the snapshot it became "not a number" on the other screens)
 - `net.js` — connections: PeerJS peer-to-peer (direct rooms: practice invites, or a room made when no game server answers) and
   WebSocket server mode. NO relay: the owner removed Metered (Nov 2026, "I use the cloud server"): no TURN, no `turnApp` /
   `turnApiKey` / `?relay`, no `/turn` on the server; direct rooms use STUN only (`CONFIG.iceServers`), and a join is one try of 20 s.
@@ -174,6 +175,9 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   Bots hear footsteps / gunfire / the bomb (`Ears`), remember and share sightings, pre-aim, counter-strafe, use cover, and read
   each bomb map once (`tactics()`: routes into the site, hidden gathering points, holding spots). Difficulty knobs in `BOT_LEVELS`.
   `node check_bots.mjs foundry hard 5` plays fast bot-vs-bot matches with no graphics (add `dm` for deathmatch).
+  They aim at a part of you they can see (`aimHeight`, v14.3: over a crate only the head shows; aiming at the chest anyway emptied every gun into
+  the crate and ended in minutes-long standoffs), and outside bomb matches a bot with no bullets left in either gun gets new magazines
+  (`updateWeapon`). `node check_bots.mjs aim [seed]` (~10 s) checks both.
 - `accounts.js` (+ `supabase.sql`, `SUPABASE.md`) — optional Supabase accounts; `config.js` `supabaseUrl` / `supabaseAnonKey`
   (empty = guest only). Username + password only, no real email (owner's choice): `loginEmail()` turns a username into
   `name@players.siteline.invalid` (Supabase "Confirm email" must be OFF; input with '@' = an older email account). No email resets:
@@ -1576,7 +1580,8 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     'attack' (unit | b | castle), 'board' (ship) and 'unload' (x, z; none = the shore nearest the boat) — boats fixed in a
     later pass (owner: "buggy, don't work on mobile"): `dockNear` picks a place to lie (`s.dock` = water `x, z` + the shore
     spot `lx, lz`): water the BOAT can sail to (the sea's flow field from it; the inland lake / closed bays are other water)
-    with dry land within 9 m the TROOPS can walk to (`NavGrid.nearestWhere`). Boarding troops walk to that fixed shore spot
+    with dry land within 9 m the TROOPS can walk to; for boarding the shortest WALK decides, not the straight line (v14.3: on
+    Seven Isles they were sent up to 590 m round the bay and gave up). Boarding troops walk to that fixed shore spot
     (they used to chase the moving boat and give up mid-way) and get on once the boat lies there (`getOn`), or whenever they
     are within 5.5 m of it; no such place → `kdEv` boatfar at once; a boat sent elsewhere meanwhile (`shipTo` clears
     `s.dock`) → they stop waiting; `u.boardBy` 150 s at most. Ships steer along the field with look-ahead (`NavGrid.ahead`:

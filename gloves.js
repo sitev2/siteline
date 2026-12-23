@@ -365,7 +365,7 @@ function grainTexture() {
 }
 function material(key, hi, make) {
   key += '|' + hi;
-  if (!MATS.has(key)) { const o = make(); MATS.set(key, hi ? new THREE.MeshStandardMaterial(o) : new THREE.MeshLambertMaterial({ color: o.color, map: o.map || null, vertexColors: !!o.vertexColors })); }
+  if (!MATS.has(key)) { const o = make(); MATS.set(key, hi ? new THREE.MeshStandardMaterial(o) : new THREE.MeshLambertMaterial({ color: o.color ?? 0xffffff, map: o.map || null, vertexColors: !!o.vertexColors })); }
   return MATS.get(key);
 }
 // c = a team's colours (TEAM_COLORS in models.js); rubber = the plain black gloves of the Backrooms' suits

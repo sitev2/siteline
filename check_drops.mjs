@@ -1,8 +1,11 @@
 // Guns on the floor keep the skin of whoever bought them, on the real host code with pretend players.
-//   node check_drops.mjs
+//   node check_drops.mjs [seed]
 let simNow = 0;
 globalThis.performance = { now: () => simNow };
 globalThis.setInterval = () => 0;
+// (every random number comes from the seed, so a run that fails can be repeated)
+let seed = Number(process.argv[2]) || 1;
+Math.random = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const { Server } = await import('./server.js'), { WEAPONS } = await import('./weapons.js');
 let bad = 0;
 const ok = (c, t) => { if (!c) { bad++; console.log('  FAIL', t); } else console.log('  ok', t); };
@@ -75,14 +78,14 @@ const flags = id => { const s = S.snapshot() || last('snap'); return Object.valu
 a.alive = true;
 for (const [rl, want] of [[0, 0], [1, 64], [2, 320], [true, 64]]) { a.rl = 0; S.onState(a, { rd: S.round, x: a.x, y: a.y, z: a.z, yaw: 0, pitch: 0, w: a.w, rl }); ok((flags('a') & 320) === want, `rl ${rl}: the snapshot says ${flags('a') & 320}`); }
 
-// bot matches: bots reload where everyone can see it (three of up to 5 minutes: in a single one it can happen that nobody
-// runs a gun empty). Watched until the match is over (everybody stands still then, some in the middle of a reload), and a
-// dead bot isn't reloading, as in the snapshot
+// bot matches: bots reload where everyone can see it (three of up to 5 minutes, two of them with easy bots: hard ones hit too
+// often to run a gun empty much). Watched until the match is over (everybody stands still then, some in the middle of a
+// reload), and a dead bot isn't reloading, as in the snapshot
 {
   let tac = 0, empty = 0, stuck = 0;
   for (let n = 0; n < 3; n++) {
     const T = new Server({ send: () => {}, practice: false, ownerId: 'a', localId: null });
-    T.addPlayer('a', 'Ann'); T.startBotGame({ kind: 'dm', map: 'quarry', bots: 5, level: 'hard' });
+    T.addPlayer('a', 'Ann'); T.startBotGame({ kind: 'dm', map: 'quarry', bots: 5, level: n ? 'easy' : 'hard' });
     const since = new Map();
     for (let i = 0; i < 20 * 300 && T.phase !== 'over'; i++) { simNow += 50; T.tick(); for (const p of T.players.values()) { if (!p.bot) continue; if (p.rl && p.alive) { if (!since.has(p.id)) { since.set(p.id, simNow); p.rl === 2 ? empty++ : tac++; } if (simNow - since.get(p.id) > 5000) stuck++; } else since.delete(p.id); } }
   }

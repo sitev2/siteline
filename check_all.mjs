@@ -27,10 +27,10 @@ const JOBS = [
   ...['easy', 'normal', 'hard'].map(l => J(`check_br_monster ${l} ${SEED}`, 4)),
   ...['easy', 'normal', 'hard'].map(l => J(`check_shifter ${l} 12 ${SEED}`, 4)),
   J('check_greenhills', 25), J('check_gloves', 100), J('check_anim', 30), J('check_pool', 8), J('check_cy_run', 7), J('check_deathrun', 6), J('check_gar', 5),
-  J(`check_cartdrones ${SEED}`, 4),
+  J(`check_cartdrones ${SEED}`, 4), J(`check_bots aim ${SEED}`, 11),
   J('check_figure', 6, true), J(`check_hide ${SEED}`, 9, true), J(`check_boardgames ${SEED}`, 12, true), J(`check_estates ${SEED}`, 2, true), J(`check_hexlands ${SEED}`, 8, true), J(`check_kingdoms ${SEED}`, 16, true),
 ];
-// not checks by themselves: this file, the browser check, what two others share, and the bots' practice matches (numbers to read, no pass or fail)
+// not checks by themselves: this file, the browser check, what two others share, and the bots' practice matches (numbers to read, no pass or fail; `check_bots aim` above is a check)
 const NOT = new Set(['check_all', 'check_page', 'check_solid', 'check_bots']);
 const known = new Set(JOBS.map(j => j.cmd.split(' ')[0]));
 for (const f of readdirSync(ROOT)) { const n = f.replace(/\.mjs$/, ''); if (/^check_\w+\.mjs$/.test(f) && !known.has(n) && !NOT.has(n)) JOBS.push(J(n)); }

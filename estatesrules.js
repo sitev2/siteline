@@ -612,7 +612,7 @@ export function act(s, seat, a) {
       }
       case 'sellAll': {
         if (!free) return 'Not during an auction';
-        const G = GROUPS[a.g];
+        const G = Number.isInteger(a.g) ? GROUPS[a.g] : null;
         if (!G || !ownsGroup(s, seat, a.g) || !groupBuilt(s, a.g)) return 'Nothing to sell there';
         let back = 0;
         for (const q of G.sq) { if (s.bld[q] === 5) s.bank.hotels++; else s.bank.houses += s.bld[q]; back += s.bld[q] * G.house / 2; s.bld[q] = 0; ev.push({ k: 'sell', seat, sq: q, n: 0 }); }

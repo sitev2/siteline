@@ -204,7 +204,7 @@ const t0 = Date.now();
   R.act(t, 0, { c: 19 });
   const nb = SH.shipsBot(t, 1, 'normal', rnd);
   ok(nb === 1 || nb === 10, 'normal: after a hit it tries a square next to it');
-  const shotsToWin = (lv) => { let sum = 0; for (let g = 0; g < 12; g++) { const u = R.init(); R.act(u, 0, { fleet: randomFleet(rnd) }); R.act(u, 1, { fleet: randomFleet(rnd) }); let n = 0; while (!u.result && n < 400) { if (u.turn === 0) R.act(u, 0, R.bot(u, 0, lv, rnd)); else { R.act(u, 1, { c: u.shots[1].length }); } n++; } sum += u.shots[0].length; } return sum / 12; };
+  const shotsToWin = (lv) => { let sum = 0; for (let g = 0; g < 80; g++) { const u = R.init(); R.act(u, 0, { fleet: randomFleet(rnd) }); R.act(u, 1, { fleet: randomFleet(rnd) }); let n = 0; while (!u.result && n < 400) { if (u.turn === 0) R.act(u, 0, R.bot(u, 0, lv, rnd)); else { R.act(u, 1, { c: u.shots[1].length }); } n++; } sum += u.shots[0].length; } return sum / 80; };
   const easy = shotsToWin('easy'), normal = shotsToWin('normal'), hard = shotsToWin('hard');
   ok(easy > normal && normal > hard, `bots get better: easy ${easy.toFixed(0)}, normal ${normal.toFixed(0)}, hard ${hard.toFixed(0)} shots to sink a fleet`);
 }
