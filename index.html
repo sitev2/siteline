@@ -24,7 +24,7 @@
     // for these, so keep them few and small), otherwise to `rest` (loader.js fetches those behind the menu, in this order).
     (function () {
       var v = Date.parse(document.lastModified) || Date.now();
-      var home = ['config', 'netlog', 'net', 'nettest', 'icons', 'keys', 'crosshair', 'touchlayout', 'graphics', 'accounts', 'weapons', 'filter', 'friends', 'push', 'menudata', 'padnav', 'patchnotes', 'uitheme', 'dailyreward', 'update', 'adminpanel', 'loader', 'main'];
+      var home = ['config', 'netlog', 'net', 'nettest', 'icons', 'keys', 'crosshair', 'touchlayout', 'graphics', 'accounts', 'weapons', 'filter', 'friends', 'push', 'menudata', 'padnav', 'patchnotes', 'uitheme', 'dailyreward', 'update', 'adminpanel', 'opengames', 'loader', 'main'];
       var rest = [
         // the Practice menu, the lobby, the Skins screen and the sound; the match rules for games hosted on this device
         'world', 'brmap', 'garmap', 'cymap', 'cyphoto', 'poolmap', 'ghmap', 'flymaps', 'brdm', 'maps', 'minimap', 'dronephys', 'cdphys', 'dronemaps', 'drphys', 'drtraps', 'drmaps', 'drhost', 'hdlogic', 'hdmaps', 'hxrules', 'hxhost', 'estatesrules', 'eshost', 'bgpics', 'chessrules', 'checkrules', 'c4rules', 'shiprules', 'bghost', 'kdmap', 'skins', 'vmpaths', 'vmclips', 'audio', 'shop', 'droneboard', 'admin',
@@ -39,7 +39,7 @@
       window.SITELINE_V = v;
       window.SITELINE_REST = rest;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '14.4';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '14.5';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       window.SITELINE_NUMBER = NUMBER;   // update.js compares it with the published page's NUMBER (keep this line's form: var NUMBER = '…';)
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
@@ -250,6 +250,7 @@
             <input id="code" maxlength="8" placeholder="ROOM CODE" autocomplete="off" spellcheck="false" autocapitalize="characters">
             <button id="btn-join" class="secondary">Join</button>
           </div>
+          <button id="btn-open" class="ghost"><i data-icon="search" class="ui-mi"></i>Open games<span id="open-n" class="open-badge hidden"></span></button>
           <button id="btn-tutorial" class="ghost"><i data-icon="help" class="ui-mi"></i>Tutorial<span class="tut-badge">New? Start here</span></button>
           <button id="btn-practice" class="ghost"><i data-icon="target" class="ui-mi"></i>Practice &amp; bots</button>
         </div>
@@ -294,6 +295,7 @@
           </div>
         </div>
         <p class="note push-note hidden" role="status"></p>
+        <label id="lobby-openrow" class="check lobby-open hidden"><input type="checkbox" id="lobby-openbox"> <span><b>Open game</b> <small id="lobby-opentext"></small></span></label>
         <div class="mode-pick five">
           <button class="mode-btn" data-mode="wingman"><b>2v2 Bomb</b><small>Plant or defuse, first to 9 rounds</small></button>
           <button class="mode-btn" data-mode="dm"><b>Deathmatch</b><small>2–8 players, everyone for themselves</small></button>
@@ -661,6 +663,17 @@
       </div>
     </div>
 
+    <section id="opengames" class="screen hidden">
+      <div class="panel open-panel">
+        <div class="admin-top"><h2>Open games</h2><button id="open-refresh" class="secondary small">Refresh</button></div>
+        <p class="note">Rooms anyone can join. You may meet people you don't know, so don't share personal details in the chat.</p>
+        <p id="open-msg" class="open-msg hidden" role="status"></p>
+        <ul id="open-list" class="ui-list open-list hidden"></ul>
+        <button id="open-host" class="primary">Open a game</button>
+        <button class="ghost back">Back</button>
+      </div>
+    </section>
+
     <section id="dboard" class="screen hidden">
       <div class="panel admin-panel">
         <div class="admin-top"><h2>Drone leaderboard</h2><button id="dboard-refresh" class="secondary small">Refresh</button></div>
@@ -772,6 +785,10 @@
         </div>
         <div id="pause-fpv" class="hidden"><label id="pause-fpvgame-row" class="field"><span>Game</span><select id="pause-fpvgame"><option value="lz">Laser drones (rounds, shoot each other)</option><option value="fpv">FPV drones (free flight and races)</option></select></label><label id="pause-fly-row" class="field"><span>Flight mode</span><select id="pause-fly"><option value="easy">Casual: levels itself, holds its height and stops when you let go</option><option value="angle">Angle: levels itself, you hold the throttle</option><option value="acro">Acro: full manual, like a real FPV drone</option></select></label><label id="pause-fpvmap-row" class="field"><span>Map</span><select id="pause-fpvmap"></select></label></div>
         <button id="btn-resume" class="primary">Resume</button>
+        <details id="pause-room" class="pause-room hidden"><summary id="pause-roomsum">Players</summary>
+          <label id="pause-openrow" class="check"><input type="checkbox" id="pause-openbox"> <span>Open game: anyone can find and join it</span></label>
+          <ul id="pause-people"></ul>
+        </details>
         <button id="btn-fullscreen" class="secondary">Full screen</button>
         <button id="btn-pause-settings" class="ghost">Settings</button>
         <button id="btn-bg-resign" class="secondary hidden">Resign</button>

@@ -275,7 +275,25 @@ signalling = true;
 play(room, 4000);
 ok(eve.closed, 'and her page goes back to the menu');
 
-// 11 the host goes: the page gives up after its 30 s
+// 11 the host removes somebody (server.js kick → HostNet.kick): told first, gone at once, and this device can't come back
+console.log('removed by the host');
+const hal = makePlayer('Hal');
+await join(room, hal, code2);
+const hid = room.joins[room.joins.length - 1][0], left0 = room.leaves.length;
+room.net.send(hid, { t: 'kicked' });
+room.net.kick(hid);
+play(room, 1000);
+ok(hal.msgs.some(m => m.t === 'kicked'), 'the message still reaches them');
+ok(room.leaves.length === left0 + 1 && room.leaves.includes(hid), 'their seat goes at once, not 35 s later');
+hal.net.destroy();
+const hal2 = makePlayer('Someone else');
+let why = '';
+try { await join(room, hal2, code2); } catch (e) { why = e.message; }
+ok(/removed you/.test(why), 'the same device is turned away, under another name too');
+room.net.removed.clear();                      // (every pretend player here shares one device)
+play(room, 1000);
+
+// 12 the host goes: the page gives up after its 30 s
 console.log('the host leaves');
 const fay = makePlayer('Fay');
 await join(room, fay, code2);

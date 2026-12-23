@@ -110,6 +110,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 /* connection problems: a box that stays until dismissed, and the connection check screen */
 .net-error { padding: 12px 14px; border-radius: 10px; background: rgba(255,90,74,.1); border: 1px solid rgba(255,90,74,.45); display: grid; gap: 10px; }
 .net-error p { margin: 0; line-height: 1.45; }
+.net-error.plain :is(#btn-net-check, #btn-net-copy) { display: none; }
 .net-error-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .nettest-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .nettest-list li { display: grid; grid-template-columns: 26px 1fr; gap: 2px 10px; align-items: start; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid var(--line); }
@@ -2036,3 +2037,34 @@ body.touch .tut:not(.tut-end) .tut-foot button { padding: 5px 14px; font-size: .
 .pause-admin .eyebrow { display: block; margin-bottom: 6px; }
 .pause-admin .check { display: block; margin: 6px 0; }
 .pause-admin .check small { display: block; margin-left: 24px; opacity: 0.7; font-size: 12px; }
+
+/* ---------- open games (opengames.js): the list, its badge on the home screen, the lobby's switch, removing a player ---------- */
+.open-badge { margin-left: 10px; min-width: 20px; padding: 2px 6px; border-radius: 4px; background: var(--accent); color: var(--accent-ink, #15100a); font: 700 .74rem/1.2 var(--display); letter-spacing: 0; text-align: center; }
+.open-badge.hidden { display: none; }
+.open-panel { width: min(620px, 100%); }
+.open-panel .note { margin: 0; }
+.open-msg { margin: 0; padding: 14px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
+.open-msg.hidden, .open-list.hidden { display: none; }
+#open-list > li { flex-wrap: nowrap; }
+.open-text { display: grid; gap: 2px; min-width: 0; }
+.open-text b { font: 700 1.05rem var(--display); }
+.open-text span, .open-text small { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
+.open-text small { font-size: .8rem; }
+.open-side { display: flex; align-items: center; gap: 12px; flex: none; }
+.open-count { font: 700 .95rem var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.open-side .primary.small { min-height: 44px; padding: 8px 18px; }
+.lobby-open { align-items: flex-start; }
+.lobby-open.hidden { display: none; }
+.lobby-open b { color: var(--text); }
+.lobby-open small { font-size: .86rem; }
+.kick { flex: none; padding: 4px 10px !important; font-size: .74rem !important; }
+.team li .kick { margin-left: auto; }
+#pause .pause-room .kick { width: auto; }
+#pause-people span { min-width: 0; }
+.pause-room { text-align: left; border: 1px solid var(--line); border-radius: 8px; }
+.pause-room.hidden { display: none; }
+.pause-room summary { padding: 11px 12px; cursor: pointer; color: var(--muted); font-weight: 600; }
+.pause-room .check { padding: 4px 12px 8px; }
+.pause-room .check.hidden { display: none; }
+.pause-room ul { list-style: none; margin: 0; padding: 0 12px 10px; display: grid; gap: 6px; max-height: 240px; overflow-y: auto; }
+.pause-room li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; overflow-wrap: anywhere; }

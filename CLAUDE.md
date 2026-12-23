@@ -107,6 +107,15 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   that one. Host picks the first that answers (4 s check), else waits up to 90 s for one to wake (free Render sleeps), else makes a
   direct P2P room. Server room codes are 6 chars with the server's list position in front ("1ABCDE" = first server, `roomRoute()` in
   `main.js`); P2P codes stay 5. The menu row `#server-wake` shows which server is ready. Empty list + no `?server` = P2P only, as before.
+- **Open games** (v14.5; the owner said "you choose what to improve next"): the home screen's `#btn-open` (badge `#open-n`) → `#opengames` screen = rooms on the
+  game servers anyone may join. `opengames.js` (in the `home` list): asks every server that is up for `GET /rooms` (`server/server.mjs` `openRooms()`: code, leader's name,
+  mode, `what` = map / level / board game, n, max, on; nobody else's name, no ids), every 20 s on the home screen, 5 s with the list open, not after 10 min with no input;
+  `describeRoom()` in main.js words a row. ROOMS START CLOSED; only the leader opens one: `{t:'openRoom', on}` (server.js, any mode, lobby or in a game) → `settings.open`
+  (lobby `#lobby-openbox`, pause menu `#pause-openbox`, or "Open a game" = `create` with `open: true`). Direct rooms can't be open. Never list a room by default.
+  Removing a player: `{t:'kick', id}` (leader only; `Server.kick` → `{t:'kicked'}` to them → `onKick`: server.mjs `kickPlayer` / `HostNet.kick`); `removeButton()` in main.js
+  (lobby lists, pause menu "Players" `#pause-room`), asks "Sure?" first. The room remembers the removed DEVICE (`deviceId()` in net.js, a random number in localStorage
+  `siteline-dev`, sent with create / join / hello), also used so a namesake on another device never gets a held seat. Game servers from before v14.5 send no `settings.open`: the
+  switch and the buttons stay hidden. `node check_open.mjs` (~3 s, the real server.mjs with a pretend `ws`, every mode), `check_p2p.mjs` for direct rooms.
 - `netlog.js` — connection log: every host/join/server attempt saves its steps (matchmaking, ICE states, routes
   offered/tried from getStats, errors, drops, page hidden/offline) in localStorage (last 20). Copy via the error box
   (“Copy details”) or Connection check (“Copy everything”). Practice invite rooms only log when a friend connects.
