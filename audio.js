@@ -1552,12 +1552,20 @@ function ambienceBed(a, night) {
       for (let i = 0; i < n; i++) hiss[i] = rnd();
       biquad(hiss, 'bandpass', 6200, 0.8, sr);
       const p = Math.random() * 6;
-      for (let i = 0; i < n; i++) {
-        const t = i / sr, f = 120 * (1 + 0.0015 * Math.sin(t * 0.37 + p));
-        let v = 0;
-        for (let h = 1; h <= 14; h++) v += Math.sin(6.283 * f * h * t + h * h * 0.7 + ch) / (h * (h < 4 ? 1 : 1.6));
-        const swell = 0.75 + 0.25 * Math.sin(t * 0.21 + p) + 0.08 * Math.sin(t * 2.9 + ch);
-        x[i] += (v * 0.05 + hiss[i] * 0.06) * swell * a.buzz;
+      // one turn of the buzz (14 overtones) drawn up once and read over and over; its slow drift and swell are worked out
+      // every 64 samples and joined up in between (all of it sample by sample held a game's start up by half a second)
+      const N = 4096, wave = new Float32Array(N + 1), B = 64;
+      for (let j = 0; j <= N; j++) for (let h = 1; h <= 14; h++) wave[j] += Math.sin(2 * Math.PI * h * j / N + h * h * 0.7 + ch) / (h * (h < 4 ? 1 : 1.6));
+      const turns = (t) => 6.283 / (2 * Math.PI) * 120 * (1 + 0.0015 * Math.sin(t * 0.37 + p)) * t;
+      const swell = (t) => 0.75 + 0.25 * Math.sin(t * 0.21 + p) + 0.08 * Math.sin(t * 2.9 + ch);
+      for (let i0 = 0; i0 < n; i0 += B) {
+        const t0 = i0 / sr, t1 = (i0 + B) / sr, end = Math.min(n, i0 + B);
+        let q = turns(t0), s = swell(t0);
+        const dq = (turns(t1) - q) / B, ds = (swell(t1) - s) / B;
+        for (let i = i0; i < end; i++, q += dq, s += ds) {
+          const j = (q - Math.floor(q)) * N, k = j | 0, v = wave[k] + (wave[k + 1] - wave[k]) * (j - k);
+          x[i] += (v * 0.05 + hiss[i] * 0.06) * s * a.buzz;
+        }
       }
     }
     // a crowd far off (Blend In): voices as breathy formant noise in syllables and phrases, too far to make out
