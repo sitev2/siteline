@@ -20,7 +20,7 @@ import { UI_DEFAULTS, uiCfg, applyUi, bindAppearance, showUiKit } from './uithem
 import { checkDaily } from './dailyreward.js';
 import { initAutoUpdate } from './update.js';
 import * as adminp from './adminpanel.js';
-import { initOpenGames, openOpenGames, serverReady } from './opengames.js';
+import { initOpenGames, openOpenGames, serverReady, waiting, stillOpen } from './opengames.js';
 import { setParts, need, here, afterFailure, loadRest } from './loader.js';
 
 // ---------- the parts that come in after the home screen ----------
@@ -285,7 +285,7 @@ function backroomsAllowed() {
 // ---------- settings ----------
 const STORE = 'siteline-settings';
 const defaults = {
-  name: '', sens: 1, fov: 75, volume: 0.7, ambience: 0.6, camShake: 0.5, headBob: 0.5, mapColor: 0, quality: 'auto', touchMode: 'auto', invert: false, showChat: true,
+  name: '', sens: 1, fov: 75, volume: 0.7, ambience: 0.6, camShake: 0.5, headBob: 0.5, mapColor: 0, quality: 'auto', touchMode: 'auto', invert: false, showChat: true, openTell: true,
   keys: {}, crosshair: { ...DEFAULT_CROSSHAIR }, touchLayout: {}, graphics: { preset: 'auto', custom: {} },
   // last practice choices
   practice: { kind: 'range', map: 'outpost', bots: true, sprayGuide: true, count: 6, behavior: 'still', side: 'atk', level: 'normal', dmMap: 'quarry', dmCount: 3, fpvMap: 'meadow', fpvLaps: 3, lzBots: 3, lzRounds: 5, cdSize: 2, cdSide: 'carts', cdHalf: 2, hdMode: 'task', hdMap: 'random', hdBots: 3, hdRounds: 5, drLearn: false, drMap: 'random', drBots: 2, drRounds: 10, kdMap: 'crown', kdBots: 3, kdLevel: 'normal', bgGame: 'chess', bgLevel: 'normal', bgClock: 0, bgMove: 0 },
@@ -303,7 +303,7 @@ function loadSettings() {
   } catch (e) { return { ...defaults, practice: { ...defaults.practice } }; }
 }
 // the settings that follow you to other devices when you're logged in
-const SYNCED = ['keys', 'crosshair', 'touchLayout', 'graphics', 'sens', 'fov', 'invert', 'volume', 'ambience', 'showChat', 'camShake', 'headBob', 'drone', 'bgs', 'ui'];
+const SYNCED = ['keys', 'crosshair', 'touchLayout', 'graphics', 'sens', 'fov', 'invert', 'volume', 'ambience', 'showChat', 'openTell', 'camShake', 'headBob', 'drone', 'bgs', 'ui'];
 function saveSettings() {
   try {
     const { touch, ...rest } = settings;
@@ -1449,7 +1449,25 @@ function describeRoom(r) {
     detail, state: r.on ? `Playing now: ${now}` : 'Waiting to start',
   };
 }
+// playing Practice by yourself (not the tutorial, no friend in it): then a room waiting for players is worth telling about
+const playingAlone = () => settings.openTell !== false && app.mode === 'practice' && !!app.game && !app.tutorialOn && !humans().some(p => p.id !== app.myId && !p.bot);
+function renderPauseOffer() {
+  const r = playingAlone() ? waiting() : null, b = $('btn-pause-open');
+  b.classList.toggle('hidden', !r);
+  if (!r) return;
+  b.dataset.code = r.code;
+  b.textContent = `Join ${r.host}: ${describeRoom(r).title} (${r.n} / ${r.max})`;
+}
+async function joinOffer() {
+  const b = $('btn-pause-open'), code = b.dataset.code;
+  b.disabled = true;
+  const there = await stillOpen(code).finally(() => { b.disabled = false; });
+  if (!there) { toast('That game is full or closed now.'); renderPauseOffer(); return; }
+  leaveToMenu();
+  joinGame(code);
+}
 function bindOpenGames() {
+  $('btn-pause-open').addEventListener('click', joinOffer);
   initOpenGames({
     servers: () => serverList().map((s, index) => ({ index, url: s.url, up: stateOf(s.url).up })),
     wake: () => pickServer().catch(() => -1),
@@ -1458,6 +1476,8 @@ function bindOpenGames() {
     host: () => hostGame(true),
     isOpen: () => !$('opengames').classList.contains('hidden'),
     onMenu: () => !app.mode && !$('menu').classList.contains('hidden'),
+    alone: playingAlone, offer: renderPauseOffer,
+    found: (r) => toast(`${r.host} is waiting for players: ${describeRoom(r).title}, ${r.n} of ${r.max}. ${settings.touch ? 'Open the menu' : 'Press Esc'} to join.`, 7000),
   });
   $('btn-open').addEventListener('click', async () => { if (await ready('menus')) { openSub('opengames'); openOpenGames(); } });
   $('btn-open').classList.toggle('hidden', !serverList().length);
@@ -1504,7 +1524,7 @@ function renderLobby() {
   $('lobby-openrow').classList.toggle('hidden', !canOpen() || (!isLeader() && !app.lobby.open));
   $('lobby-openbox').checked = !!app.lobby.open;
   $('lobby-openbox').disabled = !isLeader();
-  $('lobby-opentext').textContent = app.lobby.open ? 'Anyone can find this room under Open games and join.' : 'Only people with the code can join. Tick this to let anyone find it.';
+  $('lobby-opentext').textContent = app.lobby.open ? 'Anyone can find this room under Open games and join. People playing Practice alone are told about it too.' : 'Only people with the code can join. Tick this to let anyone find it.';
   const dm = app.lobby.mode === 'dm', br = app.lobby.mode === 'br', fpv = app.lobby.mode === 'fpv', dr = app.lobby.mode === 'dr', lz = app.lobby.mode === 'lz', kd = app.lobby.mode === 'kd', cd = app.lobby.mode === 'cd';
   // Carts vs Drones: two teams (Orange starts in the carts), rounds a side (the leader picks)
   $('lobby').classList.toggle('cd', cd);
@@ -2016,6 +2036,7 @@ function showPause(first = false) {
   $('pause-room').open = false;
   delete $('pause-people').dataset.key;
   renderPauseRoom();
+  renderPauseOffer();
   app.pauseAt = performance.now();
 }
 
@@ -2466,6 +2487,7 @@ function bindSettings() {
     $('set-mapcol').value = String(settings.mapColor | 0);
     $('set-invert').checked = settings.invert;
     $('set-chat').checked = settings.showChat !== false;
+    $('set-opentell').checked = settings.openTell !== false;
     document.body.classList.toggle('no-chat', settings.showChat === false);
   };
   app.syncGeneral = sync;
@@ -2480,6 +2502,7 @@ function bindSettings() {
   $('set-amb').addEventListener('input', e => { settings.ambience = Number(e.target.value); setAmbienceVolume(settings.ambience); sync(); saveSettings(); });
   $('set-touch').addEventListener('change', e => { settings.touchMode = e.target.value; saveSettings(); });
   $('set-invert').addEventListener('change', e => { settings.invert = e.target.checked; saveSettings(); });
+  $('set-opentell').addEventListener('change', e => { settings.openTell = e.target.checked; sync(); saveSettings(); renderPauseOffer(); });
   $('set-chat').addEventListener('change', e => { settings.showChat = e.target.checked; sync(); saveSettings(); });
   // ---- Board games ----
   const bgSync = () => {
@@ -3010,6 +3033,7 @@ function init() {
   unlockAudio();
   window.addEventListener('beforeunload', () => { if (!app.updating) cleanup(); });
   show('menu');
+  if (window.SITELINE_BOOTED) window.SITELINE_BOOTED();      // (the top of index.html: it all arrived, no need to open again)
   startAutoUpdate();
   // the home screen works: now the rest, quietly (loader.js); the menus first, they are what a tap needs next
   need('menus').catch(() => {}).then(() => loadRest(window.SITELINE_REST || [], window.SITELINE_V));

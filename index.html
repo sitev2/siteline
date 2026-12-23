@@ -18,6 +18,52 @@
   <!-- (media="print" until it is here: the page must never wait for the font's website, which some school networks block) -->
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <script>
+    // A connection that drops while the page opens (v14.6). main.js can't run without every file in `home`, and then the
+    // home screen shows but all its buttons are dead: so the page waits until this website answers again and opens itself
+    // again, at most 3 times in 2 minutes, then a button. A lost style sheet is fetched again on the spot. Nothing of the
+    // game's own files is used here, they may be what is missing. main.js calls SITELINE_BOOTED() once the menu works.
+    (function () {
+      var KEY = 'siteline-boot', bar = null, busy = false, up = false, styles = 0;
+      function say(text, button) {
+        if (!document.body) { document.addEventListener('DOMContentLoaded', function () { if (!up) say(text, button); }); return; }
+        if (!bar) {
+          bar = document.createElement('div'); bar.id = 'boot-note'; bar.setAttribute('role', 'status');
+          bar.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;box-sizing:border-box;width:max-content;max-width:calc(100% - 24px);display:flex;gap:14px;align-items:center;padding:12px 16px;background:#1d1f24;color:#f2efe9;border:1px solid #f0a040;border-radius:6px;font:600 15px/1.4 system-ui,sans-serif';
+          document.body.appendChild(bar);
+        }
+        bar.textContent = text;
+        if (!button) return;
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Try again';
+        b.style.cssText = 'flex:none;min-height:44px;padding:8px 16px;border:0;border-radius:4px;background:#f0a040;color:#15100a;font:700 15px system-ui,sans-serif;cursor:pointer';
+        b.onclick = function () { say('Trying again…'); reopen(); };
+        bar.appendChild(b);
+      }
+      // (reloading without a connection would only show the browser's own error page: ask for the page first)
+      function reopen() {
+        fetch(location.pathname + '?vcheck=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; if (!up) location.reload(); })
+          .catch(function () { if (up) return; say('No connection. SITELINE opens by itself once it is back.'); setTimeout(reopen, 2500); });
+      }
+      function failed() {
+        if (busy || up) return;
+        busy = true;
+        var n = 3;
+        try { var s = JSON.parse(sessionStorage.getItem(KEY) || 'null'); n = s && Date.now() - s.t < 120000 ? s.n : 0; sessionStorage.setItem(KEY, JSON.stringify({ n: n + 1, t: Date.now() })); } catch (e) { n = 3; }
+        if (n >= 3) { say('SITELINE didn\'t load completely. Check your internet and try again.', true); return; }
+        say('The connection dropped for a moment. Trying again…');
+        setTimeout(reopen, 800 + n * 1500);
+      }
+      window.addEventListener('error', function (e) {
+        var t = e.target;
+        if (!t || !t.tagName) return;
+        if (t.tagName === 'SCRIPT' && /\/main\.js/.test(t.src)) failed();
+        else if (t.tagName === 'SCRIPT' && /\/peerjs/.test(t.src) && styles++ < 8) setTimeout(function () { var s = document.createElement('script'); s.src = t.src; document.head.appendChild(s); }, 1500);
+        else if (t.tagName === 'LINK' && t.rel === 'stylesheet' && t.href.indexOf(location.origin) === 0 && styles++ < 8) setTimeout(function () { var l = t.cloneNode(); if (t.parentNode) t.parentNode.replaceChild(l, t); }, 300 + styles * 500);
+      }, true);
+      setTimeout(function () { if (!up && !busy) say('Still loading. This is taking longer than usual.', true); }, 20000);
+      window.SITELINE_BOOTED = function () { up = true; if (bar) bar.remove(); bar = null; try { sessionStorage.removeItem(KEY); } catch (e) { /* storage blocked */ } };
+    })();
+  </script>
+  <script>
     // Every game file gets ?v=<time this page was published>, so after an update the browser loads a
     // matching set (a new page with old saved scripts used to crash into a black screen).
     // New .js files: add them here (libraries stay unversioned): to `home` if main.js imports them at its top (the menu waits
@@ -39,7 +85,7 @@
       window.SITELINE_V = v;
       window.SITELINE_REST = rest;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '14.5';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '14.6';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       window.SITELINE_NUMBER = NUMBER;   // update.js compares it with the published page's NUMBER (keep this line's form: var NUMBER = '…';)
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
@@ -461,6 +507,7 @@
           </label>
           <label class="check"><input type="checkbox" id="set-invert"> Invert look up/down</label>
           <label class="check"><input type="checkbox" id="set-chat" checked> Show chat</label>
+          <label class="check"><input type="checkbox" id="set-opentell" checked> In Practice, tell me when someone is waiting for players</label>
         </div>
 
         <!-- the menus' look (uitheme.js bindAppearance): new or original style, the theme colour; kept per player -->
@@ -785,6 +832,7 @@
         </div>
         <div id="pause-fpv" class="hidden"><label id="pause-fpvgame-row" class="field"><span>Game</span><select id="pause-fpvgame"><option value="lz">Laser drones (rounds, shoot each other)</option><option value="fpv">FPV drones (free flight and races)</option></select></label><label id="pause-fly-row" class="field"><span>Flight mode</span><select id="pause-fly"><option value="easy">Casual: levels itself, holds its height and stops when you let go</option><option value="angle">Angle: levels itself, you hold the throttle</option><option value="acro">Acro: full manual, like a real FPV drone</option></select></label><label id="pause-fpvmap-row" class="field"><span>Map</span><select id="pause-fpvmap"></select></label></div>
         <button id="btn-resume" class="primary">Resume</button>
+        <button id="btn-pause-open" class="secondary hidden"></button>
         <details id="pause-room" class="pause-room hidden"><summary id="pause-roomsum">Players</summary>
           <label id="pause-openrow" class="check"><input type="checkbox" id="pause-openbox"> <span>Open game: anyone can find and join it</span></label>
           <ul id="pause-people"></ul>

@@ -77,6 +77,9 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   quietly (`modulepreload`; Safari before 17: imports them one by one), so an update published meanwhile can't mix versions and a mode starts
   at once, even offline. **A new mode = a new part**; small constants the home screen needs from a mode go in `menudata.js` (imports nothing).
   A part that fails: tried again once, then a message, or (internet fine, file stuck) the page opens itself again, once a minute at most.
+  A connection that drops while the page OPENS (v14.6; before, one lost file of `home` left a menu whose buttons were dead): the first script in `index.html` hears the failed `main.js` /
+  style sheet, waits until the website answers (`?vcheck=`) and reloads, ≤ 3 times in 2 min (sessionStorage `siteline-boot`), then `#boot-note` with "Try again" (also after 20 s of nothing);
+  main.js calls `SITELINE_BOOTED()` once the menu works. `loadRest` fetches lost files again after `WAITS`. `node check_page.mjs blip opening openingold` checks all of it.
   Sound arrives with `menus`: `initAudio()` in main.js remembers it was asked for, `unlockAudio` retries on every tap until it really runs.
   `minimap.js` = the map pictures (radar, lobby cards). `shop.js` brings in three.js only when the Skins screen opens (`needPics`).
 - `main.js` — menus, lobby, hosting/joining, starting games
@@ -112,6 +115,8 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   mode, `what` = map / level / board game, n, max, on; nobody else's name, no ids), every 20 s on the home screen, 5 s with the list open, not after 10 min with no input;
   `describeRoom()` in main.js words a row. ROOMS START CLOSED; only the leader opens one: `{t:'openRoom', on}` (server.js, any mode, lobby or in a game) → `settings.open`
   (lobby `#lobby-openbox`, pause menu `#pause-openbox`, or "Open a game" = `create` with `open: true`). Direct rooms can't be open. Never list a room by default.
+  Told in Practice (v14.6): somebody playing Practice alone (`playingAlone()`: no tutorial, no friend in it) gets one toast per room that is waiting (`waiting()`), and `#btn-pause-open` in the
+  pause menu joins it after asking the server again (`stillOpen`); Settings → General `#set-opentell` (`settings.openTell`, synced).
   Removing a player: `{t:'kick', id}` (leader only; `Server.kick` → `{t:'kicked'}` to them → `onKick`: server.mjs `kickPlayer` / `HostNet.kick`); `removeButton()` in main.js
   (lobby lists, pause menu "Players" `#pause-room`), asks "Sure?" first. The room remembers the removed DEVICE (`deviceId()` in net.js, a random number in localStorage
   `siteline-dev`, sent with create / join / hello), also used so a namesake on another device never gets a held seat. Game servers from before v14.5 send no `settings.open`: the
