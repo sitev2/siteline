@@ -121,6 +121,13 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   (lobby lists, pause menu "Players" `#pause-room`), asks "Sure?" first. The room remembers the removed DEVICE (`deviceId()` in net.js, a random number in localStorage
   `siteline-dev`, sent with create / join / hello), also used so a namesake on another device never gets a held seat. Game servers from before v14.5 send no `settings.open`: the
   switch and the buttons stay hidden. `node check_open.mjs` (~3 s, the real server.mjs with a pretend `ws`, every mode), `check_p2p.mjs` for direct rooms.
+- **Warm up while you wait** (v15.0; owner said yes to it): the lobby's `#btn-warm` (every mode, host and guests) = the practice range on this device while you stay in the room.
+  main.js `startWarm()`: `app.warm = { server, back }` is a second, local `Server` next to the room's connection; its messages go to `deliverWarm`, the `Game` gets its own `transport` and
+  id 'host'; the room's messages keep going through `deliver()` (roster → the pause menu's player list, never to the range). `app.mode` stays the room's ('client' / 'host'), so
+  **code that means "in the room's own game" must check `!app.warm`** besides `app.game`. Ways out: the match starts (`deliver` 'start' → `stopWarm()`), a host who was alone gets
+  company (`someoneJoined`, 5 s, not if they are gone again), the pause menu's "Back to the lobby" (`warmToLobby`), leaving / kicked / lost (`cleanup`). Friends still see "In a lobby".
+  Nothing in server.js: works with every game server and in direct rooms. No bots ever join the room. `node check_page.mjs warmup warmguest` plays all of it in a browser against the
+  real server/server.mjs (`realServer()`, `friend(code, name)` in check_page.mjs: use them for other lobby checks too).
 - `netlog.js` — connection log: every host/join/server attempt saves its steps (matchmaking, ICE states, routes
   offered/tried from getStats, errors, drops, page hidden/offline) in localStorage (last 20). Copy via the error box
   (“Copy details”) or Connection check (“Copy everything”). Practice invite rooms only log when a friend connects.
@@ -2047,7 +2054,7 @@ Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhos
 - `node check_page.mjs [names] [--part 1/3] [--shots folder] [--list]` opens the real page in a browser (nothing reaches the internet) and
   starts every mode, map kind and Backrooms level: no errors, and the picture isn't blank; `opening` / `openingold` = the menu before the rest has
   arrived (loader.js); `buttons` = the touch buttons of every kind of game on six screen sizes (568 × 320 … iPad): none on top of another or off the
-  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
+  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8); `warmup` / `warmguest` = the lobby's warm-up (v15.0). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
   touch button goes in `TOUCH` there. Run it in parts side by side (~2 min in 3 parts).
   **Add a line to its `GAMES` for a new mode or map.**
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

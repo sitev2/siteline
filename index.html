@@ -85,7 +85,7 @@
       window.SITELINE_V = v;
       window.SITELINE_REST = rest;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '14.9';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '15.0';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       window.SITELINE_NUMBER = NUMBER;   // update.js compares it with the published page's NUMBER (keep this line's form: var NUMBER = '…';)
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
@@ -342,6 +342,7 @@
         </div>
         <p class="note push-note hidden" role="status"></p>
         <label id="lobby-openrow" class="check lobby-open hidden"><input type="checkbox" id="lobby-openbox"> <span><b>Open game</b> <small id="lobby-opentext"></small></span></label>
+        <div class="lobby-warm"><button id="btn-warm" class="secondary" type="button">Warm up while you wait</button> <small id="warm-text"></small></div>
         <div class="mode-pick five">
           <button class="mode-btn" data-mode="wingman"><b>2v2 Bomb</b><small>Plant or defuse, first to 9 rounds</small></button>
           <button class="mode-btn" data-mode="dm"><b>Deathmatch</b><small>2–8 players, everyone for themselves</small></button>
