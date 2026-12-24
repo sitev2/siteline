@@ -439,6 +439,8 @@ async function replay(page, errors, online, dm) {
   s = await look(null); want(s.off < 0.6 && !s.wrong, `and while it plays at 4 times the speed (${s.off.toFixed(2)} m)`);
   // ---- the buttons and the keys ----
   const state = () => page.evaluate(() => { const g = window.__app.state.replay.game; return { on: g.playing && !g.over, speed: g.speed, cam: g.cams.mode, watch: g.watch, p: g.p, ch: g.track.chapterAt(g.p) }; });
+  // (what should happen, however late the pictures come on a slow computer: never a fixed wait)
+  const soon = (f, arg) => page.waitForFunction(f, arg, { timeout: 20_000 }).then(() => true, () => false);
   await page.evaluate(() => { const R = window.__app.state.replay; R.game.speed = 1; R.game.playing = false; });
   let a = await state(); await page.keyboard.press('Space'); let b = await state(); want(!a.on && b.on, 'Space plays');
   await tap('rp-play'); a = await state(); want(!a.on, 'and the button stops');
@@ -449,17 +451,20 @@ async function replay(page, errors, online, dm) {
     await tap('rp-cam'); const list = await open('rp-cams'); await page.evaluate(i => document.querySelector(`#rp-cams [data-cam=${i}]`).click(), id);
     const v = await page.evaluate(() => window.__undrawn((g, step) => {
       for (let i = 0; i < 90; i++) step();
-      const w = g.remotes.get(g.watch), c = g.camera.position, x = w.rp.x - c.x, y = w.rp.y + 1.2 - c.y, z = w.rp.z - c.z, l = Math.hypot(x, y, z);
-      return { kind: g.cams.kind, alive: w.alive, eye: Math.hypot(x, z), up: c.y - w.rp.y, pitch: g.camera.rotation.x, sees: g.world.trace(c.x, c.y, c.z, x / l, y / l, z / l, l).t > l - 0.5, gun: !!g.viewModel && g.viewModel.visible, shown: w.model.root.visible };
+      const w = g.remotes.get(g.watch), c = g.camera.position, x = w.rp.x - c.x, z = w.rp.z - c.z;
+      // (head or chest: with a tall crate at their back only the head shows)
+      const sees = [1.6, 1.2].some(h => { const y = w.rp.y + h - c.y, l = Math.hypot(x, y, z); return g.world.trace(c.x, c.y, c.z, x / l, y / l, z / l, l).t > l - 0.5; });
+      return { kind: g.cams.kind, alive: w.alive, eye: Math.hypot(x, z), up: c.y - w.rp.y, pitch: g.camera.rotation.x, sees, gun: !!g.viewModel && g.viewModel.visible, shown: w.model.root.visible };
     }));
     want(list && !(await open('rp-cams')) && v.kind === id && v.alive && fits(v) && v.shown === (id !== 'eyes'), `camera: ${id} ${JSON.stringify(v)}`);
   }
   const eye = () => page.evaluate(() => { const c = window.__app.state.replay.game.camera.position; return [c.x, c.y, c.z]; });
-  let e0 = await eye(); await page.keyboard.down('r'); await page.waitForTimeout(700); await page.keyboard.up('r'); let e1 = await eye(); want(e1[1] > e0[1] + 0.3, 'the free camera flies');
-  await page.waitForTimeout(700); e0 = await eye(); await page.waitForTimeout(300); e1 = await eye(); want(Math.hypot(e1[0] - e0[0], e1[1] - e0[1], e1[2] - e0[2]) < 0.05, 'and stops');
+  const steps = (n) => page.evaluate(n => window.__undrawn((g, step) => { for (let i = 0; i < n; i++) step(); }), n);
+  let e0 = await eye(); await page.keyboard.down('r'); await steps(42); await page.keyboard.up('r'); let e1 = await eye(); want(e1[1] > e0[1] + 0.3, 'the free camera flies');
+  await steps(60); e0 = await eye(); await steps(30); e1 = await eye(); want(Math.hypot(e1[0] - e0[0], e1[1] - e0[1], e1[2] - e0[2]) < 0.05, 'and stops');
   await page.keyboard.press('c'); want((await state()).cam === 'auto', 'C goes round to the first again'); await page.keyboard.press('4'); want((await state()).cam === 'top', 'and 4 is the one from above');
-  await tap('rp-next'); await page.waitForTimeout(300); b = await state(); want(b.ch === a.ch + 1, 'the next round');
-  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(300); a = await state(); want(Math.abs(a.p - b.p - 10000) < 300, '10 seconds on');
+  await tap('rp-next'); want(await soon(ch => { const g = window.__app.state.replay.game; return g.track.chapterAt(g.p) === ch; }, a.ch + 1), 'the next round'); b = await state();
+  await page.keyboard.press('ArrowRight'); want(await soon(p => Math.abs(window.__app.state.replay.game.p - p - 10000) < 300, b.p), '10 seconds on');
   await tap('rp-speed'); want((await state()).speed === 2, 'faster');
   // ---- every button fits, on every screen ----
   for (const [width, height] of [...PHONES, [360, 640], [390, 844], [1280, 720]]) {
@@ -480,8 +485,8 @@ async function replay(page, errors, online, dm) {
   await page.setViewportSize({ width: 640, height: 360 });
   // ---- the end, and the ways out ----
   await page.evaluate(() => { const R = window.__app.state.replay; R.go(R.game.track.length - 300); R.game.playing = true; });
-  await until('rp-end'); await tap('rp-again'); await page.waitForTimeout(400);
-  want(!(await open('rp-end')) && (await state()).p < 5000 && (await state()).on, 'Watch again starts from the beginning');
+  await until('rp-end'); await tap('rp-again');
+  want(await soon(() => { const g = window.__app.state.replay.game; return document.getElementById('rp-end').classList.contains('hidden') && g.p < 5000 && g.playing && !g.over; }), 'Watch again starts from the beginning');
   await tap('rp-close'); await until('over');
   want(!(await open('replay')) && await pictures() === 0 && await page.evaluate(() => !document.body.classList.contains('replay-mode')), 'Close goes back to the results, nothing stays behind');
   await tap('btn-to-lobby');      // (its words are "Play again" after a bot match)
