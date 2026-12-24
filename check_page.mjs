@@ -29,6 +29,7 @@ const GAMES = {
   warmup: 'warmup', warmguest: 'warmup',      // (warming up on the practice range while you wait in a room's lobby, yours or somebody else's)
   rooms: 'rooms',          // (Level 0 draws only the rooms you can see: nothing you should see may be missing)
   taken: 'taken',          // (a phone takes the 3D picture away for a moment, e.g. while another app is open)
+  replay: 'replay', replaydm: 'replay', replaylobby: 'replay',      // (highlights and the full replay of a match: watching, jumping about, the ways out; in a room while the others play on)
   buttons: 'buttons',      // (the touch buttons of every kind of game, on phones and an iPad: none on top of another)
   range: { kind: 'range', map: 'outpost', level: 'easy', behavior: 'still', count: 3 },
   outpost: match('outpost'), foundry: match('foundry'), frostline: match('frostline'), canal: match('canal'), flame: match('flame'),
@@ -306,6 +307,195 @@ async function warmup(page, errors, guest) {
 // Level 0 and the Backrooms deathmatch map draw only the rooms that can be seen from where you are (brview.js seeCells). From
 // many spots, with doors shut, open and kicked in: 1. every cell a line of sight runs through is among the ones it lists;
 // 2. the picture is the same as with everything drawn; 3. it really draws a lot less.
+// Highlights and replays (replay.js, replayplay.js): a short bot match is played at many times the speed, then watched. What is on
+// the screen must be what is on the tape, wherever you jump to; every button works and fits; only one 3D picture at a time; and
+// every way out leads back to where you came from, or into the match if the room plays on.
+async function replay(page, errors, online, dm) {
+  const S = online ? await realServer() : null, addr = online ? `127.0.0.1:${S.port}` : '';
+  if (online) {
+    await page.route(u => u.host === addr, r => r.continue());
+    await page.routeWebSocket(u => u.host === addr, ws => { const w = S.seat(t => ws.send(t)); ws.onMessage(t => w.emit('message', t)); ws.onClose(() => w.terminate()); });
+  }
+  const want = (c, t) => { if (!c) errors.push(t); if (process.env.SHOW) console.log(`    ${c ? 'ok  ' : 'FAIL'} ${t}`); };
+  const open = (id) => page.evaluate(i => !document.getElementById(i).classList.contains('hidden'), id);
+  const until = (id, on = true) => page.waitForFunction(([i, o]) => document.getElementById(i).classList.contains('hidden') !== o, [id, on], { timeout: START });
+  const tap = (id) => page.evaluate(i => document.getElementById(i).click(), id), text = (id) => page.evaluate(i => document.getElementById(i).textContent, id);
+  const watching = () => page.waitForFunction(() => { const a = window.__app.state; return a.replay && a.replay.game.wasWatch && document.getElementById('game-loading').classList.contains('hidden'); }, null, { timeout: START });
+  const pictures = () => page.evaluate(() => window.__pictures.filter(c => !c.isContextLost()).length);
+  await page.addInitScript(() => {
+    const all = window.__pictures = [], get = HTMLCanvasElement.prototype.getContext, now = performance.now.bind(performance), raf = window.requestAnimationFrame.bind(window);
+    HTMLCanvasElement.prototype.getContext = function (kind, o) { const c = get.call(this, kind, o); if (c && /webgl/.test(kind) && !all.includes(c)) all.push(c); return c; };
+    let off = 0;      // (the clock can be put forward: a match of minutes in seconds)
+    performance.now = () => now() + off; window.requestAnimationFrame = (f) => raf(t => f(t + off)); window.__later = (ms) => { off += ms; };
+    // f(game, step): the replay step by step (60 a second) without drawing it
+    window.__undrawn = (f) => {
+      const g = window.__app.state.replay.game, frame = window.requestAnimationFrame, draw = g.renderer.render, none = () => {};
+      window.requestAnimationFrame = none; g.renderer.render = none; if (g.post) g.post.render = none;
+      const out = f(g, () => g.loop(g.last + 1000 / 60));
+      window.requestAnimationFrame = frame; g.renderer.render = draw; if (g.post) delete g.post.render;
+      return out;      // (the picture that was asked for before goes on by itself)
+    };
+  });
+  const match = async (n, rounds) => {
+    await startGame(page, n);
+    await page.evaluate(async (rounds) => {
+      const g = window.__app.state.server, over = () => !document.getElementById('over').classList.contains('hidden');
+      g.settings.winRounds = rounds;
+      for (let i = 0; i < 60000 && !over(); i++) { window.__later(50); g.tick(); await null; if (i % 1000 === 5) await new Promise(r => setTimeout(r, 0)); }
+    }, rounds);
+  };
+  await page.goto(`${HOME}?debug${online ? `&server=ws://${addr}` : ''}`, { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app, null, { timeout: START });
+  want(!(await open('btn-last')), 'nothing to watch before the first match');
+  await match(dm ? 'quarry' : 'outpost', 2);
+  want(await open('over') && await open('over-replay') && await open('btn-reel') && await open('btn-replay'), 'the results offer the highlights and the full replay');
+  if (online) {
+    // a guest watches the last match from the lobby; the host starts; then the host goes back to the lobby while you watch
+    await tap('btn-over-leave'); await until('menu');
+    await page.fill('#name', 'Ann');
+    const host = S.friend(null, 'Hal'), room = host.last('room').code;
+    await page.evaluate(c => { document.getElementById('code').value = c; document.getElementById('btn-join').click(); }, `1${room}`); await until('lobby');
+    await tap('btn-last-lobby'); await watching();
+    want(!(await open('lobby')) && await pictures() === 1, 'the last match opens from a room\'s lobby');
+    await page.keyboard.press('Escape'); await until('lobby');
+    want(await pictures() === 0 && await page.evaluate(() => window.__app.state.mode === 'client' && window.__app.state.roster.length === 2), 'Esc goes back to the lobby, still in the room');
+    await tap('btn-last-lobby'); await watching();
+    host.say({ t: 'startMatch' });
+    await page.waitForFunction(() => { const a = window.__app; return a.game && !a.state.starting && !a.state.replay && document.getElementById('game-loading').classList.contains('hidden'); }, null, { timeout: START });
+    want(await pictures() === 1 && await page.evaluate(() => !document.body.classList.contains('replay-mode') && document.getElementById('replay').classList.contains('hidden') && window.__app.game.remotes.size === 1 && !window.__app.game.rec), 'the host starts: the replay makes way for the match');
+    host.say({ t: 'toLobby' }); await until('lobby');
+    await tap('btn-last-lobby'); await watching();
+    host.say({ t: 'kick', id: host.last('roster').roster.find(p => p.name === 'Ann').id }); await until('menu');
+    want(await pictures() === 0 && !(await open('replay')) && /removed you/.test(await text('net-error-text')), 'removed from the room while you watch: the home screen says so');
+    host.leave();
+    return;
+  }
+  // ---- the highlights ----
+  if (dm) { await tap('btn-over-leave'); await until('menu'); await tap('btn-last'); } else await tap('btn-reel'); await watching();
+  want(await page.evaluate(() => !window.__app.game) && await pictures() === 1 && !(await open('over')), 'the replay opens, and the finished game\'s picture is gone');
+  // what is on the screen at a place on the timeline, against the tape
+  const look = (p) => page.evaluate(async (p) => {
+    const R = window.__app.state.replay, g = R.game, rec = g.rec, frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (p != null) { g.playing = false; R.go(p); await frame(); await frame(); }
+    let off = 0, wrong = 0;
+    for (const r of g.remotes.values()) {
+      const q = rec.pose(r.id, g.t + 50, {}, g.t);
+      if (q) off = Math.max(off, Math.hypot(q.x - r.rp.x, q.y - r.rp.y, q.z - r.rp.z));
+      if (r.alive !== !!rec.alive(rec.at(g.t), r.id)) wrong++;
+    }
+    const w = g.remotes.get(g.watch), c = g.camera.position, round = rec.rounds.filter(x => x.from <= g.t).pop();
+    const dead = [...g.remotes.values()].filter(r => !r.alive).length;
+    return { off, wrong, watch: g.watch, alive: w.alive, eye: Math.hypot(c.x - w.rp.x, c.z - w.rp.z), up: c.y - w.rp.y, bodies: g.ragdolls.list.length, dead, round: round ? round.n : 0, hud: g.round, p: g.p, len: g.track.length, chapter: g.chapter, clips: R.clips.length, who: g.track.chapters[g.chapter].who, kind: g.cams.kind, clean: g.cams.clean, rate: g.rate(), slow: g.track.cuts[g.c].slow, bar: document.getElementById('rp-title').textContent };
+  }, p);
+  let s = await look(50);
+  want(s.watch === s.who && s.alive && s.kind === 'intro' && s.up > 1.7 && s.clean, 'a highlight begins above the player it is about');
+  s = await look(1500);
+  want(s.watch === s.who && s.alive && s.eye < 0.3 && s.up > 1.3 && !s.clean, 'and is seen through their eyes');
+  // the last kill once more: played step by step without drawing. Where the camera is, and what it sees
+  const film = await page.evaluate(() => window.__undrawn((g, step) => {
+    const R = window.__app.state.replay, T = g.track, bad = [], V = g.camera.position, how = new Set();
+    for (const cut of T.cuts.filter(c => c.again)) {
+      g.playing = true; R.go(cut.p0); step();
+      let was = null, still = 0, moved = 0, jump = 0, inWall = 0, hidden = 0, n = 0, t = g.t;
+      for (let i = 0; i < 900 && !g.over && T.cuts[g.c] === cut; i++) {
+        const h = cut.hold, C = g.camera, d = was ? Math.hypot(V.x - was.x, V.y - was.y, V.z - was.z) : 0;
+        if (h && T.holding(cut, g.p)) { still = Math.max(still, Math.abs(g.t - h.t)); moved += d; }
+        if (was && g.cams.spot === was.spot && g.cams.other === was.other) jump = Math.max(jump, d);
+        if (g.t < t) bad.push('time ran backwards');
+        const at = (x, y, z) => { const dx = x - V.x, dy = y - V.y, dz = z - V.z, l = Math.hypot(dx, dy, dz) || 1; return { l, free: g.world.trace(V.x, V.y, V.z, dx / l, dy / l, dz / l, l).t }; };
+        if (g.world.blocked(V.x, V.z, 0.02, V.y, 0, 0.02)) inWall++;
+        // (the one who falls stays in the picture afterwards)
+        const b = h && g.p > cut.p0 + h.t - cut.from + h.ms + 500 && g.ragdolls.chestOf(h.victim);
+        if (b) { n++; const q = at(b.x, b.y + 0.1, b.z); if (q.free < q.l - 0.4) hidden++; }
+        if (g.cams.eyes || !document.body.classList.contains('rp-clean') && i > 2) bad.push('not shown like a film');
+        was = { x: V.x, y: V.y, z: V.z, spot: g.cams.spot, other: g.cams.other }; t = g.t; how.add(cut.plan ? cut.plan.how : g.cams.kind); step();
+      }
+      if (cut.hold && (still > 0.01 || moved < 0.4)) bad.push(`the camera moved ${moved.toFixed(1)} m while time stood still (${still.toFixed(1)} ms)`);
+      if (jump > 1.6) bad.push(`the camera jumped ${jump.toFixed(1)} m`);
+      if (inWall > 6) bad.push(`in a wall for ${inWall} pictures (${cut.plan && cut.plan.how})`);
+      if (n && hidden > n * 0.5) bad.push(`the one who fell is hidden (${cut.plan && cut.plan.how})`);
+    }
+    g.playing = false;
+    return { bad: [...new Set(bad)], how: [...how] };
+  }));
+  want(!film.bad.length, `every last kill once more, from outside (${film.how.join(', ')}) ${film.bad.join('; ')}`);
+  const slow = await page.evaluate(() => { const g = window.__app.state.replay.game, c = g.track.cuts.find(c => c.slow != null); return c ? c.p0 + c.slow - c.from + 200 : null; });
+  want(slow != null && (s = await look(slow)).rate < 0.5, 'slow motion round its last kill');
+  if (dm) {
+    await page.keyboard.press('Escape'); await until('menu');
+    want(await pictures() === 0 && !(await open('over')), 'opened from the home screen, Esc goes back there');
+    return;
+  }
+  // ---- the whole match: jumping back and forth ----
+  await tap('rp-switch');
+  const len = await page.evaluate(() => window.__app.state.replay.game.track.length), bad = [];
+  for (const k of [0.1, 0.42, 0.97, 0.3, 0.49, 0.6, 0.05]) {
+    s = await look(len * k);
+    if (s.off > 0.05 || s.wrong || s.round !== s.hud || Math.abs(s.p - len * k) > 1500 || s.bodies !== s.dead) bad.push(`${k}: ${JSON.stringify(s)}`);
+  }
+  want(!bad.length, `everybody is where the tape says, wherever you jump to ${bad.join(' ')}`);
+  await page.evaluate(() => { const R = window.__app.state.replay; R.go(2000); R.game.playing = true; R.setSpeed(1); R.setSpeed(1); });
+  await page.waitForFunction(() => window.__app.state.replay.game.p > 9000, null, { timeout: START });
+  s = await look(null); want(s.off < 0.6 && !s.wrong, `and while it plays at 4 times the speed (${s.off.toFixed(2)} m)`);
+  // ---- the buttons and the keys ----
+  const state = () => page.evaluate(() => { const g = window.__app.state.replay.game; return { on: g.playing && !g.over, speed: g.speed, cam: g.cams.mode, watch: g.watch, p: g.p, ch: g.track.chapterAt(g.p) }; });
+  // (what should happen, however late the pictures come on a slow computer: never a fixed wait)
+  const soon = (f, arg) => page.waitForFunction(f, arg, { timeout: 20_000 }).then(() => true, () => false);
+  await page.evaluate(() => { const R = window.__app.state.replay; R.game.speed = 1; R.game.playing = false; });
+  let a = await state(); await page.keyboard.press('Space'); let b = await state(); want(!a.on && b.on, 'Space plays');
+  await tap('rp-play'); a = await state(); want(!a.on, 'and the button stops');
+  await tap('rp-who-next'); b = await state(); want(b.watch !== a.watch, 'the next player');
+  // ---- the cameras: every one from the list, where it stands and whether it sees them ----
+  want((await state()).cam === 'auto', 'the director chooses the camera at first');
+  for (const [id, fits] of [['eyes', s => s.eye < 0.1 && Math.abs(s.up - 1.62) < 0.3 && s.gun], ['follow', s => s.eye > 0.3 && s.eye < 3.5 && s.sees], ['top', s => s.up > 2 && s.pitch < -0.5 && s.sees], ['film', s => s.eye > 1.5 && s.sees], ['free', s => s.kind === 'free']]) {
+    await tap('rp-cam'); const list = await open('rp-cams'); await page.evaluate(i => document.querySelector(`#rp-cams [data-cam=${i}]`).click(), id);
+    const v = await page.evaluate(() => window.__undrawn((g, step) => {
+      for (let i = 0; i < 90; i++) step();
+      const w = g.remotes.get(g.watch), c = g.camera.position, x = w.rp.x - c.x, z = w.rp.z - c.z;
+      // (head or chest: with a tall crate at their back only the head shows)
+      const sees = [1.6, 1.2].some(h => { const y = w.rp.y + h - c.y, l = Math.hypot(x, y, z); return g.world.trace(c.x, c.y, c.z, x / l, y / l, z / l, l).t > l - 0.5; });
+      return { kind: g.cams.kind, alive: w.alive, eye: Math.hypot(x, z), up: c.y - w.rp.y, pitch: g.camera.rotation.x, sees, gun: !!g.viewModel && g.viewModel.visible, shown: w.model.root.visible };
+    }));
+    want(list && !(await open('rp-cams')) && v.kind === id && v.alive && fits(v) && v.shown === (id !== 'eyes'), `camera: ${id} ${JSON.stringify(v)}`);
+  }
+  const eye = () => page.evaluate(() => { const c = window.__app.state.replay.game.camera.position; return [c.x, c.y, c.z]; });
+  const steps = (n) => page.evaluate(n => window.__undrawn((g, step) => { for (let i = 0; i < n; i++) step(); }), n);
+  let e0 = await eye(); await page.keyboard.down('r'); await steps(42); await page.keyboard.up('r'); let e1 = await eye(); want(e1[1] > e0[1] + 0.3, 'the free camera flies');
+  await steps(60); e0 = await eye(); await steps(30); e1 = await eye(); want(Math.hypot(e1[0] - e0[0], e1[1] - e0[1], e1[2] - e0[2]) < 0.05, 'and stops');
+  await page.keyboard.press('c'); want((await state()).cam === 'auto', 'C goes round to the first again'); await page.keyboard.press('4'); want((await state()).cam === 'top', 'and 4 is the one from above');
+  await tap('rp-next'); want(await soon(ch => { const g = window.__app.state.replay.game; return g.track.chapterAt(g.p) === ch; }, a.ch + 1), 'the next round'); b = await state();
+  await page.keyboard.press('ArrowRight'); want(await soon(p => Math.abs(window.__app.state.replay.game.p - p - 10000) < 300, b.p), '10 seconds on');
+  await tap('rp-speed'); want((await state()).speed === 2, 'faster');
+  // ---- every button fits, on every screen ----
+  for (const [width, height] of [...PHONES, [360, 640], [390, 844], [1280, 720]]) {
+    await page.setViewportSize({ width, height }); await page.waitForTimeout(120);
+    const out = await page.evaluate(() => {
+      window.__app.state.replay.wake(); window.__app.state.replay.menu(false);
+      const L = [...document.querySelectorAll('#rp-bar button, #rp-bar input')].map(b => ({ id: b.id, r: b.getBoundingClientRect() })).filter(b => b.r.width), out = [];
+      if (L.length < 13) out.push(`only ${L.length} buttons`);
+      for (const { id, r } of L) { if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.top < innerHeight * 0.35) out.push(`${id} doesn't fit`); if (id !== 'rp-seek' && (r.height < 43 || r.width < 40)) out.push(`${id} is small (${r.width | 0} x ${r.height | 0})`); }
+      L.forEach((a, i) => { for (const b of L.slice(i + 1)) if (Math.min(a.r.right - b.r.left, b.r.right - a.r.left, a.r.bottom - b.r.top, b.r.bottom - a.r.top) > 1) out.push(`${a.id} and ${b.id} lie over each other`); });
+      window.__app.state.replay.menu(true);
+      for (const b of document.querySelectorAll('#rp-cams button')) { const r = b.getBoundingClientRect(); if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== b || r.left < 0 || r.top < 0 || r.right > innerWidth || r.height < 43) out.push(`camera ${b.dataset.cam} doesn't fit`); }
+      window.__app.state.replay.menu(false);
+      return out;
+    });
+    want(!out.length, `the buttons at ${width} x ${height} ${out.join(', ')}`);
+  }
+  await page.setViewportSize({ width: 640, height: 360 });
+  // ---- the end, and the ways out ----
+  await page.evaluate(() => { const R = window.__app.state.replay; R.go(R.game.track.length - 300); R.game.playing = true; });
+  await until('rp-end'); await tap('rp-again');
+  want(await soon(() => { const g = window.__app.state.replay.game; return document.getElementById('rp-end').classList.contains('hidden') && g.p < 5000 && g.playing && !g.over; }), 'Watch again starts from the beginning');
+  await tap('rp-close'); await until('over');
+  want(!(await open('replay')) && await pictures() === 0 && await page.evaluate(() => !document.body.classList.contains('replay-mode')), 'Close goes back to the results, nothing stays behind');
+  await tap('btn-to-lobby');      // (its words are "Play again" after a bot match)
+  await page.waitForFunction(() => window.__app.game && !window.__app.state.starting && document.getElementById('game-loading').classList.contains('hidden'), null, { timeout: START });
+  want(await pictures() === 1 && !(await open('over')), 'and Play again plays again');
+  await tap('btn-leave'); await until('menu');
+  want(await open('btn-last'), 'the home screen still has the last match');
+}
+
 async function rooms(page, errors) {
   await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
   await page.waitForFunction(() => window.__app, null, { timeout: START });
@@ -400,6 +590,7 @@ async function check(name) {
     if (GAMES[name] === 'warmup') { await warmup(page, errors, name === 'warmguest'); what = 'ok'; throw null; }
     if (GAMES[name] === 'rooms') { await rooms(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'taken') { await taken(page, errors); what = 'ok'; throw null; }
+    if (GAMES[name] === 'replay') { await replay(page, errors, name === 'replaylobby', name === 'replaydm'); what = 'ok'; throw null; }
     if (GAMES[name] === 'buttons') { await buttons(page, errors); what = 'ok'; throw null; }
     // (the graphics stay on "auto", like a new player's; the picture is small because build computers have no graphics card)
     await page.addInitScript(() => { try { localStorage.setItem('siteline-tutorial', '1'); } catch (e) { /* ignore */ } });

@@ -2071,3 +2071,107 @@ body.touch .tut:not(.tut-end) .tut-foot button { padding: 5px 14px; font-size: .
 .pause-room .check.hidden { display: none; }
 .pause-room ul { list-style: none; margin: 0; padding: 0 12px 10px; display: grid; gap: 6px; max-height: 240px; overflow-y: auto; }
 .pause-room li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; overflow-wrap: anywhere; }
+
+/* ---------- replays and highlights (replayplay.js, v15.1) ---------- */
+.over-replay { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.over-replay button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.over-replay .ico { width: 18px; height: 18px; }
+@media (max-width: 420px) { .over-replay { grid-template-columns: 1fr; } }
+.lobby-warm #btn-last-lobby { margin-left: auto; }
+#rp-fade { position: fixed; inset: 0; z-index: 19; background: #000; opacity: 0; pointer-events: none; }
+#replay { position: fixed; inset: 0; z-index: 32; font-family: var(--display); color: #fff; }
+#rp-pad { position: absolute; inset: 0; touch-action: none; }
+.rp-bar { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 26px calc(14px + var(--sar)) calc(12px + var(--sab)) calc(14px + var(--sal));
+  background: linear-gradient(180deg, rgba(8,9,11,0), rgba(8,9,11,.82) 26px, rgba(8,9,11,.92)); transition: opacity .2s; }
+.rp-head { display: flex; align-items: center; gap: 8px; }
+.rp-title { flex: 1 1 auto; min-width: 0; line-height: 1.25; }
+.rp-title small, .rp-caption small { display: block; font: 600 .68rem var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.rp-title b { font-size: 1.05rem; margin-right: 8px; }
+.rp-title span { color: rgba(255,255,255,.72); font: 500 .84rem var(--body); }
+.rp-head button, .rp-btns button { min-height: 44px; padding: 6px 12px; font: 600 .84rem var(--display); }
+.rp-head button { flex: none; }
+.rp-line { display: flex; align-items: center; gap: 10px; font: 600 .84rem var(--body); font-variant-numeric: tabular-nums; }
+.rp-track { position: relative; flex: 1 1 auto; height: 28px; }
+#rp-seek { --at: 0%; -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 28px; margin: 0; padding: 0; background: none; border: 0; cursor: pointer; touch-action: none; }
+#rp-seek::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--at), rgba(255,255,255,.24) var(--at)); }
+#rp-seek::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--at), rgba(255,255,255,.24) var(--at)); }
+#rp-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: #fff; border: 0; }
+#rp-seek::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 0; }
+#rp-marks { position: absolute; left: 8px; right: 8px; top: 0; bottom: 0; z-index: 1; pointer-events: none; }
+#rp-marks i { position: absolute; width: 2px; margin-left: -1px; background: rgba(255,255,255,.55); top: 2px; height: 7px; }
+#rp-marks i.mine { background: var(--accent); width: 3px; height: 8px; top: 1px; }
+#rp-marks i.bomb { background: #ff6b4a; }
+#rp-marks i.round { top: 19px; height: 8px; background: rgba(255,255,255,.4); }
+.rp-btns { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rp-group { display: flex; gap: 6px; align-items: center; }
+.rp-btns button { min-width: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; color: #fff; background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); border-radius: var(--ui-radius-m); white-space: nowrap; }
+.rp-btns button:hover { background: rgba(255,255,255,.17); }
+.rp-btns button.on { border-color: var(--accent); color: var(--accent); }
+.rp-btns .rp-main { min-width: 62px; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.rp-btns .rp-main:hover { background: var(--accent); }
+.rp-btns .ico { width: 18px; height: 18px; color: inherit; }
+#rp-who { min-width: 118px; max-width: 170px; display: block; overflow: hidden; text-overflow: ellipsis; }
+#rp-back, #rp-fwd { min-width: 56px; }
+/* the words over a highlight while the buttons are away: bottom left, above the health */
+.rp-caption { position: absolute; left: calc(16px + var(--sal)); bottom: calc(84px + var(--sab)); max-width: min(520px, 70vw); padding: 9px 16px 10px 13px; pointer-events: none;
+  background: rgba(8,9,11,.74); border-left: 3px solid var(--accent); opacity: 0; transition: opacity .2s; animation: rp-in .3s ease-out; }
+.rp-caption b { display: block; font-size: 1.24rem; line-height: 1.2; }
+.rp-caption span { color: rgba(255,255,255,.78); font: 500 .84rem var(--body); }
+.rp-caption.best { border-left-color: #f2b440; } .rp-caption.best small { color: #f2b440; }
+@keyframes rp-in { from { transform: translateX(-14px); } }
+.rp-end { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(8,9,11,.72); overflow-y: auto; }
+.rp-end .panel { width: min(360px, 100%); text-align: center; }
+body.rp-idle .rp-bar { opacity: 0; pointer-events: none; }
+body.rp-idle .rp-caption { opacity: 1; }
+body.rp-idle #rp-pad { cursor: none; }
+/* the list of cameras, over its button */
+.rp-cams { position: absolute; right: calc(14px + var(--sar)); bottom: calc(100% - 20px); display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; background: rgba(8,9,11,.92); border: 1px solid rgba(255,255,255,.16); border-radius: var(--ui-radius-m); }
+.rp-cams.hidden { display: none; }
+.rp-tip { position: absolute; left: 50%; top: calc(76px + var(--sat)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 7px 14px; text-align: center; font: 500 .88rem var(--body); background: rgba(8,9,11,.74); pointer-events: none; }
+/* rp-film: the director's own angles, without the numbers of a player. rp-clean: the flight into their head and the last kill once more, with black bars and nothing but the picture */
+.rp-black { position: absolute; left: 0; right: 0; top: 0; height: 9%; background: #000; transform: translateY(-100%); transition: transform .35s ease-out; pointer-events: none; }
+.rp-black.low { top: auto; bottom: 0; transform: translateY(100%); }
+body.rp-clean .rp-black { transform: none; }
+body.replay-mode #radar-wrap, body.replay-mode #topbar, body.replay-mode #killfeed, body.replay-mode #vitals { transition: opacity .25s; }
+body.rp-film #radar-wrap, body.rp-film #vitals, body.rp-clean #topbar, body.rp-clean #killfeed, body.rp-clean #center { opacity: 0; }
+body.rp-clean.rp-idle .rp-caption { bottom: calc(9vh + 14px + var(--sab)); }
+/* what belongs to a player at the controls is not shown; the health and the gun move up above the buttons */
+body.replay-mode #econ, body.replay-mode #hint, body.replay-mode #death, body.replay-mode #buy-chip, body.replay-mode #spec-bar, body.replay-mode #chat-feed,
+body.replay-mode #team-label, body.replay-mode #touch, body.replay-mode #kit-icon, body.replay-mode #bomb-icon { display: none !important; }
+body.replay-mode #vitals, body.touch.replay-mode #vitals { left: calc(16px + var(--sal)); right: calc(16px + var(--sar)); transform: none; bottom: calc(var(--rp-bar, 0px) - 10px); }
+body.replay-mode.rp-idle #vitals { bottom: calc(14px + var(--sab)); }
+body.replay-mode.rp-nobody #vitals { visibility: hidden; }
+body.touch.replay-mode #killfeed { top: calc(10px + var(--sat)); }
+body.touch.replay-mode #weapon-name { display: block; }
+@media (max-width: 760px) {
+  .rp-btns { justify-content: center; }
+  .rp-title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #rp-who { min-width: 84px; max-width: 120px; }
+}
+/* a phone on its side: every button in one row, one line of words */
+@media (max-height: 500px) {
+  .rp-bar { gap: 2px; padding-bottom: calc(6px + var(--sab)); }
+  .rp-title small { display: none; }
+  .rp-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rp-title span { display: inline; }
+  .rp-caption { bottom: calc(62px + var(--sab)); padding: 5px 12px 6px 10px; } .rp-caption b { font-size: 1.02rem; } .rp-caption span { font-size: .78rem; }
+  body.replay-mode:not(.rp-idle) #vitals { visibility: hidden; }
+  .rp-btns { gap: 6px; flex-wrap: nowrap; } .rp-group { gap: 4px; }
+  .rp-end .panel { padding: 12px 18px; gap: 8px; }
+}
+@media (max-height: 500px) and (max-width: 700px) {
+  #rp-cam-words { display: none; }
+  .rp-btns button { padding: 4px 6px; font-size: .78rem; }
+  .rp-btns .rp-main { min-width: 48px; } #rp-back, #rp-fwd { min-width: 46px; } #rp-who { min-width: 62px; max-width: 96px; flex: 1 1 auto; }
+}
+/* a phone held upright: two rows of buttons, the map under the score */
+@media (max-width: 480px) and (min-height: 501px) {
+  .rp-caption { max-width: calc(100vw - 32px); }
+  #rp-cam-words { display: none; }
+  .rp-group:nth-child(2) { order: -1; flex: 1 0 100%; justify-content: center; }
+  #rp-who { min-width: 120px; max-width: 150px; }
+  .rp-title small { display: block; } .rp-title b { display: block; font-size: .95rem; }
+  .rp-head button { padding: 6px 10px; font-size: .76rem; }
+  body.replay-mode #radar-wrap { top: calc(110px + var(--sat)); zoom: .75; }
+  body.replay-mode #killfeed { top: calc(92px + var(--sat)); }
+}

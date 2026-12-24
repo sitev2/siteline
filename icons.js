@@ -118,6 +118,9 @@ const PATHS = {
   prev: `<path ${S} d="M15 4.5L7.5 12l7.5 7.5"/>`,
   next: `<path ${S} d="M9 4.5l7.5 7.5L9 19.5"/>`,
   help: `<circle ${S} cx="12" cy="12" r="9"/><path ${S} d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.2-2.5 3.8"/><circle ${F} cx="12" cy="17" r="1.1"/>`,
+  // (a replay: to the round or highlight before / after)
+  first: `<path ${S} d="M18.5 5l-8 7 8 7M5.5 5v14"/>`,
+  last: `<path ${S} d="M5.5 5l8 7-8 7M18.5 5v14"/>`,
   list: `<path ${S} d="M4 6h16M4 12h16M4 18h16"/>`,
   pause: `<path ${F} d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/>`,
   plus: `<path ${F} d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>`,

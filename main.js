@@ -33,7 +33,7 @@ let MAPS, mapsFor, isDmMap, isFlyMap, dmVariant, resolveMap, World, drawMinimap,
   HD_MAPS, HD_MAP_IDS, hdMapName, HD, HD_MODES, HX_REASONS, ES_REASONS, BG_CARDS, paintBgCard, BG_GAMES, BG_REASONS,
   KD_MAPS, KD_MAP_IDS, kdReady, kdMapName, paintKdPreview, openShop, openDroneBoard, submitDroneResult, openAdmin,
   audio = null;
-let Server, Game, DroneGame, DeathrunGame, HideGame, KingdomsGame, BoardGame, EstatesGame, HexlandsGame, Tutorial;
+let Recorder, recordable, findHighlights, Replay, Server, Game, DroneGame, DeathrunGame, HideGame, KingdomsGame, BoardGame, EstatesGame, HexlandsGame, Tutorial;
 setParts({
   menus: async () => {
     const [maps, world, mini, dmaps, drm, drh, hdm, hdl, hxh, esh, pics, bgh, kdm, shop, board, admin, snd] = await Promise.all([
@@ -56,6 +56,8 @@ setParts({
   },
   server: async () => { ({ Server } = await import('./server.js')); },
   game: async () => { ({ Game } = await import('./game.js')); },
+  tape: async () => { ({ Recorder, recordable, findHighlights } = await import('./replay.js')); },
+  replay: async () => { ({ Recorder, recordable, findHighlights } = await import('./replay.js')); ({ Replay } = await import('./replayplay.js')); },
   drone: async () => { ({ DroneGame } = await import('./drone.js')); },
   dr: async () => { ({ DeathrunGame } = await import('./drgame.js')); },
   hd: async () => { ({ HideGame } = await import('./hdgame.js')); },
@@ -394,6 +396,9 @@ function deliver(msg) {
     showNetError('The host removed you from the room.');
     return;
   }
+  record(msg);
+  // the room plays again while you watch a replay: straight into the match
+  if (msg.t === 'start') closeReplay(false);
   // the match starts (or the room goes back to its lobby) while you are warming up: that ends first
   if (app.warm && (msg.t === 'start' || msg.t === 'lobby')) stopWarm();
   // while a game is being built (beginGame) everything else waits its turn, so nothing is lost
@@ -423,6 +428,12 @@ function deliver(msg) {
       beginGame(msg);
       return;
     case 'lobby':
+      if (app.replay || app.opening) {      // (watching a replay: the lobby waits behind it)
+        app.replayFrom = 'lobby';
+        // (Play again goes by the lobby too: the match starts at once then, and there is nothing to say)
+        setTimeout(() => { if (app.replay && app.replayFrom === 'lobby') toast('The host went back to the lobby. Close the replay to join them.', 5000); }, 700);
+        return;
+      }
       endGame();
       $('over').classList.add('hidden');
       showLobby();
@@ -451,6 +462,94 @@ function deliver(msg) {
     default:
       if (app.game && !app.warm) app.game.onMessage(msg);
   }
+}
+
+// ---------- replays and highlights (v15.1) ----------
+// This screen writes down every 2v2 and deathmatch game it plays (replay.js Recorder), from the messages it gets anyway: the
+// host does nothing for it. app.rec = the match being played, app.tape = the last finished one (kept until the next one is
+// over or the page closes), app.clips = its highlights. app.replay = the replay on the screen (replayplay.js), which only opens
+// once the finished game's 3D picture is gone. The recording must never get in the way of a match: any error just ends it.
+function record(msg) {
+  if (app.flushing) return;            // (beginGame hands over what waited: written down when it came)
+  const now = performance.now(), X = app.rec;
+  try {
+    if (msg.t === 'start') {
+      const Y = app.rec = { R: null, q: [] };
+      const begin = () => {
+        if (!recordable(msg)) { if (app.rec === Y) app.rec = null; Y.q = []; return; }
+        Y.R = new Recorder(msg, app.myId);
+        for (const [m, at, own] of Y.q) if (own) Y.R.sent(m, at); else Y.R.message(m, at);
+        Y.q = [];
+      };
+      if (here('tape')) begin(); else need('tape').then(() => { if (app.rec === Y) begin(); }).catch(() => { if (app.rec === Y) app.rec = null; });
+    } else if (msg.t === 'over') {
+      app.rec = null;
+      app.overTape = X && X.R ? X.R.finish(msg) : null;
+      if (app.overTape) { app.tape = app.overTape; app.clips = null; for (const id of ['btn-last', 'btn-last-lobby']) $(id).classList.remove('hidden'); }
+    } else if (msg.t === 'lobby') app.rec = null;
+    else if (X) { if (X.R) X.R.message(msg, now); else X.q.push([msg, now]); }
+  } catch (e) { console.warn('replay: not recorded', e); app.rec = null; }
+}
+function recordSent(m) {
+  const X = app.rec;
+  if (!X || (m.t !== 'shot' && m.t !== 'melee')) return;
+  try { if (X.R) X.R.sent(m, performance.now()); else X.q.push([m, performance.now(), true]); } catch (e) { app.rec = null; }
+}
+function highlights() {
+  if (!app.clips) { try { app.clips = findHighlights(app.tape); } catch (e) { console.warn('replay: no highlights', e); app.clips = []; } }
+  return app.clips;
+}
+
+async function openReplay(kind) {
+  if (app.replay || app.opening || app.starting || !app.tape) return;
+  initAudio();
+  tryFullscreen();
+  const me = app.opening = {}, tape = app.tape;
+  app.replayFrom = !$('over').classList.contains('hidden') ? 'over' : !$('lobby').classList.contains('hidden') ? 'lobby' : 'menu';
+  app.warmAsk = true;                  // (Cancel on the loading box only stops this)
+  const ok = await ready('menus', 'replay');
+  app.warmAsk = false;
+  if (app.opening !== me) return;      // (a match has started meanwhile, or you left)
+  if (!ok) { app.opening = null; return; }
+  gameLoading('Rewinding the match…', 0.3, { mode: tape.mode, map: tape.map });
+  $('gl-sub').textContent = kind === 'reel' ? 'Highlights' : 'Full replay';
+  await nextPaint(); await nextPaint();
+  if (app.opening !== me) return;
+  settings.touch = resolvedTouch();
+  const clips = highlights();
+  endGame();
+  hideScreens();
+  $('over').classList.add('hidden');
+  let R = null;
+  try { R = app.replay = new Replay({ rec: tape, clips, kind, settings, quality: resolvedQuality(), onClose: () => closeReplay() }); } catch (e) {
+    app.opening = null; gameLoading(null); $('replay').classList.add('hidden'); document.body.classList.remove('replay-mode'); replayBack();
+    toast('The replay couldn\'t be opened on this device.', 5000);
+    throw e;
+  }
+  app.opening = null;
+  if (window.__debug) window.__replay = R;
+  watchPicture(R.renderer);
+  gameLoading('Ready', 1);
+  await nextPaint(); await nextPaint();
+  if (app.replay !== R) return;
+  gameLoading(null);
+  R.begin();
+}
+// back: to where it was opened from (false: something else takes the screen)
+function closeReplay(back = true) {
+  if (app.opening) { app.opening = null; gameLoading(null); }
+  const R = app.replay;
+  if (!R) return;
+  app.replay = null;
+  const r = R.renderer;
+  R.destroy();
+  freeGraphics(r);
+  if (back) replayBack();
+}
+function replayBack() {
+  if (app.replayFrom === 'over') $('over').classList.remove('hidden');
+  else if (app.replayFrom === 'lobby' && app.mode) showLobby();
+  else show('menu');
 }
 
 // ---------- warming up in a lobby (v15.0) ----------
@@ -1274,6 +1373,8 @@ function bindPracticeMenu() {
 
 function cleanup() {
   stopWarm();
+  if (app.replay || app.opening) { closeReplay(false); show('menu'); }
+  app.rec = null;
   app.starting = null;
   app.turn = null;           // (Cancel while a part was still loading)
   gameLoading(null);
@@ -1319,7 +1420,7 @@ function updateRejoin() {
 // (another menu screen, loading, the pause / results / case screens, a friend's invite pop-up) waits quietly.
 function updateSpot() {
   const open = (id) => { const e = $(id); return !!e && !e.classList.contains('hidden'); };
-  if (app.game || app.starting) return { kind: 'wait', why: 'game' };
+  if (app.game || app.starting || app.replay || app.opening) return { kind: 'wait', why: 'game' };
   if (open('loading') || open('game-loading') || open('over') || open('pause') || open('case-open') || open('invite-pop')) return null;
   if (!app.mode) return open('menu') ? { kind: 'menu' } : null;
   if (open('lobby')) return app.mode === 'client' && app.code ? { kind: 'room', code: app.code } : { kind: 'wait', why: 'host' };
@@ -1928,7 +2029,8 @@ async function beginGame(msg) {
   }
   app.starting = null;
   gameLoading('Getting ready…', 0.85);
-  for (const m of queue) hand(m);                // what arrived meanwhile (your spawn, other players…)
+  app.flushing = true;
+  try { for (const m of queue) hand(m); } finally { app.flushing = false; }      // what arrived meanwhile (your spawn, other players…)
   await nextPaint(); await nextPaint();          // the first pictures are drawn (graphics warmed up)
   if (app.run && app.run !== queue) return;      // (another game has begun: the loading screen is that one's)
   if (!app.game) { gameLoading(null); return; }
@@ -1998,7 +2100,7 @@ function startGame(msg) {
   }
   const W = app.warm;
   app.game = new Game({
-    transport: { send: W ? (m) => W.server.receive('host', m) : sendToServer },
+    transport: { send: W ? (m) => W.server.receive('host', m) : (m) => { recordSent(m); sendToServer(m); } },
     myId: W ? 'host' : app.myId,
     roster: msg.roster,
     map: msg.map,
@@ -2049,9 +2151,10 @@ function freeGraphics(renderer) {
 function watchPicture(renderer) {
   renderer.domElement.addEventListener('webglcontextlost', () => {
     const look = () => {
-      if (!app.game || app.game.renderer !== renderer || !renderer.getContext().isContextLost()) return;
+      const now = app.game || app.replay;
+      if (!now || now.renderer !== renderer || !renderer.getContext().isContextLost()) return;
       if (document.hidden) { document.addEventListener('visibilitychange', () => setTimeout(look, 4000), { once: true }); return; }
-      toast('Your device stopped the 3D picture. Leave this game and start it again to get it back.', 9000);
+      toast(app.replay ? 'Your device stopped the 3D picture. Close the replay and open it again to get it back.' : 'Your device stopped the 3D picture. Leave this game and start it again to get it back.', 9000);
     };
     setTimeout(look, 4000);
   });
@@ -2164,6 +2267,8 @@ function finishOver() {
   // online rooms get both: Play again (same game, same settings) and Back to lobby; practice already has Play again
   $('btn-play-again').classList.toggle('hidden', !!app.botGame);
   $('over-wait').classList.toggle('hidden', isLeader());
+  $('over-replay').classList.toggle('hidden', !app.overTape);
+  if (app.overTape) $('btn-reel').classList.toggle('hidden', !highlights().length);
   if (document.pointerLockElement) document.exitPointerLock();
   if (app.game) app.game.paused = true;
   $('pause').classList.add('hidden');
@@ -3083,6 +3188,9 @@ function init() {
   $('btn-play-again').addEventListener('click', () => sendToServer({ t: 'playAgain' }));
   $('btn-pause-invite').addEventListener('click', shareInvite);
   $('btn-over-leave').addEventListener('click', leaveToMenu);
+  $('btn-reel').addEventListener('click', () => openReplay('reel'));
+  $('btn-replay').addEventListener('click', () => openReplay('full'));
+  for (const id of ['btn-last', 'btn-last-lobby']) $(id).addEventListener('click', () => openReplay('reel'));
   $('btn-cancel-load').addEventListener('click', () => { if (app.warmAsk) { app.turn = null; loading(null); } else leaveToMenu(); });
   // a tap on the dark background resumes, but not the tap that just opened the menu: on phones the same tap on the
   // pause button arrives here as a click on the background, so the menu used to shut at once (no way to Leave)
@@ -3124,9 +3232,10 @@ function init() {
 window.__debug = new URLSearchParams(location.search).has('debug');
 // a game controller works the menus too (padnav.js)
 initPadNav({
-  active: () => !app.game || app.game.paused || app.game.buyOpen || !$('over').classList.contains('hidden'),
+  active: () => !app.game || !!app.replay || app.game.paused || app.game.buyOpen || !$('over').classList.contains('hidden'),
   onStart: (inMenu) => {
-    if (inMenu) { if (app.game && !$('pause').classList.contains('hidden')) resume(); }
+    if (app.replay) app.replay.toggle();
+    else if (inMenu) { if (app.game && !$('pause').classList.contains('hidden')) resume(); }
     else if (app.game && !app.game.fpvMode) { if (document.pointerLockElement) document.exitPointerLock(); showPause(); }
   },
 });
