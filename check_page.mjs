@@ -396,7 +396,7 @@ async function replay(page, errors, online, dm) {
     const R = window.__app.state.replay, T = g.track, bad = [], V = g.camera.position, how = new Set();
     for (const cut of T.cuts.filter(c => c.again)) {
       g.playing = true; R.go(cut.p0); step();
-      let was = null, still = 0, moved = 0, jump = 0, inWall = 0, hidden = 0, n = 0, t = g.t;
+      let was = null, still = 0, moved = 0, jump = 0, inWall = 0, hidden = 0, n = 0, named = 0, skulls = 0, t = g.t;
       for (let i = 0; i < 900 && !g.over && T.cuts[g.c] === cut; i++) {
         const h = cut.hold, C = g.camera, d = was ? Math.hypot(V.x - was.x, V.y - was.y, V.z - was.z) : 0;
         if (h && T.holding(cut, g.p)) { still = Math.max(still, Math.abs(g.t - h.t)); moved += d; }
@@ -408,9 +408,13 @@ async function replay(page, errors, online, dm) {
         const b = h && g.p > cut.p0 + h.t - cut.from + h.ms + 500 && g.ragdolls.chestOf(h.victim);
         if (b) { n++; const q = at(b.x, b.y + 0.1, b.z); if (q.free < q.l - 0.4) hidden++; }
         if (g.cams.eyes || !document.body.classList.contains('rp-clean') && i > 2) bad.push('not shown like a film');
+        // (whom it hit has their name over them, and a skull only once the bullet has arrived)
+        const hitTag = h && [...document.querySelectorAll('#rp-tags .hit')].find(e => e.style.display !== 'none'), landed = h && g.p > cut.p0 + h.t - cut.from + h.ms;
+        if (hitTag) { named++; const q = g.remotes.get(h.victim); if (hitTag.textContent !== (h.victim === g.rec.myId ? 'You' : q.name)) bad.push(`the wrong name: ${hitTag.textContent}`); const skull = !!hitTag.querySelector('svg'); if (skull && !landed) bad.push(`a skull ${Math.round(cut.p0 + h.t - cut.from + h.ms - g.p)} ms before the bullet has arrived`); if (skull) skulls++; }
         was = { x: V.x, y: V.y, z: V.z, spot: g.cams.spot, other: g.cams.other }; t = g.t; how.add(cut.plan ? cut.plan.how : g.cams.kind); step();
       }
       if (cut.hold && (still > 0.01 || moved < 0.4)) bad.push(`the camera moved ${moved.toFixed(1)} m while time stood still (${still.toFixed(1)} ms)`);
+      if (cut.hold && (named < 40 || !skulls)) bad.push(`nobody says who was hit (${named}, ${skulls})`);
       if (jump > 1.6) bad.push(`the camera jumped ${jump.toFixed(1)} m`);
       if (inWall > 6) bad.push(`in a wall for ${inWall} pictures (${cut.plan && cut.plan.how})`);
       if (n && hidden > n * 0.5) bad.push(`the one who fell is hidden (${cut.plan && cut.plan.how})`);
@@ -454,10 +458,25 @@ async function replay(page, errors, online, dm) {
       const w = g.remotes.get(g.watch), c = g.camera.position, x = w.rp.x - c.x, z = w.rp.z - c.z;
       // (head or chest: with a tall crate at their back only the head shows)
       const sees = [1.6, 1.2].some(h => { const y = w.rp.y + h - c.y, l = Math.hypot(x, y, z); return g.world.trace(c.x, c.y, c.z, x / l, y / l, z / l, l).t > l - 0.5; });
-      return { kind: g.cams.kind, alive: w.alive, eye: Math.hypot(x, z), up: c.y - w.rp.y, pitch: g.camera.rotation.x, sees, gun: !!g.viewModel && g.viewModel.visible, shown: w.model.root.visible };
+      return { kind: g.cams.kind, alive: w.alive, eye: Math.hypot(x, z), up: c.y - w.rp.y, pitch: g.camera.rotation.x, sees, gun: !!g.viewModel && g.viewModel.visible, plate: (() => {
+        // (their plate stands over their head; through their eyes there are no names)
+        const T = [...document.querySelectorAll('#rp-tags .star')].filter(e => e.style.display !== 'none'); if (g.cams.eyes) return !T.length;
+        const r = T.length === 1 && T[0].getBoundingClientRect(), p = g.camera.position.clone().set(w.rp.x, w.rp.y + 1.98, w.rp.z).project(g.camera), px = (p.x + 1) / 2 * innerWidth, py = (1 - p.y) / 2 * innerHeight;
+        return !!r && T[0].textContent === (w.id === g.rec.myId ? 'You' : w.name) && Math.abs(r.left + r.width / 2 - px) < 3 && (Math.abs(r.bottom - py) < 16 || py < 118);
+      })(), shown: w.model.root.visible };
     }));
-    want(list && !(await open('rp-cams')) && v.kind === id && v.alive && fits(v) && v.shown === (id !== 'eyes'), `camera: ${id} ${JSON.stringify(v)}`);
+    want(list && !(await open('rp-cams')) && v.kind === id && v.alive && fits(v) && (id === 'free' || v.plate) && v.shown === (id !== 'eyes'), `camera: ${id} ${JSON.stringify(v)}`);
   }
+  // ---- who is who: a line round everybody, the watched one's in white; on and off ----
+  const marks = () => page.evaluate(() => window.__undrawn((g, step) => {
+    step(); const out = { n: 0, off: 0, star: 0, names: [...document.querySelectorAll('#rp-tags > *')].filter(e => e.style.display !== 'none').length };
+    for (const r of g.remotes.values()) for (const p of Object.values(r.model.rag)) { const m = p.seg.children.filter(c => c.userData.rim); if (m.length !== 1) return { broken: `${m.length} lines on one part` }; if (!m[0].material.depthTest) return { broken: 'seen through walls' }; out.n++; if (!m[0].material.visible) out.off++; if (m[0].material.uniforms.tint.value.getHexString() === 'ffffff') { out.star++; if (r.id !== g.watch) out.broken = 'white round somebody else'; } }
+    return out;
+  }));
+  await page.keyboard.press('4'); let mk = await marks(); want(!mk.broken && mk.n >= 30 && !mk.off && mk.star > 8 && mk.names >= 1, `everybody has their line and the watched one a white one ${JSON.stringify(mk)}`);
+  await page.keyboard.press('n'); mk = await marks(); want(mk.off === mk.n && !mk.names, `N takes the names and lines away ${JSON.stringify(mk)}`);
+  await tap('rp-cam'); await tap('rp-names'); mk = await marks(); want(!mk.off && mk.names >= 1 && await open('rp-cams'), 'and the button in the list brings them back');
+  await page.evaluate(() => window.__app.state.replay.menu(false)); await page.keyboard.press('6');
   const eye = () => page.evaluate(() => { const c = window.__app.state.replay.game.camera.position; return [c.x, c.y, c.z]; });
   const steps = (n) => page.evaluate(n => window.__undrawn((g, step) => { for (let i = 0; i < n; i++) step(); }), n);
   let e0 = await eye(); await page.keyboard.down('r'); await steps(42); await page.keyboard.up('r'); let e1 = await eye(); want(e1[1] > e0[1] + 0.3, 'the free camera flies');
@@ -476,7 +495,7 @@ async function replay(page, errors, online, dm) {
       for (const { id, r } of L) { if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.top < innerHeight * 0.35) out.push(`${id} doesn't fit`); if (id !== 'rp-seek' && (r.height < 43 || r.width < 40)) out.push(`${id} is small (${r.width | 0} x ${r.height | 0})`); }
       L.forEach((a, i) => { for (const b of L.slice(i + 1)) if (Math.min(a.r.right - b.r.left, b.r.right - a.r.left, a.r.bottom - b.r.top, b.r.bottom - a.r.top) > 1) out.push(`${a.id} and ${b.id} lie over each other`); });
       window.__app.state.replay.menu(true);
-      for (const b of document.querySelectorAll('#rp-cams button')) { const r = b.getBoundingClientRect(); if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== b || r.left < 0 || r.top < 0 || r.right > innerWidth || r.height < 43) out.push(`camera ${b.dataset.cam} doesn't fit`); }
+      for (const b of document.querySelectorAll('#rp-cams button')) { const r = b.getBoundingClientRect(); if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== b || r.left < 0 || r.top < 0 || r.right > innerWidth || r.height < 43) out.push(`camera ${b.dataset.cam || b.id} doesn't fit`); }
       window.__app.state.replay.menu(false);
       return out;
     });

@@ -14,6 +14,7 @@ import { icon } from './icons.js';
 import * as sfx from './audio.js';
 import { SLOW, reelTrack, fullTrack, marksOf } from './replay.js';
 import { Cameras, CAMS } from './replaycam.js';
+import { Marks } from './replaymarks.js';
 
 const NOBODY = '@replay';      // (the seat the replay's camera sits in: no player has this id)
 const LEAD = 50;               // ms: a snapshot shows where people were up to 50 ms before it was sent, a shot is told at once
@@ -33,6 +34,7 @@ export class ReplayGame extends Game {
     this.vt = 1e7; this.adv = 0;
     this.playing = true; this.over = false; this.speed = 1;
     this.cams = new Cameras(this);
+    this.marks = new Marks(this, $('rp-tags'));      // (who is who: lines round everybody, names over their heads)
     this.pick = null; this.watch = rec.myId; this.chapter = -1;
     this.tmp = {};
     this.me.alive = false; this.me.deathTime = -1e9; this.me.team = rec.dm ? 'ffa' : 'atk';
@@ -258,10 +260,8 @@ export class ReplayGame extends Game {
       const mine = !eyes && r.id === this.watch;
       // (not while the camera flies through their head)
       if (mine) r.model.root.visible = r.alive && Math.hypot(c.x - r.rp.x, c.y - r.rp.y - EYE, c.z - r.rp.z) > 0.75;
-      // through somebody's eyes only the names they saw: their teammates' (and never the name of the one right in front of the camera)
-      if (r.model.label) r.model.label.visible = r.alive && !mine && !this.cams.clean && Math.hypot(c.x - r.rp.x, c.z - r.rp.z) > 2 && (!eyes || (!this.dm && !!w && r.team === w.team));
-      // (from high above like a map: everyone's name, big enough to read)
-      if (r.model.label) { const k = this.cams.high ? this.cams.above.dist / 6.5 : 1; if (this.cams.high) r.model.label.visible = r.alive; r.model.label.scale.set(1.6 * k, 0.4 * k, 1); }
+      // the names in the game's own picture: only through somebody's eyes, and only those they saw, their teammates' (from outside: replaymarks.js)
+      if (r.model.label) r.model.label.visible = r.alive && eyes && Math.hypot(c.x - r.rp.x, c.z - r.rp.z) > 2 && !this.dm && !!w && r.team === w.team;
     }
   }
 
@@ -306,6 +306,7 @@ export class ReplayGame extends Game {
     const b = this.bomb, u = b.user && b.prog > 0 ? this.remotes.get(b.user) : null;
     if (!this.dm) this.me.team = u ? u.team : 'atk';      // (planting and defusing both show, and where the bomb is)
     super.updateHud(dt);
+    if (this.track) this.marks.update();
     if (this.onFrame && this.track) this.onFrame();
   }
 
@@ -399,6 +400,7 @@ export class Replay {
   }
   nextCamera() { const i = CAMS.findIndex(c => c[0] === this.game.cams.mode); this.pick(CAMS[(i + 1) % CAMS.length][0]); }
   menu(on) { $('rp-cams').classList.toggle('hidden', !on); $('rp-cam').setAttribute('aria-expanded', String(!!on)); this.wake(); }
+  names() { this.game.marks.toggle(); this.wake(); }
   player(dir) { this.game.cycle(dir); this.wake(); }
   board(on) { this.game.input.scoreHeld = on; document.body.classList.toggle('rp-board', on); }
   ended() { $('rp-end').classList.remove('hidden'); this.wake(); }
@@ -419,7 +421,8 @@ export class Replay {
     this.set('play', g.playing && !g.over, v => { $('rp-play').innerHTML = icon(v ? 'pause' : 'play'); $('rp-play').setAttribute('aria-label', v ? 'Pause' : 'Play'); });
     this.set('speed', g.speed, v => { $('rp-speed').textContent = `${v}×`; $('rp-speed').classList.toggle('on', v !== 1); });
     const C = g.cams, cut = g.track.cuts[g.c];
-    this.set('cam', C.mode, v => { $('rp-cam-words').textContent = CAMS.find(c => c[0] === v)[1]; for (const b of $('rp-cams').children) b.classList.toggle('on', b.dataset.cam === v); });
+    this.set('cam', C.mode, v => { $('rp-cam-words').textContent = CAMS.find(c => c[0] === v)[1]; for (const b of $('rp-cams').children) if (b.dataset.cam) b.classList.toggle('on', b.dataset.cam === v); });
+    this.set('names', g.marks.on, v => { $('rp-names').textContent = `${v ? '✓' : '✕'} Names and outlines`; $('rp-names').classList.toggle('on', v); $('rp-names').setAttribute('aria-pressed', String(v)); });
     this.set('film', (C.bars ? 'f' : '') + (C.clean ? 'c' : ''), v => { document.body.classList.toggle('rp-film', v.includes('f')); document.body.classList.toggle('rp-clean', v.includes('c')); });
     const w = g.remotes.get(g.watch);
     this.set('who', w ? `${w.id}|${w.team}|${w.name}` : '', () => { const e = $('rp-who'); e.textContent = w ? w.name + (w.id === this.rec.myId ? ' (you)' : '') : ''; e.style.color = w ? (TEAM_COLORS[w.team] || TEAM_COLORS.ffa).css : ''; });
@@ -438,7 +441,7 @@ export class Replay {
     const cap = $('rp-caption');
     if (reel) put('rp-caption', small, `${name}: ${c.title}`, c.sub || '');
     else put('rp-caption', this.rec.dm ? 'Full replay' : c.title, w ? w.name + (w.id === this.rec.myId ? ' (you)' : '') : '', '');
-    cap.querySelector('b').style.color = !reel && w ? (TEAM_COLORS[w.team] || TEAM_COLORS.ffa).css : '';
+    cap.querySelector('b').style.color = w ? (TEAM_COLORS[w.team] || TEAM_COLORS.ffa).css : '';
     const again = reel ? `${g.chapter}` : '';
     if (again && again === this.capFor) return;
     this.capFor = again;
@@ -454,6 +457,8 @@ export class Replay {
     tap('rp-prev', () => this.chapter(-1)); tap('rp-next', () => this.chapter(1));
     tap('rp-speed', () => this.setSpeed(1, true)); tap('rp-cam', () => this.menu($('rp-cams').classList.contains('hidden')));
     $('rp-cams').replaceChildren(...CAMS.map(([id, words]) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.cam = id; b.textContent = words; on(b, 'click', () => { this.pick(id); $('rp-cam').focus({ preventScroll: true }); $('rp-cam').blur(); }); return b; }));
+    // (who is who: on or off)
+    const N = document.createElement('button'); N.type = 'button'; N.id = 'rp-names'; on(N, 'click', () => { this.names(); if (N === document.activeElement) N.blur(); }); $('rp-cams').append(N);
     tap('rp-who-prev', () => this.player(-1)); tap('rp-who-next', () => this.player(1)); tap('rp-who', () => this.player(1));
     tap('rp-switch', () => this.open(this.kind === 'reel' ? 'full' : 'reel')); tap('rp-close', () => this.onClose());
     tap('rp-again', () => this.again()); tap('rp-other', () => this.open(this.kind === 'reel' ? 'full' : 'reel')); tap('rp-done', () => this.onClose());
@@ -500,7 +505,7 @@ export class Replay {
     const KEYS = {
       Space: () => this.toggle(), KeyK: () => this.toggle(), ArrowLeft: () => this.jump(-this.skip), ArrowRight: () => this.jump(this.skip),
       ArrowUp: () => this.player(-1), ArrowDown: () => this.player(1), KeyQ: () => this.player(-1), KeyE: () => this.player(1),
-      Comma: () => this.chapter(-1), Period: () => this.chapter(1), KeyC: () => this.nextCamera(), KeyZ: () => this.setSpeed(-1), KeyX: () => this.setSpeed(1),
+      Comma: () => this.chapter(-1), Period: () => this.chapter(1), KeyC: () => this.nextCamera(), KeyN: () => this.names(), KeyZ: () => this.setSpeed(-1), KeyX: () => this.setSpeed(1),
       Tab: () => this.board(true), Escape: () => { if ($('rp-cams').classList.contains('hidden')) this.onClose(); else this.menu(false); },
     };
     CAMS.forEach(([id], i) => { KEYS[`Digit${i + 1}`] = () => this.pick(id); });
@@ -544,6 +549,7 @@ export class Replay {
   destroy() {
     this.ev.abort();
     delete $('rp-seek').stepUp; delete $('rp-seek').stepDown;
+    this.game.marks.destroy();
     this.game.destroy();
     $('replay').classList.add('hidden');
     $('rp-end').classList.add('hidden');

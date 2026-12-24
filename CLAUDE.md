@@ -141,6 +141,10 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     above / TV / behind), `view()` says where it is (null = exactly their eyes). `plan()` = how a kill is shown: along with the bullet on the shot's real line, round both when under 6.5 m, a TV camera when
     something was in between. Everything is looked for with rays (`pull`, `sees`, `look`), so the camera isn't in a wall and the player isn't hidden: measure that after a change (every kill of a match on
     every map, `g.loop` without drawing, like `window.__undrawn` in check_page.mjs), pictures alone don't show it. `body.rp-film` = no radar / health, `body.rp-clean` = black bars, nothing but the picture.
+  - `replaymarks.js` `Marks` (v15.2; owner, after seeing a video of it: "make it so you can distinguish the player"): a line round everybody in their team's colour, white and thicker round the watched one
+    (each part of the body once more, `hull()`, from its inside and drawn 25 cm behind itself; hangs on the model's `rag` parts, so a ragdoll keeps it; never through walls), and names as page elements in
+    `#rp-tags` (`.star` = the watched one's plate with an arrow, "You" if it is you; `.hit` = whom the instant replay is about, with a skull once the bullet has arrived; `.far` = behind something).
+    Through somebody's eyes: only the lines, and the names they saw. On / off: `#rp-names` in the list of cameras, N; localStorage `siteline-rp-marks`. Replays only, never in a match.
   - `replayplay.js`: `ReplayGame extends Game` = the match through the game's own spectating view, nobody at the controls. Hooks in game.js for it: `makeInput`, `now()` (every time that belongs to
     the match: use it, not `performance.now()`), `pace(dt)`, `freeCamera(dt)`, `hudTarget()`; `ragdolls.between` = bodies move between physics steps (slow motion). `seek(p)` puts everything back as it was at
     any place (players, doors, dropped guns, bodies, score). Something new in a 2v2 / deathmatch that lasts longer than a moment must be put back there too. `Replay` = the buttons (`#replay`, `rp-*`,
