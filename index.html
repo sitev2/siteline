@@ -76,7 +76,7 @@
         'world', 'brmap', 'garmap', 'cymap', 'cyphoto', 'poolmap', 'ghmap', 'flymaps', 'brdm', 'maps', 'minimap', 'dronephys', 'cdphys', 'dronemaps', 'drphys', 'drtraps', 'drmaps', 'drhost', 'hdlogic', 'hdmaps', 'hxrules', 'hxhost', 'estatesrules', 'eshost', 'bgpics', 'chessrules', 'checkrules', 'c4rules', 'shiprules', 'bghost', 'kdmap', 'skins', 'vmpaths', 'vmclips', 'audio', 'shop', 'droneboard', 'admin',
         'bots', 'monster', 'shifter', 'figure', 'ghhost', 'ghcart', 'poolhost', 'dronehost', 'laserhost', 'cdhost', 'kdunits', 'kdbuild', 'kdwar', 'kdbot', 'kdhost', 'hdhost', 'server',
         // the shooter and the Backrooms
-        'three.core', 'three.module', 'textures', 'housestyles', 'houses', 'mapdeco', 'flashshadow', 'brview', 'garprops', 'garview', 'poolprops', 'poolfx', 'poolview', 'cyview', 'ghgrass', 'ghview', 'mapview', 'spraywall', 'skinfx', 'glovefits', 'gloves', 'anim', 'bombmodel', 'models', 'figmodel', 'cannon-es', 'ragdoll', 'envmap', 'post', 'input', 'hud', 'buy', 'brfx', 'ghplay', 'ghcartview', 'poolplay', 'shiftmodel', 'game',
+        'three.core', 'three.module', 'textures', 'housestyles', 'houses', 'mapdeco', 'flashshadow', 'brview', 'garprops', 'garview', 'poolprops', 'poolfx', 'poolview', 'cyview', 'ghgrass', 'ghview', 'mapview', 'spraywall', 'skinfx', 'glovefits', 'gloves', 'anim', 'bombmodel', 'models', 'figmodel', 'cannon-es', 'ragdoll', 'envmap', 'post', 'input', 'hud', 'buy', 'brfx', 'ghplay', 'ghcartview', 'poolplay', 'shiftmodel', 'game', 'replay', 'replaycam', 'replayplay',
         // the other modes
         'dronemodels', 'droneview', 'dronelaser', 'cdclient', 'drone', 'drview', 'drmodel', 'drgame', 'hdview', 'hdmodel', 'hdgame', 'kdview', 'kdmodels', 'kdgame', 'bgview', 'bgchess', 'bgcheck', 'bgc4', 'bgships', 'bggame', 'esmodels', 'esview', 'esgame', 'hxview', 'hxmodels', 'hxgame', 'tutorial'];
       var files = home.concat(rest, 'patchdetails').filter(function (f) { return !/^(three|cannon)/.test(f); });
@@ -85,7 +85,7 @@
       window.SITELINE_V = v;
       window.SITELINE_REST = rest;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '15.0';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '15.1';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       window.SITELINE_NUMBER = NUMBER;   // update.js compares it with the published page's NUMBER (keep this line's form: var NUMBER = '…';)
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
@@ -299,6 +299,7 @@
           <button id="btn-open" class="ghost"><i data-icon="search" class="ui-mi"></i>Open games<span id="open-n" class="open-badge hidden"></span></button>
           <button id="btn-tutorial" class="ghost"><i data-icon="help" class="ui-mi"></i>Tutorial<span class="tut-badge">New? Start here</span></button>
           <button id="btn-practice" class="ghost"><i data-icon="target" class="ui-mi"></i>Practice &amp; bots</button>
+          <button id="btn-last" class="ghost hidden"><i data-icon="play" class="ui-mi"></i>Watch your last match</button>
         </div>
         <div id="server-wake" class="server-wake hidden" data-state="idle">
           <span class="dot" aria-hidden="true"></span>
@@ -342,7 +343,7 @@
         </div>
         <p class="note push-note hidden" role="status"></p>
         <label id="lobby-openrow" class="check lobby-open hidden"><input type="checkbox" id="lobby-openbox"> <span><b>Open game</b> <small id="lobby-opentext"></small></span></label>
-        <div class="lobby-warm"><button id="btn-warm" class="secondary" type="button">Warm up while you wait</button> <small id="warm-text"></small></div>
+        <div class="lobby-warm"><button id="btn-warm" class="secondary" type="button">Warm up while you wait</button> <small id="warm-text"></small> <button id="btn-last-lobby" class="secondary hidden" type="button">Watch your last match</button></div>
         <div class="mode-pick five">
           <button class="mode-btn" data-mode="wingman"><b>2v2 Bomb</b><small>Plant or defuse, first to 9 rounds</small></button>
           <button class="mode-btn" data-mode="dm"><b>Deathmatch</b><small>2–8 players, everyone for themselves</small></button>
@@ -852,10 +853,63 @@
         <h2 id="over-title"></h2>
         <div id="over-score" class="over-score"></div>
         <div id="over-stats"></div>
+        <!-- 2v2 and deathmatch (replay.js, replayplay.js) -->
+        <div id="over-replay" class="over-replay hidden">
+          <button id="btn-reel" class="secondary"><i data-icon="star"></i> Highlights</button>
+          <button id="btn-replay" class="secondary"><i data-icon="play"></i> Full replay</button>
+        </div>
         <button id="btn-play-again" class="primary host-only">Play again</button>
         <button id="btn-to-lobby" class="primary host-only">Back to lobby</button>
         <p id="over-wait" class="note">Waiting for the host…</p>
         <button id="btn-over-leave" class="ghost">Leave</button>
+      </div>
+    </section>
+
+    <!-- a replay or the highlights of the last match (replayplay.js): the buttons over the picture -->
+    <div id="rp-fade" aria-hidden="true"></div>
+    <section id="replay" class="hidden" role="dialog" aria-label="Replay">
+      <div id="rp-pad"></div>
+      <div class="rp-black" aria-hidden="true"></div><div class="rp-black low" aria-hidden="true"></div>
+      <p id="rp-tip" class="rp-tip hidden"></p>
+      <div id="rp-caption" class="rp-caption"><small></small><b></b><span></span></div>
+      <div id="rp-bar" class="rp-bar">
+        <div class="rp-head">
+          <div id="rp-title" class="rp-title"><small></small><b></b><span></span></div>
+          <button id="rp-switch" class="secondary" type="button">Full replay</button>
+          <button id="rp-close" class="secondary" type="button">Close</button>
+        </div>
+        <div class="rp-line">
+          <span id="rp-time">0:00</span>
+          <div class="rp-track"><div id="rp-marks" aria-hidden="true"></div><input id="rp-seek" type="range" min="0" max="1" step="50" value="0" aria-label="Where in the replay"></div>
+          <span id="rp-len">0:00</span>
+        </div>
+        <div class="rp-btns">
+          <div class="rp-group rp-people">
+            <button id="rp-who-prev" type="button" aria-label="Watch the previous player" title="Watch the previous player"><i data-icon="prev"></i></button>
+            <button id="rp-who" type="button" title="Watch the next player"></button>
+            <button id="rp-who-next" type="button" aria-label="Watch the next player" title="Watch the next player"><i data-icon="next"></i></button>
+          </div>
+          <div class="rp-group">
+            <button id="rp-prev" type="button"><i data-icon="first"></i></button>
+            <button id="rp-back" type="button">−10 s</button>
+            <button id="rp-play" type="button" class="rp-main" aria-label="Pause"><i data-icon="pause"></i></button>
+            <button id="rp-fwd" type="button">+10 s</button>
+            <button id="rp-next" type="button"><i data-icon="last"></i></button>
+          </div>
+          <div class="rp-group">
+            <button id="rp-speed" type="button" aria-label="Speed" title="Speed">1×</button>
+            <button id="rp-cam" type="button" title="Camera" aria-label="Camera" aria-expanded="false"><i data-icon="camera"></i> <span id="rp-cam-words">Director</span></button>
+            <div id="rp-cams" class="rp-cams hidden" role="group" aria-label="Camera"></div>
+          </div>
+        </div>
+      </div>
+      <div id="rp-end" class="rp-end hidden" role="dialog" aria-label="The end">
+        <div class="panel">
+          <h2 id="rp-end-title">That was the match</h2>
+          <button id="rp-again" class="primary" type="button">Watch again</button>
+          <button id="rp-other" class="secondary" type="button">Full replay</button>
+          <button id="rp-done" class="ghost" type="button">Done</button>
+        </div>
       </div>
     </section>
 

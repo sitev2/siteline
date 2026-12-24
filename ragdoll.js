@@ -341,8 +341,10 @@ export class Ragdolls {
     for (const r of this.list) {
       if (r.frozen && r.synced) continue;
       for (const p of Object.values(r.parts)) {
-        p.mesh.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
-        p.mesh.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
+        // (between: a replay in slow motion shows the way from one physics step to the next, not only the steps)
+        const at = this.between && !r.frozen ? p.body.interpolatedPosition : p.body.position, q = this.between && !r.frozen ? p.body.interpolatedQuaternion : p.body.quaternion;
+        p.mesh.position.set(at.x, at.y, at.z);
+        p.mesh.quaternion.set(q.x, q.y, q.z, q.w);
       }
       if (r.frozen) r.synced = true;
     }

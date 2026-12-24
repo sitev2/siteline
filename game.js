@@ -44,7 +44,7 @@ import { makeShifterModel, animateShifter, TAKE, takePull } from './shiftmodel.j
 import { cheat, SPEED_K } from './adminpanel.js';
 
 const BOMB_STATES = ['none', 'carried', 'dropped', 'planted', 'defused', 'exploded'];
-const INTERP_DELAY = 110; // ms
+export const INTERP_DELAY = 110; // ms
 // a skin's name and how rare it is, for the pick-up hint: "Deep Woods (Epic)"
 const skinTitle = id => { const s = GUN_SKINS[id], r = s && RARITIES.find(q => q.id === s.rarity); return s ? `${s.name}${r ? ` (${r.name})` : ''}` : ''; };
 const TMP = new THREE.Vector3();
@@ -232,7 +232,7 @@ export class Game {
     this.shake = 0;
     this.setRoster(roster);
 
-    this.input = new Input(this.canvas, document.getElementById('touch'), settings);
+    this.input = this.makeInput();
     this.input.onPauseRequest = () => { if (this.running && !this.settings.touch) this.onPause(); };
     // some embedded browsers never lock the mouse: say once how to look around without it
     this.input.onLockError = (hadLock) => { if (this.running && !this.settings.touch && !hadLock) this.hud.lockHint(this.settings.keys); };
@@ -343,6 +343,13 @@ export class Game {
       this.brHintUntil = 14;
     }
   }
+
+  // ---- what a replay does differently (replayplay.js ReplayGame): its own clock, no controls, a free camera ----
+  makeInput() { return new Input(this.canvas, document.getElementById('touch'), this.settings); }
+  now() { return performance.now(); }          // (ms: the time the host's messages and everyone's movement are placed on)
+  pace(dt) { return dt; }                      // how much time passes in a picture that took dt seconds
+  freeCamera() { return null; }                // { x, y, z, yaw, pitch, roll }: a camera of its own instead of anyone's eyes
+  hudTarget() { return this.specTarget; }      // whose health and gun the HUD shows while you aren't playing
 
   // the loading screen has gone (main.js beginGame): the game is on screen
   onLoaded() { this.loadedAt = performance.now(); }
@@ -898,10 +905,10 @@ export class Game {
   onSnap(m) {
     this.phase = m.ph;
     this.timeLeft = m.tl;
-    this.timeLeftAt = performance.now();
+    this.timeLeftAt = this.now();
     this.score = m.sc;
     this.roundElapsed = m.bs;
-    const now = performance.now();
+    const now = this.now();
     for (const p of m.p) {
       const [id, x, y, z, yaw, pitch, alive, hp, w, kills, deaths, teamIdx, use, ping, armor, flags, money] = p;
       if (id === this.myId) {
@@ -950,7 +957,7 @@ export class Game {
       this.placeMe(sp[0], sp[1], sp[2], sp[3]);
     } else {
       this.me.alive = false;
-      this.me.deathTime = performance.now() - 5000;
+      this.me.deathTime = this.now() - 5000;
     }
     this.bomb.state = 'none';
     this.clearBlast();
@@ -1053,7 +1060,7 @@ export class Game {
     } else {
       const r = this.remotes.get(m.victim);
       if (r) {
-        r.alive = false; r.deadT = performance.now();
+        r.alive = false; r.deadT = this.now();
         if (m.w === 'shifter') r.engulf = performance.now() / 1000;        // (witnesses see them pulled into it: updateRemotes; real time, as the host)
         if (r.model && r.buf.length && m.w !== 'fall' && m.w !== 'ceiling' && m.w !== 'corner' && m.w !== 'shifter' && m.w !== 'figure' && !m.fate && !r.model.monster) this.spawnRagdoll(r.id, m);
       }
@@ -1918,7 +1925,7 @@ export class Game {
     u.uMode.value = 0;
     u.uHp.value = me.alive ? me.hp : 100;
     u.uArmor.value = me.armor > 0 ? 1 : 0;
-    const tl = Math.max(0, this.timeLeft - (performance.now() - (this.timeLeftAt || 0)) / 1000);
+    const tl = Math.max(0, this.timeLeft - (this.now() - (this.timeLeftAt || 0)) / 1000);
     const urgency = 1 - Math.min(1, tl / RULES.bombTime);
     u.uAlpha.value = (0.35 + urgency * 0.65) * (0.75 + 0.25 * Math.max(0, this.bombModel.userData.light.visible ? 1 : 0));
     if (me.alive) this.hud.blastPreview(blastDamage(bl.bf, me.pos.x, me.pos.y, me.pos.z, me.armor, RULES), me.hp);
@@ -2777,7 +2784,7 @@ export class Game {
 
   // ---------- remote interpolation ----------
   updateRemotes(dt) {
-    const rt = performance.now() - INTERP_DELAY;
+    const rt = this.now() - INTERP_DELAY;
     for (const r of this.remotes.values()) {
       if (r.sprayIdx > 0) { const sw = WEAPONS[r.sprayW]; r.sprayIdx = sw ? recoilRecover(sw, r.sprayIdx, this.clock - r.sprayAt, dt) : 0; }
       const b = r.buf;
@@ -3377,7 +3384,7 @@ export class Game {
       if (Math.abs(dy) < 0.4) dy += Math.PI * 2 * Math.sign(dy || 1);      // (always a real turn)
       yaw = esc.yaw + dy * k; pitch = esc.pitch * (1 - k) - 0.05 * k;
     } else if (!me.alive) {
-      const since = (performance.now() - me.deathTime) / 1000;
+      const since = (this.now() - me.deathTime) / 1000;
       if (since > 2 && !me.spectate) this.cycleSpectate();
       const target = me.spectate && this.remotes.get(me.spectate);
       const body = this.ragdolls.chestOf(this.myId);
@@ -3499,7 +3506,7 @@ export class Game {
       roll += Math.sin(t * 0.85) * 0.006;
       if (d < 0.8) y -= 0.15 * Math.sin(d / 0.8 * Math.PI) * (1 - d / 0.8);
     }
-    const sn = (this.fx && this.fx.camera(cam)) || (this.poolc && me.alive && this.poolc.rideCamera());
+    const sn = (this.fx && this.fx.camera(cam)) || (this.poolc && me.alive && this.poolc.rideCamera()) || this.freeCamera(dt);
     if (sn) { x = sn.x; y = sn.y; z = sn.z; yaw = sn.yaw; pitch = sn.pitch; roll = sn.roll; spec = null; }
     // the Backrooms' low ceilings: the camera never pokes up through the ceiling over it (it did when you were lifted
     // up by the tall one, held up near the ceiling, or watched someone on the stairs). Not while a ceiling hole pulls
@@ -3634,7 +3641,7 @@ export class Game {
   updateHud(dt) {
     const me = this.me, hud = this.hud, w = itemDef(me.weapon);
     hud.tick(dt);
-    const elapsed = (performance.now() - (this.timeLeftAt || performance.now())) / 1000;
+    const elapsed = (this.now() - (this.timeLeftAt || this.now())) / 1000;
     const tl = Math.max(0, this.timeLeft - (this.phase === 'end' || this.phase === 'over' ? 0 : elapsed));
     const planted = this.bomb.state === 'planted';
     if (this.br) hud.setTimer(this.timeLeft + (this.phase === 'br' ? elapsed : 0), false);
@@ -3715,7 +3722,7 @@ export class Game {
       hud.setCarry(me.alive && this.myFuse() >= 0 ? 'fuse' : null);
       this.drawRing();
     }
-    const sp0 = this.specTarget;     // spectating: their health, armour and gun
+    const sp0 = this.hudTarget();     // spectating: their health, armour and gun
     hud.setHealth(sp0 ? sp0.hp : me.alive ? me.hp : 0);
     hud.setArmor(sp0 ? sp0.armor : me.alive ? me.armor : 0, sp0 ? false : me.helmet);
     hud.setMoney(me.money, this.practice, this.dm);
@@ -3896,7 +3903,7 @@ export class Game {
 
     if (!me.alive) {
       const target = me.spectate && this.remotes.get(me.spectate);
-      const since = (performance.now() - me.deathTime) / 1000;
+      const since = (this.now() - me.deathTime) / 1000;
       let text = me.killedBy ? `Killed by ${me.killedBy}` : 'You are dead';
       const watching = !!(target && target.alive && since > 2 && !this.escapeScene && !this.engulfMe);
       if (watching) text = touch ? 'Tap the arrows to watch someone else' : 'Click / right-click to watch someone else';
@@ -3921,7 +3928,7 @@ export class Game {
     const list = [{ id: this.myId, name: this.settings.name, team: me.team, kills: kd(me.kills || 0), deaths: kd(me.deaths || 0), alive: me.alive || (fake === this.myId && !me.escaped), me: true, ping: this.myId === 'host' ? 'host' : me.ping, money: me.money }];
     for (const r of this.remotes.values()) {
       if (r.team === 'monster') continue;
-      list.push({ name: r.name, team: r.team, kills: kd(r.kills), deaths: kd(r.deaths), alive: r.alive || (fake === r.id && !r.escaped), dummy: r.dummy, ping: r.bot ? 'bot' : r.id === 'host' ? 'host' : r.ping, money: r.money });
+      list.push({ id: r.id, name: r.name, team: r.team, kills: kd(r.kills), deaths: kd(r.deaths), alive: r.alive || (fake === r.id && !r.escaped), dummy: r.dummy, ping: r.bot ? 'bot' : r.id === 'host' ? 'host' : r.ping, money: r.money });
     }
     hud.scoreboard(this.input.scoreHeld, list, this.score, me.team, this.dm || this.br);
 
@@ -3967,7 +3974,7 @@ export class Game {
     }
     if (b.state === 'planted') {
       // beeps speed up as the timer runs down
-      const tl = Math.max(0, this.timeLeft - (performance.now() - (this.timeLeftAt || 0)) / 1000);
+      const tl = Math.max(0, this.timeLeft - (this.now() - (this.timeLeftAt || 0)) / 1000);
       const interval = Math.max(0.12, Math.min(1, tl / RULES.bombTime));
       this.beepTimer -= dt;
       m.userData.light.visible = this.beepTimer > interval * 0.6;
@@ -4028,7 +4035,7 @@ export class Game {
     if (this.gfx.fpsCap && now - this.last < 1000 / this.gfx.fpsCap - 1.5) return;
     // (never below 0: a frame's timestamp can come before the moment the game finished loading, which used to
     // wind the game clock back by seconds and freeze anything timed by it, like the monsters' jerky steps)
-    const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000));
+    const dt = this.pace(Math.max(0, Math.min(0.05, (now - this.last) / 1000)));
     this.last = now;
     this.clock += dt;
     // the screen changed size without telling us (phones): catch up

@@ -128,6 +128,26 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   company (`someoneJoined`, 5 s, not if they are gone again), the pause menu's "Back to the lobby" (`warmToLobby`), leaving / kicked / lost (`cleanup`). Friends still see "In a lobby".
   Nothing in server.js: works with every game server and in direct rooms. No bots ever join the room. `node check_page.mjs warmup warmguest` plays all of it in a browser against the
   real server/server.mjs (`realServer()`, `friend(code, name)` in check_page.mjs: use them for other lobby checks too).
+- **Replays and highlights** (v15.1; owner: "add replays and highlights for after a match"): 2v2 and deathmatch, online and against bots (`recordable()`; not the range, tutorial, warm-up
+  or other modes). Results screen `#over-replay` (`#btn-reel` "Highlights", `#btn-replay` "Full replay"), home screen `#btn-last`, lobby `#btn-last-lobby`. Every player's own screen records
+  the messages it gets anyway: **nothing in server.js, nothing sent or saved**; `app.tape` = the last finished match, in memory only (~4 MB for 15 min).
+  - `replay.js` (no three.js): `Recorder` (`message(m, now)`, `sent(m, now)` = my own shots, which the host never sends back; `finish(over)`), `Recording` (`at(t)`, `msg(i)` = the snapshot as the
+    host sent it, `pose(id, t)` = smooth between snapshots, `events`, `rounds`). A new message type that changes what is seen goes in its `EVENTS`. `finish` smooths out internet hiccups and, for a
+    deathmatch (over on the winning kill itself), adds `TAIL` 1.5 s of standing still. `findHighlights` = points per moment (`REEL` = the numbers), best one last, your own best always in it, never a
+    word about the spoon; `reelTrack` / `fullTrack` = which pieces of tape in which order (`Track`), `marksOf` = the timeline's marks. Every highlight ends with a cut `again` = its last kill once
+    more, with `hold` = the tape stands still at the shot (`timeIn`, `holding`) while the timeline and the camera go on; other cameras than the director skip these cuts.
+  - `replaycam.js` `Cameras` (owner: "not just first person, other places too, like above or idk, make it look really cool"): `CAMS` = auto "Director" (the default) / eyes / follow / top / film "TV cameras"
+    / free. `choose()` picks the camera once a picture (the director: highlights = `intro` flying down into their head → eyes → `kill`; whole match = eyes round every shot, kill, plant (`between`), else
+    above / TV / behind), `view()` says where it is (null = exactly their eyes). `plan()` = how a kill is shown: along with the bullet on the shot's real line, round both when under 6.5 m, a TV camera when
+    something was in between. Everything is looked for with rays (`pull`, `sees`, `look`), so the camera isn't in a wall and the player isn't hidden: measure that after a change (every kill of a match on
+    every map, `g.loop` without drawing, like `window.__undrawn` in check_page.mjs), pictures alone don't show it. `body.rp-film` = no radar / health, `body.rp-clean` = black bars, nothing but the picture.
+  - `replayplay.js`: `ReplayGame extends Game` = the match through the game's own spectating view, nobody at the controls. Hooks in game.js for it: `makeInput`, `now()` (every time that belongs to
+    the match: use it, not `performance.now()`), `pace(dt)`, `freeCamera(dt)`, `hudTarget()`; `ragdolls.between` = bodies move between physics steps (slow motion). `seek(p)` puts everything back as it was at
+    any place (players, doors, dropped guns, bodies, score). Something new in a 2v2 / deathmatch that lasts longer than a moment must be put back there too. `Replay` = the buttons (`#replay`, `rp-*`,
+    `body.replay-mode`, `rp-idle` = buttons away after 3 s), keys, touch, controller (padnav.js + `pads()`).
+  - main.js: `record(msg)` at the top of `deliver` (its errors never stop a match), `recordSent`, `openReplay(kind)`, `closeReplay(back)`. `app.replay` is set and `app.game` is null while watching (one 3D
+    picture at a time: the finished game ends first). `start` closes it and the match begins; `lobby` waits behind it (`app.replayFrom`).
+  - `node check_replay.mjs [seed]` (~4 s, real bot games), `node check_page.mjs replay replaydm replaylobby` (jumping about against the tape, every camera, the instant replays, every button on nine screen sizes, all the ways out).
 - `netlog.js` — connection log: every host/join/server attempt saves its steps (matchmaking, ICE states, routes
   offered/tried from getStats, errors, drops, page hidden/offline) in localStorage (last 20). Copy via the error box
   (“Copy details”) or Connection check (“Copy everything”). Practice invite rooms only log when a friend connects.
@@ -2054,7 +2074,7 @@ Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhos
 - `node check_page.mjs [names] [--part 1/3] [--shots folder] [--list]` opens the real page in a browser (nothing reaches the internet) and
   starts every mode, map kind and Backrooms level: no errors, and the picture isn't blank; `opening` / `openingold` = the menu before the rest has
   arrived (loader.js); `buttons` = the touch buttons of every kind of game on six screen sizes (568 × 320 … iPad): none on top of another or off the
-  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8); `warmup` / `warmguest` = the lobby's warm-up (v15.0). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
+  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8); `warmup` / `warmguest` = the lobby's warm-up (v15.0); `replay` / `replaydm` / `replaylobby` = replays and highlights (v15.1). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
   touch button goes in `TOUCH` there. Run it in parts side by side (~2 min in 3 parts).
   **Add a line to its `GAMES` for a new mode or map.**
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

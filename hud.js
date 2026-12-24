@@ -134,8 +134,8 @@ export class Hud {
   }
 
   // deathmatch top bar: my kills on the left, the best other player on the right
-  setDeathmatch(mine, best, bestName, limit) {
-    this.set('tname-atk', 'YOU');
+  setDeathmatch(mine, best, bestName, limit, who = 'YOU') {
+    this.set('tname-atk', who);
     this.set('tname-def', 'BEST');
     this.set('score-atk', String(mine));
     this.set('score-def', String(best));
