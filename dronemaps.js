@@ -39,6 +39,13 @@ const sph = (m, x, y, z, r, mat, o = {}) => { m.solids.push({ t: 'sph', x, y, z,
 const cap = (m, a, b, r, mat, o = {}) => { m.solids.push({ t: 'cap', a, b, r, mat, ...o }); };
 const deco = (m, kind, o) => { m.deco.push({ kind, ...o }); };
 const gh = (m, x, z) => (m.height ? m.height(x, z) : 0);
+// the lowest ground under something sx × sz: what stands on a slope starts there, or its downhill side hangs in the air
+// (check_drones.mjs looks for that)
+function lowest(m, x, z, sx, sz = sx, ry = 0) {
+  const c = Math.cos(ry), s = Math.sin(ry); let y = Infinity;
+  for (let i = 0; i <= 6; i++) for (let k = 0; k <= 6; k++) { const lx = (i / 6 - 0.5) * sx, lz = (k / 6 - 0.5) * sz; y = Math.min(y, gh(m, x + lx * c + lz * s, z - lx * s + lz * c)); }
+  return y;
+}
 
 // a tree: pine (cone canopy), leaf (round crown) or dead (bare)
 function tree(m, x, z, h, kind = 'pine') {
@@ -91,7 +98,7 @@ function gate(m, x, y, z, yaw, o = {}) {
   // legs down to the ground (upright gates that float above it, and dive gates on a scaffold)
   if (o.stand !== false) {
     const legs = pitch ? [P(-g.hw - R, -g.hh - R), P(g.hw + R, -g.hh - R), P(g.hw + R, g.hh + R), P(-g.hw - R, g.hh + R)]
-      : kind === 'ring' ? [P(0, -g.rad - R)] : kind === 'arch' ? [] : [P(-g.hw - R, -g.hh - R), P(g.hw + R, -g.hh - R)];
+      : kind === 'ring' ? [P(0, -g.rad - R)] : kind === 'arch' ? [P(-g.hw - R, -g.hh), P(g.hw + R, -g.hh)] : [P(-g.hw - R, -g.hh - R), P(g.hw + R, -g.hh - R)];
     g.legs = [];
     for (const p of legs) {
       const floor = o.floor != null ? o.floor : gh(m, p[0], p[2]);
@@ -136,13 +143,15 @@ function building(m, x, z, sx, sz, h, mat, ry = 0, top = true) {
 }
 // a gabled house: walls (collide), a roof drawn as a prism (collides up to its middle, plus its ridge)
 function house(m, x, z, sx, sz, h, ry, wall = 'plaster', roof = 'tiles') {
-  const y = gh(m, x, z) - 0.5;
+  const y = gh(m, x, z) - 0.5, foot = lowest(m, x, z, sx + 1, sz + 1, ry) - 0.4;
   box(m, x, y, z, sx, h + 0.5, sz, wall, ry);
+  box(m, x, foot, z, sx + 0.3, y + 0.8 - foot, sz + 0.3, 'stone', ry);      // (a stone base down to the lowest corner)
   const rh = Math.min(sx, sz) * 0.42;
-  deco(m, 'roof', { x, y: y + h + 0.5, z, sx: sx + 0.8, sz: sz + 0.8, h: rh, ry, mat: roof });
+  deco(m, 'roof', { x, y: y + h + 0.5, z, sx: sx + 0.8, sz: sz + 0.8, h: rh, ry, mat: roof, wall, base: y + 0.8 });
   box(m, x, y + h + 0.5, z, sx * 0.6, rh * 0.5, sz + 0.6, roof, ry, { novis: true });
   const c = Math.cos(ry), s = Math.sin(ry), L = (sz + 0.8) / 2;
   cap(m, [x - s * L, y + h + 0.5 + rh * 0.95, z - c * L], [x + s * L, y + h + 0.5 + rh * 0.95, z + c * L], 0.2, roof, { novis: true });
+  if (wall === 'plaster') box(m, x + c * sx * 0.2 - s * sz * 0.28, y + h + 0.5, z - s * sx * 0.2 - c * sz * 0.28, 0.8, rh + 0.7, 0.8, 'brick', ry);      // (the chimney)
 }
 // a lattice tower (pylons, crane masts): 4 legs + braces
 function lattice(m, x, z, y0, h, base, top, mat = 'steel', r = 0.12, bands = 6) {
@@ -214,7 +223,7 @@ function bando() {
     cap(m, [x, H, Z0], [x, H, Z1], 0.25, 'rust');
     cap(m, [x, H, Z0], [x, H + 4, (Z0 + Z1) / 2], 0.18, 'rust');
     cap(m, [x, H + 4, (Z0 + Z1) / 2], [x, H, Z1], 0.18, 'rust');
-    cyl(m, x, 0, (Z0 + Z1) / 2, 0.4, H + 4, 'rust');
+    cyl(m, x, -0.5, (Z0 + Z1) / 2, 0.4, H + 4.5, 'rust');
   }
   for (const [a, b] of [[X0, X0 + 20], [X0 + 40, X0 + 50], [X1 - 10, X1]]) {
     for (const side of [0, 1]) {
@@ -230,7 +239,7 @@ function bando() {
   }
   // a mezzanine inside, along the north wall
   box(m, 92, 6, 66.5, 36, 0.4, 12, 'concrete');
-  for (let x = 76; x <= 108; x += 8) cyl(m, x, 0, 72, 0.3, 6, 'rust');
+  for (let x = 76; x <= 108; x += 8) cyl(m, x, -0.5, 72, 0.3, 6.5, 'rust');
   deco(m, 'rail', { a: [74, 7.2, 72.5], b: [110, 7.2, 72.5] });
   cap(m, [74, 7.2, 72.5], [110, 7.2, 72.5], 0.05, 'rust', { novis: true });
 
@@ -250,16 +259,17 @@ function bando() {
   cap(m, [59, 8.3, 100], [X0, 8.3, 97], 0.3, 'pipe');
   // the water tower: four legs, a tank on top
   const wx = 205, wz = 55;
-  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) cap(m, [wx + a * 5, 0, wz + b * 5], [wx + a * 2.6, 17, wz + b * 2.6], 0.3, 'rust');
+  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) cap(m, [wx + a * 5.07, -0.5, wz + b * 5.07], [wx + a * 2.6, 17, wz + b * 2.6], 0.3, 'rust');
   for (const yy of [6, 12]) { const s = lerp(5, 2.6, yy / 17); for (const [a, b, c, d] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) cap(m, [wx + a * s, yy, wz + b * s], [wx + c * s, yy, wz + d * s], 0.14, 'rust'); }
   cyl(m, wx, 17, wz, 4.2, 6, 'tank'); cone(m, wx, 23, wz, 4.5, 2.5, 'tank');
   // shipping containers
   const cols = ['cont1', 'cont2', 'cont3', 'cont4'];
   for (const [x, z, ry, n] of [[176, 92, 0, 3], [176, 98.5, 0, 2], [188, 106, 0.4, 1], [196, 88, Math.PI / 2, 2], [168, 110, 1.2, 1], [208, 112, 0.1, 3]]) {
-    for (let k = 0; k < n; k++) box(m, x, k * 2.6, z, 12, 2.6, 2.45, cols[Math.floor(rnd() * 4)], ry + (rnd() - 0.5) * 0.06);
+    const y = lowest(m, x, z, 12, 2.45, ry) - 0.03;
+    for (let k = 0; k < n; k++) box(m, x, y + k * 2.6, z, 12, 2.6, 2.45, cols[Math.floor(rnd() * 4)], ry + (rnd() - 0.5) * 0.06);
   }
   // power pylons with lines across the yard
-  for (const [x, z] of [[20, 30], [130, 24], [240, 30]]) { lattice(m, x, z, gh(m, x, z) - 0.5, 30, 7, 1.6, 'steel', 0.14, 7); box(m, x, 27, z, 1, 0.6, 12, 'steel'); }
+  for (const [x, z] of [[20, 30], [130, 24], [240, 30]]) { const y = lowest(m, x, z, 7.4) - 0.3, up = gh(m, x, z) - 0.5 - y; lattice(m, x, z, y, 30 + up, 7, 1.6, 'steel', 0.14, 7); box(m, x, 27, z, 1, 0.6, 12, 'steel'); }
   deco(m, 'wires', { pts: [[20, 27.6, 24], [130, 27.6, 18], [240, 27.6, 24]] });
   deco(m, 'wires', { pts: [[20, 27.6, 36], [130, 27.6, 30], [240, 27.6, 36]] });
   // broken walls and rubble
@@ -390,11 +400,12 @@ function valley() {
   house(m, fx + 26, fz + 14, 9, 11, 5.5, 0.3, 'plaster', 'tiles');
   cyl(m, fx - 14, gh(m, fx - 14, fz - 10) - 1, fz - 10, 3, 17, 'silo'); sph(m, fx - 14, gh(m, fx - 14, fz - 10) + 16, fz - 10, 3, 'silo');
   for (let a = 0; a < 6; a++) pad(m, fx + 8 + a * 5, fz - 22, Math.PI * 0.85);
-  deco(m, 'field', { x0: 60, z0: 320, x1: 150, z1: 370 });
+  deco(m, 'field', { x0: 82, z0: 321, x1: 150, z1: 335 });      // (the mountain starts right behind it)
   // wind turbines on the eastern ridge (the blades spin and are solid)
   for (const z of [120, 190, 260]) {
     const x = 330 + (z % 3) * 4, y = gh(m, x, z);
-    cyl(m, x, y - 1, z, 1.3, 57, 'white');
+    const foot = lowest(m, x, z, 2.8) - 1;
+    cyl(m, x, foot, z, 1.3, y + 56 - foot, 'white');
     box(m, x, y + 56, z, 2.4, 2.6, 6.5, 'white', Math.PI / 2 + 0.25);
     m.rotors.push({ x, y: y + 57.3, z, yaw: Math.PI / 2 + 0.25, len: 24, hub: 3.7, speed: 0.9 + (z % 7) * 0.05 });
   }
@@ -405,7 +416,7 @@ function valley() {
     sph(m, ax + Math.cos(a) * 14, ag + Math.sin(a) * 16 + 1, az + Math.sin(k * 1.7) * 0.8, r, 'rock');
   }
   // rocks
-  for (let i = 0; i < 40; i++) { const x = 15 + rnd() * 370, z = 15 + rnd() * 370; if (Math.abs(x - riverX(z)) < 16) continue; sph(m, x, gh(m, x, z) + 0.4, z, 1 + rnd() * 2.6, 'rock'); }
+  for (let i = 0; i < 40; i++) { const x = 15 + rnd() * 370, z = 15 + rnd() * 370; if (Math.abs(x - riverX(z)) < 16) continue; const r = 1 + rnd() * 2.6; if (Math.hypot(x - fx, z - fz) < 15 || Math.hypot(x - fx - 26, z - fz - 14) < 9) continue; sph(m, x, gh(m, x, z) + 0.4, z, r, 'rock'); }
   // woods: pines on the slopes, round trees by the water
   let n = 0;
   for (let i = 0; i < 1400 && n < 520; i++) {
@@ -448,7 +459,8 @@ function meadow() {
   for (let i = 0; i < 18; i++) {
     const x = 30 + rnd() * 180, z = 30 + rnd() * 180;
     if (m.gates.some(g => Math.hypot(g.c[0] - x, g.c[2] - z) < 14) || Math.hypot(x - 120, z - 205) < 22) continue;
-    cyl(m, x, gh(m, x, z) - 0.1, z, 0.75, 1.3, 'hay');
+    const y = lowest(m, x, z, 1.5) - 0.05;
+    cyl(m, x, y, z, 0.75, gh(m, x, z) + 1.2 - y, 'hay');
   }
   for (let i = 0; i < 60; i++) {
     const x = 6 + rnd() * (S - 12), z = 6 + rnd() * (S - 12);
@@ -576,9 +588,8 @@ function canyon() {
   for (let s = -33.75; s <= 34; s += 7.5) {
     const cx = g10.c[0] + g10.n[0] * 10 + g10.u[0] * s, cz = g10.c[2] + g10.n[2] * 10 + g10.u[2] * s, y0 = gh(m, cx, cz);
     if (tb - y0 > 1) {
-      cap(m, [cx, y0, cz], [cx, tb, cz], 0.35, 'wood');
-      cap(m, [cx - g10.n[0] * 2.5, y0, cz - g10.n[2] * 2.5], [cx, tb, cz], 0.25, 'wood');
-      cap(m, [cx + g10.n[0] * 2.5, y0, cz + g10.n[2] * 2.5], [cx, tb, cz], 0.25, 'wood');
+      cap(m, [cx, lowest(m, cx, cz, 1) - 0.3, cz], [cx, tb, cz], 0.35, 'wood');
+      for (const s2 of [-2.5, 2.5]) { const ax = cx + g10.n[0] * s2, az = cz + g10.n[2] * s2, ay = Math.min(tb - 0.5, lowest(m, ax, az, 0.8) - 0.3); cap(m, [ax, ay, az], [cx, tb, cz], 0.25, 'wood'); }
     }
   }
   box(m, g10.c[0] + g10.n[0] * 10, tb, g10.c[2] + g10.n[2] * 10, 2.8, 1, 74, 'wood', g10.yaw + Math.PI / 2);
@@ -725,7 +736,7 @@ function laserarena() {
   // ---- low barriers to duck behind ----
   for (const [x, z, ry] of [[40, 60, 0], [60, 40, 0], [12, 50, Math.PI / 2], [88, 50, Math.PI / 2]]) box(m, x, 0, z, 8, 3, 0.8, 'hazard', ry);
   // ---- the pads: six round the arena facing the middle (one each at the start of a round), six in the waiting room ----
-  // Each arena pad stands in a START BAY (owner's request, v16.0: "make the spawn less visible"): a wall on each side and
+  // Each arena pad stands in a START BAY (owner's request, v16.1: "make the spawn less visible"): a wall on each side and
   // a shield in front, no roof. No pad sees another one; you fly out left or right behind the shield (the arrows), over
   // the top or out of the open back. `ways` = those ways out, for the bots (points one after the other).
   for (let k = 0; k < 6; k++) {

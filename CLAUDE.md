@@ -1352,7 +1352,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   your best lap; Laser Drones only online with no bots. Needs the owner to re-run `supabase.sql`.
 - **Look of the drone maps** (v15.8; owner's list: displacement, procedural textures, alpha cut foliage, instancing, soft shadows, subsurface scattering, planar reflection, animated normals, volumetric
   fog, emissive bloom, "don't listen to everything i say"): drawn only, from Medium effects AND textures up (`fancy` in droneview.js); Low is the old look, pixel for pixel (keep it that way: compare pictures).
-  Only the drone maps' own places; the game's other maps flown over are drawn as in their own modes. Nothing of it is on the host: `dronemaps.js` (what a drone hits) is untouched, no home server update.
+  Only the drone maps' own places; the game's other maps flown over are drawn as in their own modes. Nothing of it is on the host (`dronemaps.js` = what a drone hits; a change there needs the home server updated).
   - `dronelook.js`: `LOOK` = each map's mood in numbers (sky, sun direction, haze, mist, clouds `cover`, `rays`; start here to change one), `SURF` / `FRONTS` = what each material key looks like (surface, metres
     a tile, colour, second colour, relief, gloss). `Look` = one map's light: `mat(key)`, `dress(material, opts)` (any Lambert / Phong / Standard / unlit material gets the same haze, sun shadow, corner shade and
     tone; what comes later, drones and carts, through `g.dress(root)` in drone.js, AFTER cloning materials: clones lose it), `bake` = the sun's shadow of the whole map, drawn once at load (so phones have it;
@@ -1362,6 +1362,9 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     Sharpness from the side (`aniso`) is the dearest thing on a phone: 4 on High, 2 on Medium.
   - `dronenature.js`: ground (steep squares are cut up and pushed INWARDS, never out: a drone may never hit what it can't see; far pieces are drawn plainer, `look.lod`), trees, bushes, blades of grass (`RINGS`), water, falls.
     `dronebuilt.js`: house fronts (rooms behind the glass are drawn by the shader), Skyline's streets and far city, hangar shell, polished floors, Ridgeway's road.
+  - On a slope (v16.0, a screenshot from the owner: Valley's barn hung ~3 m over the grass): what stands on the ground starts at `lowest(m, x, z, sx, sz, ry)` (dronemaps.js), never at the height under its middle;
+    `house()` has a 'stone' base down to there; `check_drones.mjs` fails on anything that hangs. `farmHouse` (dronebuilt.js) draws roofs, gables, doors and windows from the 'roof' deco. Textures laid on from above smear on steep ground:
+    use the way the slope faces (`s1`, `s2`, `dmTri` in dronenature.js).
   - After a change: `node check_page.mjs dronemaps` (every map on High, Medium, Low; a shader a graphics chip refuses shows up there) and look at pictures from High AND Medium.
 - Drone map models (v7.1; since v15.8 the trees, bushes and ledges here are Low's only; owner: "update the models for the drone maps"): `dronemodels.js`, drawn only (collision unchanged): `addTrees`
   (5-tier pines, clustered crowns, branching dead trees), `addDetails` (tank bands + ladders, container frames + door bars, wall copings,
@@ -1383,7 +1386,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     every round nobody's laser works. The host refuses shots (`safeLeft()`; they don't use up the 3 s) and bots fly off without looking for anyone; the screen says GO!, "LASERS IN n" in the top line,
     the ring fills up, the phone button is faded (`.lz-safe`), then FIGHT! (`LaserClient.safeLeft` works it out itself too, so it also holds on an older game server).
     `topX` keeps the top line clear of the phone's top buttons.
-  - Start bays (owner's request, v16.0: "maybe make the spawn less visible"; before, over half the lines between two pads were open): `startBay()` / `BAY` in dronemaps.js puts a wall on each side of
+  - Start bays (owner's request, v16.1: "maybe make the spawn less visible"; before, over half the lines between two pads were open): `startBay()` / `BAY` in dronemaps.js puts a wall on each side of
     every arena pad and a shield 7.6 m in front with orange arrows, NO roof (nobody can sit in one unseen) and an open back. Out in ~3 s, left / right / over / back; `spawn.ways` = those routes for the
     bots (`b.way`). If a wall is shortened, somebody sees in past the shield's end: `check_laser.mjs` measures it (no pad sees a pad, a pad is seen from < 15 % of the arena). Names
     (`LaserClient.nameShown`) show only while you can see the drone, not through walls; watching / in the waiting room always.
