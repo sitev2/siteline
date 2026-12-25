@@ -892,6 +892,7 @@ export class DroneGame {
       r.spin = (r.spin + (0.3 + r.f * 6) * dt * 40) % (Math.PI * 2);
       const dist = r.p.distanceTo(cam);
       r.model.animate(r.f, r.spin, dist);
+      if (this.lzc && r.model.label && !this.lzc.nameShown(r, cam)) r.model.label.visible = false;
       // only the nearest few are heard (phones)
       if (voices < 4 && dist < 120) {
         voices++;

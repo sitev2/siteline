@@ -172,6 +172,19 @@ export class LaserClient {
   aimDir() { return qrot(qypr(droneHeading(this.g.rq), this.aim, 0), [0, 0, -1]); }
   targetable(r) { return r.model.root.visible && this.alive(r.id) && !(r.flags & 4); }
 
+  // somebody's name only while I can see their drone (v16.3: names were drawn through walls and gave everyone away);
+  // out of the round (watching, the waiting room) they show as before. Looked at every 0.15 s: lines of sight cost
+  nameShown(r, cam) {
+    if (this.where !== 'arena') return true;
+    const now = performance.now();
+    if (!(now < r.nameAt)) {
+      const v = [r.p.x - cam.x, r.p.y - cam.y, r.p.z - cam.z], L = Math.hypot(v[0], v[1], v[2]);
+      r.nameAt = now + 150;
+      r.inView = L < 1 || rayDist(this.g.md.col, [cam.x, cam.y, cam.z], v.map(c => c / L), L) >= L - 0.6;
+    }
+    return r.inView;
+  }
+
   // a beam from o to e (fading), a flash where it starts, sparks where it hits something
   beam(o, e, color, sparks, mine = false) {
     const g = this.g, A = new THREE.Vector3(...o), B = new THREE.Vector3(...e), L = Math.max(0.05, A.distanceTo(B));

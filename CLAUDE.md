@@ -1390,10 +1390,14 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     blows a drone up and it is OUT until the round ends (owner's rule): the round ends when one drone is left (it wins the round) or at
     2:30 (a draw). Most rounds won wins the match, then kills. Joining mid-round = waiting room until the next round (joining in the
     countdown = in). Leaving keeps your points if you come back by the same name.
-  - No shooting off the start (owner's request, v15.9: "you cant shoot other drones … off the start of the game"): every pad sees 2–3 others and cover is 10–16 m away, so for `LZ.safe` 5 s of
+  - No shooting off the start (owner's request, v15.9: "you cant shoot other drones … off the start of the game"): for `LZ.safe` 5 s of
     every round nobody's laser works. The host refuses shots (`safeLeft()`; they don't use up the 3 s) and bots fly off without looking for anyone; the screen says GO!, "LASERS IN n" in the top line,
     the ring fills up, the phone button is faded (`.lz-safe`), then FIGHT! (`LaserClient.safeLeft` works it out itself too, so it also holds on an older game server).
     `topX` keeps the top line clear of the phone's top buttons.
+  - Start bays (owner's request, v16.3: "maybe make the spawn less visible"; before, over half the lines between two pads were open): `startBay()` / `BAY` in dronemaps.js puts a wall on each side of
+    every arena pad and a shield 7.6 m in front with orange arrows, NO roof (nobody can sit in one unseen) and an open back. Out in ~3 s, left / right / over / back; `spawn.ways` = those routes for the
+    bots (`b.way`). If a wall is shortened, somebody sees in past the shield's end: `check_laser.mjs` measures it (no pad sees a pad, a pad is seen from < 15 % of the arena). Names
+    (`LaserClient.nameShown`) show only while you can see the drone, not through walls; watching / in the waiting room always.
   - Shots: the screen sends `{t:'zap', o, d, hit}`; the host checks the 3 s (− 0.35 s slack), that `o` is within 3.5 m of the shooter's
     drone, that the target was alive and one of its positions of the last 0.9 s (bots: + now) lies within `LZ.tol` 1.9 m of the beam
     before anything solid (`rayDist` in dronephys.js, `rayPoint`) → `fpvfx` 'zap' (to the others: the beam) and 'boom' (everyone);
@@ -1419,14 +1423,14 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     good"): a neon stadium at dusk, our own design. Arena x 0–100 × z 0–100: 6 m panel walls with a hazard band and neon, an energy
     barrier (hex field, `field` deco) above them up to the sky's edge (26 m); a core tower with a wide glowing top and a pink ring
     above it to fly through (collision capsules), two bridges at 9 m, four container stacks, three pylons, an open 3-floor concrete
-    frame (holes to fly up through), goal arches, four hovering platforms, low hazard barriers; 6 pads round the middle. East: a
+    frame (holes to fly up through), goal arches, four hovering platforms, low hazard barriers; 6 pads round the middle, each in a start bay. East: a
     building with a big "LASER ARENA" screen on the roof and the WAITING ROOM (x 102–140, z 30–70, 10 m high; `md.room` = its 6 pads,
     `inRoom`) behind a long glass window ('_glass' novis solid + `glass` deco; a novis barrier above the building). Outside, drawn only
     (`nocol`): crowd stands under canopies, four floodlight towers, a city skyline with red beacons, a dark apron. Decos in droneview.js:
     `neon` (glowing tube + halo, merged by colour), `torus`, `field`, `screen`, `carpet`, `glow`, `beacon`, `flood`, `floorring`,
     `clamp`, `apron`, `glass`; textures `panelTex`, `hazardTex`, `crowdTex`, `arenaFloorTex`, `fieldTex`; the floor: dark plates with
     glowing lines every 20 m and rings round the core. Sounds `laser`, `boom`, `ready` (audio.js `DRS`).
-  - `node check_laser.mjs` (~1 s): the map (pads, the waiting room sealed off, lasers stop at the glass), the rules with pretend pilots
+  - `node check_laser.mjs` (~1 s): the map (pads, start bays and their ways out, the waiting room sealed off, lasers stop at the glass), the rules with pretend pilots
     (countdown, no lasers for the first 5 s, 3 s, through-the-tower / far-away / wrong-spot hits refused, out until the round ends, last one flying wins, 2:30 draw,
     the next round, late joiners, leaving, 3 / 5 / 8 rounds and the results, online needs 2, fpvOk, switching game both ways), and a
     whole Practice match against bots on every difficulty (they hit, never fly into anything, stay in the arena, Play again).
