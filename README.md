@@ -1,181 +1,255 @@
 # SITELINE
 
-A free, browser-based 2v2 tactical shooter (wingman). Two teams of two, one bomb site, 14 weapons and a full money system. Runs on phones, iPads and PCs with no install — the game itself is a static website you can host on GitHub Pages. Online games run on a small optional **game server** (see `server/`), or directly between players' browsers when no server is available. SITELINE has grown well beyond the shooter: see **Game modes** below for everything it now includes.
+A free tactical shooter that runs in the browser, and a dozen other game modes around it: co-op horror, medieval strategy, drone racing, board games and more. It works on phones, iPads and PCs with nothing to install.
 
-- **Attackers** plant the bomb on the site and protect it until it explodes.
-- **Defenders** stop the plant or defuse the bomb. Wiping out the other team also wins the round.
-- **14 weapons** bought with money at the start of each round: Glock-18, USP-S, Tec-9, Desert Eagle, MAC-10, MP9, MAG-7, XM1014, Galil AR, AK-47, M4A4, M4A1-S, SSG 08 and AWP. Some are attackers-only, some defenders-only, some both. Plus **Kevlar, helmet** and the **defuse kit**.
-- **Money:** $800 at the start of each half, round-win money, kill rewards per weapon, a loss bonus that grows each round you lose, and bomb plant/defuse bonuses. Max $16,000.
-- **Realistic shooting:** each automatic gun has its own fixed spray pattern, you're only accurate when (nearly) standing still, armour reduces damage and stops your aim being knocked about, and damage drops with distance.
-- **Movement:** speed depends on the gun in your hands, counter-strafing stops you instantly, walking (Shift) is silent, there is no crouching, and well-timed jumps keep your speed (bunny hopping). Jump onto a teammate's head to **boost** — they can walk around with you on top.
-- **Drops:** the dead drop their main gun (or pistol) and defuse kit; walk over a gun to take it into an empty slot or press E to swap. G drops your gun for a teammate (you always keep at least one) or the bomb, if you're holding it with 5. Only defenders can pick up kits.
-- **Ragdolls:** bodies go limp and fall with physics ([cannon-es](https://github.com/pmndrs/cannon-es)), pushed by the shot that killed them.
-- The scoreboard shows every player's **ping** to the host, colour-coded green / yellow / red.
-- **Accounts (optional):** sign up with just a username and password (no email needed) to keep your stats and settings. Your stats are kills, deaths, headshots, damage, matches and rounds won, deathmatch wins and favourite weapon, and each match win adds 10–80 cents to a balance. Guests can still play. Turning accounts on is explained in **SUPABASE.md**.
-- **Chat:** all chat (Y) and team chat (U), with a 💬 button on phones. Messages are limited to 100 characters and 3 every 5 seconds, and swear words are starred out but keep their first letter.
-- **Settings:**
-  - every key can be rebound
-  - a crosshair editor with share codes
-  - a phone layout editor (move, resize and fade every button)
-  - graphics presets Low / Medium / High / Ultra / Custom. Custom covers render scale, shadows, anti-aliasing, ambient occlusion, bloom, textures, view distance, model detail, effects, FPS cap and field of view.
-- **Night mode:** the host can make the map dark. Everyone has a flashlight (L / 🔦), and other players can see its beam and the light it casts.
-- Every gun has a **draw** animation and an **inspect** animation (F / 🔍). Characters are animated running, walking, jumping, planting and defusing, and turn into **ragdolls** when they die.
-- **Five 2v2 maps**, each with one bomb site:
-  - **Outpost**: a desert trading post with a two-storey depot, a balcony and a covered gate.
-  - **Foundry**: a steel works where the site is inside the main hall, ringed by catwalks you can also reach by outside stairs.
-  - **Frostline**: a snowy research station. The site is a courtyard overlooked by a two-storey lab with a balcony.
-  - **Canal**: a sunny hill village of stone and plaster houses split by a narrow canal. The site is the church piazza under the bell tower. Three ways in: the north bridge and gate arch, through the two-storey inn and a quick wade under the archway, or the long south street and its bridge. Wading is slow and every step splashes.
-  - **Flame**: a Tuscan hill town. The site sits in the corner of an L-shaped block, with a two-storey building, a roofed passage and a balcony over a small truck.
-  - All maps have boxes and barrels you can jump on and **shoot through**.
-- **Deathmatch** for 2–8 players: everyone for themselves, first to 30 kills or 10 minutes. You respawn after about a second at the safest spot, with full armour and a helmet. Any gun is free at any time from the buy menu. It has two maps of its own, **Quarry** and **Railyard**, each with a small version (2 players) and a large one (4 to 8 players), picked automatically when the match starts. With exactly 3 players, deathmatch is played on the 2v2 maps instead.
-- 2v2, up to 4 players per room. **First to 9 rounds** wins, the teams **swap sides after round 8**, and 8–8 is a draw. Rounds last 1:55, the buy menu is open for the first 20 seconds.
-- **Bomb:** plant in 3.2 s, explodes 40 s later. Defuse takes 10 s (5 s with a kit) and you must keep looking at it. The blast is a shockwave that walls block — while the bomb ticks the floor glows where it would hurt you and your health bar shows how much damage you'd take.
+**Play it here: https://sitev2.github.io/siteline/**
 
-- **More game modes:** see the next section.
+The game is a static website, so it can be hosted for free on GitHub Pages. Online games run on a small **game server** (see `server/`), or directly between the players' browsers when no server answers.
+
+**In this file:** [Game modes](#game-modes) · [The 2v2 shooter](#the-2v2-shooter) · [Accounts, friends and skins](#accounts-friends-and-skins) · [Playing with friends](#playing-with-friends) · [Controls](#controls) · [Practice and bots](#practice-and-bots) · [Settings](#settings) · [Host your own copy](#host-your-own-copy) · [For developers](#for-developers) · [Credits](#credits)
 
 ## Game modes
 
-Everything below is open to everyone except where noted (the lobby's mode buttons and the Practice menu list them all).
+Every mode is open to everyone, can be played online or alone in Practice, and has touch controls as well as keyboard and mouse.
 
-- **2v2 Bomb (wingman)** and **Deathmatch** (2–8 players): described above.
-- **Backrooms** (co-op, 2–6 online or alone in Practice, no guns): find your way out of endless yellow rooms while something hunts you. Levels run in order: **Level 0** (the maze: heavy door, key, locked door, pit hall, levers, exit), **Level 1** (the parking garage: find four fuses, wind up the shutter, ride the lift), the **Courtyard** (find keys, open the trapdoor) and the **Poolrooms** (bridges, steam valves, drain the Great Pool), then **Green Hills** (cross the hills before night falls). Each level unlocks by escaping the one before it. Also a **Backrooms deathmatch** map.
-- **Deathrun** (2–7 players): runners race a trap course while one player, the Killer, fires the traps. Three courses: Steelworks, Sunken Temple and Frozen Peak. Practice has a Learn mode and a bot Killer.
-- **Kingdoms** (2–8 players, free for all): real-time medieval strategy seen from above. Build a castle's surroundings, train troops, research, build walls and siege weapons and be the last castle standing. Three maps (Crown Isle, Twin Shores, Seven Isles); Practice has bot kingdoms.
-- **Board Games** (2 players, others can watch): chess, checkers, Connect 4 and Battleship at a 3D table, with clocks and bots in Practice.
-- **Estates** (2–6 players): a property-trading board game on a sunny island, with auctions, trades, building and bankruptcy; bots in Practice.
-- **FPV drones** (1–6 pilots): fly a small racing drone in free flight (Bando, Skyline, Valley or any other map) or race through gates on three circuits (Meadow Cup, Hangar, Canyon Run). Casual, Angle and Acro flight modes; keyboard, game controller, RC radio or touch sticks. A **Drone leaderboard** shows the best lap times.
-- **Laser drones** (2–6 pilots, or against bots in Practice): a round-based drone dogfight with one laser shot every 3 seconds on the Laser Arena.
-- Every mode has touch controls as well as keyboard and mouse.
+| Mode | Players online | What you do |
+| --- | --- | --- |
+| **2v2 Bomb** | 2–4 | Plant the bomb or stop it. First to 9 rounds. |
+| **Deathmatch** | 2–8 | Everyone for themselves. First to 30 kills, or the most after 10 minutes. |
+| **The Backrooms** | 2–6 | Find the way out together, without guns, while something hunts you. |
+| **Blend In** | 2–8 | One player hunts with a pistol and 3 tries. Everyone else hides in a crowd of townspeople. |
+| **Deathrun** | 2–7 | Run a trap course while one player, the Killer, fires the traps. |
+| **Kingdoms** | 2–8 | Build a medieval kingdom, train an army and be the last castle standing. |
+| **FPV Drones** | 1–6 | Fly a small drone freely, or race it through gates. |
+| **Laser Drones** | 2–6 | Drones with lasers. The last one flying wins the round. |
+| **Carts vs Drones** | 2–8 | One team drives golf carts to the finish, the other blows them up with kamikaze drones. |
+| **Board Games** | 2 play, up to 4 watch | Chess, checkers, Connect 4 and Battleship at a 3D table. |
+| **Estates** | 2–6 | A property-trading board game on a sunny island. |
+| **Hexlands** | 2–6 | Settle a hex island, trade resources and build. First to 10 points. |
 
-## Put it on GitHub Pages
+More about each one:
 
-1. Create a new repository on GitHub (e.g. `siteline`).
-2. Upload **everything in this folder** to the root of the repo (drag-and-drop on github.com works, or use git — see below).
-3. In the repo go to **Settings → Pages**. Under *Build and deployment* choose **Deploy from a branch**, branch **main**, folder **/ (root)**, then **Save**.
-4. After a minute your game is live at `https://<your-username>.github.io/<repo-name>/`.
+- **The Backrooms** has five levels, each in easy, normal or hard:
+  - **Level 0**, the yellow rooms: a new random maze every game. Open the heavy door, find the key, cross the pit hall, pull the levers, get out.
+  - **Level 1**, the garage: find four fuses, wind up the shutter and ride the lift. Not everyone who looks like a teammate is one.
+  - **The Courtyard**: find the keys and open the trapdoor.
+  - **The Poolrooms**: raise the bridge, heat the Great Pool, drain it and leave through the hatch.
+  - **Green Hills**: cross a huge open land to the door on the farthest hill. When it gets dark, hide in a closet until morning. There are golf carts for two.
+  - Escaping Level 0 unlocks Level 1, escaping Level 1 unlocks the Courtyard and the Poolrooms, and escaping the Poolrooms unlocks Green Hills.
+- **Blend In** has two ways to play: *Task mode* (do the jobs on your list) and *Gem grab* (collect gems). There are five maps: Market Square, Harbour, City Park, Winter Fair and Grand Station. Everyone takes turns hunting and picks one ability for hiding and one for hunting.
+- **Deathrun** has three courses with 13 traps each: Steelworks, Sunken Temple and Frozen Peak.
+- **Kingdoms** has three maps: Crown Isle, Twin Shores and Seven Isles. Everyone in the lobby votes for the map. There are workers, walls, research, siege engines and ships, and no time limit.
+- **FPV Drones** has three places to fly freely (Bando, Skyline, Valley), three race circuits (Meadow Cup, Hangar, Canyon Run) and most of the game's other maps to fly over. Choose Casual, Angle or Acro flying, with a keyboard, game controller, RC radio or touch sticks. The **Drone leaderboard** keeps the best laps.
+- **Laser Drones** is played in rounds on the Laser Arena, with one laser shot every 3 seconds. Lasers are off for the first 5 seconds of each round.
+- **Carts vs Drones** is played on Ridgeway, a long winding road. The teams swap sides at half time.
+- **Estates** has auctions, trades, houses and hotels, and an optional 30- or 60-minute limit.
+- **Hexlands** uses a bigger island when 5 or 6 play.
 
-```bash
-git init
-git add .
-git commit -m "SITELINE"
-git branch -M main
-git remote add origin https://github.com/<your-username>/<repo-name>.git
-git push -u origin main
-```
+## The 2v2 shooter
 
-The site needs to be served over HTTP(S) — opening `index.html` straight from your disk won't work because it uses JavaScript modules. To try it locally run `python3 -m http.server 8080` in this folder and open `http://localhost:8080`.
+Two teams of two, one bomb site, 14 guns and a full money system.
+
+- **Attackers** plant the bomb on the site and protect it until it explodes. **Defenders** stop the plant or defuse the bomb. Wiping out the other team also wins the round, unless the bomb is already planted: then the defenders still have to defuse it.
+- **First to 9 rounds** wins. The teams swap sides after round 8, and 8–8 is a draw. Rounds last 1:55, and the buy menu is open for the first 20 seconds.
+- **Guns:** Glock-18, USP-S, Tec-9, Desert Eagle, MAC-10, MP9, MAG-7, XM1014, Galil AR, AK-47, M4A4, M4A1-S, SSG 08 and AWP. Some are for attackers only, some for defenders only, some for both. You can also buy **Kevlar**, a **helmet** and the **defuse kit**.
+- **Money:** you start each half with $800 and can hold $16,000. You earn it by winning rounds, planting, defusing, kills (each gun pays differently), headshots, assists, damage, surviving and more. A team that keeps losing gets a bigger bonus each round.
+- **Shooting:** every automatic gun has its own fixed spray pattern. You are only accurate when you (nearly) stand still, armour reduces damage, and damage drops with distance.
+- **Movement:** your speed depends on the gun in your hands, tapping the opposite key stops you at once, and walking (Shift) is silent. Well-timed jumps keep your speed. Jump onto a teammate's head for a **boost**. There is no crouching.
+- **Bomb:** planting takes 3.2 s, and it explodes 40 s later. Defusing takes 10 s, or 5 s with a kit. Walls block the blast. While the bomb ticks, the floor glows where it would hurt you, and your health bar shows how much you would lose.
+- **Drops:** the dead drop their gun and defuse kit. Walk over a gun to take it if you have no gun of that kind, or press E to swap.
+- **Night mode:** the host can make the map dark. Everyone has a flashlight, and the others can see its light.
+
+**Maps**
+
+- **Outpost**: a desert trading post with a two-storey depot, a balcony and a covered gate.
+- **Foundry**: a steel works. The site is inside the main hall, ringed by catwalks you can also reach by outside stairs.
+- **Frostline**: a snowy research station. The site is a courtyard overlooked by a two-storey lab.
+- **Canal**: a sunny hill village split by a narrow canal. The site is the church piazza under the bell tower. Wading is slow, and every step splashes.
+- **Flame**: a Tuscan hill town. The site sits in the corner of an L-shaped block, with a roofed passage and a balcony over a small truck.
+
+**Deathmatch** has three maps of its own, **Quarry**, **Railyard** and **Backrooms**, each with a small version (2 players) and a large one (4–8). With exactly 3 players it is played on the 2v2 maps. Every gun is free, and you are back about a second after you die.
+
+**Replays:** after every 2v2 and deathmatch you can watch the **Highlights** or the **Full replay**, with six cameras. Your last match also stays on the home screen and in the lobby until you play another one or close the game.
+
+## Accounts, friends and skins
+
+Accounts are optional: guests can play every mode. An account needs only a username and a password, no email. The owner has to switch accounts on once, which is explained in **[SUPABASE.md](SUPABASE.md)**.
+
+With an account you get:
+
+- **Stats and settings** that follow you to every device.
+- **Friends:** add people by username, see who is online, chat, invite them and join their game.
+- **Notifications** for friend messages and game invites, even with the game closed. On an iPad or iPhone, first add SITELINE to the Home Screen, then turn them on in the lobby or on the Friends screen.
+- **A balance:** finished games pay 25 cents to $1.00, bot games in Practice included, and there is a daily reward that grows when you come back every day.
+- **Gun skins:** spend your balance on cases with 48 skins, from common to mythic. You can put skins on your guns, trade them with friends, trade up 10 of one rarity for 1 of the next, or bet your balance in a few games of chance.
+
+The balance is only ever **earned by playing**. It can't be bought with real money and can't be cashed out.
 
 ## Playing with friends
 
-1. One player clicks **Host a game** and gets a room code (6 characters on the game server, 5 letters in a direct room).
-2. Everyone else types the code and taps **Join** — or the host taps **Copy invite link** and sends it.
-3. The host picks a mode (**2v2 Bomb**, **Deathmatch**, **Backrooms**, **Deathrun**, **Kingdoms**, **Board Games**, **Estates**, **Laser drones**, **FPV drones** …) and a map. In 2v2, players pick a team (two per side). In deathmatch there are no teams. Then the host presses **Start match**.
-   - The map list only shows maps that fit. Deathmatch shows Quarry and Railyard for 2 or 4–8 players, and the 2v2 maps for 3 players.
+1. One player taps **Host a game** and gets a room code.
+2. The others type the code and tap **Join**. The host can also tap **Copy invite link** and send it.
+3. The host picks a mode and a map, and in the team modes the players pick a side.
+4. The host presses **Start match**.
 
-**How it works:** there are two ways to play online. Normally the host picks the first **game server** that answers (listed in `config.js`; the code is in `server/`). The match then runs on that server, so it survives the host's phone going to sleep, and room codes are 6 characters. If no game server answers, the host's browser runs the match instead and the other players connect to it directly over WebRTC (using [PeerJS](https://peerjs.com), with 5-letter codes); the free public PeerJS server is only used to introduce players to each other.
+Good to know:
 
-Things to know:
+- **No friends online?** **Open games** on the home screen lists rooms that anyone can join. Your own room stays private unless you tick **Open game** in the lobby.
+- **Waiting for players?** **Warm up while you wait** opens the practice range while you stay in the room.
+- **Lost your connection?** Your place is kept for about half a minute and the game reconnects by itself. After that, **Rejoin your last game** on the home screen brings you back.
+- The host can remove a player, in the lobby or from the pause menu.
+- **Ping** is on the scoreboard: green is under 80 ms, yellow under 160 ms, and red is higher.
 
-- **In a direct (browser-hosted) room the host must keep the game open and in the foreground.** If the host leaves, the match ends for everyone. On the game server this doesn't apply. On phones, switching apps can pause the host's browser — the best host is a PC or laptop.
-- Most home Wi-Fi works out of the box. Some mobile data networks and strict school/office networks block direct connections between players: there, play online games on the game server (6-character room codes), which only needs a normal secure web connection. (The Metered relay that used to help direct rooms was removed.)
-- The public PeerJS server is free and best-effort. You can run your own with `npx peerjs --port 9000` and point the game at it in `config.js` (or with `?peerhost=…&peerport=…` in the URL).
+**Two kinds of rooms**
+
+- **On a game server** (6-character code): the normal way. The match runs on the server, so it goes on if the host leaves or their phone goes to sleep. The first game server in `config.js` that answers is used. A free server may be asleep and take a minute or so to wake up; the home screen shows when it is ready.
+- **Direct** (5-character code): used when no game server answers, and for inviting friends into Practice. The host's own browser runs the match, so the host has to keep the game open and in front. If the host leaves, the match ends for everyone. Some school, office and mobile networks block direct rooms.
+
+If joining doesn't work, use **Check this Wi-Fi** in the error message. It tests what your network lets through.
 
 ## Controls
 
+**New here?** Tap **Tutorial** on the home screen. It teaches you the basics step by step and works offline.
+
+The shooter:
+
 | PC | Phone / iPad |
 | --- | --- |
-| **WASD** move, **mouse** aim, **left click** shoot | Left thumb anywhere on the left half = joystick |
-| **Right click / Q** scope · silencer on/off · burst mode | Drag on the right half to aim |
-| **Space** jump, **Shift** walk quietly | Hold the big fire button (drag it to aim while firing) |
-| **R** reload | ↻ reload, ⤒ jump, ◎ / 🔇 / ≡ scope, silencer or burst |
-| **Hold E** plant / defuse, **tap E** pick up the gun you look at | Hold ✋ (appears when you can plant, defuse or pick up) |
-| **B** buy menu, **1 / 2 / 5 / wheel** main gun / pistol / bomb / switch | 🛒 buy menu, ⇄ switch gun / bomb |
-| **F** inspect, **L** flashlight (night mode), **Y / U** all / team chat | 🔍 inspect, 🔦 flashlight, 💬 chat |
-| All keys can be changed in **Settings → Controls** | All buttons can be moved in **Settings → Phone layout** |
-| **G** drop gun / bomb | ⇩ drop |
-| **Tab** scoreboard + ping, **Esc** menu | ☰ scoreboard + ping, ❚❚ menu |
+| **W A S D** move, **mouse** aim | Left thumb on the left half moves, drag on the right half aims |
+| **Left click** shoot | Fire button (drag it to aim while firing) |
+| **Right click** or **Q** scope, silencer or burst | Scope button |
+| **Space** jump, **Shift** walk quietly | Jump button; push the stick gently to walk |
+| **R** reload, **F** inspect | Reload and inspect buttons |
+| **Hold E** plant or defuse, **tap E** pick up | Hand button (it appears when you can use it) |
+| **B** buy menu | Cart button |
+| **1 / 2 / 5** or the wheel: main gun, pistol, bomb | Switch button |
+| **G** drop your gun or the bomb | Drop button |
+| **L** flashlight (night mode) | Flashlight button |
+| **Y** chat, **U** team chat | Chat button |
+| **Tab** scoreboard, **Esc** menu | List and pause buttons |
 
-On iPhone, use Safari's **Share → Add to Home Screen** and launch from the icon for full-screen play. Play in landscape.
+Other modes:
 
-## Ping
+- **Backrooms:** you walk by default. Shift sprints, which is loud. F is the flashlight, N leaves a note and M opens your map.
+- **Deathrun:** C slides.
+- **Kingdoms** has a **How to play** button in the game.
+- **Drones:** the keys and the touch sticks are explained in Settings → Drones.
+- **A game controller** works in the menus, the shooter, the Backrooms, Blend In, Kingdoms, Board Games and with drones.
 
-The host measures each player's round-trip time every 2 seconds. Under 80 ms is green, under 160 ms is yellow, anything higher is red. The host's own ping shows as **HOST** (they *are* the server). High ping usually means a player is far from the host or on a weak connection — pick the player with the best internet as host.
-
-## Tutorial
-
-New to SITELINE? **Tutorial** on the main menu walks you through the basics on the practice range, one step at a time: looking around, moving, jumping, walking quietly, shooting, reloading, buying a gun, switching weapons, planting the bomb and defusing it. It works offline, on a computer or a phone. Each step moves on by itself once you've done it (press Enter or tap Skip to skip one), and the last card explains how a real match works and starts a bot match if you like.
+On an iPhone, use Safari's **Share → Add to Home Screen** and open the game from that icon to play full screen. Hold the phone sideways.
 
 ## Practice and bots
 
-**Practice & bots** on the main menu has three ways to play against computer players (bots only ever appear here, never in normal matches):
+**Practice & bots** on the home screen works without internet. Bots only play here, never in online matches, and come in easy, normal and hard.
 
-- **Practice range:** walk any 2v2 map, try every gun for free and practise planting.
-  - Turn bots on or off and pick how many there are (1–8).
-  - Pick what they do: stand still as targets, move around, or move and shoot back.
-  - Every hit shows the damage it did. Bots marked "(armour)" wear a vest and helmet, and bots respawn 3 seconds after dying.
-- **Bot match:** a full 2v2 bomb match, with you and a bot against two bots. Choose your side.
-  - Bots buy guns and armour with their money.
-  - Attacking bots carry the bomb to the site and plant it. Defending bots hold the site and defuse.
-- **Bot deathmatch:** you against 1–3 bots on the deathmatch maps (or the 2v2 maps with 3 players).
-- **FPV drones:** free flight on any map, or a time trial on a circuit (no bots).
-- **Laser drones:** a laser dogfight against 1–5 bot drones.
-- **Deathrun, Kingdoms, Board Games, Estates:** against a bot Killer, bot kingdoms, or a bot opponent.
-- **Backrooms:** every level can be played alone from Practice.
+- **Practice range:** walk any 2v2 map and try every gun for free. Up to 8 bots stand still, move around or shoot back. A spray wall shows where your bullets go.
+- **Bot match:** a full 2v2 match, you and a bot against two bots.
+- **Bot deathmatch:** you against 1–7 bots.
+- **Every other mode** is there too:
+  - The Backrooms, alone.
+  - Drone free flight and time trials.
+  - Deathrun with a bot Killer, or **Learn the course** with no traps and a timer.
+  - Kingdoms against up to 7 bot kingdoms, or building in peace.
+  - Bots to play against in Laser Drones, Carts vs Drones, Blend In, Board Games, Estates and Hexlands.
 
-Bots come in **easy, normal and hard**. Harder bots react faster, aim better, control recoil and go for headshots more often.
+**Invite friends:** the pause menu shows a room code and a **Copy invite link** button. A friend who joins takes a bot's place.
 
-**Invite friends:** open the pause menu (Esc or ❚❚) to see the room code and a **Copy invite link** button. A friend who joins takes a bot's place: in the bot match they replace your team's bot from the next round, otherwise straight away. When they leave, a bot comes back. Practice works without an internet connection; only the invites need one.
+## Settings
 
-## Project layout
+- **Controls:** every key can be changed.
+- **Crosshair:** an editor with codes you can share.
+- **Phone layout:** move, resize and fade every button.
+- **Graphics:** Low, Medium, High, Ultra or your own mix. If the game runs slowly, choose **Low**.
+- **Appearance:** the new or the original menu style, nine theme colours or your own.
+- **Drones** and **Board games** have their own pages.
 
-```
-All website files sit side by side in the top folder:
+The game updates itself while you are on the home screen or in a lobby, never during a match. What changed is in the **Patch notes** on the home screen.
 
-index.html            page, HUD, menus, touch controls
-style.css             all styling
-main.js               menus, lobby, hosting/joining, practice menu
-bots.js               computer players for practice games: walking grid, aiming, buying, planting/defusing
-accounts.js           optional Supabase accounts: sign up / log in, stats, settings sync (see SUPABASE.md, supabase.sql)
-keys.js, crosshair.js, touchlayout.js, graphics.js   key bindings, crosshair, phone layout and graphics settings
-post.js, anim.js      graphics effects (ambient occlusion, bloom, FXAA) and first-person animations (draw, inspect, reloads, hands)
-filter.js             chat swear filter
-server.js             match rules (runs in the host's browser): rounds, money, buying, halftime, bomb, damage, hit checks
-game.js               3D client: movement, shooting, recoil, effects, bomb blast preview, HUD updates
-buy.js                the buy menu
-net.js                PeerJS host/client connections
-world.js              map model, collision, ray casting, wall-bang penetration, hit zones, bomb shockwave
-mapview.js            builds the 3D scene from a map grid
-mapdeco.js            map dressing: windows, wall caps, lamps, pipes, ground detail, distant scenery
-maps.js               map build scripts
-weapons.js            weapon stats, prices, money rules, spray patterns, armour maths — tweak numbers here
-ragdoll.js            death ragdolls (physics with cannon-es, client only)
-config.js             network settings and match rules (rounds to win, halftime, timers, blast size)
-models.js, textures.js, audio.js, input.js, hud.js
-three.module.js, three.core.js, peerjs.min.js, cannon-es.js   bundled libraries (MIT licensed)
-check_map.mjs         checks a map's routes connect and draws a preview
-drone*.js, laser*.js  FPV drones and Laser drones: the game on screen, the host, the maps, flight + collisions, the look
-br*.js, gar*.js, pool*.js, cy*.js, gh*.js   the Backrooms levels (maze, garage, Poolrooms, Courtyard, Green Hills)
-dr*.js                Deathrun
-kd*.js                Kingdoms
-bg*.js, *rules.js     Board Games (chess, checkers, Connect 4, Battleship)
-es*.js                Estates
-server/               the optional game server (Node), see server/README.txt
-check_*.mjs           check scripts, e.g. node check_drones.mjs, node check_kingdoms.mjs, node check_weapons.mjs
+## Host your own copy
+
+1. Log in to GitHub, open this repository and click **Fork**, then **Create fork**.
+2. In your copy, go to **Settings → Pages**. Under *Build and deployment* choose **Deploy from a branch**, branch **main**, folder **/ (root)**, and click **Save**.
+3. After a minute or two your game is at `https://<your-username>.github.io/<repo-name>/`.
+
+Then open `config.js` and put in your own addresses, because it still points at the original game's:
+
+- `servers`: your game servers. Leave the list empty to use direct rooms only.
+- `supabaseUrl` and `supabaseAnonKey`: your accounts database (see [SUPABASE.md](SUPABASE.md)). Leave both empty for guests only.
+
+**Running a game server** (optional). Pick the guide for your computer:
+
+| Where | Guide |
+| --- | --- |
+| Windows PC | [server/README.txt](server/README.txt) |
+| Linux | [server/LINUX.txt](server/LINUX.txt) |
+| ZimaOS | [server/ZIMAOS.txt](server/ZIMAOS.txt) |
+| Render (free, sleeps when nobody plays) | build command `cd server && npm install`, start command `node server/server.mjs` |
+
+## For developers
+
+There is no build step: plain JavaScript modules, with [three.js](https://threejs.org) for the 3D. Opening `index.html` straight from your disk doesn't work, so start a small web server in this folder:
+
+```bash
+python3 -m http.server 8080
 ```
 
-## Cover and wall-banging
+Then open `http://localhost:8080`. To play on a game server of your own at the same time:
 
-Boxes, crates and barrels can be shot through — damage drops the more of them a bullet crosses, and each weapon punches through a different amount (`pen` in `weapons.js`: 2.5 for the snipers, 2 for rifles and the Desert Eagle, 1 for the rest). Walls, floors and the truck stop everything.
+```bash
+cd server && npm install && node server.mjs
+```
 
-Barrels and 1 m boxes can be jumped onto. Climb a barrel to reach the truck bed. The tall crates can't be climbed.
+and open `http://localhost:8080/?server=ws://localhost:8787`.
 
-## Making your own maps
+### Checks
+
+```bash
+node check_all.mjs     # the rules of every mode, without graphics (a few minutes)
+node check_files.mjs   # every file is listed, version number and patch notes match (seconds)
+node check_page.mjs    # opens the real page and starts every mode (needs Playwright and Chrome)
+```
+
+They also run by themselves on every pull request (`.github/workflows/checks.yml`). `node check_all.mjs --list` shows the single checks, which can be run on their own.
+
+### Where things are
+
+All website files sit side by side in the top folder. The most important ones:
+
+| Files | What they do |
+| --- | --- |
+| `index.html`, `style.css`, `ui.css` | the page, the menus, the HUD and their look |
+| `main.js`, `loader.js` | menus, lobby, starting games; loading the game in parts |
+| `config.js` | network settings and match rules |
+| `game.js`, `hud.js`, `input.js`, `buy.js` | the shooter on your screen |
+| `server.js` | the match rules (run on the game server or in the host's browser) |
+| `net.js`, `server/` | connections; the game server |
+| `weapons.js` | gun stats, prices, money, spray patterns, armour |
+| `world.js`, `maps.js`, `mapview.js`, `mapfx.js`, `surfaces.js` | the maps: collision, layouts, how they are drawn |
+| `models.js`, `gloves.js`, `anim.js`, `vmclips.js` | characters, guns, hands and their animations |
+| `audio.js`, `recorded.js`, `soundlist.js`, `snd-*.mp3` | sound |
+| `bots.js` | bots for the shooter's practice games |
+| `replay*.js` | replays and highlights |
+| `accounts.js`, `friends.js`, `shop.js`, `skins.js`, `push.js`, `supabase.sql` | accounts, friends, skins, notifications and their database |
+| `patchnotes.js`, `patchdetails.js`, `update.js` | patch notes and automatic updates |
+| `br*.js`, `monster.js`, `gar*.js`, `shift*.js`, `cy*.js`, `fig*.js`, `pool*.js`, `gh*.js` | the Backrooms levels |
+| `hd*.js` | Blend In |
+| `dr` + `game`, `host`, `maps`, `model`, `phys`, `traps`, `view` | Deathrun |
+| `kd*.js` | Kingdoms |
+| `drone*.js`, `laserhost.js`, `cd*.js` | FPV Drones, Laser Drones, Carts vs Drones |
+| `bg*.js`, `chessrules.js`, `checkrules.js`, `c4rules.js`, `shiprules.js` | Board Games |
+| `es*.js` | Estates |
+| `hx*.js` | Hexlands |
+| `check_*.mjs` | the checks |
+
+`CLAUDE.md` describes every part in much more detail.
+
+### Making your own maps
 
 Maps live in `maps.js` as small build scripts measured in metres (x runs west → east, z runs north → south). The world starts as solid rock and the script carves it out:
 
 ```js
-b.open(2, 17, 13, 31);                    // walkable ground
-b.wall(18, 23, 38, 23.5, 7.2, 'building'); // wall (x0, z0, x1, z1, height, material)
+b.open(2, 17, 13, 31);                      // walkable ground
+b.wall(18, 23, 38, 23.5, 7.2, 'building');  // wall (x0, z0, x1, z1, height, material)
 b.cut(26, 23, 28.5, 23.5, 3.6, 5.8);        // door/window through it (y from, y to)
 b.slab(22, 19.5, 31, 23, 3.6);              // upper floor or balcony at 3.6 m
 b.stairs(25.5, 37, 31, 39.5, '+x', 0, 3.6); // stairs climbing toward +x
@@ -183,23 +257,22 @@ b.roof(13, 3, 20, 8, 3.4);                  // roof overhead
 b.box(27.5, 12.5, 29, 14);                  // 1 m box (shoot-through, jumpable)
 b.crate(40, 13, 41.5, 14.5);                // tall crate (shoot-through, not climbable)
 b.barrel(29, 7.5);                          // barrel (shoot-through, jumpable)
-b.truck(30, 7, 37.5, 9.5, '+x');           // truck facing east
+b.truck(30, 7, 37.5, 9.5, '+x');            // truck facing east
 b.site('A', 28, 3, 42, 16);                 // bomb site
 b.spawn('atk', 5, 21, -Math.PI / 2);        // spawn facing east
 ```
 
-Keep coordinates on 0.5 m steps, corridors at least 1.5 m wide, and stairs rising no more than 0.4 m per 0.5 m. Add `b.spawn('dm', x, z, yaw)` points (at least 3 on a 2v2 map) so it can host a 3-player deathmatch.
+- Keep coordinates on 0.5 m steps, corridors at least 1.5 m wide, and stairs rising no more than 0.4 m per 0.5 m.
+- Boxes, crates and barrels can be shot through. Damage drops the more of them a bullet crosses, and `pen` in `weapons.js` says how much each gun gets through. Walls, floors and the truck stop everything.
+- Add at least 3 `b.spawn('dm', x, z, yaw)` points to a 2v2 map, so it can host a 3-player deathmatch.
+- Deathmatch maps have `mode: 'dm'`, a `sizes: { small: [w, d], large: [w, d] }` entry and `build(b, size)`, which builds the small or the large version. They need at least 8 `dm` spawns.
 
-Deathmatch maps have `mode: 'dm'`, a `sizes: { small: [w, d], large: [w, d] }` entry and `build(b, size)`, which builds the small or large version. They need at least 8 `dm` spawns.
-
-Then check that everything connects:
+Then check that every spawn, the site and any `checkPoints` you list can be reached on foot. The last argument is a top-down picture it writes:
 
 ```bash
 node check_map.mjs outpost preview.ppm
 node check_map.mjs quarry large preview.ppm
 ```
-
-It confirms every spawn, the site and any `checkPoints` you list can be reached on foot, and writes a top-down preview image.
 
 ## Credits
 
@@ -210,3 +283,5 @@ It confirms every spawn, the site and any `checkPoints` you list can be reached 
   rubberduck, Ben Burnes, CaptSubtle, NazdyNate, MissLav, Team Forbidden (Warfork), garsipal, jcallison, dave.des, qubodup
 - Footsteps, landings and the pool's splash, stroke and gurgle (also in `snd-*.mp3`): made with [ElevenLabs](https://elevenlabs.io)
 - All models, textures and the other sounds are generated in code.
+
+SITELINE itself is under the MIT License (`LICENSE`).
