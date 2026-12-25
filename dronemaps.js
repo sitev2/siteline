@@ -623,6 +623,29 @@ const NEON = { cyan: '#38f2ff', orange: '#ff8a2a', pink: '#ff3fb4', lime: '#a8ff
 const neon = (m, a, b, c, r = 0.06) => { if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 0.05) deco(m, 'neon', { a, b, c, r }); };
 const ring = (m, x, y, z, R, c, o = {}) => deco(m, 'torus', { x, y, z, R, r: o.r || 0.07, c, ax: o.ax || 'y', spin: o.spin || 0 });
 const neonRect = (m, x0, z0, x1, z1, y, c, r) => { neon(m, [x0, y, z0], [x1, y, z0], c, r); neon(m, [x1, y, z0], [x1, y, z1], c, r); neon(m, [x1, y, z1], [x0, y, z1], c, r); neon(m, [x0, y, z1], [x0, y, z0], c, r); };
+// a start bay round the pad at (x, z) that faces (fx, fz); BAY: half its width, how far its side walls go back and
+// forward, where its shield stands and half the shield's length (long enough that nobody sees the pad past its end)
+export const BAY = { w: 3.5, back: -1.6, front: 3.9, at: 7.6, half: 7.4, h: 4.6, shield: 5.2 };
+function startBay(m, x, z, fx, fz) {
+  const B = BAY, rx = -fz, rz = fx, P = (f, r) => [x + fx * f + rx * r, z + fz * f + rz * r];
+  const along = Math.atan2(-fz, fx), across = Math.atan2(-rz, rx);       // (a box's long side runs along x turned by ry)
+  const wall = (f0, r0, f1, r1, h, ry) => {
+    const a = P(f0, r0), b = P(f1, r1), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    box(m, cx, 0, cz, L, h, 0.5, 'arenapanel', ry); box(m, cx, 0, cz, L + 0.06, 0.6, 0.56, 'hazard', ry, { nocol: true });
+    neon(m, [a[0], h + 0.05, a[1]], [b[0], h + 0.05, b[1]], NEON.cyan, 0.06);
+  };
+  for (const s of [-1, 1]) wall(B.back, s * B.w, B.front, s * B.w, B.h, along);
+  wall(B.at, -B.half, B.at, B.half, B.shield, across);
+  // arrows on the shield, pointing to the two ways out
+  const face = B.at - 0.3, dot = (r, y) => { const p = P(face, r); return [p[0], y, p[1]]; };
+  neon(m, dot(-B.half, B.shield - 0.2), dot(B.half, B.shield - 0.2), NEON.cyan, 0.05);
+  for (const s of [-1, 1]) for (const r of [1.1, 2.2, 3.3]) { neon(m, dot(s * r, 1.5), dot(s * (r + 0.7), 2.2), NEON.orange, 0.05); neon(m, dot(s * r, 2.9), dot(s * (r + 0.7), 2.2), NEON.orange, 0.05); }
+  const mid = (B.front + B.at) / 2, at = (f, r, y) => { const p = P(f, r); return [p[0], y, p[1]]; };
+  return [
+    [at(mid, 0, 1.6), at(mid, -B.half - 2, 2)], [at(mid, 0, 1.6), at(mid, B.half + 2, 2)],
+    [at(1, 0, B.shield + 2.4), at(B.at + 3, 0, B.shield + 2.4)], [at(-4, 0, 2.5)],
+  ];
+}
 function laserarena() {
   const look = { sky: ['#131a3e', '#f08a5c'], fog: '#3b3352', fogFar: 520, sun: '#ffb27a', sunI: 1.6, sunDir: [-0.5, 0.42, 0.55], hemi: ['#a9b6ff', '#4a3a44', 1.45], amb: 'industrial' };
   const m = begin({ id: 'laserarena', name: 'Laser Arena', kind: 'laser', seed: 97, size: [140, 100], ceil: 26, look, groundMat: 'arena',
@@ -713,9 +736,13 @@ function laserarena() {
   // ---- low barriers to duck behind ----
   for (const [x, z, ry] of [[40, 60, 0], [60, 40, 0], [12, 50, Math.PI / 2], [88, 50, Math.PI / 2]]) box(m, x, 0, z, 8, 3, 0.8, 'hazard', ry);
   // ---- the pads: six round the arena facing the middle (one each at the start of a round), six in the waiting room ----
+  // Each arena pad stands in a START BAY (owner's request, v16.3: "make the spawn less visible"): a wall on each side and
+  // a shield in front, no roof. No pad sees another one; you fly out left or right behind the shield (the arrows), over
+  // the top or out of the open back. `ways` = those ways out, for the bots (points one after the other).
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2 + Math.PI / 6, x = 50 + Math.cos(a) * 36, z = 50 + Math.sin(a) * 36;
     pad(m, x, z, yawTo(x, z, 50, 50)); deco(m, 'floorring', { x, z, r0: 1.45, r1: 1.62, c: NEON.cyan });
+    m.spawns[m.spawns.length - 1].ways = startBay(m, x, z, -Math.cos(a), -Math.sin(a));
   }
   const n = m.spawns.length;
   for (const z of [42, 58]) for (const x of [114, 121, 128]) { pad(m, x, z, yawTo(x, z, 100, z)); deco(m, 'floorring', { x, z, r0: 1.45, r1: 1.62, c: NEON.pink }); }

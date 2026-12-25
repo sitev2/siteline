@@ -493,7 +493,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
 - `envmap.js` — `skyEnv(renderer, { night })` = the sky + sun reflection picture (PMREM) the 3D client uses for metal (moved out of
   game.js); `metalEnv(scene, env)` gives it to every metallic material that has none (Deathrun, Board games and Estates call it once a
   second; without it their steel drew nearly black). `userData.noEnv` on a material opts out.
-- **The detailed look of the 2v2 / deathmatch maps** (v15.7; owner: "make the maps look better, i dont want to add objects, just more detailed, like what was done to the poolrooms"): Effects quality Medium
+- **The detailed look of the 2v2 / deathmatch maps** (v15.7, real depth v16.2; owner: "make the maps look better, i dont want to add objects, just more detailed, like what was done to the poolrooms"): Effects quality Medium
   and up (`wantsFx(gfx)`); Low is the plain look, to the pixel as before (keep it so). Also on the drone-only maps, and when drones fly over any of them. NOT the Backrooms levels or `backroomsdm`. Drawing only: no object added, no collision touched.
   - `surfaces.js`: `KINDS` = 24 surfaces (blocks, brick, cobble, planks, metal, snow…) as shader code `surf(p)` (p in metres → colour factor, "under" mask, gloss, cavity, height), painted ONCE on the graphics chip into two
     tileable pictures each (`surfacePainter(renderer, px, aniso)`: `get(kind)`, `noise()`; 1024 px on High, 512 on Medium; kept per renderer, painted again after a lost picture). The map's own colours stay: a surface only multiplies them.
@@ -503,8 +503,12 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     `depthFirst` = a first pass with only depths, so hidden surfaces cost nothing (a third less work); `fxSky`. A material says what it is with `material.userData.fx = { kind, keep, glass, far, turn, gloss }`; otherwise the kind comes from its
     texture (`texture.userData.kind`, textures.js) or the theme's material name (`fxKinds`, `NAMED`). A colour with `.part = 'glass' | 'wood'` (houses.js, housestyles.js, mapdeco.js) goes to a mesh of its own.
     "Is this the ground" in the shader means lower than 6.5 cm: a step of exactly the limit flickered.
-  - `planTextures(true)` (textures.js) = `makeTexture` gives an undrawn picture that only says its kind and colour. `meshSpans(world, theme, fx)` leaves out the painted-on shade then and adds `aEdge` (foot and top of each wall).
-- **Snow showers on the winter maps** (v16.2; owner: "add occasional snowing to the winter maps"; "feel free to use them as needed, i don't know much so don't listen to everything i say"): `snowfall.js`. Frostline and Summit (theme `snow`,
+  - Depth (v16.2; owner: "add depth to the bricks, rocks, ect"): a kind with `deep: [lowest, highest, gloss down there, gloss on top]` keeps its real height in the 2nd picture's alpha (instead of the gloss: no 3rd picture, because with 8
+    lamps' shadows 15 or all 16 of the 16 pictures a chip allows are in use). `FX_DEEP` in `SURF` follows the line of sight down into it (High 18 steps to 14 m, Medium 8 to 7.5 m), then goes from there towards the sun (`fxSelf` = the next stone's shadow);
+    `fxShift` moves the place where the big shadows are looked up to where that light came through the wall's face, so their edges bend over the stones (never look them up below the face: the wall would shade itself). `fxLean` = in the shade
+    the tops of stones are lighter than their undersides. `FX_WORN` + `WORN` = rounded, bitten corners and wall tops. Collision and outlines stay flat: only the picture inside a wall's face has depth.
+  - `planTextures(true)` (textures.js) = `makeTexture` gives an undrawn picture that only says its kind and colour. `meshSpans(world, theme, fx)` leaves out the painted-on shade then and adds `aEdge` (foot and top of each wall, and how far it is to a corner that sticks out on the left / right).
+- **Snow showers on the winter maps** (v16.4; owner: "add occasional snowing to the winter maps"; "feel free to use them as needed, i don't know much so don't listen to everything i say"): `snowfall.js`. Frostline and Summit (theme `snow`,
   also when drones fly there), the Winter Fair (hdview.js) and the Frozen Peak (drview.js); Effects Medium and up, nothing on Low. Drawing only: nothing on the host, nothing sent.
   - When: `snowWeather(ms)` works it out from the clock on the wall (`shower(k)`, numbers in `SHOWER`: one shower of 65–115 s every 270 s) → `fall`, `lay` (fresh snow lying about, melts after), `wind`: the same for everybody. `Game.skyTime()` =
     `Date.now()`; a replay has the match's (`Recorder.wall`). See it at once: `?snow` in the address = always; checks: `window.__snow` 0 … 1 with `?debug`.
@@ -513,6 +517,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     `lamps()` (`Game.snowLamps`, through flashshadow.js' rings: snow must never give anybody away) and the map's lamps (`group.userData.lamps`).
   - What a shower does to the light: `weather()` in mapfx.js (softer sun, more sky light, clouds, `FX_FRESH` = fresh snow on what lies open to the sky), `plainShade()` for the two plain skies. **Nobody may get harder to see**: thin haze, the shade
     never darker, footsteps untouched, no footprints (they would show where people went).
+  - Fresh snow needs one more picture (`uTop`) in the map's shaders: at night 7 for the surface + 9 shadows = all 16 a chip allows, so a material that still has a picture of its own goes without (`FX_FRESH` in mapfx.js; the `snow` check counts them).
   - `node check_snow.mjs` (~1 s: when, and the light), `node check_page.mjs snow` (~1 min: the same picture with and without flakes on all four maps; in the open there must be some, under a roof none).
 - Canal is a sunny hill village (theme `village`; own layout, generic Mediterranean style — not a copy of any CS map).
   `village: {...}` in a map def makes `World.fillHouses` split all leftover mass into separate houses (`world.houses`, `houseAt`),
@@ -1396,10 +1401,14 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     blows a drone up and it is OUT until the round ends (owner's rule): the round ends when one drone is left (it wins the round) or at
     2:30 (a draw). Most rounds won wins the match, then kills. Joining mid-round = waiting room until the next round (joining in the
     countdown = in). Leaving keeps your points if you come back by the same name.
-  - No shooting off the start (owner's request, v15.9: "you cant shoot other drones … off the start of the game"): every pad sees 2–3 others and cover is 10–16 m away, so for `LZ.safe` 5 s of
+  - No shooting off the start (owner's request, v15.9: "you cant shoot other drones … off the start of the game"): for `LZ.safe` 5 s of
     every round nobody's laser works. The host refuses shots (`safeLeft()`; they don't use up the 3 s) and bots fly off without looking for anyone; the screen says GO!, "LASERS IN n" in the top line,
     the ring fills up, the phone button is faded (`.lz-safe`), then FIGHT! (`LaserClient.safeLeft` works it out itself too, so it also holds on an older game server).
     `topX` keeps the top line clear of the phone's top buttons.
+  - Start bays (owner's request, v16.3: "maybe make the spawn less visible"; before, over half the lines between two pads were open): `startBay()` / `BAY` in dronemaps.js puts a wall on each side of
+    every arena pad and a shield 7.6 m in front with orange arrows, NO roof (nobody can sit in one unseen) and an open back. Out in ~3 s, left / right / over / back; `spawn.ways` = those routes for the
+    bots (`b.way`). If a wall is shortened, somebody sees in past the shield's end: `check_laser.mjs` measures it (no pad sees a pad, a pad is seen from < 15 % of the arena). Names
+    (`LaserClient.nameShown`) show only while you can see the drone, not through walls; watching / in the waiting room always.
   - Shots: the screen sends `{t:'zap', o, d, hit}`; the host checks the 3 s (− 0.35 s slack), that `o` is within 3.5 m of the shooter's
     drone, that the target was alive and one of its positions of the last 0.9 s (bots: + now) lies within `LZ.tol` 1.9 m of the beam
     before anything solid (`rayDist` in dronephys.js, `rayPoint`) → `fpvfx` 'zap' (to the others: the beam) and 'boom' (everyone);
@@ -1425,14 +1434,14 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     good"): a neon stadium at dusk, our own design. Arena x 0–100 × z 0–100: 6 m panel walls with a hazard band and neon, an energy
     barrier (hex field, `field` deco) above them up to the sky's edge (26 m); a core tower with a wide glowing top and a pink ring
     above it to fly through (collision capsules), two bridges at 9 m, four container stacks, three pylons, an open 3-floor concrete
-    frame (holes to fly up through), goal arches, four hovering platforms, low hazard barriers; 6 pads round the middle. East: a
+    frame (holes to fly up through), goal arches, four hovering platforms, low hazard barriers; 6 pads round the middle, each in a start bay. East: a
     building with a big "LASER ARENA" screen on the roof and the WAITING ROOM (x 102–140, z 30–70, 10 m high; `md.room` = its 6 pads,
     `inRoom`) behind a long glass window ('_glass' novis solid + `glass` deco; a novis barrier above the building). Outside, drawn only
     (`nocol`): crowd stands under canopies, four floodlight towers, a city skyline with red beacons, a dark apron. Decos in droneview.js:
     `neon` (glowing tube + halo, merged by colour), `torus`, `field`, `screen`, `carpet`, `glow`, `beacon`, `flood`, `floorring`,
     `clamp`, `apron`, `glass`; textures `panelTex`, `hazardTex`, `crowdTex`, `arenaFloorTex`, `fieldTex`; the floor: dark plates with
     glowing lines every 20 m and rings round the core. Sounds `laser`, `boom`, `ready` (audio.js `DRS`).
-  - `node check_laser.mjs` (~1 s): the map (pads, the waiting room sealed off, lasers stop at the glass), the rules with pretend pilots
+  - `node check_laser.mjs` (~1 s): the map (pads, start bays and their ways out, the waiting room sealed off, lasers stop at the glass), the rules with pretend pilots
     (countdown, no lasers for the first 5 s, 3 s, through-the-tower / far-away / wrong-spot hits refused, out until the round ends, last one flying wins, 2:30 draw,
     the next round, late joiners, leaving, 3 / 5 / 8 rounds and the results, online needs 2, fpvOk, switching game both ways), and a
     whole Practice match against bots on every difficulty (they hit, never fly into anything, stay in the arena, Play again).
@@ -2140,7 +2149,7 @@ Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhos
 - `node check_page.mjs [names] [--part 1/3] [--shots folder] [--list]` opens the real page in a browser (nothing reaches the internet) and
   starts every mode, map kind and Backrooms level: no errors, and the picture isn't blank; `opening` / `openingold` = the menu before the rest has
   arrived (loader.js); `buttons` = the touch buttons of every kind of game on six screen sizes (568 × 320 … iPad): none on top of another or off the
-  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8); `dronemaps` = the drone maps on High, Medium and Low (v15.8); `snow` = the winter maps while it snows (v16.2); `warmup` / `warmguest` = the lobby's warm-up (v15.0); `replay` / `replaydm` / `replaylobby` = replays and highlights (v15.1). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
+  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8); `dronemaps` = the drone maps on High, Medium and Low (v15.8); `snow` = the winter maps while it snows (v16.4); `warmup` / `warmguest` = the lobby's warm-up (v15.0); `replay` / `replaydm` / `replaylobby` = replays and highlights (v15.1). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
   touch button goes in `TOUCH` there. Run it in parts side by side (~2 min in 3 parts).
   **Add a line to its `GAMES` for a new mode or map.**
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

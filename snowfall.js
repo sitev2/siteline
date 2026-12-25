@@ -1,4 +1,4 @@
-// Snow showers on the winter maps (owner's request, v16.2: "add occasional snowing to the winter maps"): Frostline, Summit, Blend
+// Snow showers on the winter maps (owner's request, v16.4: "add occasional snowing to the winter maps"): Frostline, Summit, Blend
 // In's Winter Fair and Deathrun's Frozen Peak. Graphics "Effects quality" Medium and up; Low has none.
 //   • when: snowWeather(time) works it out from the clock on the wall, so everybody in a match sees the same shower and no game
 //     server has to know about it. Every four or five minutes it snows for one to two minutes, harder or lighter, and stops again

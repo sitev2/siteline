@@ -547,8 +547,8 @@ async function replay(page, errors, online, dm) {
       // (head or chest: with a tall crate at their back only the head shows)
       const sees = [1.6, 1.2].some(h => { const y = w.rp.y + h - c.y, l = Math.hypot(x, y, z); return g.world.trace(c.x, c.y, c.z, x / l, y / l, z / l, l).t > l - 0.5; });
       return { kind: g.cams.kind, alive: w.alive, eye: Math.hypot(x, z), up: c.y - w.rp.y, pitch: g.camera.rotation.x, sees, gun: !!g.viewModel && g.viewModel.visible, plate: (() => {
-        // (their plate stands over their head; through their eyes there are no names)
-        const T = [...document.querySelectorAll('#rp-tags .star')].filter(e => e.style.display !== 'none'); if (g.cams.eyes) return !T.length;
+        // (their plate stands over their head; through their eyes there are no names, and none closer than 1.15 m either (replaymarks.js): with a wall behind it the camera above them comes that close)
+        const T = [...document.querySelectorAll('#rp-tags .star')].filter(e => e.style.display !== 'none'); if (g.cams.eyes || Math.hypot(x, w.rp.y + 1.98 - c.y, z) < 1.15) return !T.length;
         const r = T.length === 1 && T[0].getBoundingClientRect(), p = g.camera.position.clone().set(w.rp.x, w.rp.y + 1.98, w.rp.z).project(g.camera), px = (p.x + 1) / 2 * innerWidth, py = (1 - p.y) / 2 * innerHeight;
         return !!r && T[0].textContent === (w.id === g.rec.myId ? 'You' : w.name) && Math.abs(r.left + r.width / 2 - px) < 3 && (Math.abs(r.bottom - py) < 16 || py < 118);
       })(), shown: w.model.root.visible };
@@ -557,13 +557,13 @@ async function replay(page, errors, online, dm) {
   }
   // ---- who is who: a line round everybody, the watched one's in white; on and off ----
   const marks = () => page.evaluate(() => window.__undrawn((g, step) => {
-    step(); const out = { n: 0, off: 0, star: 0, names: [...document.querySelectorAll('#rp-tags > *')].filter(e => e.style.display !== 'none').length };
+    step(); const w = g.remotes.get(g.watch), c = g.camera.position, out = { close: Math.hypot(w.rp.x - c.x, w.rp.y + 1.98 - c.y, w.rp.z - c.z) < 1.15, n: 0, off: 0, star: 0, names: [...document.querySelectorAll('#rp-tags > *')].filter(e => e.style.display !== 'none').length };
     for (const r of g.remotes.values()) for (const p of Object.values(r.model.rag)) { const m = p.seg.children.filter(c => c.userData.rim); if (m.length !== 1) return { broken: `${m.length} lines on one part` }; if (!m[0].material.depthTest) return { broken: 'seen through walls' }; out.n++; if (!m[0].material.visible) out.off++; if (m[0].material.uniforms.tint.value.getHexString() === 'ffffff') { out.star++; if (r.id !== g.watch) out.broken = 'white round somebody else'; } }
     return out;
   }));
-  await page.keyboard.press('4'); let mk = await marks(); want(!mk.broken && mk.n >= 30 && !mk.off && mk.star > 8 && mk.names >= 1, `everybody has their line and the watched one a white one ${JSON.stringify(mk)}`);
+  await page.keyboard.press('4'); let mk = await marks(); want(!mk.broken && mk.n >= 30 && !mk.off && mk.star > 8 && (mk.names >= 1 || mk.close), `everybody has their line and the watched one a white one ${JSON.stringify(mk)}`);
   await page.keyboard.press('n'); mk = await marks(); want(mk.off === mk.n && !mk.names, `N takes the names and lines away ${JSON.stringify(mk)}`);
-  await tap('rp-cam'); await tap('rp-names'); mk = await marks(); want(!mk.off && mk.names >= 1 && await open('rp-cams'), 'and the button in the list brings them back');
+  await tap('rp-cam'); await tap('rp-names'); mk = await marks(); want(!mk.off && (mk.names >= 1 || mk.close) && await open('rp-cams'), `and the button in the list brings them back ${JSON.stringify(mk)}`);
   await page.evaluate(() => window.__app.state.replay.menu(false)); await page.keyboard.press('6');
   const eye = () => page.evaluate(() => { const c = window.__app.state.replay.game.camera.position; return [c.x, c.y, c.z]; });
   const steps = (n) => page.evaluate(n => window.__undrawn((g, step) => { for (let i = 0; i < n; i++) step(); }), n);
@@ -754,6 +754,17 @@ async function snow(page, errors) {
     const roof = at.roof === 'indoor' ? await page.evaluate(() => { const c = window.__app.game.course, [a, b] = c.indoor[0]; return [(a + b) / 2, 1.7, 0, Math.PI, -0.1]; }) : at.roof;
     if (roof) { const n = await seen(roof); want(n === 0, `${name}: none under a roof (${n})`); }
     if (name === 'night') {
+      // a graphics chip allows 16 pictures in one shader: with eight flashlights' shadows and the moon's there must still be room for the fresh snow (phones refuse to draw anything that needs more)
+      const most = await page.evaluate(() => {
+        const R = window.__app.game.renderer, gl = R.getContext(), S = new Set([gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_CUBE_SHADOW]); let most = 0;
+        for (const { program: p } of R.info.programs) {
+          let n = 0, fresh = false;
+          for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const u = gl.getActiveUniform(p, i); if (u.name === 'uTop') fresh = true; if (S.has(u.type) && !/ShadowMap/.test(u.name)) n += u.size; }
+          if (fresh) most = Math.max(most, n);
+        }
+        return most;
+      });
+      want(most > 0 && most + 9 <= 16, `night: room for the fresh snow beside nine shadows (${most} + 9 of 16 pictures)`);
       const dark = open, lit = await page.evaluate(async at => { const g = window.__app.game, S = window.__fall(); g.updateFlashlights = () => {}; g.snowLamps = () => [{ p: { x: at[0], y: at[1], z: at[2] }, d: { x: -Math.sin(at[3]), y: 0, z: -Math.cos(at[3]) }, k: 0.8, row: -1 }]; await window.__frames(3); return window.__flakes(at); }, at.open);
       want(lit > dark, `night: a flashlight shows more of them (${dark} → ${lit})`);
     }

@@ -4,8 +4,8 @@
 // until the round ends: the round ends when only one drone is left (it wins the round) or after LZ.roundTime (2:30,
 // a draw). Between rounds and while you're out you can fly round the waiting room behind the glass (or watch).
 // The match is 3, 5 or 8 rounds; most rounds won wins (then kills). Practice adds bots (LaserBot, below).
-// Every round starts with LZ.safe s without lasers (owner's request, v15.9): the pads see each other, so before that
-// the first click after the countdown could end somebody's round. Now everyone can fly to cover first.
+// Every round starts with LZ.safe s without lasers (owner's request, v15.9), so everyone can fly off first; since v16.3
+// every pad also stands in a start bay (dronemaps.js), where no other pad can see it.
 //
 // The host checks every hit: the shooter's 3 s are up, the shot starts where their drone really is, and the drone they
 // say they hit really was on the beam's line (one of its positions of the last ~0.8 s), with nothing solid in between.
@@ -16,7 +16,7 @@ export const LZ = {
   rounds: [3, 5, 8],     // the match: 3, 5 or 8 rounds (owner's choice)
   roundTime: 150,        // s: 2:30, then the round is a draw
   count: 4,              // s on the pads before a round (3, 2, 1 at the end)
-  safe: 5,               // s at the start of a round in which nobody's laser works, the bots' neither (cover is 2–3 s away from every pad)
+  safe: 5,               // s at the start of a round in which nobody's laser works, the bots' neither (out of a start bay takes about 3)
   intermission: 8,       // s between rounds (everyone in the waiting room)
   wait: 12,              // s at most to wait for everyone's game to load
   cool: 3,               // s between two shots
@@ -253,6 +253,7 @@ export class LaserHost {
     const s = this.md.spawns[this.slots[b.id] % this.md.spawns.length];
     b.p = [s.x, s.y, s.z]; b.v = [0, 0, 0]; b.yaw = s.yaw; b.q = qypr(s.yaw, 0, 0); b.hist = []; b.wp = null; b.tgt = null; b.seen = 0;
     b.fireAt = now() + LZ.safe + 1 + rnd();
+    b.way = s.ways ? [...s.ways[Math.floor(rnd() * s.ways.length)]] : [];     // (out of its start bay: dronemaps.js)
   }
   // everyone a bot could shoot at: { id, p: [x, y, z], ref }
   enemiesOf(b) {
@@ -319,7 +320,10 @@ export class LaserHost {
       b.sideT -= dt; if (b.sideT <= 0) { b.sideT = 1.4 + rnd() * 2; b.side = -b.side; }
       const keep = dh > 22 ? 1 : dh < 11 ? -1 : 0;
       goal = [b.p[0] + (dx / dh) * keep * 4 + (-dz / dh) * b.side * 4, b.p[1] + Math.max(-2, Math.min(2, e[1] - b.p[1])), b.p[2] + (dz / dh) * keep * 4 + (dx / dh) * b.side * 4];
-      b.wp = null;
+      b.wp = null; b.way = [];
+    } else if (b.way && b.way.length) {
+      goal = b.way[0];
+      if (Math.hypot(goal[0] - b.p[0], goal[1] - b.p[1], goal[2] - b.p[2]) < 1.3) b.way.shift();
     } else {
       if (!b.wp || Math.hypot(b.wp[0] - b.p[0], b.wp[1] - b.p[1], b.wp[2] - b.p[2]) < 2.5) b.wp = this.pickWaypoint(b);
       goal = b.wp;
@@ -346,7 +350,7 @@ export class LaserHost {
       if (!moved) { b.wp = null; b.side = -b.side; }
     }
     b.stuckT += dt;
-    if (b.stuckT > 2) { if (b.stuckP && Math.hypot(b.p[0] - b.stuckP[0], b.p[2] - b.stuckP[2]) < 0.6 && !b.vis) b.wp = null; b.stuckP = [...b.p]; b.stuckT = 0; }
+    if (b.stuckT > 2) { if (b.stuckP && Math.hypot(b.p[0] - b.stuckP[0], b.p[2] - b.stuckP[2]) < 0.6 && !b.vis) { b.wp = null; b.way = []; } b.stuckP = [...b.p]; b.stuckT = 0; }
     // turn: to its target, else the way it is flying
     let face = b.yaw;
     if (b.vis && b.tgt) face = Math.atan2(-(b.tgt.p[0] - b.p[0]), -(b.tgt.p[2] - b.p[2]));
