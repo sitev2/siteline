@@ -41,8 +41,8 @@ export function fxKinds(name, spec, themeName) {
 }
 const groundKind = (kind, themeName) => (themeName === 'snow' ? 'snow' : themeName === 'railyard' ? 'gravel' : themeName === 'harbour' ? 'setts' : kind === 'blocks' ? 'flags' : kind);
 const underOf = (kind, L) => ({ brick: MORTAR, metal: RUST, steel: RUST, tread: RUST, drum: RUST, plaster: STONE, oldplaster: STONE, rubble: MORTAR, terracotta: GROUT, cotto: GROUT })[kind] || L.under;
-// how far the surface sticks out (m) for the parallax on High
-const DEPTH = { blocks: 0.030, brick: 0.013, cobble: 0.034, setts: 0.026, rubble: 0.040, flags: 0.014, terracotta: 0.010, metal: 0.030, planks: 0.008, rooftile: 0.05 };
+// how worn the corners of walls and the edges of their tops are (how far in from the edge, m)
+const WORN = { blocks: 0.034, brick: 0.016, plaster: 0.016, oldplaster: 0.026, rubble: 0.045, panel: 0.018, concrete: 0.018, flags: 0.024, planks: 0.007, sand: 0.05, snow: 0.07 };
 
 // ---------- light, worked out once ----------
 const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
@@ -191,9 +191,9 @@ const PARS = /* glsl */`
   #ifdef FX_WATER
     uniform sampler2D uRefl; uniform mat4 uReflMat; uniform float uReflOn;
   #endif
-  uniform vec3 uVs, uGrS, uUnder, uDust, uSkyE, uMin, uHaze; uniform vec4 uWear; uniform vec3 uTile; uniform float uBounce, uGloss, uDepth, uBump, uExpo;
+  uniform vec3 uVs, uGrS, uUnder, uDust, uSkyE, uMin, uHaze; uniform vec4 uWear; uniform vec3 uTile; uniform float uBounce, uGloss, uBump, uExpo, uWorn; uniform vec4 uDeep;
   #ifdef FX_EDGE
-    varying vec2 vEdge;
+    varying vec4 vEdge;
   #endif
   #ifdef FX_UV
     varying vec2 vFxUv;
@@ -201,10 +201,13 @@ const PARS = /* glsl */`
   #ifdef FX_SUN
     uniform highp sampler2DShadow uSunMap; uniform mat4 uSunMat; uniform float uSunTexel;
   #endif
-  float fxGloss, fxCav, fxVis, fxWet; vec3 fxAmb, fxNw, fxPw, fxSpec;
+  float fxGloss, fxCav, fxVis, fxWet, fxSelf, fxSunK; vec3 fxAmb, fxNw, fxPw, fxSpec, fxShift;
+  #ifdef FX_DEEP
+    float fxHigh(vec2 q, float l) { return textureLod(uSb, q, l).a; }
+  #endif
   float fxSunShade() {
     #ifdef FX_SUN
-      vec3 p = (uSunMat * vec4(fxPw + fxNw * 0.07, 1.0)).xyz * 0.5 + 0.5; p.z -= 0.0011;
+      vec3 p = (uSunMat * vec4(fxPw + fxShift + fxNw * 0.07, 1.0)).xyz * 0.5 + 0.5; p.z -= 0.0011;
       if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
       float t = uSunTexel * 0.9;
       return 0.25 * (texture(uSunMap, p + vec3(-t, -t * 0.4, 0.0)) + texture(uSunMap, p + vec3(t * 0.4, -t, 0.0)) + texture(uSunMap, p + vec3(t, t * 0.4, 0.0)) + texture(uSunMap, p + vec3(-t * 0.4, t, 0.0)));
@@ -240,17 +243,19 @@ const PARS = /* glsl */`
 const SURF = /* glsl */`
   fxPw = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
   fxNw = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-  float fxDist = length(vViewPosition); fxGloss = 0.10 * uGloss; fxCav = 1.0; fxWet = 0.0; vec3 fxGeoN = fxNw;
+  float fxLean = 0.0, fxDist = length(vViewPosition); fxGloss = 0.10 * uGloss; fxCav = 1.0; fxWet = 0.0; fxSelf = 1.0; fxSunK = -1.0; fxShift = vec3(0.0); vec3 fxGeoN = fxNw;
   vec3 fxA = abs(fxNw); vec2 fxU; vec3 fxT, fxB; bool fxFlat = fxA.y > 0.72;
   if (fxFlat) { fxU = fxPw.xz; fxT = vec3(1.0, 0.0, 0.0); fxB = vec3(0.0, 0.0, 1.0); }
   else if (fxA.x > fxA.z) { fxU = fxPw.zy; fxT = vec3(0.0, 0.0, 1.0); fxB = vec3(0.0, 1.0, 0.0); }
   else { fxU = fxPw.xy; fxT = vec3(1.0, 0.0, 0.0); fxB = vec3(0.0, 1.0, 0.0); }
+  // along the wall, the way its corners are counted (from its left end to its right end, seen from outside)
+  vec3 fxSide = vec3(fxGeoN.z, 0.0, -fxGeoN.x);
   vec4 fxN1 = texture2D(uNz, fxU / 17.0), fxN2 = texture2D(uNz, fxU / 4.7 + 0.37);
   #ifdef FX_KIND
     #ifdef FX_UV
-      vec2 fxQ = vFxUv * uTile.xy;
+      vec2 fxQ = vFxUv * uTile.xy, fxScale = vec2(1.0);
       { vec3 px = dFdx(fxPw), py = dFdy(fxPw); vec2 ux = dFdx(vFxUv), uy = dFdy(vFxUv); float dt = ux.x * uy.y - ux.y * uy.x;
-        if (abs(dt) > 1e-12) { fxT = normalize((px * uy.y - py * ux.y) * sign(dt)); fxB = normalize((py * ux.x - px * uy.x) * sign(dt)); } }
+        if (abs(dt) > 1e-12) { fxT = (px * uy.y - py * ux.y) / dt; fxB = (py * ux.x - px * uy.x) / dt; fxScale = 1.0 / max(vec2(length(fxT), length(fxB)), 1e-3); fxT *= fxScale.x; fxB *= fxScale.y; } }
     #else
       vec2 fxQ = fxU * uTile.xy;
       #ifdef FX_TURN
@@ -258,13 +263,43 @@ const SURF = /* glsl */`
       #endif
     #endif
     #ifdef FX_DEEP
-      // parallax: look along the ray until it dips under the surface (its height is the joints' picture: low in the joints)
-      if (fxDist < 11.0) {
-        vec3 vd = normalize(cameraPosition - fxPw); float vn = max(dot(vd, fxNw), 0.16), k = smoothstep(11.0, 5.5, fxDist);
-        vec2 dir = -vec2(dot(vd, fxT), dot(vd, fxB)) / vn * uDepth * uTile.xy * k; vec2 gx = dFdx(fxQ), gy = dFdy(fxQ);
-        const float NS = 6.0; float lay = 0.0, prev = 0.0, pl = 0.0; vec2 q = fxQ;
-        for (float i = 0.0; i < NS; i++) { float hh = 1.0 - textureGrad(uSb, q, gx, gy).b; if (hh <= lay) { float a = hh - lay, b = prev - pl; lay = mix(pl, lay, clamp(b / max(b - a, 1e-4), 0.0, 1.0)); break; } prev = hh; pl = lay; lay += 1.0 / NS; q = fxQ + dir * lay; }
-        fxQ += dir * min(lay, 1.0);
+      // real depth: follow the line of sight down between the stones until it meets one (uDeep.x = how deep the joints are, .y = as far away as this)
+      if (fxDist < uDeep.y) {
+        vec2 sc = uTile.xy; float fade = smoothstep(uDeep.y, uDeep.y * 0.6, fxDist), deep = uDeep.x * fade;
+        #ifdef FX_UV
+          sc *= fxScale;
+        #endif
+        #ifdef FX_TURN
+          if (!fxFlat) sc = sc.yx;
+        #endif
+        vec2 gx = dFdx(fxQ), gy = dFdy(fxQ); float lod = max(log2(max(length(gx), length(gy)) * float(textureSize(uSb, 0).x)) - 0.6, 0.6);      // (a little soft, or the stones' edges fray right in front of your nose)
+        vec3 vd = normalize(cameraPosition - fxPw); float vn = max(dot(vd, fxNw), 0.20); vec2 side = -vec2(dot(vd, fxT), dot(vd, fxB)) / vn * deep, dir = side * sc;
+        float n = ceil(mix(float(FX_STEPS), float(FX_STEPS) * 0.4, vn) * (0.4 + 0.6 * fade)), st = 1.0 / n, lay = 0.0, gap = 1.0 - fxHigh(fxQ, lod), was = gap; bool hit = gap < 0.004;
+        if (!hit) for (float i = 1.0; i <= float(FX_STEPS); i++) {
+          lay = i * st; gap = 1.0 - fxHigh(fxQ + dir * lay, lod) - lay;
+          if (gap <= 0.0 || lay >= 1.0) break;
+          was = gap;
+        }
+        if (!hit) { lay = clamp(lay - st * clamp(-gap / max(was - gap, 1e-4), 0.0, 1.0), 0.0, 1.0); }
+        vec2 q = fxQ + dir * lay;
+        #if FX_STEPS > 10
+          { float g2 = 1.0 - fxHigh(q, lod) - lay; lay = clamp(lay + g2 * 0.5, 0.0, 1.0); q = fxQ + dir * lay; }
+        #endif
+        // and from there up towards the sun: does the next stone stand in its way?
+        float ln = dot(uSunDir, fxNw); vec2 ls = vec2(dot(uSunDir, fxT), dot(uSunDir, fxB)) / max(ln, 0.16) * deep;
+        // where the light that falls on this spot came through the wall's face: big shadows bend over the stones too
+        fxShift = fxT * (side.x * lay + ls.x * lay) + fxB * (side.y * lay + ls.y * lay);
+        #ifdef FX_SUN
+          fxSunK = ln > 0.0 ? fxSunShade() : 0.0;
+        #else
+          fxSunK = 1.0;
+        #endif
+        if (ln > 0.0 && lay > 0.03 && fxSunK > 0.02) {
+          float sh = 0.0, low = 1.0 - lay;
+          for (float i = 0.0; i < float(FX_RAYS); i++) { float u = (i + 0.7) / float(FX_RAYS); u *= u * 0.45 + 0.55; sh = max(sh, (fxHigh(q + ls * sc * u * lay, lod) - low - u * lay) * (1.25 - u)); }
+          fxSelf = 1.0 - smoothstep(0.02, 0.16, sh) * 0.92 * fade;
+        }
+        fxQ = q;
       }
     #endif
     vec4 fxS = texture2D(uSa, fxQ), fxR = texture2D(uSb, fxQ);
@@ -278,9 +313,24 @@ const SURF = /* glsl */`
       fxM = clamp(fxM + smoothstep(0.52, 0.72, fxN1.x) * 0.35 * fxM, 0.0, 1.0);
     #endif
     diffuseColor.rgb = mix(diffuseColor.rgb * fxMul, uUnder * (0.80 + 0.40 * fxS.g), fxM);
-    fxCav = fxR.b; fxGloss = fxR.a * uGloss;
+    fxCav = fxR.b;
+    #ifdef FX_HIGH
+      fxCav *= mix(0.72, 1.0, smoothstep(0.0, 0.55, fxR.a));
+      fxGloss = mix(uDeep.z, uDeep.w, smoothstep(0.35, 0.95, fxR.a)) * (1.0 - 0.8 * fxM) * uGloss;
+    #else
+      fxGloss = fxR.a * uGloss;
+    #endif
     vec2 fxBump = (fxR.xy * 2.0 - 1.0) * uBump;
     fxNw = normalize(fxT * fxBump.x + fxB * fxBump.y + fxNw * sqrt(max(0.05, 1.0 - dot(fxBump, fxBump))));
+    fxLean = dot(fxNw - fxGeoN, normalize(vec3(uSunDir.x * 0.55, 0.85, uSunDir.z * 0.55)));
+  #endif
+  #if defined(FX_EDGE) && defined(FX_WORN)
+    // corners and top edges are knocked round: the light catches them, and here and there a piece is gone
+    if (!fxFlat && fxDist < 30.0 && min(min(vEdge.z, vEdge.w), vEdge.y - fxPw.y) < uWorn * 3.6) {
+      float bite = texture2D(uNz, fxPw.xy * 0.9 + fxPw.z * 0.77).w, bite2 = texture2D(uNz, fxPw.zy * 0.31 + fxPw.x * 0.23).z, r = uWorn * (0.35 + 1.1 * bite + 2.2 * smoothstep(0.56, 0.72, bite2));
+      float el = 1.0 - clamp(vEdge.z / r, 0.0, 1.0), er = 1.0 - clamp(vEdge.w / r, 0.0, 1.0), up = 1.0 - clamp((vEdge.y - fxPw.y) / r, 0.0, 1.0), k = max(max(el, er), up);
+      if (k > 0.0) { fxNw = normalize(fxNw + fxSide * ((er * er - el * el) * 0.9) + vec3(0.0, up * up * 0.9, 0.0)); diffuseColor.rgb *= 1.0 + 0.10 * k; fxCav = mix(fxCav, 1.0, k * 0.4); fxSelf = mix(fxSelf, 1.0, k * 0.5); }
+    }
   #endif
   // no two places the same: big soft differences in tone
   diffuseColor.rgb *= (0.86 + 0.28 * fxN1.x) * (0.93 + 0.14 * fxN2.y) * mix(vec3(1.025, 1.0, 0.97), vec3(0.98, 1.0, 1.03), fxN1.z);
@@ -293,6 +343,8 @@ const SURF = /* glsl */`
   #else
     fxVis = 1.0; fxAmb = uSkyE * (0.62 + 0.38 * fxNw.y) + uMin;
   #endif
+  // in the shade too the light comes from above: the tops of stones catch it, their undersides don't
+  fxAmb *= clamp(1.0 + 0.62 * fxLean, 0.35, 1.45);
   #ifndef FX_BARE
     // dirt: along the foot of walls, on the ground beside them, streaks where the rain runs down
     float fxDirt = 0.0, fxTouch = 1.0;
@@ -368,7 +420,8 @@ const TONE = /* glsl */`
   outgoingLight = (outgoingLight + reflectedLight.directSpecular) * uExpo + fxSpec;
   outgoingLight = mix(outgoingLight, 0.62 + 0.40 * (1.0 - exp(-(outgoingLight - 0.62) / 0.40)), step(0.62, outgoingLight));
 `;
-const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= fxSunShade();');
+const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= fxSelf * (fxSunK < 0.0 ? fxSunShade() : fxSunK);')
+  .replace('vDirectionalShadowCoord[ i ] )', '( vDirectionalShadowCoord[ i ] + directionalShadowMatrix[ i ] * vec4( fxShift, 0.0 ) ) )');
 
 function patch(mat, defs, uni) {
   mat.defines = { ...(mat.defines || {}), ...defs };
@@ -378,13 +431,14 @@ function patch(mat, defs, uni) {
     Object.assign(sh.uniforms, uni);
     if (defs.FX_EDGE || defs.FX_UV) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-        ${defs.FX_EDGE ? 'attribute vec2 aEdge; varying vec2 vEdge;' : ''}
+        ${defs.FX_EDGE ? 'attribute vec4 aEdge; varying vec4 vEdge;' : ''}
         ${defs.FX_UV ? 'varying vec2 vFxUv;' : ''}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${defs.FX_EDGE ? 'vEdge = aEdge;' : ''}
         ${defs.FX_UV ? 'vFxUv = uv;' : ''}`);
     }
     sh.fragmentShader = sh.fragmentShader
+      .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n  uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];\n#endif')
       .replace('#include <lights_lambert_pars_fragment>', '#include <lights_lambert_pars_fragment>\n' + PARS)
       .replace('#include <normal_fragment_maps>', SURF)
       .replace('#include <lights_fragment_begin>', LIGHTS)
@@ -544,13 +598,13 @@ export function dressFx(world, theme, group, renderer, gfx, { sun, hemi, floor, 
     const w = world.water; U.uWaterY.value = w[0].y;
     U.uWater.value.set(Math.min(...w.map(q => q.x0)) - 0.3, Math.min(...w.map(q => q.z0)) - 0.3, Math.max(...w.map(q => q.x1)) + 0.3, Math.max(...w.map(q => q.z1)) + 0.3);
   }
-  const still = (!gfx.shadows || gfx.shadows === 'off') && !night, deep = hi && gfx.effects !== 'medium';
+  const still = (!gfx.shadows || gfx.shadows === 'off') && !night;
   const seen = new Set();
   const dress = (mat, o) => {
     if (seen.has(mat) || !mat.isMeshLambertMaterial) return;
     seen.add(mat);
     const F = mat.userData.fx || {}, info = (mat.map && mat.map.userData) || {};
-    const defs = {}, uni = { ...U, uUnder: u(C(L.under)), uTile: u(new THREE.Vector3(1, 1, 0)), uGloss: u(F.gloss || 1), uDepth: u(0), uBump: u(1), uSa: u(null), uSb: u(null) };
+    const defs = {}, uni = { ...U, uUnder: u(C(L.under)), uTile: u(new THREE.Vector3(1, 1, 0)), uGloss: u(F.gloss || 1), uDeep: u(new THREE.Vector4()), uWorn: u(0), uBump: u(1), uSa: u(null), uSb: u(null) };
     if (still && !F.far) defs.FX_SUN = 1;
     if (F.far) defs.FX_FAR = 1;
     let kind = F.kind || (info.kind ? fxKinds('', [info.kind], name)[0] : mat.map ? null : 'plain');
@@ -567,7 +621,11 @@ export function dressFx(world, theme, group, renderer, gfx, { sun, hemi, floor, 
       if (kind === 'cobble' || kind === 'setts' || kind === 'flags') defs.FX_LOOSE = 1;
       if (kind === 'snow') defs.FX_SNOW = 1;
       if (F.turn) defs.FX_TURN = 1;
-      if (deep && DEPTH[kind] && !s.box) { defs.FX_DEEP = 1; uni.uDepth.value = DEPTH[kind]; }
+      if (s.deep) {      // (seen as far as it can be told: a joint is a pixel or two wide by then)
+        defs.FX_HIGH = 1; uni.uDeep.value.set(s.deep[1] - s.deep[0], hi ? 14 : 7.5, s.deep[2], s.deep[3]);
+        if (!F.flat) { defs.FX_DEEP = 1; defs.FX_STEPS = hi ? 18 : 8; defs.FX_RAYS = hi ? 6 : 3; }
+      }
+      if (WORN[kind] && o.geometry && o.geometry.attributes.aEdge) { defs.FX_WORN = 1; uni.uWorn.value = WORN[kind]; }
       if (L.wet && o === floor && !night) defs.FX_WET = 1;
       // the drawn picture goes; its colour stays (plywood keeps its print)
       if (mat.map && !F.keep) { if (info.base) mat.color.multiply(C(info.base)); mat.map = null; }

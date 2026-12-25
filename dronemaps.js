@@ -736,7 +736,7 @@ function laserarena() {
   // ---- low barriers to duck behind ----
   for (const [x, z, ry] of [[40, 60, 0], [60, 40, 0], [12, 50, Math.PI / 2], [88, 50, Math.PI / 2]]) box(m, x, 0, z, 8, 3, 0.8, 'hazard', ry);
   // ---- the pads: six round the arena facing the middle (one each at the start of a round), six in the waiting room ----
-  // Each arena pad stands in a START BAY (owner's request, v16.2: "make the spawn less visible"): a wall on each side and
+  // Each arena pad stands in a START BAY (owner's request, v16.3: "make the spawn less visible"): a wall on each side and
   // a shield in front, no roof. No pad sees another one; you fly out left or right behind the shield (the arrows), over
   // the top or out of the open back. `ways` = those ways out, for the bots (points one after the other).
   for (let k = 0; k < 6; k++) {

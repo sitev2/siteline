@@ -35,7 +35,7 @@ for (let y = 0.3; y < 25.8; y += 0.5) for (let z = 1; z < 99; z += 1.5) ok(!md.c
 ok(rayDist(md.col, [90, 5, 50], [1, 0, 0], 60) < 11.5, 'a laser goes through the waiting room\'s glass');
 ok(rayDist(md.col, [30, 22, 50], [1, 0, 0], 15) >= 14.9, 'no clear shot high over the middle (the test spot)');
 
-// the start bays (v16.2): nobody on a pad sees anybody on another one, whatever height they hover at
+// the start bays (v16.3): nobody on a pad sees anybody on another one, whatever height they hover at
 const sees = (a, b) => { const v = b.map((c, i) => c - a[i]), L = Math.hypot(...v); return rayDist(md.col, a, v.map(c => c / L), L) >= L - 0.6; };
 const HOVER = [0.3, 1, 2, 3];
 md.spawns.forEach((a, i) => md.spawns.forEach((b, j) => {

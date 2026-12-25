@@ -4,7 +4,7 @@
 // until the round ends: the round ends when only one drone is left (it wins the round) or after LZ.roundTime (2:30,
 // a draw). Between rounds and while you're out you can fly round the waiting room behind the glass (or watch).
 // The match is 3, 5 or 8 rounds; most rounds won wins (then kills). Practice adds bots (LaserBot, below).
-// Every round starts with LZ.safe s without lasers (owner's request, v15.9), so everyone can fly off first; since v16.2
+// Every round starts with LZ.safe s without lasers (owner's request, v15.9), so everyone can fly off first; since v16.3
 // every pad also stands in a start bay (dronemaps.js), where no other pad can see it.
 //
 // The host checks every hit: the shooter's 3 s are up, the shot starts where their drone really is, and the drone they
