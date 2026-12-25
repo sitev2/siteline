@@ -5,6 +5,7 @@
 // few meshes (one per material) with a colour per vertex, so a whole map is a handful of draw calls.
 import * as THREE from 'three';
 import { HD } from './hdlogic.js';
+import { Snowfall, plainShade } from './snowfall.js';
 
 // ---------- small helpers ----------
 const geoCache = new Map();
@@ -1223,15 +1224,11 @@ export function buildHdScene(map, renderer, G, envTex = null) {
   }
   group.add(sun, sun.target);
 
-  // ---------- snow ----------
-  let snow = null;
-  if (map.theme === 'winter' && fancy) {
-    const n = G.effects === 'high' ? 2600 : 1300, pos = new Float32Array(n * 3), rr = rnd(3);
-    for (let i = 0; i < n; i++) { pos[i * 3] = rr() * 70 - 35; pos[i * 3 + 1] = rr() * 22; pos[i * 3 + 2] = rr() * 70 - 35; }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    snow = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.09, map: puffTex(), transparent: true, opacity: 0.9, depthWrite: false }));
-    snow.frustumCulled = false; group.add(snow); disposables.push(geo);
-  }
+  // ---------- snow: a few flakes all the time, and showers now and then ----------
+  const snow = map.theme === 'winter' && fancy ? new Snowfall(renderer, group, { x0: -6, z0: -6, x1: W + 6, z1: D + 6, top: 40 }, {
+    many: G.effects !== 'medium', base: 0.22, shade: plainShade({ fog, sun, hemi: hemiL, sky }),
+    light: { amb: [0.80, 0.83, 0.88], sun: [0.28, 0.26, 0.22], sunDir },
+  }) : null;
 
   // ---------- the round's things ----------
   // sparks / dust / glitter: a small pool of sprites flying and fading
@@ -1318,7 +1315,7 @@ export function buildHdScene(map, renderer, G, envTex = null) {
     if (cam) {
       sky.position.copy(cam.position);
       sunDisc.position.copy(cam.position).addScaledVector(sunDir, 500);
-      if (snow) { const P = snow.geometry.attributes.position; for (let i = 0; i < P.count; i++) { let y = P.getY(i) - dt * (1.2 + (i % 5) * 0.12), x = P.getX(i) + Math.sin(t * 0.7 + i) * dt * 0.3; if (y < 0) y += 22; const cx = cam.position.x, cz = cam.position.z; let px = x, pz = P.getZ(i); if (px - cx > 35) px -= 70; if (px - cx < -35) px += 70; if (pz - cz > 35) pz -= 70; if (pz - cz < -35) pz += 70; P.setXYZ(i, px, y, pz); } P.needsUpdate = true; }
+      if (snow) snow.update(dt, Date.now());
     }
     for (const c of clouds) { c.a += c.sp0 * dt * 0.1; c.sp.position.x = W / 2 + Math.sin(c.a) * c.d; c.sp.position.z = D / 2 + Math.cos(c.a) * c.d; }
     // gems
@@ -1362,6 +1359,7 @@ export function buildHdScene(map, renderer, G, envTex = null) {
   }
 
   function dispose() {
+    if (snow) snow.dispose();
     const keep = new Set(geoCache.values());
     group.traverse(o => {
       if (o.geometry && !keep.has(o.geometry)) o.geometry.dispose();
@@ -1372,7 +1370,7 @@ export function buildHdScene(map, renderer, G, envTex = null) {
   }
 
   return {
-    group, fog, sun, hemi: hemiL, update, dispose, setGems, addSmoke, setMines, mineBurst, showHint, tracer, burst,
+    group, fog, sun, hemi: hemiL, snow, update, dispose, setGems, addSmoke, setMines, mineBurst, showHint, tracer, burst,
     gemTake(id, gold) { const g = gemList.find(q => q.id === id); if (g) { burst(g.x, 0.8, g.z, gold || g.gold ? '#ffd24a' : '#3ae8d0', 16, { speed: 2, up: 2.6, life: 0.7, size: 0.18 }); g.fadeAt = performance.now() / 1000 - 0.3; } },
     gemFade(id) { const g = gemList.find(q => q.id === id); if (g && !g.fadeAt) g.fadeAt = performance.now() / 1000; },
     gemAdd(g) { if (!gemList.some(q => q.id === g.id)) gemList.push({ ...g, born: performance.now() / 1000 }); },

@@ -189,7 +189,9 @@ export class Cameras {
       const tmp = {}, later = [700, 1500, 2600].map(ms => { const q = r.alive && g.rec.pose(r.id, g.t + ms, tmp, g.t); return q ? at(q.x, q.y + 1.15, q.z) : null; }).filter(Boolean);
       const p = this.look(o, later, r.alive ? r.rp.yaw : null);
       if (!p) return this.follow(r, dt);
-      const a = Math.atan2(p.x - o.x, p.z - o.z), way = (w) => this.pull(p, at(p.x + Math.cos(a) * 1.4 * w, p.y + 0.15, p.z - Math.sin(a) * 1.4 * w), 0.25, 0), l = way(1), m = way(-1), q = l.far >= m.far ? l : m;
+      const a = Math.atan2(p.x - o.x, p.z - o.z), go = (x, y, z) => this.pull(p, at(p.x + x, p.y + y, p.z + z), 0.25, 0), best = (l, m) => (l.far >= m.far ? l : m), way = (w) => go(Math.cos(a) * 1.4 * w, 0.15, -Math.sin(a) * 1.4 * w);
+      let q = best(way(1), way(-1));
+      if (q.far < 0.8) q = best(q, best(go(0, 1.4, 0), go(-Math.sin(a) * 1.4, 0, -Math.cos(a) * 1.4)));      // (no room to either side: up, or closer)
       this.spot = { p, now: p, t: g.t, lost: 0, on: 0, dir: [q.dx, q.dy, q.dz], far: q.far };
       this.aim = { ...o };
       if (S) { this.k = 1; this.from = null; }
@@ -239,17 +241,28 @@ export class Cameras {
       const m = at((o.x + e.x) / 2, Math.min(o.y, e.y) - 0.15, (o.z + e.z) / 2), D = Math.max(2.6, Math.min(5, L / 2 + 2.1)), low = at(e.x, V.y + 0.5, e.z), spots = [];
       for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, d = room(m, a, D), p = at(m.x + Math.sin(a) * d, m.y + 0.5, m.z + Math.cos(a) * d); spots.push({ d, v: this.sees(p, e), k: this.sees(p, o), l: this.sees(p, low) }); }
       // (either way round; the one who falls counts most, above all at the end)
-      let i0 = 0, way = 1, top = -1;
-      for (let i = 0; i < 24; i++) for (const w of [1, -1]) {
+      const ways = [];
+      for (let i = 0; i < 24; i++) for (const way of [1, -1]) {
         let s = 0;
-        for (let j = 0; j <= 8; j++) { const q = spots[(i + j * w + 24) % 24]; s += Math.min(q.d, 3.2) + (q.v ? 2 + (j > 4 ? 2 : 0) : 0) + (q.k ? 2 : 0) + (q.l && j > 4 ? 3 : 0); }
-        if (s > top) { top = s; i0 = i; way = w; }
+        for (let j = 0; j <= 8; j++) { const q = spots[(i + j * way + 24) % 24]; s += Math.min(q.d, 3.2) + (q.v ? 2 + (j > 4 ? 2 : 0) : 0) + (q.k ? 2 : 0) + (q.l && j > 4 ? 3 : 0); }
+        ways.push({ s, a: i / 24 * Math.PI * 2, way });
       }
+      ways.sort((p, q) => q.s - p.s);
       // (how far out on the way round: no further than its neighbours, so it eases in before a corner)
       const ring = spots.map((q, i) => Math.min(q.d, spots[(i + 1) % 24].d, spots[(i + 23) % 24].d));
-      return cut.plan = { how: 'round', m, e, ring, a: i0 / 24 * Math.PI * 2, way };
+      // (a post on the way stops it there, see glide: not before the bullet is well on its way, or it would stand still all along)
+      const S = { how: 'round', m, e, ring }, before = H.t - cut.from, till = before + H.ms * 0.7;
+      const goes = (w) => { let was = null; for (let into = 0; into <= till; into += 25) { const p = this.round({ ...S, ...w }, into, before, H.ms); if (was && Math.hypot(p.x - was.x, p.y - was.y, p.z - was.z) > 0.35) return false; was = p; } return true; };
+      const { a, way } = ways.find(goes) || ways[0];
+      return cut.plan = Object.assign(S, { a, way });
     }
     return cut.plan = { how: 'film', who: H.victim };      // (through a wall: a TV camera on the one who was hit)
+  }
+  // where it is on its way round both of them
+  round(S, into, before, ms) {
+    const k = Math.max(0, Math.min(1, (into - before) / ms)), a = S.a + S.way * ease(Math.min(1, into / (before + ms + 900))) * 2.05, u = ((a / Math.PI / 2 % 1 + 1) % 1) * 24, n = Math.floor(u) % 24;
+    const R = S.ring[n] + (S.ring[(n + 1) % 24] - S.ring[n]) * (u - Math.floor(u)), q = this.pull(S.m, at(S.m.x + Math.sin(a) * R, S.m.y + 0.35 + 0.5 * k, S.m.z + Math.cos(a) * R));
+    return at(S.m.x + q.dx * q.far, S.m.y + q.dy * q.far, S.m.z + q.dz * q.far);
   }
   kill(r, dt) {
     const g = this.g, c = g.track.cuts[g.c], H = c.hold, S = c.plan || this.plan(c), into = g.p - c.p0, before = H.t - c.from;
@@ -271,9 +284,8 @@ export class Cameras {
     }
     if (this.other) return facing(this.other, aim, 52);
     if (S.how === 'round') {
-      const a = S.a + S.way * ease(Math.min(1, into / (before + H.ms + 900))) * 2.05, u = ((a / Math.PI / 2 % 1 + 1) % 1) * 24, n = Math.floor(u) % 24, R = S.ring[n] + (S.ring[(n + 1) % 24] - S.ring[n]) * (u - Math.floor(u));
-      const q = this.pull(S.m, at(S.m.x + Math.sin(a) * R, S.m.y + 0.35 + 0.5 * k, S.m.z + Math.cos(a) * R)), l = after > 0 ? ease(after / 600) * 0.6 : 0;
-      return facing(this.glide(at(S.m.x + q.dx * q.far, S.m.y + q.dy * q.far, S.m.z + q.dz * q.far), dt), at(S.m.x + (aim.x - S.m.x) * l, S.m.y + (aim.y - S.m.y) * l, S.m.z + (aim.z - S.m.z) * l), 58);
+      const l = after > 0 ? ease(after / 600) * 0.6 : 0;
+      return facing(this.glide(this.round(S, into, before, H.ms), dt), at(S.m.x + (aim.x - S.m.x) * l, S.m.y + (aim.y - S.m.y) * l, S.m.z + (aim.z - S.m.z) * l), 58);
     }
     const { o, e, L, f, R, side } = S;
     if (after <= 0) {

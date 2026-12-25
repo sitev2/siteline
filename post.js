@@ -56,7 +56,7 @@ const BLUR_FRAG = `
   }`;
 
 const COMPOSITE_FRAG = `
-  uniform sampler2D tColor, tAO, tBloom; uniform float useAO, bloomStrength, vignette, look, time; uniform vec2 aoTexel, texel;
+  uniform sampler2D tColor, tAO, tBloom; uniform float useAO, bloomStrength, vignette, look, time, fringe; uniform vec2 aoTexel, texel;
   #ifdef RAYS
   uniform sampler2D tRays;
   #endif
@@ -67,7 +67,7 @@ const COMPOSITE_FRAG = `
     if (look > 0.0) {
       // a faint colour fringe towards the corners, like a real lens (nothing in the middle of the screen)
       vec2 q0 = vUv - 0.5; float r2 = dot(q0, q0);
-      vec2 off = q0 * r2 * 0.012 * look;
+      vec2 off = q0 * r2 * 0.012 * look * fringe;
       c.r = texture2D(tColor, vUv + off).r; c.b = texture2D(tColor, vUv - off).b;
       // sharpen: push each pixel away from the average of its four neighbours (clamped, so edges don't ring)
       vec3 blur = 0.25 * (texture2D(tColor, vUv + vec2(texel.x, 0.0)).rgb + texture2D(tColor, vUv - vec2(texel.x, 0.0)).rgb
@@ -147,7 +147,7 @@ export class PostFX {
     this.blurMat = mat(BLUR_FRAG, { tColor: { value: null }, dir: { value: new THREE.Vector2() } });
     this.compMat = mat(COMPOSITE_FRAG, {
       tColor: { value: null }, tAO: { value: null }, tBloom: { value: null }, useAO: { value: 0 }, bloomStrength: { value: 0 },
-      vignette: { value: 0.35 }, aoTexel: { value: new THREE.Vector2() },
+      vignette: { value: 0.35 }, fringe: { value: 1 }, aoTexel: { value: new THREE.Vector2() },
       look: { value: opts.look ? 1 : 0 }, time: { value: 0 }, texel: { value: new THREE.Vector2() },
     });
     this.fxaaMat = mat(FXAA_FRAG, { tColor: { value: null }, texel: { value: new THREE.Vector2() } });

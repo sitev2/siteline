@@ -711,6 +711,8 @@ export class DroneGame {
     this.updateFx(dt);
     this.updateCamera(dt);
     if (this.mapUpdate) this.mapUpdate(dt, this.clock);
+    const snow = this.mapGroup && this.mapGroup.userData.snow;
+    if (snow) { snow.update(dt, Date.now()); snow.soften(this.post); }
     if (this.gateViews && this.gateViews.length) paintGates(this.gateViews, this.race ? this.n % this.md.gates.length : -1, this.clock);
     const skyK = (this.camera.far * 0.9) / 500;
     for (const s of this.sky) { s.position.copy(this.camera.position); s.scale.setScalar(skyK); }

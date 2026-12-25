@@ -226,10 +226,11 @@ ok(recordable({ mode: 'dm' }) && recordable({ mode: 'wingman' }) && !recordable(
 
 console.log('the camera of the instant replay (replaycam.js)');
 {
-  // made-up kills between places that see each other, on two tight maps: it may ease in before a wall, never hop past one in one picture
+  // made-up kills between places that see each other, on three tight maps: it may ease in before a wall, never hop past one in one picture,
+  // and it is on its way while time stands still (stuck behind a post, it stood still in 1 of 1500)
   const { Cameras } = await import('./replaycam.js'), { World, EYE } = await import('./world.js'), { resolveMap } = await import('./maps.js');
-  let kills = 0, worst = 0, hops = 0, walls = 0; const how = {};
-  for (const m of ['foundry', 'canal']) {
+  let kills = 0, worst = 0, hops = 0, walls = 0, stuck = 0; const how = {};
+  for (const m of ['foundry', 'canal', 'outpost']) {
     const W = new World(resolveMap(m));
     const spot = () => { for (;;) { const x = rand() * W.width, z = rand() * W.depth, y = W.groundAt(x, z, 1.5, 0.3); if (y > -1 && y < 6 && !W.blocked(x, z, 0.3, y, 0, 1.8)) return { x, y, z }; } };
     for (let n = 0; n < 3000;) {
@@ -241,19 +242,21 @@ console.log('the camera of the instant replay (replaycam.js)');
       const g = { scene: { add() {} }, world: W, settings: {}, tracers: [], remotes: new Map(), playing: false, speed: 1, reel: true, chapter: 0, c: 0, watch: 'k', track: { cuts: [cut], chapters: [{ p: 0 }] }, rec: { pose: (id) => ({ ...who[id] }), events: [] } };
       for (const id of ['k', 'v']) g.remotes.set(id, { id, alive: true, rp: who[id], model: null });
       g.ragdolls = { chestOf: (id) => (id === 'v' && g.p > hit ? { x: V.x, y: V.y + Math.max(0.25, 1.2 - (g.p - hit) / 600), z: V.z } : null) };
-      const C = new Cameras(g); let was = null, hop = 0, wall = 0;
+      const C = new Cameras(g); let was = null, hop = 0, wall = 0, moved = 0;
       for (let p = 0; p < cut.len; p += p > hit && p < hit + 750 ? 5.8 : 16.7) {
         g.p = p; g.t = p < 900 ? p : Math.max(900, p - ms); g.remotes.get('v').alive = p <= hit;
         C.choose(1 / 60, !p); const q = C.view(1 / 60);
         if (was && was.spot === C.spot && was.other === C.other) hop = Math.max(hop, Math.hypot(q.x - was.x, q.y - was.y, q.z - was.z));
+        if (was && g.t === 900) moved += Math.hypot(q.x - was.x, q.y - was.y, q.z - was.z);
         if (W.blocked(q.x, q.z, 0.02, q.y, 0, 0.02)) wall++;
         was = { x: q.x, y: q.y, z: q.z, spot: C.spot, other: C.other };
       }
-      how[cut.plan.how] = (how[cut.plan.how] || 0) + 1; worst = Math.max(worst, hop); if (hop > 1.6) hops++; if (wall > 6) walls++;
+      how[cut.plan.how] = (how[cut.plan.how] || 0) + 1; worst = Math.max(worst, hop); if (hop > 1.6) hops++; if (wall > 6) walls++; if (moved < 0.1) stuck++;
     }
   }
   ok(!hops && how.bullet > 1000 && how.round > 500, `${kills} kills (${Object.entries(how).map(([k, n]) => `${n} ${k}`).join(', ')}): ${hops ? `it jumps in ${hops} of them` : 'it never jumps'} (at most ${worst.toFixed(1)} m from one picture to the next)`);
   ok(walls < kills * 0.002, `and isn't in a wall (${walls} times)`);
+  ok(!stuck, `it never stands still together with time (${stuck} times)`);
 }
 
 console.log(bad ? `${bad} FAILED` : 'replays: all checks passed');

@@ -665,6 +665,7 @@ export function buildMapScene(world, renderer, gfx = {}, night = false) {
   const far = gfx.viewDistance || 170;
   const fog = night ? new THREE.Fog('#070a12', 6, Math.min(far, 70))
     : new THREE.Fog(theme.fog, Math.min(theme.fogNear, far * 0.3), Math.min(theme.fogFar * Math.max(1, far / 200), far));
+  if (group.userData.snow) group.userData.snow.fog = fog;      // (it gets a little hazier while it snows)
   return { group, theme, fog, sky, sun, far };
 }
 

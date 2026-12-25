@@ -141,7 +141,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   - `replaycam.js` `Cameras` (owner: "not just first person, other places too, like above or idk, make it look really cool"): `CAMS` = auto "Director" (the default) / eyes / follow / top / film "TV cameras"
     / free. `choose()` picks the camera once a picture (the director: highlights = `intro` flying down into their head → eyes → `kill`; whole match = eyes round every shot, kill, plant (`between`), else
     above / TV / behind), `view()` says where it is (null = exactly their eyes). `plan()` = how a kill is shown: along with the bullet on the shot's real line, round both when under 6.5 m, a TV camera when
-    something was in between. Everything is looked for with rays (`pull`, `sees`, `look`; `glide` = it stays put when a wall is suddenly in between, v15.5), so the camera isn't in a wall and the player isn't hidden: measure that after a change (every kill of a match on
+    something was in between. Everything is looked for with rays (`pull`, `sees`, `look`; `glide` = it stays put when a wall is suddenly in between, v15.5; so `plan()` walks the way round (`round()`) first and takes one that isn't cut short, or it stood still all through the standstill, v16.4), so the camera isn't in a wall and the player isn't hidden: measure that after a change (every kill of a match on
     every map, `g.loop` without drawing, like `window.__undrawn` in check_page.mjs), pictures alone don't show it. `body.rp-film` = no radar / health, `body.rp-clean` = black bars, nothing but the picture.
   - `replaymarks.js` `Marks` (v15.2; owner, after seeing a video of it: "make it so you can distinguish the player"): a line round everybody in their team's colour, white and thicker round the watched one
     (each part of the body once more, `hull()`, from its inside and drawn 25 cm behind itself; hangs on the model's `rag` parts, so a ragdoll keeps it; never through walls), and names as page elements in
@@ -508,6 +508,17 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     `fxShift` moves the place where the big shadows are looked up to where that light came through the wall's face, so their edges bend over the stones (never look them up below the face: the wall would shade itself). `fxLean` = in the shade
     the tops of stones are lighter than their undersides. `FX_WORN` + `WORN` = rounded, bitten corners and wall tops. Collision and outlines stay flat: only the picture inside a wall's face has depth.
   - `planTextures(true)` (textures.js) = `makeTexture` gives an undrawn picture that only says its kind and colour. `meshSpans(world, theme, fx)` leaves out the painted-on shade then and adds `aEdge` (foot and top of each wall, and how far it is to a corner that sticks out on the left / right).
+- **Snow showers on the winter maps** (v16.4; owner: "add occasional snowing to the winter maps"; "feel free to use them as needed, i don't know much so don't listen to everything i say"): `snowfall.js`. Frostline and Summit (theme `snow`,
+  also when drones fly there), the Winter Fair (hdview.js) and the Frozen Peak (drview.js); Effects Medium and up, nothing on Low. Drawing only: nothing on the host, nothing sent.
+  - When: `snowWeather(ms)` works it out from the clock on the wall (`shower(k)`, numbers in `SHOWER`: one shower of 65–115 s every 270 s) → `fall`, `lay` (fresh snow lying about, melts after), `wind`: the same for everybody. `Game.skyTime()` =
+    `Date.now()`; a replay has the match's (`Recorder.wall`). See it at once: `?snow` in the address = always; checks: `window.__snow` 0 … 1 with `?debug`.
+  - `Snowfall(renderer, group, box, opts)`: one instanced shape, every flake's place worked out in the vertex shader, in two boxes round the camera; `coverPicture` = the finished map from straight above, once (again when a lost picture
+    comes back): no flake under a roof. `base` = how hard it always snows (0.22 on the Fair and the Peak). `soften(post)` = less colour fringe (post.js `fringe`), or flakes near the corners turn into rainbows. At night they are lit by
+    `lamps()` (`Game.snowLamps`, through flashshadow.js' rings: snow must never give anybody away) and the map's lamps (`group.userData.lamps`).
+  - What a shower does to the light: `weather()` in mapfx.js (softer sun, more sky light, clouds, `FX_FRESH` = fresh snow on what lies open to the sky), `plainShade()` for the two plain skies. **Nobody may get harder to see**: thin haze, the shade
+    never darker, footsteps untouched, no footprints (they would show where people went).
+  - Fresh snow needs one more picture (`uTop`) in the map's shaders: at night 7 for the surface + 9 shadows = all 16 a chip allows, so a material that still has a picture of its own goes without (`FX_FRESH` in mapfx.js; the `snow` check counts them).
+  - `node check_snow.mjs` (~1 s: when, and the light), `node check_page.mjs snow` (~1 min: the same picture with and without flakes on all four maps; in the open there must be some, under a roof none).
 - Canal is a sunny hill village (theme `village`; own layout, generic Mediterranean style — not a copy of any CS map).
   `village: {...}` in a map def makes `World.fillHouses` split all leftover mass into separate houses (`world.houses`, `houseAt`),
   each with its own height, colour, wall finish, roof and window style; `b.house(...)` places landmarks by hand (church, bell tower,
@@ -2138,7 +2149,7 @@ Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhos
 - `node check_page.mjs [names] [--part 1/3] [--shots folder] [--list]` opens the real page in a browser (nothing reaches the internet) and
   starts every mode, map kind and Backrooms level: no errors, and the picture isn't blank; `opening` / `openingold` = the menu before the rest has
   arrived (loader.js); `buttons` = the touch buttons of every kind of game on six screen sizes (568 × 320 … iPad): none on top of another or off the
-  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8); `dronemaps` = the drone maps on High, Medium and Low (v15.8); `warmup` / `warmguest` = the lobby's warm-up (v15.0); `replay` / `replaydm` / `replaylobby` = replays and highlights (v15.1). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
+  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8); `dronemaps` = the drone maps on High, Medium and Low (v15.8); `snow` = the winter maps while it snows (v16.4); `warmup` / `warmguest` = the lobby's warm-up (v15.0); `replay` / `replaydm` / `replaylobby` = replays and highlights (v15.1). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
   touch button goes in `TOUCH` there. Run it in parts side by side (~2 min in 3 parts).
   **Add a line to its `GAMES` for a new mode or map.**
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { TRAPS } from './drtraps.js';
 import { makeTexture } from './textures.js';
+import { Snowfall, plainShade } from './snowfall.js';
 
 // ---------- the looks ----------
 const THEMES = {
@@ -319,20 +320,14 @@ export function buildCourseScene(course, renderer, G) {
   }
   let gateK = 0;
 
-  // ---------- snow (the ice course only) ----------
-  let snow = null;
-  if (th.snow && G.effects !== 'low') {
-    const n = G.effects === 'high' ? 2200 : 1100, pos = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 60; pos[i * 3 + 1] = Math.random() * 30; pos[i * 3 + 2] = (Math.random() - 0.5) * 60; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const flake = canvasTex((cg, S) => { const gr = cg.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cg.fillStyle = gr; cg.fillRect(0, 0, S, S); }, 32, false);
-    snow = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.09, map: flake, transparent: true, depthWrite: false, opacity: 0.9 }));
-    snow.frustumCulled = false;
-    group.add(snow);
-  }
+  // ---------- snow (the ice course only): a few flakes all the time, and showers now and then ----------
+  const snow = th.snow && G.effects !== 'low' ? new Snowfall(renderer, group, { x0: -16, z0: -14, x1: course.L + 18, z1: 10, top: 40 }, {
+    many: G.effects !== 'medium', base: 0.22, floor: course.floorMin - 0.6, shade: plainShade({ fog, sun, hemi, sky }),
+    light: { amb: [0.80, 0.83, 0.88], sun: [0.28, 0.27, 0.25], sunDir: sun.userData.dir },
+  }) : null;
 
   return {
-    group, fog, far, sun, traps, buttons, mats,
+    group, fog, far, sun, traps, buttons, mats, snow,
     setGate(open, dt) {
       gateK += ((open ? 1 : 0) - gateK) * Math.min(1, dt * 3);
       if (gate) { gate.position.y = gateK * 3.9; gate.visible = gateK < 0.99; }
@@ -344,17 +339,10 @@ export function buildCourseScene(course, renderer, G) {
         sun.target.position.set(Math.round(c.x / 4) * 4, Math.round(c.y / 4) * 4, Math.round(c.z / 4) * 4);
         sun.position.copy(sun.target.position).addScaledVector(sun.userData.dir, 100);
       }
-      if (snow) {
-        const p = snow.geometry.attributes.position, a = p.array;
-        for (let i = 0; i < p.count; i++) {
-          a[i * 3 + 1] -= dt * (1.2 + (i % 7) * 0.12); a[i * 3] += Math.sin(time * 0.7 + i) * dt * 0.4;
-          if (a[i * 3 + 1] < 0) a[i * 3 + 1] += 30;
-        }
-        p.needsUpdate = true;
-        snow.position.set(Math.round(cam.position.x / 30) * 30, cam.position.y - 12, Math.round(cam.position.z / 30) * 30);
-      }
+      if (snow) snow.update(dt, Date.now());
     },
     dispose() {
+      if (snow) snow.dispose();
       group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
       for (const m of Object.values(mats)) if (m.map && m.map !== tex(th.mats.belt)[0]) { /* textures are shared */ }
     },

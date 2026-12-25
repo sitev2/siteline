@@ -348,6 +348,7 @@ export class Game {
   makeInput() { return new Input(this.canvas, document.getElementById('touch'), this.settings); }
   now() { return performance.now(); }          // (ms: the time the host's messages and everyone's movement are placed on)
   pace(dt) { return dt; }                      // how much time passes in a picture that took dt seconds
+  skyTime() { return Date.now(); }             // the time of day the weather goes by (snowfall.js)
   freeCamera() { return null; }                // { x, y, z, yaw, pitch, roll }: a camera of its own instead of anyone's eyes
   hudTarget() { return this.specTarget; }      // whose health and gun the HUD shows while you aren't playing
 
@@ -1481,6 +1482,17 @@ export class Game {
       u.uL.value.set(r.rp.x, eye, r.rp.z);
       u.uYR.value.set(yr ? yr[0] : -1000, yr ? yr[1] : 1000);
     }
+  }
+
+  // the flashlights that light up falling snow: mine and the nearest others' (theirs stop at walls: snow never gives anybody away)
+  snowLamps() {
+    const out = [], dir = (o) => o.target.position.clone().sub(o.position).normalize();
+    if (this.myLight.intensity > 0) out.push({ p: this.myLight.position, d: dir(this.myLight), k: 0.8, row: -1 });
+    const near = [];
+    for (const r of this.remotes.values()) { const f = this.flash.get(r.id), row = this.flashRows.get(r.id); if (f && f.group.visible && row != null) near.push([f.group.position.distanceToSquared(this.camera.position), f, row, { x: r.rp.x, y: r.rp.y + EYE - 0.15, z: r.rp.z }]); }
+    near.sort((a, b) => a[0] - b[0]);
+    for (const [, f, row, p] of near) out.push({ p, d: dir(f.spot), k: 1, row });
+    return out;
   }
 
   // the heights a lamp held at floor height y can light: in the garage only its own floor (the deck between the
@@ -4073,6 +4085,8 @@ export class Game {
       this.dread = Math.max(0, Math.min(1, (16 - d) / 12));
       this.mapUpdate(dt, this.dread, this.camera.position, this.camera);
     }
+    const snow = this.mapGroup && this.mapGroup.userData.snow;
+    if (snow) { if (this.night) snow.lamps(this.snowLamps(), this.flashShadow.tex); snow.update(dt, this.skyTime()); snow.soften(this.post); }
     // the sky follows the camera (so a short view distance never cuts it off)
     const skyK = (this.camera.far * 0.9) / 500;
     for (const s of this.sky) { s.position.copy(this.camera.position); s.scale.setScalar(skyK); }
