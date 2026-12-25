@@ -38,9 +38,9 @@ export function themeOf(course) { return THEMES[course.theme] || THEMES.factory;
 export function stepSurface(course, mat) { const th = themeOf(course); return (th.steps && th.steps[mat]) || (course.theme === 'ice' ? 'snow' : 'hard'); }
 
 // ---------- textures (drawn once) ----------
-function canvasTex(draw, size = 256, repeat = true) {
+function canvasTex(draw, size = 256, repeat = true, tall = size) {      // (tall: for a picture that isn't square)
   const c = document.createElement('canvas');
-  c.width = c.height = size;
+  c.width = size; c.height = tall;
   const g = c.getContext('2d');
   let seed = 1;
   const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -278,10 +278,19 @@ export function buildCourseScene(course, renderer, G) {
     const capM = new THREE.MeshStandardMaterial({ color: '#7a1010', emissive: '#ff2010', emissiveIntensity: 0.15, roughness: 0.4 });
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.12, 16), capM); cap.position.y = 1.0; g.add(cap);
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.05, 16), dark); ring.position.y = 0.95; g.add(ring);
-    // its sign: the trap's name, facing the walkway
-    const sc = canvasTex((cg, S) => { cg.fillStyle = '#16171a'; cg.fillRect(0, 0, S, S / 4); cg.strokeStyle = '#f2c230'; cg.lineWidth = 6; cg.strokeRect(3, 3, S - 6, S / 4 - 6); cg.fillStyle = '#fff'; cg.font = 'bold 30px "Chakra Petch", Arial, sans-serif'; cg.textAlign = 'center'; cg.textBaseline = 'middle'; cg.fillText(String(tr.name || TRAPS[tr.type].name).replace(/^the /i, '').toUpperCase().slice(0, 18), S / 2, S / 8 + 2); }, 256, false);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: sc, side: THREE.DoubleSide }));
-    sign.position.set(0, 1.55, 0.05); sign.rotation.y = Math.PI; g.add(sign);
+    // its sign: the trap's name, readable from the walkway and from the course. The picture has the board's own shape (4 : 1): a
+    // square one was squeezed onto it, with the name in its top quarter and the rest black
+    const sc = canvasTex((cg, S) => {
+      const h = S / 4, name = String(tr.name || TRAPS[tr.type].name).replace(/^the /i, '').toUpperCase().slice(0, 18);
+      cg.fillStyle = '#16171a'; cg.fillRect(0, 0, S, h); cg.strokeStyle = '#f2c230'; cg.lineWidth = 10; cg.strokeRect(5, 5, S - 10, h - 10);
+      cg.fillStyle = '#fff'; cg.textAlign = 'center'; cg.textBaseline = 'middle';
+      let px = 66; do cg.font = `bold ${px}px "Chakra Petch", Arial, sans-serif`; while (cg.measureText(name).width > S - 56 && (px -= 2) > 20);
+      cg.fillText(name, S / 2, h / 2 + 3);
+    }, 512, false, 128);
+    const board = new THREE.BoxGeometry(1.2, 0.3, 0.03), uv = board.attributes.uv;
+    for (let i = 0; i < 16; i++) uv.setXY(i, 0.5, 0.02);       // (its narrow edges take the colour of the frame)
+    const sign = new THREE.Mesh(board, new THREE.MeshBasicMaterial({ map: sc }));
+    sign.position.set(0, 1.55, 0.05); g.add(sign);
     g.traverse(o => { if (o.isMesh) o.castShadow = shadows; });
     group.add(g); own.push(g);
     return {
