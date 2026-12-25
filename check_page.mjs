@@ -29,6 +29,7 @@ const GAMES = {
   warmup: 'warmup', warmguest: 'warmup',      // (warming up on the practice range while you wait in a room's lobby, yours or somebody else's)
   rooms: 'rooms',          // (Level 0 draws only the rooms you can see: nothing you should see may be missing)
   taken: 'taken',          // (a phone takes the 3D picture away for a moment, e.g. while another app is open)
+  dronemaps: 'dronemaps',  // (the drone maps no other line here opens, each on High, Medium and Low graphics)
   replay: 'replay', replaydm: 'replay', replaylobby: 'replay',      // (highlights and the full replay of a match: watching, jumping about, the ways out; in a room while the others play on)
   sounds: 'sounds',        // (every recorded sound unpacks, starts on time and is the one the game plays; without the files the old ones play)
   buttons: 'buttons',      // (the touch buttons of every kind of game, on phones and an iPad: none on top of another)
@@ -674,6 +675,43 @@ async function buttons(page, errors) {
 }
 
 const START = 60_000, PLAY = 2500;        // longest wait for a mode to be ready; how long it then runs (ms)
+// the picture itself, without the menus and the HUD over it: how many different colours it has
+async function countColours(page, errors, file) {
+  const hide = await page.addStyleTag({ content: 'body *{visibility:hidden!important} canvas.check-pic{visibility:visible!important}' });
+  const has = await page.evaluate(() => { document.querySelectorAll('.check-pic').forEach(c => c.classList.remove('check-pic')); const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]; if (c) c.classList.add('check-pic'); return !!c; });
+  if (!has) errors.push('there is no 3D picture on the page');
+  const png = (await page.screenshot(file ? { path: file } : {})).toString('base64');
+  const colours = await page.evaluate(async (b) => {
+    const im = new Image(); im.src = 'data:image/png;base64,' + b; await im.decode();
+    const c = document.createElement('canvas'); c.width = 160; c.height = 90;
+    const g = c.getContext('2d'); g.drawImage(im, 0, 0, 160, 90);
+    const d = g.getImageData(0, 0, 160, 90).data, seen = new Set();
+    for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3);
+    return seen.size;
+  }, png);
+  await hide.evaluate(n => n.remove());
+  return colours;
+}
+// The drone maps (dronelook.js): each kind of ground and place has its own light and shaders, and changing the graphics in the
+// middle of a flight builds the map again. A shader that a graphics chip refuses shows up as an error here.
+async function dronemaps(page, errors) {
+  await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app, null, { timeout: START });
+  for (const map of ['bando', 'skyline', 'valley', 'hangar', 'canyon']) {
+    GAMES.now = { kind: 'fpv', map, laps: 1 }; await startGame(page, 'now'); delete GAMES.now;
+    for (const q of ['', 'low', 'medium']) {      // ('' = as the game starts here: High)
+      if (q) await page.evaluate(async q => {
+        const g = window.__app.game, { resolveGraphics } = await import('./graphics.js');
+        g.applyGraphics(resolveGraphics({ preset: q, custom: {} }, false));
+        for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(r));
+      }, q);
+      const n = await countColours(page, errors, shots && join(shots, `dronemaps-${map}-${q || 'high'}.png`));
+      if (n < 60) errors.push(`${map} on ${q || 'high'}: the picture is nearly blank (${n} different colours)`);
+      if (process.env.SHOW) console.log(`    ${map} ${q || 'high'}: ${n} colours`);
+    }
+    await page.evaluate(() => document.getElementById('btn-leave').click());
+  }
+}
 async function check(name) {
   const t0 = Date.now(), errors = [], lost = [];
   const ctx = await browser.newContext({ viewport: { width: 640, height: 360 }, serviceWorkers: 'block' });
@@ -693,6 +731,7 @@ async function check(name) {
     if (GAMES[name] === 'inarow') { await inarow(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'warmup') { await warmup(page, errors, name === 'warmguest'); what = 'ok'; throw null; }
     if (GAMES[name] === 'rooms') { await rooms(page, errors); what = 'ok'; throw null; }
+    if (GAMES[name] === 'dronemaps') { await dronemaps(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'taken') { await taken(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'replay') { await replay(page, errors, name === 'replaylobby', name === 'replaydm'); what = 'ok'; throw null; }
     if (GAMES[name] === 'sounds') { await sounds(page, errors); what = 'ok'; throw null; }
@@ -708,20 +747,7 @@ async function check(name) {
       await page.waitForFunction(() => window.__app.game && !window.__app.state.starting && document.getElementById('game-loading').classList.contains('hidden'), null, { timeout: START, polling: 250 });
       what = 'playing';
       await page.waitForTimeout(PLAY);
-      // the picture itself, without the menus and the HUD over it: how many different colours it has
-      const hide = await page.addStyleTag({ content: 'body *{visibility:hidden!important} canvas.check-pic{visibility:visible!important}' });
-      const has = await page.evaluate(() => { const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]; if (c) c.classList.add('check-pic'); return !!c; });
-      if (!has) errors.push('there is no 3D picture on the page');
-      const png = (await page.screenshot(shots ? { path: join(shots, name + '.png') } : {})).toString('base64');
-      const colours = await page.evaluate(async (b) => {
-        const im = new Image(); im.src = 'data:image/png;base64,' + b; await im.decode();
-        const c = document.createElement('canvas'); c.width = 160; c.height = 90;
-        const g = c.getContext('2d'); g.drawImage(im, 0, 0, 160, 90);
-        const d = g.getImageData(0, 0, 160, 90).data, seen = new Set();
-        for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3);
-        return seen.size;
-      }, png);
-      await hide.evaluate(n => n.remove());
+      const colours = await countColours(page, errors, shots && join(shots, name + '.png'));
       if (colours < 12) errors.push(`the picture is blank (${colours} different colours)`);
       if (!(await page.evaluate(() => !!window.__app.game))) errors.push('the game closed by itself');
       what = `ok, ${colours} colours`;

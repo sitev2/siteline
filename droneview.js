@@ -1,5 +1,7 @@
 // FPV drones: how the drone maps look (dronemaps.js), the gates, and the drone itself. All drawn in code.
 // The game's other maps are drawn by mapview.js as usual (drone.js decides which).
+// Two looks (v15.7): on Low graphics (Effects or Textures "Low") the plain one of this file; from Medium up the same shapes with
+// the light, surfaces and nature of dronelook.js / dronetex.js / dronenature.js (`look` below is set).
 import * as THREE from 'three';
 import { makeTexture, labelTexture, radialTexture } from './textures.js';
 import { hash2 } from './world.js';
@@ -7,6 +9,9 @@ import { fbm } from './dronemaps.js';
 import { rotorBlades } from './dronephys.js';
 import { addTrees, addDetails, carGeometry, trainCars, turbineBlade } from './dronemodels.js';
 import { roadNear } from './cdphys.js';
+import { Look } from './dronelook.js';
+import { buildGround, buildTrees, buildBushes, buildBlades, buildWater, buildFall, boulder } from './dronenature.js';
+import { metreUV, frontGeo, roofGeo, cityGround, polished, hangarShell, lampLight, roadMat } from './dronebuilt.js';
 
 // ---------- textures (canvas, cached) ----------
 const texCache = new Map();
@@ -297,13 +302,16 @@ export function buildDroneScene(md, renderer, G) {
   const m = md.map, L = m.look, group = new THREE.Group();
   const shadows = !!G.shadows && G.shadows !== 'off';
   const lowTex = G.textures === 'low';
-  const far = Math.max(180, L.fogFar * ((G.viewDistance || 200) / 200));
-  const fog = new THREE.Fog(L.fog, far * 0.25, far);
+  const look = G.effects !== 'low' && !lowTex ? new Look(md, renderer, G) : null, fine = !!look && look.hi;
+  const far = look ? 1500 : Math.max(180, L.fogFar * ((G.viewDistance || 200) / 200));
+  const fog = look ? new THREE.Fog(look.K.hor, 200, 1500) : new THREE.Fog(L.fog, far * 0.25, far);
   const mats = new Map();
-  const mat = (k) => { if (!mats.has(k)) mats.set(k, makeMat(k, renderer, lowTex)); return mats.get(k); };
+  // (a few surfaces keep their painted picture: panels, stripes, the crowd, shop windows)
+  const own = { arenapanel: 0.12, hazard: 0.04, crowd: 0, shop: 0.16 };
+  const mat = look ? (k) => { if (own[k] == null) return look.mat(k); if (!mats.has(k)) mats.set(k, look.dress(makeMat(k, renderer, lowTex), { gloss: own[k] })); return mats.get(k); } : (k) => { if (!mats.has(k)) mats.set(k, makeMat(k, renderer, lowTex)); return mats.get(k); };
 
   // sky
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 24, 12), new THREE.ShaderMaterial({
+  const sky = look ? look.sky() : new THREE.Mesh(new THREE.SphereGeometry(500, 24, 12), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { top: { value: C(L.sky[0]) }, hor: { value: C(L.sky[1]) }, sun: { value: new THREE.Vector3(...L.sunDir).normalize() }, sunCol: { value: C(L.sun) }, indoor: { value: L.indoor ? 1 : 0 } },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -317,26 +325,30 @@ export function buildDroneScene(md, renderer, G) {
   group.add(sky);
 
   // light
-  const hemi = new THREE.HemisphereLight(L.hemi[0], L.hemi[1], L.hemi[2]);
+  const hc = look ? look.K.hemi : L.hemi, hemi = new THREE.HemisphereLight(hc[0], hc[1], hc[2]);
   group.add(hemi);
-  const sun = new THREE.DirectionalLight(L.sun, L.sunI);
-  const sd = new THREE.Vector3(...L.sunDir).normalize();
+  const sun = new THREE.DirectionalLight(look ? look.K.sunC : L.sun, look ? look.K.sunI : L.sunI);
+  const sd = new THREE.Vector3(...(look ? look.K.dir : L.sunDir)).normalize();
   sun.userData.dir = sd;
   sun.position.copy(sd).multiplyScalar(120);
   if (shadows) {
     sun.castShadow = true;
     const sz = G.shadows === 'low' ? 1024 : G.shadows === 'medium' ? 2048 : 4096;
     sun.shadow.mapSize.set(sz, sz);
-    const e = 70;
+    // (with the look, the whole map's shadow is a picture made once: only what moves still needs this box, so it is small)
+    const e = look ? 34 : 70;
     Object.assign(sun.shadow.camera, { left: -e, right: e, top: e, bottom: -e, near: 1, far: 400 });
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
   }
   group.add(sun, sun.target);
 
-  // the ground
+  // the ground (mg: every flat shape of a surface goes into one mesh)
+  const mg = new Merger();
   const W = m.size[0], D = m.size[1];
   const detail = lowTex ? null : detailTex(renderer);
-  if (m.ground) {
+  let info = null;
+  if (look && m.ground) info = buildGround(group, md, look, fine);
+  else if (m.ground) {
     const gr = m.ground, nx = gr.nx, nz = gr.nz;
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2);
@@ -360,31 +372,32 @@ export function buildDroneScene(md, renderer, G) {
     const g = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, map: detail }));
     g.receiveShadow = shadows;
     group.add(g);
-  } else if (m.groundMat === 'city') {
+  } else if (look && m.groundMat === 'city') cityGround(group, m, look, (k, g) => mg.add(k, g));
+  else if (m.groundMat === 'city') {
     const t = asphaltTex(renderer).clone(); t.needsUpdate = true; t.repeat.set(W / 8, D / 8);
     const g = new THREE.Mesh(new THREE.PlaneGeometry(W * 3, D * 3), new THREE.MeshLambertMaterial({ map: lowTex ? null : t, color: lowTex ? '#55575b' : '#ffffff' }));
     t.repeat.set(W * 3 / 8, D * 3 / 8);
     g.rotation.x = -Math.PI / 2; g.position.set(W / 2, 0, D / 2); g.receiveShadow = shadows;
     group.add(g);
     // pavements round every block, grass in the park, lines down the streets
-    const S = m.streets, mg = new Merger();
+    const S = m.streets, sg = new Merger();
     for (let i = 0; i < S.n; i++) for (let k = 0; k < S.n; k++) {
       const x0 = S.st + i * (S.blk + S.st), z0 = S.st + k * (S.blk + S.st);
-      mg.add(i === 2 && k === 2 ? 'park' : 'sidewalk', boxGeo({ x: x0 + S.blk / 2, y: 0.08, z: z0 + S.blk / 2, sx: S.blk, sy: 0.16, sz: S.blk }, 3));
+      sg.add(i === 2 && k === 2 ? 'park' : 'sidewalk', boxGeo({ x: x0 + S.blk / 2, y: 0.08, z: z0 + S.blk / 2, sx: S.blk, sy: 0.16, sz: S.blk }, 3));
     }
     for (let i = 0; i <= S.n; i++) {
       const c = i * (S.blk + S.st) + S.st / 2;
-      for (let a = 4; a < W; a += 9) { mg.add('line', boxGeo({ x: c, y: 0.01, z: a, sx: 0.25, sy: 0.02, sz: 4.5 }, 4)); mg.add('line', boxGeo({ x: a, y: 0.01, z: c, sx: 4.5, sy: 0.02, sz: 0.25 }, 4)); }
+      for (let a = 4; a < W; a += 9) { sg.add('line', boxGeo({ x: c, y: 0.01, z: a, sx: 0.25, sy: 0.02, sz: 4.5 }, 4)); sg.add('line', boxGeo({ x: a, y: 0.01, z: c, sx: 4.5, sy: 0.02, sz: 0.25 }, 4)); }
     }
-    mg.build((key, geo) => {
+    sg.build((key, geo) => {
       const mm = key === 'park' ? new THREE.MeshLambertMaterial({ color: '#5f8a3a', map: detail }) : key === 'line' ? new THREE.MeshLambertMaterial({ color: '#e8e4d8' }) : mat('sidewalk');
       const mesh = new THREE.Mesh(geo, mm); mesh.receiveShadow = shadows; group.add(mesh);
     });
   } else if (m.groundMat === 'arena') {
     // Laser Arena: dark plates, glowing lines every 20 m, rings round the core (the waiting room's carpet is a deco)
     const t = arenaFloorTex(renderer).clone(); t.needsUpdate = true; t.repeat.set(W / 10, D / 10);
-    const g = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshLambertMaterial({ map: lowTex ? null : t, color: lowTex ? '#30343c' : '#ffffff' }));
-    g.rotation.x = -Math.PI / 2; g.position.set(W / 2, 0, D / 2); g.receiveShadow = shadows;
+    const g = look ? polished(m, look, t) : new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshLambertMaterial({ map: lowTex ? null : t, color: lowTex ? '#30343c' : '#ffffff' }));
+    if (!look) { g.rotation.x = -Math.PI / 2; g.position.set(W / 2, 0, D / 2); g.receiveShadow = shadows; }
     group.add(g);
     const lineMat = (c, o = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: o < 1, opacity: o, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false });
     const lm = new Merger();
@@ -399,16 +412,18 @@ export function buildDroneScene(md, renderer, G) {
     }
   } else {
     // the hangar: a concrete floor, walls and a curved roof
+    if (look) group.add(polished(m, look)); else {
     const t = hangarFloor(renderer).clone(); t.needsUpdate = true; t.repeat.set(W / 6, D / 6);
     const g = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshLambertMaterial({ map: lowTex ? null : t, color: lowTex ? '#6d6f72' : '#ffffff' }));
     g.rotation.x = -Math.PI / 2; g.position.set(W / 2, 0, D / 2); g.receiveShadow = shadows;
-    group.add(g);
+    group.add(g); }
   }
-  if (m.indoor) addHangarShell(group, m, mat, renderer, shadows, lowTex);
-  if (m.road) addRoad(group, m, renderer, shadows, lowTex);
+  if (m.indoor && look) hangarShell(group, m, look); else if (m.indoor) addHangarShell(group, m, mat, renderer, shadows, lowTex);
+  if (m.road) addRoad(group, m, renderer, shadows, lowTex, look);
 
   // water
-  for (const w of m.waters || []) {
+  if (look) buildWater(group, md, look, fine);
+  else for (const w of m.waters || []) {
     const geo = new THREE.PlaneGeometry(w.x1 - w.x0, w.z1 - w.z0);
     const wm = new THREE.MeshPhongMaterial({ color: '#2d6f86', specular: '#d8f0ff', shininess: 90, transparent: true, opacity: 0.86, depthWrite: true });
     const mesh = new THREE.Mesh(geo, wm);
@@ -418,23 +433,25 @@ export function buildDroneScene(md, renderer, G) {
   }
 
   // the solids
-  const mg = new Merger();
+  let front = 0;
   for (const s of m.solids) {
     if (s.novis || s.mat === 'gate') continue;
-    const tile = (MATS[s.mat] || MATS.concrete)[2] || 3;
+    if (look && s.t === 'box' && /^facade|^glass/.test(s.mat)) { mg.add(s.mat, frontGeo(s, front++ % 199)); mg.add('roofing', roofGeo(s)); continue; }
+    // (with the look, pictures are laid on in metres: the material knows how big its picture is)
+    const tile = look && own[s.mat] == null ? 1 : (MATS[s.mat] || MATS.concrete)[2] || 3;
     const mk = s.mat === 'rock' && m.groundMat === 'desert' ? 'redrock' : s.mat;      // (the canyon's rocks in its own red)
     if (s.t === 'box' && s.mat === 'rock') mg.add(mk, rockBoxGeo(s, tile));
-    else if (s.t === 'box') mg.add(s.mat, boxGeo(s, tile));
+    else if (s.t === 'box') mg.add(s.mat, tile === 1 ? metreUV(boxGeo(s, 1)) : boxGeo(s, tile));
     else if (s.t === 'cyl') { const g = new THREE.CylinderGeometry(s.r, s.r, s.y1 - s.y0, Math.max(10, Math.min(28, Math.round(s.r * 6))), 1); scaleUV(g, Math.max(1, Math.round(2 * Math.PI * s.r / tile)), (s.y1 - s.y0) / tile); g.translate(s.x, (s.y0 + s.y1) / 2, s.z); mg.add(s.mat, g); }
     else if (s.t === 'cone') { const g = new THREE.ConeGeometry(s.r, s.y1 - s.y0, 18, 1); scaleUV(g, Math.max(1, Math.round(2 * Math.PI * s.r / tile)), 1); g.translate(s.x, (s.y0 + s.y1) / 2, s.z); mg.add(s.mat, g); }
     else if (s.t === 'sph') {
-      const g = s.mat === 'rock' ? lumpy(s.r, s.x * 3 + s.z) : new THREE.SphereGeometry(s.r, 16, 10);
+      const g = s.mat === 'rock' ? (look ? boulder(s.r, s.x * 3 + s.z) : lumpy(s.r, s.x * 3 + s.z)) : new THREE.SphereGeometry(s.r, 16, 10);
       scaleUV(g, Math.max(1, s.r * 2 / tile), Math.max(1, s.r / tile)); g.translate(s.x, s.y, s.z); mg.add(mk, g);
     } else if (s.t === 'cap') mg.add(s.mat, capsuleGeo(s.a, s.b, s.r));
   }
   // (drawn-only detail on those shapes: dronemodels.js; a geometry without uv gets plain ones)
   const hi = G.modelDetail !== 'low';
-  addDetails(group, m, (key, g) => { if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); if (key === 'shop') uvMetres(g, 8); mg.add(key, g); }, shadows, hi);
+  addDetails(group, m, (key, g) => { if (look && own[key] == null && g.type === 'BoxGeometry') g = metreUV(g); if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); if (key === 'shop') uvMetres(g, 8); mg.add(key, g); }, shadows, hi, !!look);
   mg.build((key, geo) => {
     const mesh = new THREE.Mesh(geo, mat(key));
     mesh.castShadow = shadows; mesh.receiveShadow = shadows;
@@ -442,15 +459,22 @@ export function buildDroneScene(md, renderer, G) {
   });
 
   // trees
-  if (m.trees.length) addTrees(group, m.trees, shadows);      // (dronemodels.js)
+  if (look) {
+    if (m.trees.length || m.ground) {
+      const dead = m.trees.filter(t => t.kind === 'dead'), { leafM } = buildTrees(group, m, look, fine);
+      if (dead.length) addTrees(group, dead, shadows);
+      if (info) { buildBushes(group, m, look, fine, info, leafM); if (hi) buildBlades(group, md, look, fine, info); }
+    }
+  } else if (m.trees.length) addTrees(group, m.trees, shadows);      // (dronemodels.js)
   // things drawn only
   const anim = [];
-  addDeco(group, m, mat, renderer, shadows, anim, lowTex);
+  addDeco(group, m, mat, renderer, shadows, anim, lowTex, look);
   // wind turbines' rotors
   const rotors = [];
   for (const ro of m.rotors || []) {
     const r = new THREE.Group();
     const hubM = mat('white');
+    r.userData.moves = true;
     const hub = new THREE.Mesh(new THREE.SphereGeometry(1.1, 12, 8), hubM); r.add(hub);
     const nose = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.2, 14).rotateX(-Math.PI / 2).translate(0, 0, -1.1), hubM); r.add(nose);
     const bladeG = turbineBlade(ro.len);
@@ -470,12 +494,21 @@ export function buildDroneScene(md, renderer, G) {
   // gates
   const gateViews = addGates(group, md.gates, shadows);
 
-  const update = (dt, t) => {
+  const update = (dt, t, cam) => {
     for (const { r, ro } of rotors) r.rotation.z = t * ro.speed;
     for (const a of anim) a(dt, t);
+    if (look) look.update(dt, t, cam);
   };
   void rotorBlades;
-  return { group, fog, far, sun, sky, gateViews, update, indoor: !!L.indoor };
+  if (look) {
+    look.skyMesh = sky; look.dressAll(group);
+    look.bake(group, sun);
+    // (from here on only what moves draws a live shadow)
+    const moving = new Set(); group.traverse(o => { if (o.userData.moves) o.traverse(c => moving.add(c)); });
+    group.traverse(o => { if (o.isMesh && !moving.has(o)) o.castShadow = false; });
+    group.userData.dispose = () => look.dispose();
+  }
+  return { group, fog, far, sun, sky, gateViews, update, indoor: !!L.indoor, look };
 }
 
 // a banner's face: the word in big letters on a dark strip (Ridgeway's arches)
@@ -490,7 +523,7 @@ function bannerMat(text, col) {
   return new THREE.MeshBasicMaterial({ map: t });
 }
 // Ridgeway's road: one ribbon along the road's points, lying just on the ground (the ground under it is flat across)
-function addRoad(group, m, renderer, shadows, lowTex) {
+function addRoad(group, m, renderer, shadows, lowTex, look) {
   const rd = m.road, n = rd.pts.length, hw = rd.w / 2;
   const pos = new Float32Array(n * 2 * 3), uv = new Float32Array(n * 2 * 2), idx = [];
   const gy = (x, z) => { const g = m.ground; if (!g) return 0; const fx = x / g.res, fz = z / g.res, i = Math.max(0, Math.min(g.nx - 2, Math.floor(fx))), k = Math.max(0, Math.min(g.nz - 2, Math.floor(fz))), u = fx - i, v = fz - k, h = (a, b) => g.h[b * g.nx + a]; return (h(i, k) * (1 - u) + h(i + 1, k) * u) * (1 - v) + (h(i, k + 1) * (1 - u) + h(i + 1, k + 1) * u) * v; };
@@ -509,8 +542,8 @@ function addRoad(group, m, renderer, shadows, lowTex) {
   // (the ribbon must face up: turn the triangles over if they came out facing down)
   { const P = (k) => [pos[idx[k] * 3], pos[idx[k] * 3 + 2]], [x0, z0] = P(0), [x1, z1] = P(1), [x2, z2] = P(2); if ((z1 - z0) * (x2 - x0) - (x1 - x0) * (z2 - z0) < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } }
   geo.setIndex(idx); geo.computeVertexNormals();
-  const t = lowTex ? null : cdRoadTex(renderer);
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: t, color: lowTex ? '#55575b' : '#ffffff', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const t = lowTex || look ? null : cdRoadTex(renderer);
+  const mesh = new THREE.Mesh(geo, look ? roadMat(look) : new THREE.MeshLambertMaterial({ map: t, color: lowTex ? '#55575b' : '#ffffff', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   mesh.receiveShadow = shadows;
   group.add(mesh);
 }
@@ -630,8 +663,8 @@ export function paintGates(views, next, t) {
 }
 
 // ---------- drawn-only extras ----------
-function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
-  const mg = new Merger(), neon = new Merger();
+function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false, look = null) {
+  const mg = new Merger(), neon = new Merger(), cones = [];
   const basic = (c) => new THREE.MeshLambertMaterial({ color: c });
   const neonMat = (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.25), toneMapped: false });
   const haloMat = (c) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -646,7 +679,7 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
       scaleUV(g, (d.x1 - d.x0) / 3, len / 3);
       g.rotateX(-Math.PI / 2 + Math.atan2(d.y1 - d.y0, d.z1 - d.z0) * -1);
       g.translate((d.x0 + d.x1) / 2, (d.y0 + d.y1) / 2 + 0.05, (d.z0 + d.z1) / 2);
-      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: corrugated('#7d7468', renderer), side: THREE.DoubleSide }));
+      const mesh = new THREE.Mesh(look ? metreUV(g) : g, look ? look.dress(new THREE.MeshLambertMaterial({ color: '#7d7468', side: THREE.DoubleSide }), { det: 'corr', m: 1.6, c2: '#7a4427', old: 1.2, gloss: 0.06 }) : new THREE.MeshLambertMaterial({ map: corrugated('#7d7468', renderer), side: THREE.DoubleSide }));
       mesh.castShadow = shadows; mesh.receiveShadow = shadows; group.add(mesh);
     } else if (d.kind === 'rail') mg.add('steel', capsuleGeo(d.a, d.b, 0.04, 5));
     else if (d.kind === 'cdarch') {
@@ -684,8 +717,9 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       g.computeVertexNormals();
       g.rotateY(d.ry); g.translate(d.x, d.y, d.z);
-      mg.add(d.mat, g);
-    } else if (d.kind === 'fall') {
+      mg.add(d.mat, look ? metreUV(g) : g);
+    } else if (d.kind === 'fall' && look) buildFall(group, d, look);
+    else if (d.kind === 'fall') {
       const c = document.createElement('canvas'); c.width = 64; c.height = 256;
       const x = c.getContext('2d');
       for (let i = 0; i < 64; i++) { x.fillStyle = `rgba(${220 + Math.random() * 35 | 0},${235 + Math.random() * 20 | 0},255,${0.35 + Math.random() * 0.5})`; x.fillRect(i, 0, 1, 256); }
@@ -740,7 +774,7 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
       for (let lv = 0; lv < 3; lv++) for (let i = 0; i < 6; i++) {
         if (hash2(i + lv * 7, d.x) < 0.25) continue;
         const w = 1.2 + hash2(i, lv) * 1.2;
-        mg.add('crate', boxGeo({ x: d.x - d.w / 2 + 1.5 + i * (d.w - 3) / 5, y: lv * 2.7 + 0.45 + 0.6, z: d.z, sx: w, sy: 1.2 + hash2(lv, i) * 0.6, sz: d.d - 0.4 }, 1.5));
+        mg.add('crate', boxGeo({ x: d.x - d.w / 2 + 1.5 + i * (d.w - 3) / 5, y: lv * 2.7 + 0.45 + 0.6, z: d.z, sx: w, sy: 1.2 + hash2(lv, i) * 0.6, sz: d.d - 0.4 }, look ? 1 : 1.5));
       }
       for (let lv = 1; lv < 4; lv++) mg.add('steel', boxGeo({ x: d.x, y: lv * 2.7 - 0.1 + 0.05, z: d.z, sx: d.w, sy: 0.1, sz: d.d }, 2));
     } else if (d.kind === 'glass') {
@@ -798,6 +832,7 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
       head.position.set(d.x, d.y - 0.2, d.z); head.lookAt(d.tx, d.ty, d.tz); group.add(head);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture('rgba(255,244,220,0.85)', 'rgba(255,230,200,0)'), depthWrite: false, transparent: true, blending: THREE.AdditiveBlending, fog: false }));
       sp.scale.setScalar(22); sp.position.copy(head.position); group.add(sp);
+      if (look) { sp.scale.setScalar(13); cones.push({ x: d.x, y: head.position.y, z: d.z, to: [d.tx, d.ty, d.tz], h: 62, r0: 2.2, r1: 17, c: '#cdd8ff', k: 0.13 }); }
     } else if (d.kind === 'floorring') {
       const rg = new THREE.Mesh(new THREE.RingGeometry(d.r0, d.r1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: d.c, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, depthWrite: false }));
       rg.position.set(d.x, 0.008, d.z); group.add(rg);
@@ -815,11 +850,13 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false) {
       l.position.set(d.x, d.y, d.z); group.add(l);
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture('rgba(255,246,220,0.45)', 'rgba(255,246,220,0)'), depthWrite: false, transparent: true, blending: THREE.AdditiveBlending }));
       s.scale.set(9, 9, 1); s.position.set(d.x, d.y - 0.6, d.z); group.add(s);
+      if (look) { s.scale.setScalar(4.5); s.material.opacity = 0.5; cones.push({ x: d.x, y: d.y - 0.25, z: d.z, h: 15, r0: 1.1, r1: 6.5, c: '#ffe9bd', k: 0.16 }); }
     }
   }
+  if (look) lampLight(group, look, cones);
   neon.build((key, geo) => group.add(new THREE.Mesh(geo, key.startsWith('halo') ? haloMat(key.slice(4)) : neonMat(key))));
   mg.build((key, geo) => {
-    const mm = key === 'crate' ? new THREE.MeshLambertMaterial({ map: makeTexture('crate', '#9c7a50', renderer, 4) }) : key === 'tentTable' ? basic('#d8d2c4') : key === 'cdband' ? basic('#e0402e') : mat(key);
+    const mm = key === 'crate' && !look ? new THREE.MeshLambertMaterial({ map: makeTexture('crate', '#9c7a50', renderer, 4) }) : key === 'tentTable' ? basic('#d8d2c4') : key === 'cdband' ? basic('#e0402e') : mat(key);
     const mesh = new THREE.Mesh(geo, mm);
     mesh.castShadow = shadows; mesh.receiveShadow = shadows;
     group.add(mesh);
