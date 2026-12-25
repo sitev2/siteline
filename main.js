@@ -577,7 +577,9 @@ function deliverWarm(msg) {
   if (app.starting) { app.starting.push(msg); return; }
   if (msg.t === 'start') beginGame(msg);
   else if (msg.t === 'toast') toast(msg.text);
-  else if (app.game && !['welcome', 'room', 'admNonce', 'admOk', 'over', 'lobby', 'kicked'].includes(msg.t)) app.game.onMessage(msg);
+  else if (msg.t === 'admNonce') adminClaim(msg.n, warmSend);      // (admin panel: the range's host checks the account too, for god mode)
+  else if (msg.t === 'admOk') { if (adminp.isVerified() && adminp.isOn('god')) warmSend({ t: 'cheat', god: true }); }
+  else if (app.game && !['welcome', 'room', 'over', 'lobby', 'kicked'].includes(msg.t)) app.game.onMessage(msg);
 }
 // the range is gone, you are still in the room (what shows next is up to the caller)
 function stopWarm() {
@@ -597,14 +599,17 @@ function warmToLobby() {
 
 // Admin panel (adminpanel.js): only an admin account (supabase.sql public.admins) registers the host's one-time code
 // for its seat; the host checks it in the database and answers admOk. Everyone else does nothing here.
-async function adminClaim(nonce) {
+// `to`: which host gets the answer (the room's, or the lobby warm-up range's own, which checks its own code the same way)
+async function adminClaim(nonce, to = sendToServer) {
   if (!acct.loggedIn() || typeof nonce !== 'string') return;
   try {
     if (!(await acct.isAdmin())) return;
     await acct.adminClaim(nonce);
-    sendToServer({ t: 'adm' });
+    to({ t: 'adm' });
   } catch (e) { /* not an admin, or the database hasn't got the admin panel yet (re-run supabase.sql) */ }
 }
+// the warm-up range runs on its own host on this device: god mode has to reach it too
+const warmSend = (m) => { if (app.warm) app.warm.server.receive('host', m); };
 
 // the pause menu's admin section: built only once the host has confirmed the account, so no one else's page has it
 function syncAdminPanel() {
@@ -614,7 +619,7 @@ function syncAdminPanel() {
 }
 
 function bindAdminPanel() {
-  adminp.setSender(sendToServer);
+  adminp.setSender((m) => { sendToServer(m); warmSend(m); });
 }
 
 function buildAdminPanel() {
