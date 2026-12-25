@@ -1350,7 +1350,20 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   the best, returns best + rank), `drone_laser_report(won, rounds, kills)` (once a minute, clamped), `drone_board(map | 'laser')` (top
   25 + your line; guests can read). `submitDroneResult` runs from main.js's drone results screens (`boardLine`): races (Practice too) send
   your best lap; Laser Drones only online with no bots. Needs the owner to re-run `supabase.sql`.
-- Drone map models (v7.1, owner: "update the models for the drone maps"): `dronemodels.js`, drawn only (collision unchanged): `addTrees`
+- **Look of the drone maps** (v15.8; owner's list: displacement, procedural textures, alpha cut foliage, instancing, soft shadows, subsurface scattering, planar reflection, animated normals, volumetric
+  fog, emissive bloom, "don't listen to everything i say"): drawn only, from Medium effects AND textures up (`fancy` in droneview.js); Low is the old look, pixel for pixel (keep it that way: compare pictures).
+  Only the drone maps' own places; the game's other maps flown over are drawn as in their own modes. Nothing of it is on the host: `dronemaps.js` (what a drone hits) is untouched, no home server update.
+  - `dronelook.js`: `LOOK` = each map's mood in numbers (sky, sun direction, haze, mist, clouds `cover`, `rays`; start here to change one), `SURF` / `FRONTS` = what each material key looks like (surface, metres
+    a tile, colour, second colour, relief, gloss). `Look` = one map's light: `mat(key)`, `dress(material, opts)` (any Lambert / Phong / Standard / unlit material gets the same haze, sun shadow, corner shade and
+    tone; what comes later, drones and carts, through `g.dress(root)` in drone.js, AFTER cloning materials: clones lose it), `bake` = the sun's shadow of the whole map, drawn once at load (so phones have it;
+    only things with `userData.moves` and drones / carts still draw live shadows), `skyView` = how much sky a spot sees, `lampMap` = lamps' pools of light (hangar, arena), `Mirror` = water and polished floors
+    (High), `rays` = sunbeams (High, post.js opts `rays`). `dmTone` keeps lit things under white, so with `bloomAt` 0.93 only what really shines glows.
+  - `dronetex.js`: textures made in code, packed (r light, g second colour, b / a relief), 512 px High, 256 Medium, kept for the whole visit. Straight-edged cells look like cracked mud: use `wander`.
+    Sharpness from the side (`aniso`) is the dearest thing on a phone: 4 on High, 2 on Medium.
+  - `dronenature.js`: ground (steep squares are cut up and pushed INWARDS, never out: a drone may never hit what it can't see; far pieces are drawn plainer, `look.lod`), trees, bushes, blades of grass (`RINGS`), water, falls.
+    `dronebuilt.js`: house fronts (rooms behind the glass are drawn by the shader), Skyline's streets and far city, hangar shell, polished floors, Ridgeway's road.
+  - After a change: `node check_page.mjs dronemaps` (every map on High, Medium, Low; a shader a graphics chip refuses shows up there) and look at pictures from High AND Medium.
+- Drone map models (v7.1; since v15.8 the trees, bushes and ledges here are Low's only; owner: "update the models for the drone maps"): `dronemodels.js`, drawn only (collision unchanged): `addTrees`
   (5-tier pines, clustered crowns, branching dead trees), `addDetails` (tank bands + ladders, container frames + door bars, wall copings,
   building cornices / shopfronts (`shop` texture) / ledges, the hangar plane's windows, stripe, gear and engine rings, low bushes on grass
   away from pads, gates, water and buildings), `carGeometry`, `trainCars`, `turbineBlade`; `rockBoxGeo` in droneview.js (broken rock
@@ -2106,7 +2119,7 @@ Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhos
 - `node check_page.mjs [names] [--part 1/3] [--shots folder] [--list]` opens the real page in a browser (nothing reaches the internet) and
   starts every mode, map kind and Backrooms level: no errors, and the picture isn't blank; `opening` / `openingold` = the menu before the rest has
   arrived (loader.js); `buttons` = the touch buttons of every kind of game on six screen sizes (568 × 320 … iPad): none on top of another or off the
-  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8); `warmup` / `warmguest` = the lobby's warm-up (v15.0); `replay` / `replaydm` / `replaylobby` = replays and highlights (v15.1). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
+  screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8); `dronemaps` = the drone maps on High, Medium and Low (v15.8); `warmup` / `warmguest` = the lobby's warm-up (v15.0); `replay` / `replaydm` / `replaylobby` = replays and highlights (v15.1). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
   touch button goes in `TOUCH` there. Run it in parts side by side (~2 min in 3 parts).
   **Add a line to its `GAMES` for a new mode or map.**
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080

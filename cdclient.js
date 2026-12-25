@@ -169,6 +169,7 @@ export class CartClient {
     model.scale.setScalar(1.15);
     // (remember every material's colour: a wreck goes black, a new cart gets them back)
     model.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.userData.col = o.material.color.clone(); o.userData.em = o.material.emissive ? o.material.emissive.clone() : null; } });
+    this.g.dress(model);        // (after the copies: a copied material loses the map's light)
     this.group.add(model);
     let tag = null;
     if (id !== this.id) {

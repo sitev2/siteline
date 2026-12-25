@@ -7,6 +7,7 @@ import { loadDroneMap, spawnFor, gateRespawn } from './dronemaps.js';
 import { makeDrone, stepDrone, FLIGHT_NAMES, DRONE, qrot, qmul, qaxis, qslerp, gateCross, droneHeading, qypr, THROTTLE, shapeStick } from './dronephys.js';
 // the throttle stick's middle is about a hover (with the throttle curve's mid at 0.5, as the drone hovers at ~half throttle)
 const HOVER_STICK = 0.5;
+import { Look } from './dronelook.js';
 import { buildDroneScene, paintGates, makeDroneModel, DRONE_COLORS } from './droneview.js';
 import { buildMapScene } from './mapview.js';
 import { PostFX } from './post.js';
@@ -28,6 +29,7 @@ const MAX_STEPS = 10;         // (a very slow frame: at most this many steps, th
 const RESPAWN_AFTER = 1.6;    // s of "signal lost" after a crash
 const fmt = (s) => { if (!(s >= 0)) return '--:--.--'; const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`; };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const aim = new THREE.Vector3();
 
 // ---------- input ----------
 class DroneInput {
@@ -286,7 +288,7 @@ export class DroneGame {
     this.renderer.shadowMap.enabled = G.shadows !== 'off';
     this.renderer.shadowMap.type = G.shadows === 'high' || G.shadows === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.renderer.autoClear = false;
-    this.post = usePost ? new PostFX(this.renderer, { ao: !!G.ao, bloom: !!G.bloom, fxaa: G.aa === 'fxaa', msaa: G.aa === 'msaa', look: !!G.look }) : null;
+    this.usePost = usePost;
     this.canvas = this.renderer.domElement;
     this.canvas.id = 'game-canvas';
     document.getElementById('stage').appendChild(this.canvas);
@@ -299,6 +301,7 @@ export class DroneGame {
     reflect(); whenBack(this.renderer, reflect);
     this.scene.environmentIntensity = 0.7;
     this.buildScene();
+    this.makePost();
     this.camera = new THREE.PerspectiveCamera(this.ds.fov, window.innerWidth / window.innerHeight, 0.03, this.far + 60);
     this.camera.rotation.order = 'YXZ';
 
@@ -318,6 +321,7 @@ export class DroneGame {
     this.gim = { p: 0, r: 0 };       // Casual's steadied camera (its pitch and roll, smoothed)
     this.myModel = makeDroneModel(this.colorOf(this.myId));
     this.myModel.root.scale.setScalar(1.4);
+    this.dress(this.myModel.root);
     this.scene.add(this.myModel.root);
     this.remotes = new Map();
     this.n = 0;                    // gates passed in order so far (race)
@@ -382,13 +386,14 @@ export class DroneGame {
     if (this.mapGroup) {
       this.scene.remove(this.mapGroup);
       if (this.mapGroup.userData.dispose) this.mapGroup.userData.dispose();
-      this.mapGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+      // (its pictures too: one that is still used somewhere is simply sent to the graphics chip again)
+      this.mapGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); for (const mt of [].concat(o.material || [])) if (mt.map) mt.map.dispose(); });
     }
     if (this.md.map) {
       const b = this.built = buildDroneScene(this.md, this.renderer, G);
       this.mapGroup = b.group; this.scene.fog = b.fog; this.far = b.far;
       this.sun = b.sun; this.sky = [b.sky]; this.gateViews = b.gateViews;
-      this.mapUpdate = (dt, t) => b.update(dt, t);
+      this.mapUpdate = (dt, t, cam) => b.update(dt, t, cam || this.camera);
     } else {
       // one of the game's other maps, drawn as in the rest of the game (daylight; the garage with its lights on)
       const b = this.built = buildMapScene(this.md.world, this.renderer, G, false);
@@ -402,8 +407,25 @@ export class DroneGame {
       this.mapUpdate = ud.update ? (dt) => ud.update(dt, 0, this.camera ? this.camera.position : new THREE.Vector3()) : null;
       this.water = this.md.world.def.theme === 'pool' && ud.preRender ? ud : null;
     }
+    // (drones and carts already here get the new map picture's light too)
+    for (const o of this.scene.children) if (o !== this.mapGroup) { if (this.built.look) this.dress(o); else Look.off(o); }
     this.scene.add(this.mapGroup);
     if (this.camera) { this.camera.far = this.far + 60; this.camera.updateProjectionMatrix(); }
+  }
+  // the drone maps' own light and haze on something that isn't part of the map (dronelook.js; nothing on Low or on other maps)
+  dress(root) { if (this.built && this.built.look) this.built.look.dressAll(root); }
+  // the picture's effects; on the drone maps only what really shines glows, and High has sunbeams
+  makePost() {
+    const G = this.gfx, look = this.built.look;
+    if (this.post) this.post.dispose();
+    this.post = this.usePost ? new PostFX(this.renderer, { ao: !!G.ao, bloom: !!G.bloom, fxaa: G.aa === 'fxaa', msaa: G.aa === 'msaa', look: !!G.look, ...(look ? { bloomAt: 0.93, bloomSoft: 0.07, bloomK: 0.62, rays: look.rays } : {}) }) : null;
+  }
+  // the live shadow box (drones, carts, turbine blades) follows the camera; one that is small lies ahead of it
+  aimSun() {
+    if (!this.sun || !this.sun.castShadow) return;
+    const c = this.camera.position, d = this.sun.userData.dir, v = this.built.look ? this.camera.getWorldDirection(aim).multiplyScalar(18) : aim.set(0, 0, 0);
+    this.sun.target.position.set(Math.round((c.x + v.x) / 4) * 4, Math.round((c.y + v.y) / 4) * 4, Math.round((c.z + v.z) / 4) * 4);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(d, 150);
   }
   onLoaded() { this.loadedAt = performance.now(); }
 
@@ -434,13 +456,14 @@ export class DroneGame {
     const changed = (k) => String(old[k]) !== String(G[k]);
     this.gfx = G;
     if (changed('renderScale')) R.setPixelRatio(this.basePR(G) * this.perf.scale);
-    if (['ao', 'bloom', 'look', 'aa'].some(changed)) {
-      if (this.post) this.post.dispose();
+    const fxNew = ['ao', 'bloom', 'look', 'aa'].some(changed), mapNew = ['shadows', 'textures', 'viewDistance', 'effects'].some(changed);
+    if (fxNew) {
       const usePost = G.ao || G.bloom || G.look || G.aa === 'fxaa' || (G.aa === 'msaa' && !this.nativeAA);
-      this.post = usePost ? new PostFX(R, { ao: !!G.ao, bloom: !!G.bloom, fxaa: G.aa === 'fxaa', msaa: G.aa === 'msaa', look: !!G.look }) : null;
+      this.usePost = usePost;
     }
     if (changed('shadows')) { R.shadowMap.enabled = G.shadows !== 'off'; R.shadowMap.type = G.shadows === 'high' || G.shadows === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap; }
-    if (['shadows', 'textures', 'viewDistance', 'effects'].some(changed)) { this.buildScene(); this.paintedFor = null; this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); }
+    if (mapNew) { this.buildScene(); this.paintedFor = null; this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); }
+    if (fxNew || mapNew) this.makePost();
   }
 
   // ---------- who is who ----------
@@ -568,6 +591,7 @@ export class DroneGame {
   addRemote(id) {
     const model = makeDroneModel(this.colorOf(id), this.nameOf(id));
     model.root.scale.setScalar(1.6);
+    this.dress(model.root);
     this.scene.add(model.root);
     const r = { id, model, buf: [], voice: null, spin: 0, f: 0, p: new THREE.Vector3(), seen: 0 };
     this.remotes.set(id, r);
@@ -691,11 +715,8 @@ export class DroneGame {
     const skyK = (this.camera.far * 0.9) / 500;
     for (const s of this.sky) { s.position.copy(this.camera.position); s.scale.setScalar(skyK); }
     // the sun's shadow box follows the camera
-    if (this.sun && this.sun.castShadow) {
-      const c = this.camera.position, d = this.sun.userData.dir;
-      this.sun.target.position.set(Math.round(c.x / 4) * 4, Math.round(c.y / 4) * 4, Math.round(c.z / 4) * 4);
-      this.sun.position.copy(this.sun.target.position).addScaledVector(d, 150);
-    }
+    this.aimSun();
+    if (this.built.look) this.built.look.preRender(this.renderer, this.scene, this.camera);
     if (this.water) { this.water.setBlobs([]); this.water.preRender(this.renderer, this.scene, this.camera); }
     if (this.post) this.post.render(this.scene, this.camera);
     else { this.renderer.setRenderTarget(null); this.renderer.clear(); this.renderer.render(this.scene, this.camera); }

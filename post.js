@@ -37,11 +37,11 @@ const AO_FRAG = `
   }`;
 
 const BRIGHT_FRAG = `
-  uniform sampler2D tColor; uniform float threshold; varying vec2 vUv;
+  uniform sampler2D tColor; uniform float threshold, soft; varying vec2 vUv;
   void main() {
     vec3 c = texture2D(tColor, vUv).rgb;
     float l = max(c.r, max(c.g, c.b));
-    gl_FragColor = vec4(c * smoothstep(threshold, threshold + 0.25, l), 1.0);
+    gl_FragColor = vec4(c * smoothstep(threshold, threshold + soft, l), 1.0);
   }`;
 
 const BLUR_FRAG = `
@@ -57,6 +57,9 @@ const BLUR_FRAG = `
 
 const COMPOSITE_FRAG = `
   uniform sampler2D tColor, tAO, tBloom; uniform float useAO, bloomStrength, vignette, look, time; uniform vec2 aoTexel, texel;
+  #ifdef RAYS
+  uniform sampler2D tRays;
+  #endif
   varying vec2 vUv;
   float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   void main() {
@@ -80,6 +83,9 @@ const COMPOSITE_FRAG = `
       c *= ao;
     }
     if (bloomStrength > 0.0) c += texture2D(tBloom, vUv).rgb * bloomStrength;
+    #ifdef RAYS
+    c += texture2D(tRays, vUv).rgb * (1.0 - c * 0.6);
+    #endif
     vec2 q = vUv - 0.5;
     if (look > 0.0) {
       // the grade, worked out on the picture as the eye sees it (not on raw light): a gentle S-curve for contrast,
@@ -125,7 +131,8 @@ const FXAA_FRAG = `
   }`;
 
 export class PostFX {
-  // opts: { ao, bloom, fxaa, msaa, look }
+  // opts: { ao, bloom, fxaa, msaa, look }; the drone maps also give bloomAt / bloomSoft / bloomK (only what shines glows) and
+  // rays = { frag, uniforms, set(uniforms, camera) } (sunbeams in the haze, dronelook.js: a quarter-size picture, softened, added on)
   constructor(renderer, opts) {
     this.r = renderer;
     this.o = opts;
@@ -136,7 +143,7 @@ export class PostFX {
     this.scene.add(this.quad);
     const mat = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
     this.aoMat = mat(AO_FRAG, { tDepth: { value: null }, texel: { value: new THREE.Vector2() }, near: { value: 0.05 }, far: { value: 300 }, projScale: { value: 1 }, radius: { value: 0.55 }, strength: { value: 0.75 } });
-    this.brightMat = mat(BRIGHT_FRAG, { tColor: { value: null }, threshold: { value: 0.78 } });
+    this.brightMat = mat(BRIGHT_FRAG, { tColor: { value: null }, threshold: { value: opts.bloomAt || 0.78 }, soft: { value: opts.bloomSoft || 0.25 } });
     this.blurMat = mat(BLUR_FRAG, { tColor: { value: null }, dir: { value: new THREE.Vector2() } });
     this.compMat = mat(COMPOSITE_FRAG, {
       tColor: { value: null }, tAO: { value: null }, tBloom: { value: null }, useAO: { value: 0 }, bloomStrength: { value: 0 },
@@ -144,6 +151,7 @@ export class PostFX {
       look: { value: opts.look ? 1 : 0 }, time: { value: 0 }, texel: { value: new THREE.Vector2() },
     });
     this.fxaaMat = mat(FXAA_FRAG, { tColor: { value: null }, texel: { value: new THREE.Vector2() } });
+    if (opts.rays) { this.compMat.defines = { RAYS: 1 }; this.compMat.uniforms.tRays = { value: null }; this.rayMat = mat(opts.rays.frag, opts.rays.uniforms); }
     this.targets = [];
   }
 
@@ -164,7 +172,7 @@ export class PostFX {
     this.sceneRT = this.makeTarget(w, h, {
       ...fine,
       depthBuffer: true,
-      depthTexture: o.ao ? new THREE.DepthTexture(w, h) : null,
+      depthTexture: o.ao || o.rays ? new THREE.DepthTexture(w, h) : null,
       samples: o.msaa ? 4 : 0,
     });
     if (o.ao) this.aoRT = this.makeTarget(w >> 1, h >> 1);
@@ -172,6 +180,7 @@ export class PostFX {
       this.bloomA = this.makeTarget(w >> 2, h >> 2);
       this.bloomB = this.makeTarget(w >> 2, h >> 2);
     }
+    if (o.rays) { const half = { type: THREE.HalfFloatType }; this.rayA = this.makeTarget(w >> 2, h >> 2, half); this.rayB = this.makeTarget(w >> 2, h >> 2, half); }
     if (o.fxaa) this.ldrRT = this.makeTarget(w, h, fine);
   }
 
@@ -197,6 +206,14 @@ export class PostFX {
       u.projScale.value = camera.projectionMatrix.elements[5] * 0.5;
       this.pass(this.aoMat, this.aoRT);
     }
+    if (o.rays) {
+      const u = this.rayMat.uniforms, bu = this.blurMat.uniforms;
+      u.tDepth.value = this.sceneRT.depthTexture; o.rays.set(u, camera);
+      this.pass(this.rayMat, this.rayA);
+      bu.tColor.value = this.rayA.texture; bu.dir.value.set(4 / this.w, 0); this.pass(this.blurMat, this.rayB);
+      bu.tColor.value = this.rayB.texture; bu.dir.value.set(0, 4 / this.h); this.pass(this.blurMat, this.rayA);
+      this.compMat.uniforms.tRays.value = this.rayA.texture;
+    }
     if (o.bloom) {
       this.brightMat.uniforms.tColor.value = this.sceneRT.texture;
       this.pass(this.brightMat, this.bloomA);
@@ -212,7 +229,7 @@ export class PostFX {
     cu.useAO.value = o.ao ? 1 : 0;
     cu.aoTexel.value.set(2 / this.w, 2 / this.h);
     cu.tBloom.value = o.bloom ? this.bloomA.texture : null;
-    cu.bloomStrength.value = o.bloom ? 0.55 : 0;
+    cu.bloomStrength.value = o.bloom ? o.bloomK || 0.55 : 0;
     cu.texel.value.set(1 / this.w, 1 / this.h);
     cu.time.value = (cu.time.value + 0.137) % 1000;
     if (o.fxaa) {
@@ -226,7 +243,7 @@ export class PostFX {
 
   dispose() {
     for (const t of this.targets) t.dispose();
-    for (const m of [this.aoMat, this.brightMat, this.blurMat, this.compMat, this.fxaaMat]) m.dispose();
+    for (const m of [this.aoMat, this.brightMat, this.blurMat, this.compMat, this.fxaaMat, this.rayMat]) if (m) m.dispose();
     this.quad.geometry.dispose();
   }
 }

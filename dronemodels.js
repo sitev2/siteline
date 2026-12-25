@@ -160,7 +160,8 @@ const flushBox = (x, y, z, sx, sy, sz, ry) => { const g = new THREE.BoxGeometry(
 const inBox = (s, u, w) => { const c = Math.cos(s.ry || 0), n = Math.sin(s.ry || 0); return [s.x + u * c + w * n, s.z - u * n + w * c]; };
 
 // details: { key → [geometry] } to merge per material (`add(key, geo)` = the scene's Merger), plus instanced bushes
-export function addDetails(group, m, add, shadows, hi) {
+// (own: the new look has its own bushes, dronenature.js, and draws the lines between floors itself)
+export function addDetails(group, m, add, shadows, hi, own = false) {
   const isWall = (s) => s.t === 'box' && (s.mat === 'brick' || s.mat === 'concrete' || s.mat === 'stone' || s.mat === 'parapet') && !s.novis && s.sy > 1.2 && Math.min(s.sx, s.sz) < 1.4 && Math.max(s.sx, s.sz) > 2;
   for (const s of m.solids) {
     if (s.novis) continue;
@@ -218,11 +219,11 @@ export function addDetails(group, m, add, shadows, hi) {
       add('parapet', flushBox(s.x, top - 0.25, s.z, s.sx + 0.3, 0.5, s.sz + 0.3, s.ry));
       add('parapet', flushBox(s.x, y0 + 4.1, s.z, s.sx + 0.18, 0.3, s.sz + 0.18, s.ry));
       if (y0 < 0.5) add('shop', flushBox(s.x, y0 + 1.95, s.z, s.sx + 0.06, 3.9, s.sz + 0.06, s.ry));
-      if (hi) for (let y = y0 + 7.5; y < top - 2; y += 3.5) add('ledge', flushBox(s.x, y, s.z, s.sx + 0.08, 0.08, s.sz + 0.08, s.ry));
+      if (hi && !own) for (let y = y0 + 7.5; y < top - 2; y += 3.5) add('ledge', flushBox(s.x, y, s.z, s.sx + 0.08, 0.08, s.sz + 0.08, s.ry));
     }
   }
   // bushes and grass clumps on open grass (low, under a drone's usual height; never on pads, roads or water)
-  if (m.ground && m.groundMat !== 'desert' && m.groundMat !== 'yard' && hi !== false) addBushes(group, m, shadows, hi);
+  if (m.ground && m.groundMat !== 'desert' && m.groundMat !== 'yard' && hi !== false && !own) addBushes(group, m, shadows, hi);
 }
 
 function addBushes(group, m, shadows, hi) {
