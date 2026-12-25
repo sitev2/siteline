@@ -40,6 +40,36 @@ for (const id of ids) {
   });
 }
 
+// ---------- nothing hangs in the air ----------
+// (Valley's barn stood on a slope with its downhill side almost 3 m over the grass: a screenshot from the owner, v16.0)
+for (const id of Object.keys(DRONE_MAPS)) {
+  const md = loadDroneMap(id), m = md.map; if (!m.ground) continue;
+  const g = (x, z) => md.col.heightAt(x, z), solid = m.solids.filter(s => !s.novis);
+  const has = (s, x, y, z) => {      // is this point in it (or within 5 cm)?
+    if (s.t === 'box') { const c = Math.cos(s.ry || 0), n = Math.sin(s.ry || 0), a = x - s.x, b = z - s.z; return Math.abs(a * c - b * n) < s.sx / 2 + 0.05 && Math.abs(a * n + b * c) < s.sz / 2 + 0.05 && Math.abs(y - s.y) < s.sy / 2 + 0.05; }
+    if (s.t === 'cyl' || s.t === 'cone') return Math.hypot(x - s.x, z - s.z) < s.r + 0.05 && y > s.y0 - 0.05 && y < s.y1 + 0.05;
+    if (s.t === 'sph') return Math.hypot(x - s.x, y - s.y, z - s.z) < s.r + 0.05;
+    const d = s.b.map((v, i) => v - s.a[i]), p = [x - s.a[0], y - s.a[1], z - s.a[2]], t = Math.max(0, Math.min(1, (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1)));
+    return Math.hypot(p[0] - d[0] * t, p[1] - d[1] * t, p[2] - d[2] * t) < s.r + 0.05;
+  };
+  for (const s of solid) {
+    if (s.mat === 'gate') continue;
+    let F = [];
+    if (s.t === 'box') {
+      if (Math.max(s.sx, s.sz) > 40) continue;      // (a bridge, a rock roof over the gorge: held at both ends)
+      const c = Math.cos(s.ry || 0), n = Math.sin(s.ry || 0);
+      for (const a of [-0.5, 0, 0.5]) for (const b of [-0.5, 0, 0.5]) F.push([s.x + a * s.sx * c + b * s.sz * n, s.y - s.sy / 2, s.z - a * s.sx * n + b * s.sz * c]);
+    } else if (s.t === 'cyl') for (let k = 0; k < 8; k++) F.push([s.x + Math.cos(k * 0.785) * s.r, s.y0, s.z + Math.sin(k * 0.785) * s.r]);
+    else if (s.t === 'cap' && Math.abs(s.a[1] - s.b[1]) > 0.5) F.push([...(s.a[1] < s.b[1] ? s.a : s.b)]);
+    if (!F.length) continue;
+    const gap = F.map(p => p[1] - g(p[0], p[2]));
+    // (something standing on the ground, or a leg that ends just over it: what is higher up hangs on something else)
+    if (s.t === 'cap' ? gap[0] > 4 : Math.min(...gap) > 0.3) continue;
+    F.forEach((p, i) => { if (gap[i] > 0.08) ok(solid.some(o => o !== s && has(o, ...p) && (s.t === 'cap' || has(o, p[0], g(p[0], p[2]) + 0.02, p[2]))), `${id}: the ${s.mat} ${s.t} at ${Math.round(p[0])}, ${Math.round(p[2])} hangs ${gap[i].toFixed(2)} m over the ground`); });
+  }
+  for (const t of m.gates) if (t.arch) for (const e of [-1, 1]) { const x = t.c[0] + t.u[0] * e * t.hw, z = t.c[2] + t.u[2] * e * t.hw; ok(t.c[1] - t.hh - g(x, z) < 0.25 || t.legs.length === 2, `${id}: gate ${t.i}'s arch hangs over the ground`); }
+}
+
 // ---------- the circuits ----------
 // a way through the air from a to b (1.5 m steps, keeping `clr` from everything): the list of points, or null
 function route(md, a, b, clr = 0.45, vox = 1.5) {
