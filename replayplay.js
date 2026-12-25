@@ -49,6 +49,7 @@ export class ReplayGame extends Game {
   // ---- what the Game asks (some of it while it is still being built: this.rec isn't there yet) ----
   makeInput() { return noInput(); }
   now() { return this.vt || 1e7; }
+  skyTime() { return this.rec ? (this.rec.wall || 0) + (this.t || 0) : 0; }      // (it snows when it snowed in the match)
   isMate(r) { return !r.dummy; }             // (a name over everyone's head, everyone on the radar; updateRemotes hides the names again)
   spectatable() { return [...this.remotes.values()].filter(r => r.alive && !r.dummy); }
   cycleSpectate() { /* direct() decides */ }

@@ -6,10 +6,12 @@
 //   • wear: dust at the foot of walls, rain streaks under their tops, rust in patches, sand between stones, puddles where it's wet
 //   • the sun's shadows on phones: one picture taken when the map loads (High and up keep the live ones)
 //   • sky with clouds and a sun, glass that reflects it, haze, softer highlights (sunlit sand and snow don't burn out any more)
+//   • snow showers on the winter maps (snowfall.js): weather() below = what the light, the sky, the haze and the crates do meanwhile
 import * as THREE from 'three';
 import { CELL } from './world.js';
 import { whenBack } from './envmap.js';
 import { surfacePainter, SURFACES } from './surfaces.js';
+import { Snowfall } from './snowfall.js';
 
 // per theme: dust (what gathers in corners and joints, how much), streaks under wall tops, under = what lies between the stones,
 // wet = how much of the ground is puddles, clouds = how much of the sky they cover, expo = brightness
@@ -198,6 +200,9 @@ const PARS = /* glsl */`
   #ifdef FX_UV
     varying vec2 vFxUv;
   #endif
+  #ifdef FX_FRESH
+    uniform float uFresh; uniform highp sampler2D uTop; uniform vec4 uTopBox; uniform vec2 uTopTall;      // (uTop: how high the topmost thing is, everywhere)
+  #endif
   #ifdef FX_SUN
     uniform highp sampler2DShadow uSunMap; uniform mat4 uSunMat; uniform float uSunTexel;
   #endif
@@ -330,6 +335,15 @@ const SURF = /* glsl */`
     fxDirt *= uWear.x * (0.72 + 0.5 * fxN2.z);
     diffuseColor.rgb = mix(diffuseColor.rgb, uDust * (0.86 + 0.28 * fxN2.y), clamp(fxDirt * mix(1.0, 0.82 + 0.5 * (1.0 - fxCav), 0.7), 0.0, 0.92)); fxGloss *= 1.0 - 0.7 * min(fxDirt, 1.0);
     fxAmb *= fxTouch;
+  #endif
+  #ifdef FX_FRESH
+    // it has been snowing: a thin white layer on whatever lies open to the sky, first in patches, and in patches it goes again
+    if (uFresh > 0.001 && fxGeoN.y > 0.5) {
+      vec2 tq = (fxPw.xz + (fxN2.wx - 0.5) * 0.35 - uTopBox.xy) * uTopBox.zw; float over = uTopTall.x - texture2D(uTop, vec2(tq.x, 1.0 - tq.y)).r * uTopTall.y - fxPw.y;
+      float th = mix(0.80, 0.16, uFresh), lie = smoothstep(th, th + 0.13, fxN2.x * 0.45 + fxN1.y * 0.25 + texture2D(uNz, fxU * 0.83).z * 0.30) * smoothstep(0.55, 0.82, fxGeoN.y) * (1.0 - smoothstep(0.12, 0.35, over));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.90) * (0.93 + 0.14 * fxN2.z), lie * 0.94);
+      fxNw = normalize(mix(fxNw, fxGeoN, lie * 0.8)); fxCav = mix(fxCav, 1.0, lie * 0.8); fxGloss = mix(fxGloss, 0.12, lie);
+    }
   #endif
   fxAmb *= fxCav;
   #ifdef FX_WATER
@@ -519,6 +533,28 @@ function depthFirst(group, seen) {
   }
 }
 
+// ---------- a snow shower ----------
+// Clouds draw over the sun: its light and with it the shadows get softer, the sky's light makes up for it (nothing in the shade gets
+// darker, nobody is harder to see there), it turns greyer and a little hazier, and fresh snow settles on crates, steps and roofs.
+export function weather(U, sun, hemi, night, group) {
+  const was = { sun: sun.intensity, hemi: hemi.intensity, skyE: U.uSkyE.value.clone(), top: U.uSkyTop.value.clone(), hor: U.uSkyHor.value.clone(), haze: U.uHaze.value.clone(), clouds: U.uClouds.value, bounce: U.uBounce.value };
+  const grey = ['#8d9cad', '#c3ccd6', '#c9d2db'].map(c => new THREE.Color(c)), stars = [];
+  if (night) group.traverse(o => { if (o.isPoints && o.userData.sky) stars.push([o.material, o.material.opacity]); });
+  return function (fall, lay) {
+    U.uFresh.value = lay;
+    for (const [m, o] of stars) m.opacity = o * (1 - fall);
+    if (night) return;
+    sun.intensity = was.sun * (1 - 0.52 * fall); hemi.intensity = was.hemi * (1 + 0.22 * fall);
+    U.uSkyE.value.copy(was.skyE).multiplyScalar(1 + 0.20 * fall); U.uBounce.value = was.bounce * (1 - 0.30 * fall);
+    U.uClouds.value = was.clouds + (1.35 - was.clouds) * fall;
+    U.uSkyTop.value.copy(was.top).lerp(grey[0], fall * 0.85); U.uSkyHor.value.copy(was.hor).lerp(grey[1], fall * 0.85); U.uHaze.value.copy(was.haze).lerp(grey[2], fall * 0.9);
+    const f = this.fog;
+    if (!f) return;
+    if (!was.fog) was.fog = { c: f.color.clone(), near: f.near, far: f.far };
+    f.color.copy(was.fog.c).lerp(grey[2], fall * 0.9); f.near = was.fog.near * (1 - 0.12 * fall); f.far = was.fog.far * (1 - 0.12 * fall);
+  };
+}
+
 // ---------- everything put together ----------
 export const wantsFx = (gfx) => !!gfx && !!gfx.effects && gfx.effects !== 'low';
 // group: the finished map; parts = { sun, hemi, floor, night } from buildMapScene. Returns the new sky (null at night).
@@ -538,7 +574,7 @@ export function dressFx(world, theme, group, renderer, gfx, { sun, hemi, floor, 
     uSkyTop: u(C(night ? '#02040a' : theme.skyTop)), uSkyHor: u(C(night ? '#141c2c' : theme.skyHorizon)), uSunDir: u(sunDir), uSunCol: u(sc), uClouds: u(night ? 0 : L.clouds), uTime: u(0), uNz: u(paint.noise()), uHaze: u(C(night ? '#141c2c' : L.haze)),
     uGr: u(gr), uVa: u(vol.a), uVb: u(vol.b), uVs: u(new THREE.Vector3(1 / vol.size[0], 1 / vol.size[1], 1 / vol.size[2])), uGrS: u(new THREE.Vector3(1 / W, 1 / D, 0)),
     uDust: u(C(L.dust)), uSkyE: u(skyE), uMin: u(night ? new THREE.Vector3(0.006, 0.008, 0.014) : new THREE.Vector3(0.150, 0.150, 0.153)), uBounce: u(1.5), uExpo: u(night ? 1 : L.expo || 1.12),
-    uWear: u(new THREE.Vector4(L.much, L.streak, L.wet || 0, 0)), uWater: u(new THREE.Vector4()), uWaterY: u(0), uSunMap: u(null), uSunMat: u(new THREE.Matrix4()), uSunTexel: u(1 / 2048),
+    uWear: u(new THREE.Vector4(L.much, L.streak, L.wet || 0, 0)), uWater: u(new THREE.Vector4()), uWaterY: u(0), uSunMap: u(null), uSunMat: u(new THREE.Matrix4()), uSunTexel: u(1 / 2048), uFresh: u(0), uTop: u(null), uTopBox: u(new THREE.Vector4()), uTopTall: u(new THREE.Vector2()),
   };
   if (world.water && world.water.length) {
     const w = world.water; U.uWaterY.value = w[0].y;
@@ -573,6 +609,7 @@ export function dressFx(world, theme, group, renderer, gfx, { sun, hemi, floor, 
       if (mat.map && !F.keep) { if (info.base) mat.color.multiply(C(info.base)); mat.map = null; }
     }
     if (o.geometry && o.geometry.attributes.aEdge) defs.FX_EDGE = 1;
+    if (L.snow && !defs.FX_SNOW && !defs.FX_BARE && !defs.FX_GLASS && !defs.FX_WATER) defs.FX_FRESH = 1;
     patch(mat, defs, uni);
   };
   group.traverse(o => { if (o.material && !o.userData.sky) for (const m of Array.isArray(o.material) ? o.material : [o.material]) dress(m, o); });
@@ -585,8 +622,16 @@ export function dressFx(world, theme, group, renderer, gfx, { sun, hemi, floor, 
   }
   let gone = false;
   whenBack(renderer, () => { if (!gone && shade) shade.draw(); });
+  let snow = null;
+  if (L.snow) {
+    snow = group.userData.snow = new Snowfall(renderer, group, { x0: 0, z0: 0, x1: W, z1: D, top: 40 }, {
+      many: hi, night, bulbs: group.userData.lamps || [], shade: weather(U, sun, hemi, night, group),
+      light: night ? { amb: [0.055, 0.068, 0.098], sun: [0, 0, 0], sunDir } : { amb: [0.80, 0.83, 0.88], sun: [0.30, 0.28, 0.25], sunDir },
+    });
+    U.uTop.value = snow.cover.tex; U.uTopBox.value = snow.cover.uBox; U.uTopTall.value = snow.cover.uTall;
+  }
   const before = group.userData.dispose;
-  group.userData.dispose = () => { gone = true; vol.a.dispose(); vol.b.dispose(); gr.dispose(); if (shade) shade.dispose(); if (before) before(); };
+  group.userData.dispose = () => { gone = true; vol.a.dispose(); vol.b.dispose(); gr.dispose(); if (shade) shade.dispose(); if (snow) snow.dispose(); if (before) before(); };
   if (night) return null;
   return fxSky(U);
 }

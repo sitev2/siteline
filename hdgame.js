@@ -537,6 +537,7 @@ export class HideGame {
     this.rags.update(dt);
     this.updateCamera(dt, now);
     this.view.update(dt, now, this.camera);
+    if (this.view.snow) this.view.snow.soften(this.post);
     this.envT = (this.envT || 0) - dt;
     if (this.envT <= 0) { this.envT = 1; metalEnv(this.scene, this.envTex); }
     sfx.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.camera.rotation.y, this.camera.rotation.x);

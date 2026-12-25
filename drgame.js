@@ -339,6 +339,7 @@ export class DeathrunGame {
     this.updateCamera(dt, now);
     this.view.setGate(!(this.st.ph === 'wait' || this.st.ph === 'count'), dt);
     this.view.update(dt, now, this.camera);
+    if (this.view.snow) this.view.snow.soften(this.post);
     this.updateFx(dt);
     this.envT = (this.envT || 0) - dt;
     if (this.envT <= 0) { this.envT = 1; metalEnv(this.scene, this.metalEnv); }

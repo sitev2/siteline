@@ -31,6 +31,7 @@ const GAMES = {
   rooms: 'rooms',          // (Level 0 draws only the rooms you can see: nothing you should see may be missing)
   taken: 'taken',          // (a phone takes the 3D picture away for a moment, e.g. while another app is open)
   dronemaps: 'dronemaps',  // (the drone maps no other line here opens, each on High, Medium and Low graphics)
+  snow: 'snow',            // (the winter maps while it snows: flakes in the open, none under a roof, by day and at night, on every graphics setting)
   replay: 'replay', replaydm: 'replay', replaylobby: 'replay',      // (highlights and the full replay of a match: watching, jumping about, the ways out; in a room while the others play on)
   sounds: 'sounds',        // (every recorded sound unpacks, starts on time and is the one the game plays; without the files the old ones play)
   buttons: 'buttons',      // (the touch buttons of every kind of game, on phones and an iPad: none on top of another)
@@ -713,6 +714,61 @@ async function dronemaps(page, errors) {
     await page.evaluate(() => document.getElementById('btn-leave').click());
   }
 }
+// The snow showers (snowfall.js) on all four winter maps. The same picture is drawn with and without the flakes: in the open there must
+// be a difference, under a roof none at all; also when the graphics are changed, and after a phone took the 3D picture away.
+async function snow(page, errors) {
+  await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app, null, { timeout: START });
+  await page.evaluate(() => {
+    const frames = async (n) => { while (n--) await new Promise(r => requestAnimationFrame(r)); };
+    window.__frames = frames;
+    window.__fall = () => { const g = window.__app.game; return (g.mapGroup && g.mapGroup.userData.snow) || (g.view && g.view.snow) || null; };
+    // how many of 320 × 180 dots change with the flakes, seen from (x, y, z) the way yaw / pitch looks
+    window.__flakes = async ([x, y, z, yaw, pitch = 0]) => {
+      const T = await import('./three.module.js'), g = window.__app.game, S = window.__fall(), R = g.renderer, cam = new T.PerspectiveCamera(70, 16 / 9, 0.05, 300);
+      cam.rotation.order = 'YXZ'; cam.position.set(x, y, z); cam.rotation.set(pitch, yaw, 0); cam.updateMatrixWorld();
+      const rt = new T.WebGLRenderTarget(320, 180), was = S.mesh.visible, pic = (on) => { S.mesh.visible = on; R.setRenderTarget(rt); R.clear(); R.render(g.scene, cam); const d = new Uint8Array(320 * 180 * 4); R.readRenderTargetPixels(rt, 0, 0, 320, 180, d); return d; };
+      const a = pic(true), b = pic(false); S.mesh.visible = was; R.setRenderTarget(null); rt.dispose();
+      let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 6) n++;
+      return n;
+    };
+  });
+  const want = (ok, text) => { if (!ok) errors.push(text); if (process.env.SHOW) console.log(`    ${ok ? 'ok ' : 'NO '} ${text}`); };
+  const set = (k) => page.evaluate(async k => { window.__snow = k; await window.__frames(3); const S = window.__fall(), g = window.__app.game; return S && { fall: S.fall, n: S.geo.instanceCount, far: g.scene.fog.far }; }, k);
+  const seen = (at) => page.evaluate(at => window.__flakes(at), at);
+  const quality = (q) => page.evaluate(async q => { const { resolveGraphics } = await import('./graphics.js'); window.__app.game.applyGraphics(resolveGraphics({ preset: q, custom: {} }, false)); await window.__frames(3); return !!window.__fall(); }, q);
+  const lab = { open: [16, 1.65, 12, -2.2], roof: [37, 1.65, 29.5, -Math.PI / 2] };
+  const PLACES = {
+    frostline: [match('frostline'), lab], night: [{ ...match('frostline'), night: true }, lab], summit: [{ kind: 'fpv', map: 'summit', laps: 1 }, { open: [22, 3, 30, 0] }],
+    fair: [{ kind: 'hd', mode: 'task', map: 'winter', bots: 1, rounds: 5, level: 'easy' }, { open: [29, 1.7, 40, 0] }], peak: [{ kind: 'dr', learn: true, map: 'ice', bots: 0, rounds: 4, level: 'easy' }, { open: [20, 2, 0, -Math.PI / 2], roof: 'indoor' }],
+  };
+  for (const [name, [cfg, at]] of Object.entries(PLACES)) {
+    GAMES.now = cfg; await startGame(page, 'now'); delete GAMES.now;
+    const always = name === 'fair' || name === 'peak', dry = await set(0), wet = await set(1);
+    if (!dry || !wet) { errors.push(`${name}: no snow at all`); continue; }
+    want(always ? dry.n > 0 && dry.n < wet.n * 0.25 : dry.n === 0, `${name}: ${always ? 'only a few flakes' : 'no flakes'} between the showers (${dry.n})`);
+    want(wet.far < dry.far && wet.far > dry.far * 0.85 || name === 'night', `${name}: only a little hazier in a shower (${dry.far.toFixed(0)} → ${wet.far.toFixed(0)} m)`);
+    const open = await seen(at.open);
+    want(open > (name === 'night' ? 60 : 300) && open < 9000, `${name}: flakes in the open (${open} of 57600 dots)`);
+    // (the Frozen Peak: in the middle of its first covered stretch, looking at the wall)
+    const roof = at.roof === 'indoor' ? await page.evaluate(() => { const c = window.__app.game.course, [a, b] = c.indoor[0]; return [(a + b) / 2, 1.7, 0, Math.PI, -0.1]; }) : at.roof;
+    if (roof) { const n = await seen(roof); want(n === 0, `${name}: none under a roof (${n})`); }
+    if (name === 'night') {
+      const dark = open, lit = await page.evaluate(async at => { const g = window.__app.game, S = window.__fall(); g.updateFlashlights = () => {}; g.snowLamps = () => [{ p: { x: at[0], y: at[1], z: at[2] }, d: { x: -Math.sin(at[3]), y: 0, z: -Math.cos(at[3]) }, k: 0.8, row: -1 }]; await window.__frames(3); return window.__flakes(at); }, at.open);
+      want(lit > dark, `night: a flashlight shows more of them (${dark} → ${lit})`);
+    }
+    if (name === 'frostline') {
+      want(!(await quality('low')), 'frostline: none on Low graphics');
+      want(await quality('medium'), 'frostline: back on Medium');
+      await set(1);
+      const back = await page.evaluate(async () => { const c = window.__app.game.renderer.getContext(), x = c.getExtension('WEBGL_lose_context'), rest = (ms) => new Promise(r => setTimeout(r, ms)); x.loseContext(); await rest(300); x.restoreContext(); await rest(1500); await window.__frames(2); return !c.isContextLost(); });
+      const n = [await seen(at.open), await seen(at.roof)];
+      want(back && n[0] > 150 && n[1] === 0, `frostline: the same after the 3D picture was taken away (${n})`);
+    }
+    if (shots) await countColours(page, errors, join(shots, `snow-${name}.png`));
+    await page.evaluate(() => document.getElementById('btn-leave').click());
+  }
+}
 // The admin panel (adminpanel.js), only for the admin account: with a pretend database that knows test123 as the admin, every
 // switch must really do something where it should: in Practice (the range and a match with bots), on the lobby warm-up range
 // and in an online match on the real game server (server/server.mjs), where god mode is the host's job.
@@ -880,6 +936,7 @@ async function check(name) {
     if (GAMES[name] === 'admin') { await admin(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'rooms') { await rooms(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'dronemaps') { await dronemaps(page, errors); what = 'ok'; throw null; }
+    if (GAMES[name] === 'snow') { await snow(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'taken') { await taken(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'replay') { await replay(page, errors, name === 'replaylobby', name === 'replaydm'); what = 'ok'; throw null; }
     if (GAMES[name] === 'sounds') { await sounds(page, errors); what = 'ok'; throw null; }

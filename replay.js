@@ -35,6 +35,7 @@ export class Recorder {
   constructor(start, myId) {
     this.start = copy({ map: start.map, variant: start.variant, mode: start.mode === 'dm' ? 'dm' : 'wingman', doors: start.doors || null, roster: start.roster || [], night: !!(start.settings && start.settings.night) });
     this.myId = myId;
+    this.wall = Date.now() - performance.now();      // (the time of day: a replay has the weather the match had)
     this.T = new Grow(Float64Array, 4096);
     this.H = new Grow(Float32Array, 4096 * HEAD);
     this.P = new Grow(Int16Array, 4096 * 4 * COLS);
@@ -141,7 +142,7 @@ export class Recorder {
       for (let i = shots.length - 1; i >= 0 && shots[i].t >= e.t; i--) shots[i].t = Math.max(0, e.t - 1);
     }
     const events = ev.map((e, k) => ({ t: e.t, k, m: e.m })).sort((a, b) => a.t - b.t || a.k - b.k).map(e => ({ t: e.t, m: e.m }));
-    return new Recording({ ...this.start, myId: this.myId, T, H: this.H.done(), P: this.P.done(), strs: this.strs, events, over: copy({ winner: over && over.winner, reason: over && over.reason, score: over && over.score }) });
+    return new Recording({ ...this.start, wall: this.wall + t0, myId: this.myId, T, H: this.H.done(), P: this.P.done(), strs: this.strs, events, over: copy({ winner: over && over.winner, reason: over && over.reason, score: over && over.score }) });
   }
 }
 

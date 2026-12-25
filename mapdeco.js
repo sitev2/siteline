@@ -573,6 +573,7 @@ export function decorateMap(world, theme, group, { gfx = {}, night = false, shad
   box.build(group, shadows); cyl.build(group, shadows); glow.build(group);
   half.build(group, shadows); halfGlow.build(group);
   for (const p of parts) p.build(group, shadows);
+  group.userData.lamps = lamps;      // (where they hang: falling snow shows up in their light)
   // a soft glow round lamps at night
   if (night && lamps.length && !lowDetail) {
     const tex = canvasTex(64, (g, n) => { const gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); gr.addColorStop(0, 'rgba(255,220,150,0.9)'); gr.addColorStop(1, 'rgba(255,220,150,0)'); g.fillStyle = gr; g.fillRect(0, 0, n, n); });
