@@ -2022,7 +2022,8 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   - Looks: no fixed characters. `outfit(seed, theme)` (hdlogic.js) picks hair, hat (cap, beanie, trilby, bucket hat, beret,
     headphones), top (t-shirt, hoodie, open jacket, jumper, shirt, long coat, waistcoat), trousers / jeans / shorts / skirt, shoes,
     colours, patterns, glasses / sunglasses / scarf / backpack / bag / tie, height and build, weighted by the map's theme (scarves and
-    hats in the snow). `hdmodel.js` builds a person from it (one mesh per body segment with vertex colours: one material for the whole
+    hats in the snow). `hdmodel.js` (shapes redone in v16.6: `rev` = turned round an axis, `shell` = cloth with a thickness, `loft`, `ribbon`; what hangs over the belt needs the waist to go in under it, see `waist`; look at
+    every top × every kind of legs, girth 0.9 and 1.12, front and back, after a change) builds a person from it (one mesh per body segment with vertex colours: one material for the whole
     crowd; same segment names as models.js, so ragdoll.js drops them) + `animatePerson` (walk, the job poses `POSES`: use, sit,
     crouch, read, sweep, water, drink, warm, scope, reach, fish, call; gestures `EMOTES` phone / wave / stretch / look; pick up; stuck;
     jump) + `makeHunter` (long dark coat, hat).
@@ -2152,6 +2153,11 @@ Deathrun's `drhost.js`, `drmaps.js`, `drtraps.js`, `drphys.js`, Kingdoms' `kdhos
   screen (v14.4); `rooms` = Level 0 leaves out nothing you should see (v14.8); `dronemaps` = the drone maps on High, Medium and Low (v15.8); `snow` = the winter maps while it snows (v16.4); `warmup` / `warmguest` = the lobby's warm-up (v15.0); `replay` / `replaydm` / `replaylobby` = replays and highlights (v15.1). Phones under 370 px high (an iPhone sideways in Safari) have their own places for Drop / Switch weapon in style.css; a new
   touch button goes in `TOUCH` there. Run it in parts side by side (~2 min in 3 parts).
   **Add a line to its `GAMES` for a new mode or map.**
+- **Flickering surfaces** (v16.6; owner: "go find bugs flickers, and go fix models"): two surfaces in exactly the same plane flicker as you move. `node check_page.mjs flicker1 flicker2 flicker3 flicker4` (~2 min each,
+  run them side by side; `SHOW=1` = one line a map; `flickerScan` in `check_planes.mjs`) finds every pair on 27 maps / boards, then looks at it from a spot in the open and moves the near plane a hair: only what really flickers changes.
+  A pair seen only from inside a wall or a roof is no fault (that fooled us at first: "all windows of Foundry"). `check_flicker.mjs` = the quick one for the wall grid of the 2v2 / deathmatch maps, no browser.
+  Green Hills is not in it (3 min by itself): after a change to its houses, run `flickerScan` there by hand. How to fix one: boxes that go into each other = `keepApart(boxes)` in `apart.js` (drawn 1–1.5 cm smaller,
+  collision untouched; droneview.js and drview.js send all their boxes through it); paint on a floor = `polygonOffset` (droneview's `line`); anything else = a few mm proud or shorter, never exactly level.
 - `python3 -m http.server 8080` in the root, then open http://localhost:8080
 - `?debug` exposes `window.__app` / `window.__game`; practice and bot games need no network (invites do)
 - `?server=ws://localhost:8787` uses a local game server

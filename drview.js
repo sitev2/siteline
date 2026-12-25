@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { TRAPS } from './drtraps.js';
 import { makeTexture } from './textures.js';
 import { Snowfall, plainShade } from './snowfall.js';
+import { keepApart } from './apart.js';
 
 // ---------- the looks ----------
 const THEMES = {
@@ -151,7 +152,10 @@ export function buildCourseScene(course, renderer, G) {
 
   // the static boxes, one mesh per material
   const accs = {};
-  for (const b of course.boxes) {
+  const seen = course.boxes.filter(b => b.mat).map(b => ({ box: b, a: [b.x0, b.y0, b.z0], b: [b.x1, b.y1, b.z1] }));
+  const apart = new Map([...keepApart(seen, 0.01)].map(([w, { a, b }]) => [w.box, { ...w.box, x0: a[0], y0: a[1], z0: a[2], x1: b[0], y1: b[1], z1: b[2] }]));
+  for (const b0 of course.boxes) {
+    const b = apart.get(b0) || b0;
     if (!b.mat) continue;
     matFor(b.mat);
     const a = accs[b.mat] || (accs[b.mat] = new Acc());
@@ -231,7 +235,7 @@ export function buildCourseScene(course, renderer, G) {
         const m = add(new THREE.Mesh(new THREE.BoxGeometry(d.x1 - d.x0, h, 0.02), new THREE.MeshBasicMaterial({ color: '#d6f0ff', transparent: true, opacity, depthWrite: false })), false, false);
         m.position.set((d.x0 + d.x1) / 2, d.y + y, d.z1 - 0.06);
       };
-      pane(1.0, 0.5, 0.06);
+      pane(0.99, 0.495, 0.06);
       pane(0.025, 1.01, 0.35);
       // girders holding it up
       for (let x = d.x0 + 6; x < d.x1; x += 12) { const g = add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 8, 0.3), metal)); g.position.set(x, d.y - 4.4, d.z1 - 0.3); }
@@ -262,7 +266,7 @@ export function buildCourseScene(course, renderer, G) {
     } else if (d.k === 'arch') {
       const am = matFor('trim');
       for (const z of [-4.3, 4.3]) { const p = add(new THREE.Mesh(new THREE.BoxGeometry(0.7, d.H + 0.6, 0.7), am)); p.position.set(d.x, d.y + (d.H + 0.6) / 2, z); }
-      const l = add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.6, 9.3), am)); l.position.set(d.x, d.y + d.H + 0.3, 0);
+      const l = add(new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.62, 9.34), am)); l.position.set(d.x, d.y + d.H + 0.3, 0);
     }
   }
   // scenery round the course (out of reach)
@@ -406,7 +410,7 @@ function buildTrap(tr, i, course, K) {
         const p = new THREE.Group(); p.position.set((tr.x0 + tr.x1) / 2, tr.y - 0.1, hinge); g.add(p);
         const m = new THREE.Mesh(new THREE.BoxGeometry(len - 0.04, 0.2, w - 0.03), pm); m.position.z = dir * w / 2; m.castShadow = m.receiveShadow = true; p.add(m);
         const e = new THREE.Mesh(new THREE.BoxGeometry(len - 0.04, 0.21, 0.12), hm); e.position.z = dir * (w - 0.08); p.add(e);
-        for (const ex of [-len / 2 + 0.1, len / 2 - 0.1]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.21, w - 0.03), hm); s.position.set(ex, 0, dir * w / 2); p.add(s); }
+        for (const ex of [-len / 2 + 0.1, len / 2 - 0.1]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.216, w - 0.03), hm); s.position.set(ex, 0, dir * w / 2); p.add(s); }
         return p;
       };
       const a = mk(tr.z0, 1), b = mk(tr.z1, -1);
@@ -445,7 +449,7 @@ function buildTrap(tr, i, course, K) {
       const m = new THREE.Mesh(unit, steel); m.scale.set(tr.x1 - tr.x0, 0.8, tr.z1 - tr.z0); g.add(m);
       const edge = new THREE.Mesh(unit, K.matFor('trim')); edge.scale.set(tr.x1 - tr.x0 + 0.02, 0.18, tr.z1 - tr.z0 + 0.02); g.add(edge);
       m.castShadow = true;
-      upd = (t) => { const b = T.bottom(tr, t); m.position.set((tr.x0 + tr.x1) / 2, b + 0.4, zc); edge.position.set(m.position.x, b + 0.09, zc); };
+      upd = (t) => { const b = T.bottom(tr, t); m.position.set((tr.x0 + tr.x1) / 2, b + 0.4, zc); edge.position.set(m.position.x, b + 0.08, zc); };
       break;
     }
     case 'walls': {
@@ -505,7 +509,7 @@ function buildTrap(tr, i, course, K) {
     case 'lasers': {
       const beamM = glow('#ff2030', 0.9), beams = [];
       for (const b of tr.beams) for (const h of b.h2 ? [b.h, b.h2] : [b.h]) {
-        for (const z of [tr.z0 - 0.15, tr.z1 + 0.15]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), dark); e.position.set(b.x, tr.y + h, z); g.add(e); }
+        for (const z of [tr.z0 - 0.14, tr.z1 + 0.14]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), dark); e.position.set(b.x, tr.y + h, z); g.add(e); }
         const m = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, tr.z1 - tr.z0, 6), beamM); m.rotation.x = Math.PI / 2; m.position.set(b.x, tr.y + h, zc); g.add(m);
         beams.push(m);
       }
@@ -536,7 +540,7 @@ function buildTrap(tr, i, course, K) {
         const p = new THREE.Group(); p.position.set((a + b) / 2, tr.y - 0.15, zc); g.add(p);
         const m = new THREE.Mesh(new THREE.BoxGeometry(b - a - 0.05, 0.3, tr.z1 - tr.z0 - 0.05), pm); m.castShadow = m.receiveShadow = true; p.add(m);
         for (const ez of [-(tr.z1 - tr.z0) / 2 + 0.15, (tr.z1 - tr.z0) / 2 - 0.15]) { const s = new THREE.Mesh(new THREE.BoxGeometry(b - a - 0.04, 0.31, 0.3), hm); s.position.z = ez; p.add(s); }
-        for (const ex of [-(b - a) / 2 + 0.12, (b - a) / 2 - 0.12]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.31, tr.z1 - tr.z0 - 0.05), hm); s.position.x = ex; p.add(s); }
+        for (const ex of [-(b - a) / 2 + 0.12, (b - a) / 2 - 0.12]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.318, tr.z1 - tr.z0 - 0.05), hm); s.position.x = ex; p.add(s); }
         return p;
       });
       upd = (t) => { const a = T.ang(t); for (const p of plates) p.rotation.x = a; };
@@ -578,14 +582,14 @@ function buildTrap(tr, i, course, K) {
     }
     case 'pad': {
       const padM = new THREE.MeshStandardMaterial({ color: '#2a6a3a', emissive: '#40ff70', emissiveIntensity: 0.1 });
-      const p = new THREE.Mesh(new THREE.BoxGeometry(tr.x1 - tr.x0, 0.12, tr.z1 - tr.z0), padM); g.add(p);
+      const p = new THREE.Mesh(new THREE.BoxGeometry(tr.x1 - tr.x0 - 0.02, 0.12, tr.z1 - tr.z0 - 0.02), padM); g.add(p);
       upd = (t, w, dt, time) => { const on = t >= 0 && t < 2; padM.emissiveIntensity = on ? 1.4 + Math.sin(time * 20) * 0.5 : w > 0 ? 0.8 : 0.1; p.position.set((tr.x0 + tr.x1) / 2, tr.y + 0.04 + (on && t < 0.25 ? Math.sin(t / 0.25 * Math.PI) * 0.35 : 0), zc); };
       break;
     }
     case 'doors': {
       const dm = theme === 'temple' ? K.matFor('wall') : steel, H = tr.H || 3.4, zm = (tr.za + tr.zb) / 2, half = (tr.zb - tr.za) / 2;
       const leaves = tr.doors.map((x) => { const a = new THREE.Mesh(unit, dm), b = new THREE.Mesh(unit, dm); a.scale.set(0.4, H, half); b.scale.set(0.4, H, half); a.castShadow = b.castShadow = true; g.add(a, b); return [a, b, x]; });
-      upd = (t) => leaves.forEach(([a, b, x], k) => { const s = T.shut(k, t < 0 ? -1 : t); a.position.set(x, tr.y + H / 2, tr.za - half / 2 + s * half); b.position.set(x, tr.y + H / 2, tr.zb + half / 2 - s * half); void zm; });
+      upd = (t) => leaves.forEach(([a, b, x], k) => { const s = T.shut(k, t < 0 ? -1 : t), q = 0.02 * (1 - s); a.position.set(x, tr.y + H / 2, tr.za - half / 2 + s * half - q); b.position.set(x, tr.y + H / 2, tr.zb + half / 2 - s * half + q); void zm; });
       break;
     }
     case 'saws': {
@@ -655,7 +659,7 @@ function buildTrap(tr, i, course, K) {
     case 'turntable': {
       const tt = canvasTex((cg, S) => { cg.fillStyle = '#4a4e52'; cg.fillRect(0, 0, S, S); for (let k = 0; k < 8; k++) { cg.fillStyle = k % 2 ? '#f2c230' : '#2a2c30'; cg.beginPath(); cg.moveTo(S / 2, S / 2); cg.arc(S / 2, S / 2, S / 2, k * Math.PI / 4, (k + 1) * Math.PI / 4); cg.fill(); } cg.fillStyle = '#16171a'; cg.beginPath(); cg.arc(S / 2, S / 2, S / 8, 0, 7); cg.fill(); }, 256, false);
       const disk = new THREE.Mesh(new THREE.CylinderGeometry(tr.rad, tr.rad, 0.3, 40), [M({ color: '#3a3d40' }), M({ map: tt }), M({ color: '#3a3d40' })]);
-      disk.position.set(tr.cx, tr.y - 0.15, tr.cz); disk.receiveShadow = disk.castShadow = true; g.add(disk);
+      disk.position.set(tr.cx, tr.y - 0.145, tr.cz); disk.receiveShadow = disk.castShadow = true; g.add(disk);
       upd = (t) => { disk.rotation.y = -T.ang(tr, t < 0 ? 0 : t); };
       break;
     }

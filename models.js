@@ -1018,7 +1018,7 @@ const BUILD = {
     }
     // front cap (closes the shroud round the barrel), barrel inside, the collar and the threaded muzzle
     P(g, cached('tec9cap', () => {
-      const lg = new THREE.LatheGeometry([[L(11.2), X(24.5)], [L(25.5), X(24.5)], [R, X(26.5)], [R, X(31.2)], [R - 0.0011, X(31.2)]].map(([rr, z]) => new THREE.Vector2(rr, -z)), HI() ? 28 : 8);
+      const lg = new THREE.LatheGeometry([[R - 0.0011, X(31.2)], [R, X(31.2)], [R, X(26.5)], [L(25.5), X(24.5)], [L(11.2), X(24.5)]].map(([rr, z]) => new THREE.Vector2(rr, -z)), HI() ? 28 : 8);
       lg.rotateX(-Math.PI / 2);
       return lg;
     }), G.blued, 0, by, 0);

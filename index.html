@@ -78,14 +78,14 @@
         // the shooter and the Backrooms
         'three.core', 'three.module', 'textures', 'housestyles', 'houses', 'mapdeco', 'flashshadow', 'brview', 'garprops', 'garview', 'poolprops', 'poolfx', 'poolview', 'cyview', 'ghgrass', 'ghview', 'snowfall', 'surfaces', 'mapfx', 'mapview', 'spraywall', 'skinfx', 'glovefits', 'gloves', 'anim', 'bombmodel', 'models', 'figmodel', 'cannon-es', 'ragdoll', 'envmap', 'post', 'input', 'hud', 'buy', 'brfx', 'ghplay', 'ghcartview', 'poolplay', 'shiftmodel', 'game', 'replay', 'replaycam', 'replaymarks', 'replayplay',
         // the other modes
-        'dronetex', 'dronelook', 'dronenature', 'dronebuilt', 'dronemodels', 'droneview', 'dronelaser', 'cdclient', 'drone', 'drview', 'drmodel', 'drgame', 'hdview', 'hdmodel', 'hdgame', 'kdview', 'kdmodels', 'kdgame', 'bgview', 'bgchess', 'bgcheck', 'bgc4', 'bgships', 'bggame', 'esmodels', 'esview', 'esgame', 'hxview', 'hxmodels', 'hxgame', 'tutorial'];
+        'dronetex', 'dronelook', 'dronenature', 'dronebuilt', 'dronemodels', 'apart', 'droneview', 'dronelaser', 'cdclient', 'drone', 'drview', 'drmodel', 'drgame', 'hdview', 'hdmodel', 'hdgame', 'kdview', 'kdmodels', 'kdgame', 'bgview', 'bgchess', 'bgcheck', 'bgc4', 'bgships', 'bggame', 'esmodels', 'esview', 'esgame', 'hxview', 'hxmodels', 'hxgame', 'tutorial'];
       var files = home.concat(rest, 'patchdetails').filter(function (f) { return !/^(three|cannon)/.test(f); });
       var imports = { three: './three.module.js' };
       for (var i = 0; i < files.length; i++) imports['./' + files[i] + '.js'] = './' + files[i] + '.js?v=' + v;
       window.SITELINE_V = v;
       window.SITELINE_REST = rest;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '16.5';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '16.6';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       window.SITELINE_NUMBER = NUMBER;   // update.js compares it with the published page's NUMBER (keep this line's form: var NUMBER = '…';)
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);

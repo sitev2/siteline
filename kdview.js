@@ -274,7 +274,9 @@ export function makeBuilding(type, tier, colour) {
   // a gable roof (ridge along x) over a w × d box whose top is at y
   const gable = (w, d, y, h, c, x = 0, z = 0) => {
     const g = new THREE.BufferGeometry(), hw = w / 2 + 0.3, hd = d / 2 + 0.3;
-    const v = [-hw, 0, -hd, hw, 0, -hd, hw, h, 0, -hw, 0, -hd, hw, h, 0, -hw, h, 0, -hw, 0, hd, -hw, h, 0, hw, h, 0, -hw, 0, hd, hw, h, 0, hw, 0, hd, -hw, 0, -hd, -hw, h, 0, -hw, 0, hd, hw, 0, -hd, hw, 0, hd, hw, h, 0];
+    // (every face looks outwards: they were the wrong way round, and from above you saw straight through the near side of each roof)
+    const A = [-hw, 0, -hd], B = [hw, 0, -hd], C = [hw, 0, hd], D = [-hw, 0, hd], E = [-hw, h, 0], F = [hw, h, 0];
+    const v = [A, F, B, A, E, F, D, F, E, D, C, F, A, D, E, B, F, C, A, B, C, A, C, D].flat();
     g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     parts.push([g, c, M(x, y, z)]);
   };
@@ -398,7 +400,7 @@ export function makeBuilding(type, tier, colour) {
     }
     case 'workshop': {
       box(10.4, 0.6, 9.4, STONE2, 0, -0.1, 0);
-      for (const x of [-5, 5]) for (const z of [-4.4, 0, 4.4]) box(0.4, 4.4, 0.4, TIMBER, x, 2.2, z);
+      for (const x of [-4.9, 4.9]) for (const z of [-4.35, 0, 4.35]) box(0.4, 4.4, 0.4, TIMBER, x, 2.2, z);
       box(10.4, 0.3, 9.2, PLANK, 0, 4.4, 0);
       gable(10, 9, 4.5, 2.8, roof);
       box(10, 3.6, 0.3, PLANK, 0, 1.8, -4.5);

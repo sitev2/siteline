@@ -8,6 +8,7 @@ import { hash2 } from './world.js';
 import { fbm } from './dronemaps.js';
 import { rotorBlades } from './dronephys.js';
 import { addTrees, addDetails, carGeometry, trainCars, turbineBlade } from './dronemodels.js';
+import { keepApart } from './apart.js';
 import { roadNear } from './cdphys.js';
 import { Look } from './dronelook.js';
 import { buildGround, buildTrees, buildBushes, buildBlades, buildWater, buildFall, boulder } from './dronenature.js';
@@ -390,7 +391,7 @@ export function buildDroneScene(md, renderer, G) {
       for (let a = 4; a < W; a += 9) { sg.add('line', boxGeo({ x: c, y: 0.01, z: a, sx: 0.25, sy: 0.02, sz: 4.5 }, 4)); sg.add('line', boxGeo({ x: a, y: 0.01, z: c, sx: 4.5, sy: 0.02, sz: 0.25 }, 4)); }
     }
     sg.build((key, geo) => {
-      const mm = key === 'park' ? new THREE.MeshLambertMaterial({ color: '#5f8a3a', map: detail }) : key === 'line' ? new THREE.MeshLambertMaterial({ color: '#e8e4d8' }) : mat('sidewalk');
+      const mm = key === 'park' ? new THREE.MeshLambertMaterial({ color: '#5f8a3a', map: detail }) : key === 'line' ? new THREE.MeshLambertMaterial({ color: '#e8e4d8', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }) : mat('sidewalk');
       const mesh = new THREE.Mesh(geo, mm); mesh.receiveShadow = shadows; group.add(mesh);
     });
   } else if (m.groundMat === 'arena') {
@@ -434,8 +435,13 @@ export function buildDroneScene(md, renderer, G) {
 
   // the solids
   let front = 0;
-  for (const s of m.solids) {
+  const plain = m.solids.filter(s => s.t === 'box' && !s.novis && !s.ry && s.mat !== 'gate' && s.mat !== 'rock').map(s => ({ s, a: [s.x - s.sx / 2, s.y - s.sy / 2, s.z - s.sz / 2], b: [s.x + s.sx / 2, s.y + s.sy / 2, s.z + s.sz / 2] }));
+  const apart = new Map([...keepApart(plain)].map(([w, { a, b }]) => [w.s, { ...w.s, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, z: (a[2] + b[2]) / 2, sx: b[0] - a[0], sy: b[1] - a[1], sz: b[2] - a[2] }]));
+  for (const s0 of m.solids) {
+    const s = apart.get(s0) || s0;
     if (s.novis || s.mat === 'gate') continue;
+    // (a warehouse rack: open steel with crates on it, see addDeco 'boxes'; only its back is a sheet)
+    if (s.mat === 'rack') { mg.add('rack', boxGeo({ ...s, sz: s.sz * 0.3 }, look ? 1 : 2)); continue; }
     if (look && s.t === 'box' && /^facade|^glass/.test(s.mat)) { mg.add(s.mat, frontGeo(s, front++ % 199)); mg.add('roofing', roofGeo(s)); continue; }
     // (with the look, pictures are laid on in metres: the material knows how big its picture is)
     const tile = look && own[s.mat] == null ? 1 : (MATS[s.mat] || MATS.concrete)[2] || 3;
@@ -774,12 +780,23 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false, look = 
       for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.6, 0.35), basic('#2a2a2a')); b.geometry.translate(0, 0.8, 0); b.rotation.x = k * Math.PI * 2 / 3; p.add(b); }
       p.position.set(d.x, d.y, d.z); group.add(p);
     } else if (d.kind === 'boxes') {
-      for (let lv = 0; lv < 3; lv++) for (let i = 0; i < 6; i++) {
-        if (hash2(i + lv * 7, d.x) < 0.25) continue;
-        const w = 1.2 + hash2(i, lv) * 1.2;
-        mg.add('crate', boxGeo({ x: d.x - d.w / 2 + 1.5 + i * (d.w - 3) / 5, y: lv * 2.7 + 0.45 + 0.6, z: d.z, sx: w, sy: 1.2 + hash2(lv, i) * 0.6, sz: d.d - 0.4 }, look ? 1 : 1.5));
+      // a rack's crates, its shelves and its steel posts and beams (its front and back are where a drone bumps into it)
+      const T = look ? 1 : 1.5, x0 = d.x - d.w / 2, front = d.d / 2, put = (key, x, y, z, sx, sy, sz) => mg.add(key, boxGeo({ x, y, z, sx, sy, sz }, look ? 1 : 2));
+      for (let lv = 0; lv < 3; lv++) {
+        const y0 = lv * 2.7 + (lv ? 0.06 : 0.02);
+        for (let i = 0; i < 9; i++) {
+          if (hash2(i + lv * 7, d.x) < 0.1) continue;
+          const w = 1.35 + hash2(i, lv + d.x) * 0.45, h = 1.3 + hash2(lv, i + d.x) * 0.9;
+          mg.add('crate', boxGeo({ x: x0 + 1 + i * (d.w - 2) / 8, y: y0 + 0.14 + h / 2, z: d.z, sx: w, sy: h, sz: d.d - 0.3 }, T));
+          put('wood', x0 + 1 + i * (d.w - 2) / 8, y0 + 0.07, d.z, w + 0.06, 0.13, d.d - 0.22);
+        }
       }
-      for (let lv = 1; lv < 4; lv++) mg.add('steel', boxGeo({ x: d.x, y: lv * 2.7 - 0.1 + 0.05, z: d.z, sx: d.w, sy: 0.1, sz: d.d }, 2));
+      for (let lv = 1; lv < 4; lv++) {
+        const y = Math.min(d.h - 0.06, lv * 2.7);
+        put('steel', d.x, y, d.z, d.w - 0.1, 0.05, d.d - 0.16);
+        for (const s of [-1, 1]) put('crane', d.x, y - 0.03, d.z + s * (front - 0.06), d.w - 0.02, 0.16, 0.07);
+      }
+      for (let i = 0; i <= 6; i++) for (const s of [-1, 1]) put('rack', x0 + 0.06 + i * (d.w - 0.12) / 6, d.h / 2, d.z + s * (front - 0.055), 0.12, d.h, 0.1);
     } else if (d.kind === 'glass') {
       // a long window (Laser Arena's waiting room): faint blue glass in a steel frame
       const w = d.z1 - d.z0, h = d.y1 - d.y0;

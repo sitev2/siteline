@@ -36,15 +36,33 @@ function hullGeo(len, beam, depth, y0, inner = false, stern = 0.55) {
     ring.push([[-w, sheer, z], [-w * 0.82, bil, z], [0, keel, z], [w * 0.82, bil, z], [w, sheer, z]]);
   }
   const P = [];
-  const tri = (a, b, c) => { if (inner) P.push(...a, ...c, ...b); else P.push(...a, ...b, ...c); };
+  const tri = (a, b, c) => { if (inner) P.push(...a, ...b, ...c); else P.push(...a, ...c, ...b); };
   for (let k = 0; k < STA; k++) for (let i = 0; i < 4; i++) {
     const a = ring[k][i], b = ring[k][i + 1], c = ring[k + 1][i + 1], d = ring[k + 1][i];
     tri(a, c, b); tri(a, d, c);
   }
   // the transom (the flat stern)
-  if (!inner) { const r = ring[0]; tri(r[0], r[1], r[2]); tri(r[0], r[2], r[4]); tri(r[2], r[3], r[4]); }
+  if (!inner) {
+    const r = ring[0]; tri(r[0], r[1], r[2]); tri(r[0], r[2], r[4]); tri(r[2], r[3], r[4]);
+    // the gunwale: a rim from the outside of the planks to the inside (you looked down between the two)
+    for (let k = 0; k < STA; k++) for (const s of [0, 4]) {
+      const a = ring[k][s], b = ring[k + 1][s], a2 = [a[0] * 0.89, a[1], a[2]], b2 = [b[0] * 0.89, b[1], b[2]];
+      if (s) { tri(a, b, b2); tri(a, b2, a2); } else { tri(a, b2, b); tri(a, a2, b2); }
+    }
+    const [w, y, z] = r[4]; tri([-w * 0.89, y, z], [w * 0.89, y, z + 0.08], [w * 0.89, y, z]); tri([-w * 0.89, y, z], [-w * 0.89, y, z + 0.08], [w * 0.89, y, z + 0.08]);
+  } else {
+    // the inside of the stern
+    const r = ring[0].map(p => [p[0] * 1.06, p[1], p[2] + 0.08]); tri(r[0], r[1], r[2]); tri(r[0], r[2], r[4]); tri(r[2], r[3], r[4]);
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  return g;
+}
+// the same surface seen from its other side (a lining)
+function insideOut(geo) {
+  const g = geo.toNonIndexed(), p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i += 3) for (const a of [p, n]) { const x = a.getX(i + 1), y = a.getY(i + 1), z = a.getZ(i + 1); a.setXYZ(i + 1, a.getX(i + 2), a.getY(i + 2), a.getZ(i + 2)); a.setXYZ(i + 2, x, y, z); }
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
   return g;
 }
 // a flat deck inside a hull at height y (the same plan as hullGeo, a little narrower), from z0 to z1 along it
@@ -83,8 +101,8 @@ function designFoot(type) {
   add('body', new THREE.CylinderGeometry(0.06, 0.07, 0.1, 6), SKIN, MR(0, 1.4, 0));
   add('body', new THREE.IcosahedronGeometry(0.19, 1), SKIN, MR(0, 1.56, 0));
   for (const x of [-0.07, 0.07]) add('body', box(0.04, 0.05, 0.02), DARK, MR(x, 1.59, 0.178));
-  add('body', box(0.46, 0.07, 0.28), 0x5a3a1e, MR(0, 0.82, 0));
-  add('body', box(0.06, 0.05, 0.02), 0xd9b04a, MR(0, 0.82, 0.145));
+  add('body', box(0.485, 0.07, 0.32), 0x5a3a1e, MR(0, 0.82, 0));                      // (wider than every coat: they flickered)
+  add('body', box(0.06, 0.05, 0.02), 0xd9b04a, MR(0, 0.82, 0.16));
   if (type === 'worker') {
     add('body', box(0.44, 0.56, 0.26), WHITE, MR(0, 1.08, 0), true);                 // tunic
     add('body', box(0.44, 0.14, 0.27), WHITE, MR(0, 0.72, 0), true);                 // its hem
@@ -126,8 +144,12 @@ function designFoot(type) {
   } else if (type === 'archer') {
     add('body', box(0.44, 0.56, 0.26), WHITE, MR(0, 1.08, 0), true);                 // tunic
     add('body', box(0.46, 0.16, 0.28), WHITE, MR(0, 0.71, 0), true);
-    add('body', new THREE.ConeGeometry(0.24, 0.42, 8), WHITE, MR(0, 1.74, -0.02, -0.2), true);   // hood
-    add('body', box(0.42, 0.22, 0.05), WHITE, MR(0, 1.42, -0.12), true);              // its cape
+    // hood: round the back and sides of the head, open at the face, with a drooping point; its cape lies on the shoulders
+    const hood = new THREE.SphereGeometry(0.228, 12, 7, Math.PI / 2 + 0.85, Math.PI * 2 - 1.7, 0, Math.PI * 0.74);
+    add('body', hood, WHITE, MR(0, 1.57, -0.005), true);
+    add('body', insideOut(hood).scale(0.975, 0.975, 0.975), 0x8c8c8c, MR(0, 1.57, -0.005), true);                 // its lining
+    add('body', new THREE.ConeGeometry(0.18, 0.34, 8), WHITE, MR(0, 1.85, -0.07, -0.4), true);
+    add('body', new THREE.CylinderGeometry(0.15, 0.27, 0.12, 8).scale(1, 1, 0.68), WHITE, MR(0, 1.41, 0), true);
     add('body', box(0.08, 0.6, 0.04), 0x5a3a1e, MR(0, 1.08, 0.14, 0, 0, 0.6));        // quiver strap
     add('body', cyl(0.07, 0.52, 8), WOOD, MR(0.12, 1.2, -0.19, 0.25, 0, -0.3));       // quiver
     for (const x of [0.06, 0.12, 0.18]) add('body', box(0.03, 0.08, 0.03), WHITE, MR(x, 1.5, -0.24, 0.25, 0, -0.3));
@@ -150,9 +172,10 @@ function design(type) {
   if (type === 'knight') {
     // the horse: body, neck, head, tail, a cloth over it in the kingdom's colour; legs swing in diagonal pairs
     add('body', box(0.62, 0.62, 1.5), HORSE, MR(0, 1.2, 0));
-    add('body', box(0.3, 0.75, 0.34), HORSE, MR(0, 1.65, 0.75, -0.6));
+    add('body', box(0.3, 0.75, 0.34), HORSE, MR(0, 1.65, 0.75, 0.6));          // (it leans forwards, up to the head)
     add('body', box(0.26, 0.3, 0.58), HORSE, MR(0, 1.95, 1.08, 0.2));
-    add('body', box(0.08, 0.45, 0.3), MANE, MR(0, 1.78, 0.62, -0.6));
+    add('body', box(0.08, 0.6, 0.12), MANE, MR(0, 1.78, 0.58, 0.6));
+    for (const x of [-0.08, 0.08]) add('body', box(0.06, 0.13, 0.05), HORSE, MR(x, 2.14, 0.9));
     add('body', box(0.14, 0.55, 0.12), MANE, MR(0, 1.05, -0.8, 0.5));
     add('body', box(0.7, 0.5, 1.3), WHITE, MR(0, 1.12, -0.05), true);            // caparison
     add('body', box(0.48, 0.12, 0.6), 0x5a3a1e, MR(0, 1.55, -0.05));            // saddle
@@ -172,7 +195,7 @@ function design(type) {
     add('armL', box(0.06, 0.55, 0.42), WHITE, MR(0.1, -0.25, 0.05), true);
   } else if (type === 'crossbowman') {
     const P2 = designFoot('archer');
-    for (const b of Object.keys(P2)) P[b] = P2[b].filter(p => !(b === 'armL') && !(b === 'body' && p[3] && p[2].elements[13] > 1.6));   // (no bow, no hood)
+    for (const b of Object.keys(P2)) P[b] = P2[b].filter(p => !(b === 'armL') && !(b === 'body' && p[3] && p[2].elements[13] > 1.5));   // (no bow, no hood)
     for (const bone of ['armL']) { add(bone, box(0.13, 0.48, 0.14), 0x6b7a4a, MR(0, -0.23, 0)); add(bone, new THREE.IcosahedronGeometry(0.075, 0), SKIN, MR(0, -0.52, 0)); }
     add('body', cyl(0.3, 0.03, 12), IRON, MR(0, 1.68, 0));                             // kettle hat
     add('body', new THREE.SphereGeometry(0.2, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), IRON, MR(0, 1.68, 0));
@@ -186,8 +209,13 @@ function design(type) {
     add('body', box(1.3, 0.16, 3.2), BROWN, MR(0, 0.45, 0));
     for (const x of [-0.72, 0.72]) for (const z of [-1.1, 1.1]) add('body', cyl(0.42, 0.14, 10), 0x5a3a20, MR(x, 0.42, z, 0, 0, Math.PI / 2));
     for (const x of [-0.6, 0.6]) for (const z of [-1.4, 0, 1.4]) add('body', box(0.12, 1.7, 0.12), BROWN, MR(x, 1.3, z));
-    for (const s of [-1, 1]) add('body', box(0.9, 0.08, 3.4), 0x8a6a40, MR(s * 0.42, 2.25, 0, 0, 0, s * 0.55));
-    add('body', box(1.6, 0.06, 1.0), WHITE, MR(0, 2.35, -1.4), true);                  // a banner on the roof
+    // (sloping down to the sides, off a ridge pole; a cloth in the kingdom's colour lies over the back of it)
+    for (const s of [-1, 1]) {
+      add('body', box(0.96, 0.08, 3.4), 0x8a6a40, MR(s * 0.42, 2.25, 0, 0, 0, -s * 0.55));
+      add('body', box(0.98, 0.03, 1.0), WHITE, MR(s * 0.45, 2.297, -0.95, 0, 0, -s * 0.55), true);
+    }
+    add('body', box(0.13, 0.13, 3.44), 0x5a3a20, MR(0, 2.5, 0));
+    for (const z of [-0.5, 0.9]) add('body', box(1.3, 0.09, 0.09), BROWN, MR(0, 2.07, z));      // (the beams the log hangs from)
     add('armR', cyl(0.2, 2.9, 8), 0x6b4a2c, MR(0, -0.75, 0.25, Math.PI / 2));
     add('armR', new THREE.CylinderGeometry(0.22, 0.26, 0.35, 8), 0x3c3f44, MR(0, -0.75, 1.85, Math.PI / 2));
     for (const z of [-0.5, 0.9]) add('armR', box(0.03, 0.75, 0.03), 0xb89a6a, MR(0, -0.37, z));

@@ -269,7 +269,7 @@ const DRAW = {
   kiosk(F, p, X) {
     const col = p.col || '#2a5a8a';
     F.bx('shiny', col, -1.6, 0, -1.4, 1.6, 2.7, 1.4).bx('shiny', tone(col, 0.75), -1.7, 2.7, -1.5, 1.7, 2.95, 1.5).bx('shiny', '#e8e2d2', -1.62, 0, 1.38, 1.62, 0.25, 1.42);
-    F.bx('glow', '#fff1cf', -1.3, 1.05, 1.36, 1.3, 2.25, 1.4).bx('wood', WOODC, -1.45, 0.95, 1.36, 1.45, 1.05, 1.62);
+    F.bx('glow', '#fff1cf', -1.3, 1.05, 1.36, 1.3, 2.25, 1.42).bx('wood', WOODC, -1.45, 0.95, 1.36, 1.45, 1.05, 1.62);
     for (let k = 0; k < 6; k++) F.bx('paint', ['#e8e2d2', '#d84a3a', '#3a6ad8', '#f2c230', '#e8e2d2', '#4aa86a'][k], -1.25 + k * 0.42, 1.06, 1.45, -1.0 + k * 0.42, 1.09, 1.58);
     X.sign(F, p.sign || 'NEWS', col, 0, 2.83, 1.51, 2.6, 0.34);
   },
@@ -295,7 +295,7 @@ const DRAW = {
   },
   notice(F, p, X) {
     for (const sx of [-0.88, 0.88]) F.bx('wood', WOODD, sx - 0.06, 0, -0.06, sx + 0.06, 2.15, 0.06);
-    F.bx('wood', '#8a6a48', -0.95, 0.9, -0.05, 0.95, 2.0, 0.05).bx('paint', '#b89a72', -0.85, 0.98, 0.05, 0.85, 1.92, 0.06);
+    F.bx('wood', '#8a6a48', -0.95, 0.9, -0.05, 0.95, 2.0, 0.05).bx('paint', '#b89a72', -0.85, 0.98, 0.05, 0.85, 1.92, 0.056);
     F.add('wood', box(2.1, 0.05, 0.5), WOODD, 0, 2.18, 0, 0.25, 0, 0);
     const r = X.r;
     for (let k = 0; k < 9; k++) { const w = 0.2 + r() * 0.18, h = 0.24 + r() * 0.16; F.add('paint', box(w, h, 0.005), ['#f4f0e4', '#f8e8a0', '#f4c8d8', '#c8e0f4'][k % 4], -0.62 + (k % 4) * 0.4 + (r() - 0.5) * 0.08, 1.2 + Math.floor(k / 4) * 0.33 + (r() - 0.5) * 0.06, 0.065, 0, 0, (r() - 0.5) * 0.2); }
@@ -401,7 +401,7 @@ const DRAW = {
   },
   phone(F) {
     F.bx('shiny', '#2a5a8a', -0.42, 0.9, -0.22, 0.42, 2.1, -0.18).bx('shiny', '#2a5a8a', -0.42, 2.05, -0.22, 0.42, 2.1, 0.22);
-    for (const sx of [-0.4, 0.4]) F.bx('glass', '#b8d8e8', sx - 0.02, 1.0, -0.2, sx + 0.02, 2.05, 0.2);
+    for (const sx of [-0.4, 0.4]) F.bx('glass', '#b8d8e8', sx - 0.013, 1.0, -0.2, sx + 0.013, 2.05, 0.2);
     F.bx('metal', '#3a3a3a', -0.15, 1.3, -0.18, 0.15, 1.7, -0.08).add('metal', box(0.05, 0.22, 0.05), BLACK, -0.12, 1.55, -0.04);
   },
   mapstand(F, p, X) {
@@ -497,7 +497,7 @@ function building(B, bd, X) {
   const shut = SHUTTERS[(r() * SHUTTERS.length) | 0];
   // the ground floor: a shop front or a door between windows
   const gf = style === 'warehouse' ? 4.2 : 3.6;
-  F.bx('stone', style === 'lodge' ? '#6a6460' : '#9a948a', -w / 2, 0, fz - 0.02, w / 2, 0.55, fz + 0.06);
+  F.bx('stone', style === 'lodge' ? '#6a6460' : '#9a948a', -w / 2 - 0.03, 0, fz - 0.02, w / 2 + 0.03, 0.55, fz + 0.06);
   const win = (cx, y, ww, hh, sh = true, lit = false) => {
     F.bx('paint', trim, cx - ww / 2 - 0.09, y - 0.09, fz, cx + ww / 2 + 0.09, y + hh + 0.09, fz + 0.06);
     F.bx(lit ? 'glow' : 'glass', lit ? '#ffd9a0' : '#3a4a58', cx - ww / 2, y, fz + 0.01, cx + ww / 2, y + hh, fz + 0.065);
@@ -538,7 +538,7 @@ function building(B, bd, X) {
   // the floors above
   const top = style === 'warehouse' ? h - 0.6 : h - 0.5;
   for (let y = gf + 0.6, f = 1; y + 1.8 < top; y += 3.1, f++) {
-    F.bx('paint', trim, -w / 2, y - 0.45, fz, w / 2, y - 0.3, fz + 0.1);
+    F.bx('paint', trim, -w / 2 - 0.02, y - 0.45, fz, w / 2 + 0.02, y - 0.3, fz + 0.1);
     const tall = style === 'hall' || style === 'tower';
     const balcony = style === 'town' && f === 1 && r() < 0.5, lodgeB = style === 'lodge' && f === 1;
     for (let k = 0; k < bays; k++) {
@@ -759,7 +759,7 @@ export function buildHdScene(map, renderer, G, envTex = null) {
     const F = new Frame(B, 0, 0, 0, 0);
     for (let i = 0; i < pts.length; i++) {
       const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length], l = Math.hypot(bx - ax, bz - az);
-      F.add('stone', box(1, 1, 1), mixc('#b8ae9c', '#8a8274', r()), (ax + bx) / 2, 0.14, (az + bz) / 2, 0, Math.atan2(bx - ax, bz - az), 0, 0.42, 0.28, l + 0.12);
+      F.add('stone', box(1, 1, 1), mixc('#b8ae9c', '#8a8274', r()), (ax + bx) / 2, 0.14 + (i % 2) * 0.006, (az + bz) / 2, 0, Math.atan2(bx - ax, bz - az), 0, 0.42, 0.28, l + 0.12);
     }
     // lily pads and reeds
     const cx = p.pts.reduce((s, q) => s + q[0], 0) / p.pts.length, cz = p.pts.reduce((s, q) => s + q[1], 0) / p.pts.length;
@@ -814,7 +814,7 @@ export function buildHdScene(map, renderer, G, envTex = null) {
         movers.push({ update(dt, t) { ft.offset.y = -t * 1.6; jet.scale.y = 1 + Math.sin(t * 7) * 0.08; } });
       }
     } else if (p.k === 'pier') {
-      const F = new Frame(B, 0, 0, 0, 0);
+      const F = new Frame(B, 0, map.props.filter(q => q.k === 'pier').indexOf(p) * 0.004, 0, 0);      // (each a hair higher: where two cross, their planks flickered)
       const len = p.z1 - p.z0, wid = p.x1 - p.x0;
       for (let z = p.z0; z < p.z1 - 0.05; z += 0.3) F.bx('wood', mixc('#9a7a58', '#7a5a40', r()), p.x0, -0.09, z + 0.015, p.x1, 0.0, z + 0.285);
       for (const x of [p.x0 + 0.1, p.x1 - 0.1]) F.bx('wood', '#5a4232', x - 0.12, -0.35, p.z0, x + 0.12, 0.03, p.z1);

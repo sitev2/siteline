@@ -129,8 +129,8 @@ const BUILD = {
     const spout = mesh(new THREE.CylinderGeometry(0.022, 0.04, 0.16, 12), c, 0.16, 0.2, 0);
     spout.rotation.z = -0.9;
     g.add(spout);
-    const handle = mesh(new THREE.TorusGeometry(0.065, 0.02, 8, 18, Math.PI * 1.2), c, -0.15, 0.17, 0);
-    handle.rotation.z = Math.PI * 0.4;
+    const handle = mesh(new THREE.TorusGeometry(0.065, 0.02, 8, 18, Math.PI * 1.4), c, -0.14, 0.17, 0);
+    handle.rotation.z = Math.PI * 0.3;
     g.add(handle);
     g.add(mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.03, 20), WHITE(), 0, 0.27, 0));
     g.add(mesh(new THREE.SphereGeometry(0.03, 12, 8), GOLD(), 0, 0.3, 0));
@@ -165,16 +165,16 @@ const BUILD = {
     for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new THREE.Vector2(0.095 * Math.sin(Math.min(1, 0.25 + t) * Math.PI * 0.62) + 0.002, 0.06 + t * 0.3)); }
     const body = mesh(new THREE.LatheGeometry(pts, 24), WHITE(), 0, 0, 0);
     g.add(body);
-    g.add(mesh(new THREE.ConeGeometry(0.075, 0.12, 24), toyMat(col, { rough: 0.3 }), 0, 0.42, 0));
+    g.add(mesh(new THREE.ConeGeometry(0.096, 0.14, 24), toyMat(col, { rough: 0.3 }), 0, 0.428, 0));
     for (let i = 0; i < 3; i++) {
       const a = i * Math.PI * 2 / 3;
       const fin = mesh(new THREE.BoxGeometry(0.02, 0.1, 0.08), toyMat(col, { rough: 0.3 }), Math.sin(a) * 0.085, 0.1, Math.cos(a) * 0.085);
       fin.rotation.y = a; fin.rotation.x = 0.2;
       g.add(fin);
     }
-    const win = mesh(new THREE.TorusGeometry(0.035, 0.012, 8, 18), GOLD(), 0, 0.3, 0.085);
+    const win = mesh(new THREE.TorusGeometry(0.035, 0.012, 8, 18), GOLD(), 0, 0.3, 0.09);
     g.add(win);
-    g.add(mesh(new THREE.CircleGeometry(0.035, 18), toyMat('#7fd3ff', { rough: 0.1, emissive: '#2f9be0', ei: 0.3 }), 0, 0.3, 0.084));
+    g.add(mesh(new THREE.CircleGeometry(0.035, 18), toyMat('#7fd3ff', { rough: 0.1, emissive: '#2f9be0', ei: 0.3 }), 0, 0.3, 0.093));
     g.add(mesh(new THREE.CylinderGeometry(0.05, 0.035, 0.05, 16), toyMat('#ffb43c', { emissive: '#ff7a1a', ei: 0.7 }), 0, 0.045, 0));
     g.userData.eyes = face(g, 0.18, 0.094, 0.95, 0.04);
     return g;
@@ -243,12 +243,16 @@ export function makeHouse() {
   g.add(mesh(new THREE.BoxGeometry(0.04, 0.06, 0.01), toyMat('#fff3c4'), 0, 0.05, 0.088));
   return g;
 }
+// a four-sided roof w × d wide and h high, its corners over the house's corners (turned first, stretched after: the other way round it came out a crooked diamond)
+export function hipRoof(w, h, d) {
+  const g = new THREE.ConeGeometry(Math.SQRT1_2, h, 4, 1).rotateY(Math.PI / 4).scale(w, 1, d).toNonIndexed();
+  g.computeVertexNormals();
+  return g;
+}
 export function makeHotel() {
   const g = new THREE.Group();
   g.add(mesh(roundedBox(0.42, 0.24, 0.2, 0.03, 2), toyMat('#ff5a6e', { rough: 0.4 }), 0, 0.12, 0));
-  const roof = mesh(new THREE.CylinderGeometry(0.0, 0.18, 0.12, 4, 1), toyMat('#d93a52', { rough: 0.4 }), 0, 0.3, 0);
-  roof.rotation.y = Math.PI / 4; roof.scale.set(1.6, 1, 0.8);
-  g.add(roof);
+  g.add(mesh(hipRoof(0.47, 0.12, 0.25), toyMat('#d93a52', { rough: 0.4 }), 0, 0.3, 0));
   for (let i = -1; i <= 1; i++) g.add(mesh(new THREE.BoxGeometry(0.06, 0.06, 0.01), toyMat('#fff3c4', { emissive: '#ffd27a', ei: 0.3 }), i * 0.12, 0.15, 0.101));
   g.add(mesh(new THREE.SphereGeometry(0.035, 10, 8), toyMat('#ffd24a', { rough: 0.3, metal: 0.4 }), 0, 0.39, 0));
   return g;

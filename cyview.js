@@ -753,8 +753,8 @@ export function buildCourtyardScene(world, renderer, gfx = {}) {
         if (f.real) glass.push(f);
         continue;
       }
-      add(f.w + 0.16, 0.07, 0.16, c(o + 0.05, 0, f.y - 0.035), '#9d988c');            // sill
-      add(f.w + 0.08, 0.05, 0.06, c(o, 0, f.y + 1.0 + 0.025), '#d8d2c4');             // head
+      add(f.w + 0.16, 0.07, 0.16, c(o + 0.05, 0, f.y - 0.029), '#9d988c');            // sill
+      add(f.w + 0.08, 0.05, 0.06, c(o, 0, f.y + 1.0 + 0.019), '#d8d2c4');             // head
       for (const s of [-1, 1]) add(0.05, 1.0, 0.06, c(o, s * (f.w / 2 + 0.015), f.y + 0.5), '#d8d2c4');
       add(0.035, 1.0, 0.05, c(o + (f.real ? -0.22 : 0.01), 0, f.y + 0.5), '#d8d2c4');    // the middle bar
       if (f.real) glass.push(f);
@@ -842,8 +842,8 @@ export function buildCourtyardScene(world, renderer, gfx = {}) {
     const leafG = new THREE.Group();
     const wood = addFlash(new THREE.MeshBasicMaterial({ color: new THREE.Color('#4a3020').multiply(tint) })), iron = addFlash(new THREE.MeshBasicMaterial({ color: new THREE.Color('#2b2a28').multiply(tint) }));
     const planks = new THREE.Mesh(new THREE.BoxGeometry(tw - 0.04, 0.08, td - 0.04), wood); planks.position.set(0, 0.04, td / 2); leafG.add(planks);
-    for (const x of [-0.6, 0.6]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, td - 0.1), iron); s.position.set(x, 0.045, td / 2); leafG.add(s); }
-    for (const z of [0.25, td - 0.25]) { const s = new THREE.Mesh(new THREE.BoxGeometry(tw - 0.1, 0.09, 0.08), iron); s.position.set(0, 0.046, z); leafG.add(s); }
+    for (const x of [-0.6, 0.6]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, td - 0.1), iron); s.position.set(x, 0.04, td / 2); leafG.add(s); }
+    for (const z of [0.25, td - 0.25]) { const s = new THREE.Mesh(new THREE.BoxGeometry(tw - 0.1, 0.106, 0.08), iron); s.position.set(0, 0.04, z); leafG.add(s); }
     const lock = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.03, 24), addFlash(new THREE.MeshBasicMaterial({ color: new THREE.Color('#6a5630').multiply(tint) }))); lock.position.set(0, 0.095, td / 2); leafG.add(lock);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 6, 16), iron); ring.rotation.x = Math.PI / 2; ring.position.set(0, 0.1, td - 0.3); leafG.add(ring);
     for (const x of [-0.7, 0.7]) { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 8), iron); h.rotation.z = Math.PI / 2; h.position.set(x, 0.05, 0.02); leafG.add(h); }
@@ -948,10 +948,13 @@ export function buildCourtyardScene(world, renderer, gfx = {}) {
       shaftParts.push({ pos, col, alb, uv }); void nx; void nz;
     };
     // (front wall under the floor: the courtyard comes into view above its top edge)
-    wall(L.x1, L.z0, L.x0, L.z0, -12, 0, 0, 1);
-    wall(L.x0, L.z1, L.x1, L.z1, -12, 0, 0, -1);
-    wall(L.x0, L.z0, L.x0, L.z1, -12, 0, 1, 0);
-    wall(L.x1, L.z1, L.x1, L.z0, -12, 0, -1, 0);
+    // (7 cm of air round the car: with none, the beams and door frames came through its front as it went past)
+    const o = 0.07, ax0 = L.x0 - o, ax1 = L.x1 + o, az0 = L.z0 - o, az1 = L.z1 + o;
+    wall(ax1, az0, ax0, az0, -12, 0, 0, 1);
+    wall(ax0, az1, ax1, az1, -12, 0, 0, -1);
+    wall(ax0, az0, ax0, az1, -12, 0, 1, 0);
+    wall(ax1, az1, ax1, az0, -12, 0, -1, 0);
+    { const y = -0.004, d = 0.22, P = [[ax0, y, az0], [ax1, y, az0], [ax1, y, L.z0], [ax0, y, L.z0]], q = { pos: [], col: [], alb: [], uv: [] }; for (const i of [0, 1, 2, 0, 2, 3]) { q.pos.push(...P[i]); q.col.push(d, d * 0.95, d * 0.9); q.alb.push(1, 1, 1); q.uv.push(P[i][0] / 3, P[i][2] / 3); } shaftParts.push(q); }      // (up to the edge of the courtyard's floor)
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(shaftParts.flatMap(p => p.pos), 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(shaftParts.flatMap(p => p.col), 3));
@@ -965,10 +968,10 @@ export function buildCourtyardScene(world, renderer, gfx = {}) {
       const lt = tex(lc, renderer, false);
       for (const [y, text] of [[-floorY(1), 'P1'], [-floorY(2), 'P2']]) {
         // (on the shaft's front wall, facing into the shaft: the side the car's windows look at)
-        const mid = (L.door[0] + L.door[1]) / 2, z = L.z0 + 0.005;
+        const mid = (L.door[0] + L.door[1]) / 2, z = az0 + 0.005;
         const door = new THREE.Mesh(new THREE.PlaneGeometry(L.door[1] - L.door[0], 2.4), steelM); door.position.set(mid, y + 1.2, z); group.add(door);
         for (const [fw, fh, fx, fy] of [[0.08, 2.5, L.door[0] - 0.04, y + 1.25], [0.08, 2.5, L.door[1] + 0.04, y + 1.25], [L.door[1] - L.door[0] + 0.16, 0.08, mid, y + 2.46]]) {
-          const f = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, 0.05), frameM); f.position.set(fx, fy, z + 0.02); group.add(f);
+          const f = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, 0.05), frameM); f.position.set(fx, fy, z + 0.025); group.add(f);
         }
         // its level painted on the wall over it, stencilled
         const [pc, pg] = canvas(128, 64);
@@ -981,8 +984,8 @@ export function buildCourtyardScene(world, renderer, gfx = {}) {
       // steel cross-beams down the shaft's walls (they slide past the car's windows on the way up)
       const beamM = new THREE.MeshBasicMaterial({ color: '#17191b' });
       for (let y = -11.6; y < -0.3; y += 1.45) {
-        const bf = new THREE.Mesh(new THREE.BoxGeometry(L.x1 - L.x0, 0.09, 0.06), beamM); bf.position.set((L.x0 + L.x1) / 2, y, L.z0 + 0.03); group.add(bf);
-        for (const x of [L.x0 + 0.03, L.x1 - 0.03]) { const bs = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, L.z1 - L.z0), beamM); bs.position.set(x, y, (L.z0 + L.z1) / 2); group.add(bs); }
+        const bf = new THREE.Mesh(new THREE.BoxGeometry(L.x1 - L.x0, 0.09, 0.06), beamM); bf.position.set((L.x0 + L.x1) / 2, y, az0 + 0.036); group.add(bf);
+        for (const x of [ax0 + 0.036, ax1 - 0.036]) { const bs = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, L.z1 - L.z0), beamM); bs.position.set(x, y, (L.z0 + L.z1) / 2); group.add(bs); }
       }
     }
     // landing marks on the way up (a painted level number every few metres), and the cables over the car
