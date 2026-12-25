@@ -27,6 +27,7 @@ const GAMES = {
   blip: 'blip',            // (the connection drops while the page opens)
   inarow: 'inarow',        // (many games in one visit: nothing of them stays in the graphics memory)
   warmup: 'warmup', warmguest: 'warmup',      // (warming up on the practice range while you wait in a room's lobby, yours or somebody else's)
+  admin: 'admin',          // (the admin account's panel: every switch, in Practice, on the warm-up range and online)
   rooms: 'rooms',          // (Level 0 draws only the rooms you can see: nothing you should see may be missing)
   taken: 'taken',          // (a phone takes the 3D picture away for a moment, e.g. while another app is open)
   dronemaps: 'dronemaps',  // (the drone maps no other line here opens, each on High, Medium and Low graphics)
@@ -712,6 +713,152 @@ async function dronemaps(page, errors) {
     await page.evaluate(() => document.getElementById('btn-leave').click());
   }
 }
+// The admin panel (adminpanel.js), only for the admin account: with a pretend database that knows test123 as the admin, every
+// switch must really do something where it should: in Practice (the range and a match with bots), on the lobby warm-up range
+// and in an online match on the real game server (server/server.mjs), where god mode is the host's job.
+async function admin(page, errors) {
+  const { CONFIG } = await import('./config.js'), DB = CONFIG.supabaseUrl.replace(/\/+$/, '');
+  const claimed = new Set();
+  const answer = (path, body) => {
+    if (/\/rpc\/is_admin$/.test(path)) return true;
+    if (/\/rpc\/admin_claim$/.test(path)) { claimed.add(body.p_nonce); return null; }
+    if (/\/rpc\/admin_check$/.test(path)) return claimed.delete(body.p_nonce);
+    if (/\/rest\/v1\/profiles/.test(path)) return [{ id: 'u-admin', username: 'test123', balance_cents: 0 }];
+    return /\/rpc\//.test(path) ? null : [];
+  };
+  // (the game server asks the database from Node: answered here too)
+  const nodeFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opt = {}) => String(url).startsWith(DB) ? { ok: true, json: async () => answer(new URL(url).pathname, JSON.parse(opt.body || '{}')) } : nodeFetch(url, opt);
+  await page.route(u => String(u).startsWith(DB), r => { const q = r.request(); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer(new URL(q.url()).pathname, q.postData() ? JSON.parse(q.postData()) : {})) }); });
+  await page.addInitScript(() => { try { localStorage.setItem('siteline-session', JSON.stringify({ access_token: 'a', refresh_token: 'r', expires_at: 4e9, user: { id: 'u-admin' } })); localStorage.setItem('siteline-tutorial', '1'); } catch (e) { /* ignore */ } });
+  const S = await realServer(), addr = `127.0.0.1:${S.port}`;
+  await page.route(u => u.host === addr, r => r.continue());
+  await page.routeWebSocket(u => u.host === addr, ws => { const w = S.seat(t => ws.send(t)); ws.onMessage(t => w.emit('message', t)); ws.onClose(() => w.terminate()); });
+  const want = (c, t) => { if (!c) errors.push(t); if (process.env.SHOW) console.log(`    ${c ? 'ok  ' : 'FAIL'} ${t}`); };
+  const until = (id, on = true) => page.waitForFunction(([i, o]) => document.getElementById(i).classList.contains('hidden') !== o, [id, on], { timeout: START });
+  const tap = (id) => page.evaluate(i => document.getElementById(i).click(), id);
+  const inGame = (warm) => page.waitForFunction(w => { const a = window.__app; return a.game && !a.state.starting && !!a.state.warm === w && document.getElementById('game-loading').classList.contains('hidden'); }, warm, { timeout: START });
+  // the pause menu's panel (it only comes once the host has checked the account), every switch on
+  const switchOn = async (where) => {
+    const ok = await page.evaluate(async () => {
+      for (let i = 0; i < 100 && !document.getElementById('pause-admin'); i++) { window.__app.game.onPause(); await new Promise(r => setTimeout(r, 100)); }
+      const box = document.getElementById('pause-admin');
+      if (box) for (const c of box.querySelectorAll('input')) { c.checked = true; c.dispatchEvent(new Event('change')); }
+      document.getElementById('btn-resume').click();
+      return box ? box.querySelectorAll('input').length : 0;
+    });
+    want(ok === 6, `${where}: the admin panel with its 6 switches is in the pause menu`);
+    return ok === 6;
+  };
+  // what each client-side switch does on this screen (god mode is the host's: checked by the caller)
+  const probe = (where) => page.evaluate(async () => {
+    const g = window.__app.game, me = g.me, out = {}, wait = async (f, ms = 15000) => { for (const end = Date.now() + ms; !f() && Date.now() < end;) await new Promise(r => setTimeout(r, 100)); return f(); };
+    out.targets = g.adminTargets().length;
+    out.wall = await wait(() => g.xray && g.xray.size > 0);
+    // (it leaves alone what a wall hides: stand 4 m from a target, where nothing is in between)
+    const eye = () => me.pos.y + me.eyeOff, clear = (r) => {
+      const dx = r.rp.x - me.pos.x, dy = r.rp.y + 1.6 - eye(), dz = r.rp.z - me.pos.z, d = Math.hypot(dx, dy, dz), tr = g.world.trace(me.pos.x, eye(), me.pos.z, dx / d, dy / d, dz / d, d);
+      return !(tr.solid && tr.t < d - 0.3);
+    };
+    let t = null;
+    for (const r of g.adminTargets()) {
+      for (let k = 0; k < 8 && !t; k++) {
+        const x = r.rp.x + Math.sin(k * Math.PI / 4) * 4, z = r.rp.z + Math.cos(k * Math.PI / 4) * 4;
+        if (g.world.blocked(x, z, 0.4, r.rp.y, 0.1, 1.8)) continue;
+        me.pos.x = x; me.pos.z = z; me.pos.y = r.rp.y;
+        if (clear(r)) t = r;
+      }
+      if (t) break;
+    }
+    out.aim = false;
+    if (t) {
+      // (onto this one's head, or another's that came nearer the crosshair: bots move)
+      const head = (r) => Math.atan2(-(r.rp.x - me.pos.x), -(r.rp.z - me.pos.z)), offFrom = (r) => Math.abs(Math.atan2(Math.sin(me.yaw - head(r)), Math.cos(me.yaw - head(r))));
+      const off = () => Math.min(...g.adminTargets().map(offFrom));
+      me.yaw = head(t) + 0.25;
+      out.aimFrom = +offFrom(t).toFixed(3); out.aim = await wait(() => off() < 0.05); out.aimTo = +off().toFixed(3);
+    }
+    const a = g.ammoOf(me.weapon), mag = a.mag;
+    let shots = 0;
+    me.pitch = 1.4;      // (at the sky: nobody is hit)
+    for (let i = 0; i < 6; i++) { me.nextShot = me.deployUntil = me.reloading = 0; if (g.fireOnce()) shots++; }
+    out.ammo = shots === 6 && a.mag === mag;
+    out.recoil = me.recP === 0 && me.recY === 0 && me.recoilIdx === 0 && me.fireInacc === 0;
+    // running forward on flat ground for 1.5 s, with and without the boost
+    const c = document.getElementById('adm-speed'), at = { x: me.pos.x, y: me.pos.y, z: me.pos.z }, set = v => { c.checked = v; c.dispatchEvent(new Event('change')); };
+    const run = (on) => { set(on); let top = 0; me.vel.x = me.vel.y = me.vel.z = 0; for (let i = 0; i < 90; i++) { g.input.move.x = 0; g.input.move.y = 1; g.updateMovement(1 / 60, false); Object.assign(me.pos, at); top = Math.max(top, Math.hypot(me.vel.x, me.vel.z)); } g.input.move.y = 0; me.vel.x = me.vel.y = me.vel.z = 0; return top; };
+    const fast = run(true), normal = run(false); set(true);
+    out.speed = fast > normal * 1.55;
+    out.speeds = [+fast.toFixed(2), +normal.toFixed(2)];
+    return out;
+  }).then(r => {
+    want(r.targets > 0 && r.wall, `${where}: the wall hack shows the enemies (${r.targets} to show)`);
+    want(r.aim, `${where}: aim assist turns onto a target (${r.aimFrom == null ? "none to try it on" : `${r.aimFrom} to ${r.aimTo} radians off its head`})`);
+    want(r.ammo, `${where}: infinite ammo keeps the magazine full`);
+    want(r.recoil, `${where}: no recoil leaves no kick or spray`);
+    want(r.speed, `${where}: the speed boost runs 1.6 times as fast (${r.speeds.join(' against ')} m/s)`);
+    return r;
+  });
+  // god mode on this device's own host (Practice, warm-up): a hit does nothing while it's on
+  const godHere = (where, warm) => page.evaluate((warm) => {
+    const A = window.__app.state, H = warm ? A.warm.server : A.server, p = H.players.get('host'), foe = [...H.players.values()].find(q => q !== p);
+    const on = !!(p.god && p.admin), hp = p.hp = 100;
+    p.alive = true;
+    H.damage(p, foe, { hp: 40, armor: 0, part: 'chest' }, 'ak47', [0, 0, 0]);
+    return { on, kept: p.hp === hp };
+  }, warm).then(r => want(r.on && r.kept, `${where}: god mode is on at the host and a hit does nothing`));
+
+  await page.goto(`${HOME}?debug&server=ws://${addr}`, { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app && window.__app.practice && !document.getElementById('menu').classList.contains('hidden'), null, { timeout: START });
+  // Practice: the range (its targets are dummies), then a match with bots
+  for (const [where, cfg] of [['the practice range', { kind: 'range', map: 'outpost', level: 'easy', behavior: 'still', count: 3 }], ['a practice match', { kind: 'match', map: 'outpost', level: 'easy', behavior: 'still', side: 'atk', count: 1 }]]) {
+    await page.evaluate(c => window.__app.practice(c), cfg);
+    await inGame(false);
+    if (await switchOn(where)) { await probe(where); await godHere(where, false); }
+    await tap('btn-leave'); await until('menu');
+  }
+  // your own room on the game server: warm up on the range while you wait, then a real match with a friend
+  await page.fill('#name', 'Ann');
+  await tap('btn-host'); await until('lobby');
+  const code = (await page.textContent('#room-code')).slice(1);
+  await tap('btn-warm'); await inGame(true);
+  if (await switchOn('the lobby warm-up')) {
+    await probe('the lobby warm-up');
+    await page.waitForFunction(() => { const p = window.__app.state.warm.server.players.get('host'); return p.admin && p.god; }, null, { timeout: START }).catch(() => {});
+    await godHere('the lobby warm-up', true);
+  }
+  await tap('btn-leave'); await until('lobby');
+  const ben = S.friend(code, 'Ben');
+  await page.waitForFunction(() => window.__app.state.roster.length === 2, null, { timeout: START });
+  await tap('btn-start'); await inGame(false);
+  const where = 'an online match';
+  // Ben (the game server's other player) walks up to 3 m in front of Ann once the round is live
+  const roster = () => ben.last('roster').roster, annId = () => roster().find(p => p.name === 'Ann').id, benW = () => ({ atk: 'glock', def: 'usp' })[roster().find(p => p.name === 'Ben').team];
+  for (const end = Date.now() + START; Date.now() < end && !(ben.last('snap') && ben.last('snap').ph === 'live');) await new Promise(r => setTimeout(r, 200));
+  const annAt = () => { const q = ben.last('snap').p.find(r => r[0] === annId()); return { x: q[1], y: q[2], z: q[3], yaw: q[4], hp: q[7] }; };
+  const a0 = annAt(), bx = a0.x - Math.sin(a0.yaw) * 3, bz = a0.z - Math.cos(a0.yaw) * 3;
+  const benTo = (x, z) => ben.say({ t: 'st', rd: ben.last('snap').rd, x, y: a0.y, z, yaw: 0, pitch: 0, w: benW(), am: [0, 0, 20, 100] });
+  for (let i = 0; i < 5; i++) { benTo(bx, bz); await new Promise(r => setTimeout(r, 150)); }
+  if (await switchOn(where)) {
+    await probe(where);
+    // god mode: Ben shoots Ann from 1 m away, once with it on and once with it off
+    const shootAnn = async () => {
+      const { x, y, z } = annAt();
+      benTo(x + 1, z);
+      await new Promise(r => setTimeout(r, 300));
+      ben.say({ t: 'shot', w: benW(), o: [x + 1, y + 1.6, z], e: [], hits: [{ id: annId(), part: 'chest', p: [x, y + 1.2, z] }], s: 0 });
+      await new Promise(r => setTimeout(r, 600));
+      return annAt().hp;
+    };
+    const withGod = await shootAnn();
+    await page.evaluate(() => { const c = document.getElementById('adm-god'); c.checked = false; c.dispatchEvent(new Event('change')); });
+    await new Promise(r => setTimeout(r, 400));
+    const without = await shootAnn();
+    want(withGod === 100 && without < 100, `${where}: god mode stops a friend's hit on the game server (health ${withGod}, and ${without} with it off)`);
+  }
+  ben.leave();
+  globalThis.fetch = nodeFetch;
+}
 async function check(name) {
   const t0 = Date.now(), errors = [], lost = [];
   const ctx = await browser.newContext({ viewport: { width: 640, height: 360 }, serviceWorkers: 'block' });
@@ -730,6 +877,7 @@ async function check(name) {
     if (GAMES[name] === 'blip') { await blip(ctx, page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'inarow') { await inarow(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'warmup') { await warmup(page, errors, name === 'warmguest'); what = 'ok'; throw null; }
+    if (GAMES[name] === 'admin') { await admin(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'rooms') { await rooms(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'dronemaps') { await dronemaps(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'taken') { await taken(page, errors); what = 'ok'; throw null; }
