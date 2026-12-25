@@ -194,7 +194,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   map's ground) → `Game.impactFx(x, y, z, normal, { own, sound })`: puffs + `addChips` (Points, chips / splinters / droplets) +
   `addSparks` (additive streaks + glowing heads) updated in `updateDebris`, and `sfx.playImpact(surface, pos)` (`IMPACT` in audio.js,
   12 % ricochet whine off stone / metal; at most 3 per 60 ms, within 32 m). `__test.gun`, `__test.impact(s, rico)`, `__test.surfaces()`.
-- **Recorded sounds** (v15.4; owner: "i want to update the sound effects"; before, everything was made in code): 153 sounds the owner picked one by one on a listening page (old next
+- **Recorded sounds** (v15.4; owner: "i want to update the sound effects"; before, everything was made in code): 176 sounds (v15.6) the owner picked one by one on a listening page (old next
   to new). `snd-guns.mp3` (guns, reloads, hits, impacts), `snd-rooms.mp3` (doors, Backrooms, pool), `snd-modes.mp3` (drones, Deathrun, Kingdoms, board games, Estates / Hexlands)
   + `soundlist.js` (what is where) are WRITTEN by `node pack_sounds.mjs id=a.wav,b.wav …` (needs ffmpeg; `--list file.json`, `--drop id`; other sounds keep their bytes): never edit them by hand.
   Ids: `gun_<weapon>`, `make_<MAKERS name>`, `mag_` / `action_` (own reload parts of AKs, M4s, pistols: `OWN` in audio.js), `imp_<surface>[Rico]`, `step_` / `land_<surface>`, `door_`, `br_`, `mon_`,
@@ -202,9 +202,11 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   - `recorded.js`: `take(id)` = a variation, or null → audio.js plays the one made in code (**keep those**: they play until the files are here, or when they never come).
     `setRoom(theme, kind)` gets ready what that kind of game needs (`NEEDS`) and forgets the rest; the files come after everything else (`fetchSounds` after `loadRest`), and again only when
     their own fingerprint changes (`PACKS[…].v`), not with every update. Each sound starts with a tick at `MARK`: browsers add a different silence in front of an mp3, the tick shows how much.
-  - Loudness: a new sound must be as loud as the one it replaces (guns: see `matchLoud` above), or footsteps get drowned.
-  - Not recorded: menus, beeps, motors, hums, music, the whisper. **Rejected by the owner, still the ones made in code** ("find another"): all footsteps and landings, `pool_splash` / `stroke` / `gurgle` (the owner
-    wants these from ElevenLabs), the tall machine's step `br_clank`, the piece set down `bg_click`.
+  - Loudness: a new sound must be as loud as the one it replaces (guns: see `matchLoud` above), or footsteps get drowned. Steps and landings also after a 650 Hz low-pass (what a wall leaves of them,
+    `play` in audio.js): hissy ones (sand, grass) were 10–15 dB too quiet there and got a soft thud under them. Every ground must stay easy to tell apart.
+  - Not recorded: menus, beeps, motors, hums, music, the whisper.
+  - Footsteps, landings and `pool_splash` / `stroke` / `gurgle` were made with ElevenLabs on the owner's account (owner: "for footsteps use eleven labs"; v15.6). Keep their credit in `README.md`: the free plan
+    asks for it, and does not allow commercial use of what it made. The free recordings tried first for these were all rejected ("find another").
   - `node check_page.mjs sounds` (~3 s): all unpack at 44.1 and 48 kHz and start on time, every one is really played by the game, and nothing is silent without the files.
 - `spraywall.js` — the practice range's spray wall (v9.2): a visual-only board ~8 m in front of your first spawn (`Game.sprayWall`, range
   only); bullets that hit it stop there (your screen only) and leave holes; a faint blue outline of the ideal pattern from the spray's first
