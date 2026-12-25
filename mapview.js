@@ -167,7 +167,7 @@ export const THEMES = {
 const INSIDE = [0.96, 0.92, 0.84];
 // fx = for the detailed look (mapfx.js): no painted-on shade (the light is worked out), tops of walls apart from their sides where
 // they are another surface (their material's name ends in '^'), and with every wall where its foot and its top are (aEdge: y of both, ±99 = none)
-function meshSpans(world, theme = {}, fx = false) {
+export function meshSpans(world, theme = {}, fx = false) {
   const pal = theme.palette;
   const palCols = pal ? pal.colors.map(c => new THREE.Color(c)) : null;
   const houseCols = (world.houses || []).map(hs => { const c = new THREE.Color(hs.color || '#ffffff'); return [c.r, c.g, c.b]; });
@@ -196,6 +196,9 @@ function meshSpans(world, theme = {}, fx = false) {
   // what hides a wall face: other walls only. Props (barrels, crates, carts…) are drawn as their own
   // smaller shapes, and '_' spans are invisible, so the wall behind them must still be drawn.
   const solidOnly = (spans) => spans.filter(o => o.prop < 0 && o.m[0] !== '_');
+  // a piece wholly inside another one isn't drawn (an upper floor's edge inside its railing, two walls that meet in a corner):
+  // both would lie in the same place and flicker. Only the picture: you walk on and shoot at both (check_flicker.mjs)
+  const within = (s, solid) => solid.some((o, i) => o !== s && o.y0 < s.y0 + 0.001 && o.y1 > s.y1 - 0.001 && (o.y1 - o.y0 > s.y1 - s.y0 + 0.002 || i > solid.indexOf(s)));
   // village.variety maps (Flame): rooms carved out of a house get their own finish — smooth painted
   // plaster walls in a pale colour per house with a dark skirting, wooden or terracotta floors, pale ceilings
   const rooms = !!(world.def && world.def.village && world.def.village.variety);
@@ -213,6 +216,8 @@ function meshSpans(world, theme = {}, fx = false) {
       const v = fx ? 1 : 0.93 + hash2(Math.floor(ix / 3) + 11, Math.floor(iz / 3) + 7) * 0.12;
       for (const s of spans) {
         if (s.prop >= 0 || s.m[0] === '_') continue;     // props are drawn on their own; '_' = invisible
+        const solid = solidOnly(spans);
+        if (solid.length > 1 && within(s, solid)) continue;
         const G = g(s.m);
         let tint = null;
         if (s.house != null) tint = houseCols[s.house];
@@ -224,7 +229,6 @@ function meshSpans(world, theme = {}, fx = false) {
         const top = tint ? [vv * tint[0], vv * tint[1], vv * tint[2]] : [v, v, v];
         // top face (only a visible wall right on top hides it: an invisible '_' block or a prop sitting there
         // used to hide it too, which left the top of the wall see-through, e.g. under Flame's railings)
-        const solid = solidOnly(spans);
         foot = -99; head = 99; left = right = 9;
         if (!solid.some(o => o !== s && o.y0 <= s.y1 + 0.001 && o.y1 > s.y1 + 0.001)) {
           const fl = rooms && s.house != null && roofed(spans, s, true);
