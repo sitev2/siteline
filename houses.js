@@ -7,6 +7,7 @@ import { makeTexture } from './textures.js';
 import { styledFace, doorLamp } from './housestyles.js';
 
 const col = (hex, l = 0) => { const c = new THREE.Color(hex); if (l) c.offsetHSL(0, 0, l); return c; };
+const wood = (hex, l) => { const c = col(hex, l); c.part = 'wood'; return c; };      // drawn as boards in the detailed look (mapfx.js)
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // triangles with normals, uvs and colours, built into one mesh per material
@@ -58,6 +59,7 @@ function tiles() {
   tileTex = new THREE.CanvasTexture(c);
   tileTex.colorSpace = THREE.SRGBColorSpace;
   tileTex.wrapS = tileTex.wrapT = THREE.RepeatWrapping;
+  tileTex.userData = { kind: 'rooftile', base: '#d8d8d8' };
   return tileTex;
 }
 // big stone flags for the piazza
@@ -189,7 +191,8 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
   const R = new Soup(), U = new Soup();
   const gables = { stucco: new Soup(), stone: new Soup(), brick: new Soup(), rubble: new Soup() };
   const lamps = [];
-  const glass = col('#20262c'), litWarm = col('#ffcf7a'), trim = col('#e6dac2');
+  const glass = col('#20262c'); glass.part = 'glass';
+  const litWarm = col('#ffcf7a'), trim = col('#e6dac2');
   const hh = (a, b) => hash2(Math.floor(a * 7.3) + 211, Math.floor(b * 5.1) + 97);
 
   for (const hs of world.houses) {
@@ -329,7 +332,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
               doorDone++; sd.door = true;
               const dc = ['#6b4a30', '#4f5f3e', '#5a3a2a', '#6a5a48'][Math.floor(r * 40) % 4];
               put(sd, s, 1.15, 1.42, 2.3, 0.05, stoneTrim); arch(sd, s, 2.3, 0.71, 0.05, stoneTrim);
-              put(sd, s, 1.12, 1.12, 2.24, 0.08, col(dc)); arch(sd, s, 2.24, 0.56, 0.08, col(dc));
+              put(sd, s, 1.12, 1.12, 2.24, 0.08, wood(dc)); arch(sd, s, 2.24, 0.56, 0.08, wood(dc));
               put(sd, s, 1.2, 0.04, 2.1, 0.1, col(dc, -0.08));
               put(sd, s + 0.3, 1.1, 0.07, 0.07, 0.12, '#c8b060');
               put(sd, s, 0.03, 1.5, 0.06, 0.4, baseCol);
@@ -354,7 +357,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
             put(sd, s, gy, gw, gh, 0.07, night && r < 0.25 ? litWarm : glass, night && r < 0.25);
             put(sd, s, gy - gh / 2 - 0.1, gw + 0.34, 0.07, 0.14, stoneTrim);
             if (hs.shutters && r < 0.4 && !lowDetail) {
-              const sc = col(hs.shutters);
+              const sc = wood(hs.shutters);
               for (const e of [-1, 1]) put(sd, s + e * (gw / 2 + 0.22), gy, 0.4, gh + 0.1, 0.065, sc);      // (over the frame's edge, 1.5 cm in front of it: level with it they flickered)
             } else for (let b = -1; b <= 1; b++) put(sd, s + b * gw / 4, gy, 0.035, gh, 0.1, '#2a2a2a');
             continue;
@@ -373,7 +376,7 @@ export function dressHouses(world, theme, group, I, { night = false, lowDetail =
           put(sd, s, wy, 0.05, wh - 0.06, 0.085, stoneTrim);                         // mullion
           put(sd, s, wy - wh / 2 - 0.05, 1.22, 0.07, 0.15, stoneTrim);               // sill
           if (hs.shutters && !lowDetail) {
-            const sc = col(hs.shutters);
+            const sc = wood(hs.shutters);
             if (shutClosed) for (const e of [-1, 1]) put(sd, s + e * 0.23, wy, 0.44, wh - 0.02, 0.1, sc);
             else { put(sd, s - 0.76, wy, 0.44, wh, 0.05, sc); put(sd, s + 0.76, wy, 0.44, wh, 0.05, sc); }
           }
@@ -950,6 +953,7 @@ export function villageDeco(world, d, I, group, { night = false, shadows = false
     const uv = geo.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / tile, uv.getY(i) * (z1 - z0) / tile);
     const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: kind === 'tiles' ? floorTiles() : kind === 'terracotta' ? brickPaving() : flagstones(), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    m.material.map.userData = kind === 'tiles' ? { kind: 'cotto', base: '#ba6846' } : kind === 'terracotta' ? { kind: 'terracotta', base: '#92503e' } : { kind: 'flags', base: '#cfc5b2' };
     m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, 0.004, (z0 + z1) / 2);
     m.receiveShadow = shadows;
     group.add(m);
