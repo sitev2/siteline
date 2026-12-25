@@ -37,6 +37,49 @@ export function frontGeo(s, id) {
   g.rotateY(s.ry || 0); g.translate(s.x, s.y, s.z);
   return g;
 }
+// a farm building's roof and everything on its walls: overhanging sheets with an edge you can see, gables in the wall's own boards,
+// white trim, doors where the ground is level with the floor, windows (d = the map's 'roof' piece; gy(x, z) = the ground)
+export function farmHouse(d, gy, add) {
+  const barn = d.wall === 'barn', hw = d.sx / 2 - 0.4, hl = d.sz / 2 - 0.4, H = d.h, a = Math.atan2(H, hw), T = 0.16, out = 0.5, L = (hw + out) / Math.cos(a), c = Math.cos(d.ry), s = Math.sin(d.ry);
+  const put = (key, g) => add(key, metreUV(g.rotateY(d.ry).translate(d.x, d.y, d.z))), B = (key, x, y, z, sx, sy, sz, rz = 0) => put(key, new THREE.BoxGeometry(sx, sy, sz).rotateZ(rz).translate(x, y, z));
+  const trim = barn ? 'white' : 'wood', gz = hl + out;
+  for (const q of [-1, 1]) {
+    // (its underside runs through the top edge of the wall)
+    const mx = q * (hw + out) / 2, my = H - (hw + out) / 2 * Math.tan(a), nx = q * Math.sin(a) * T / 2, ny = Math.cos(a) * T / 2;
+    B(d.mat, mx + nx, my + ny, 0, L, T, gz * 2, -q * a);
+    B(trim, q * (hw + out + 0.02), -out * Math.tan(a) + 0.04, 0, 0.07, 0.24, gz * 2 + 0.06);
+    for (const e of [-1, 1]) B(trim, mx, my - 0.02, e * (gz + 0.02), L, 0.26, 0.07, -q * a);
+    // the gable
+    const g = new THREE.BufferGeometry(), z = q * hl; g.setAttribute('position', new THREE.Float32BufferAttribute(q > 0 ? [-hw, 0, z, hw, 0, z, 0, H, z] : [hw, 0, z, -hw, 0, z, 0, H, z], 3)); g.computeVertexNormals(); put(d.wall, g);
+  }
+  B(d.mat, 0, H + T * 0.75, 0, 0.5, 0.12, gz * 2 + 0.04);
+  const wallY = d.base - d.y;      // (the top of the stone base, seen from the eaves)
+  if (barn) for (const x of [-hw, hw]) for (const z of [-hl, hl]) B(trim, x, wallY / 2, z, 0.3, -wallY, 0.3);
+  // things on a side: k 0…3 = +z, +x, −z, −x; u = along it, y = its middle, seen from the eaves
+  const side = (k) => { const w = k % 2 ? hl : hw, o = k % 2 ? hw : hl, t = k * Math.PI / 2, S = Math.sin(t), C = Math.cos(t); return { w, at: (u, n) => [u * C + (o + n) * S, -u * S + (o + n) * C], on: (key, u, y, n, sx, sy, sz, rz = 0) => put(key, new THREE.BoxGeometry(sx, sy, sz).rotateZ(rz).translate(u, y, o + n).rotateY(t)), ground: (u) => { const [lx, lz] = [u * C + (o + 0.6) * S, -u * S + (o + 0.6) * C]; return gy(d.x + lx * c + lz * s, d.z - lx * s + lz * c) - d.y; } }; };
+  const frame = (f, u, y, w, h, b, key) => { for (const q of [-1, 1]) { f.on(key, u + q * w / 2, y, 0.05, b, h + b, 0.1); f.on(key, u, y + q * h / 2, 0.05, w + b, b, 0.1); } };
+  const pane = (f, u, y, w, h) => { if (f.ground(u) > y - h / 2 - 0.25) return; f.on('window', u, y, 0.02, w, h, 0.04); frame(f, u, y, w, h, 0.13, trim); f.on(trim, u, y, 0.05, 0.06, h, 0.06); f.on(trim, u, y, 0.05, w, 0.06, 0.06); };
+  const F = [0, 1, 2, 3].map(side), floor = (f, u) => Math.max(wallY, f.ground(u) + 0.05), level = (f, u) => f.ground(u) > wallY - 0.75 && floor(f, u) < wallY + 2.2;
+  if (barn) {
+    for (const k of [0, 2]) {
+      const f = F[k], y0 = floor(f, 0), dw = hw * 0.62, dh = Math.min(4.2, -y0 - 0.7);
+      if (level(f, 0) && dh > 2.4) {      // the big doors: two leaves with their braces
+        for (const q of [-1, 1]) { const u = q * dw / 2; f.on(d.wall, u, y0 + dh / 2, 0.03, dw - 0.05, dh, 0.06); frame(f, u, y0 + dh / 2, dw - 0.2, dh - 0.2, 0.2, trim); const l = Math.hypot(dw - 0.3, dh - 0.3), r = Math.atan2(dh - 0.3, dw - 0.3); for (const e of [-1, 1]) f.on(trim, u, y0 + dh / 2, 0.045, l, 0.17, 0.07, e * r); }
+      } else for (const u of [-hw * 0.5, hw * 0.5]) pane(f, u, wallY + 2.2, 1.2, 1.2);
+      f.on(d.wall, 0, 1.15, 0.03, 1.7, 1.9, 0.06); frame(f, 0, 1.15, 1.7, 1.9, 0.17, trim); f.on(trim, 0, 1.15, 0.045, 2.3, 0.14, 0.07, 0.84);      // (the hay loft)
+    }
+    for (const k of [1, 3]) for (let u = -hl + 2.6, n = Math.max(1, Math.round((hl * 2 - 5.2) / 4)), i = 0; i <= n; i++) pane(F[k], u + i * (hl * 2 - 5.2) / n, wallY + 2.6, 1.05, 1.05);
+  } else {
+    // (the door goes on the side that is most level with the floor)
+    const door = [1, 3, 0, 2].filter(k => level(F[k], 0)).sort((p, q) => Math.abs(F[p].ground(0) - wallY) - Math.abs(F[q].ground(0) - wallY))[0];
+    F.forEach((f, k) => {
+      const n = f.w > 4.4 ? [-0.62, 0.62] : [-0.52, 0.52], two = -wallY > 4.4;
+      if (k === door) { const y0 = floor(f, 0); f.on('crate', 0, y0 + 1.05, 0.04, 1.05, 2.1, 0.08); frame(f, 0, y0 + 1.05, 1.1, 2.1, 0.16, trim); f.on('stone', 0, y0 - 0.12, 0.45, 1.7, 0.3, 0.9); }
+      for (const q of n) { pane(f, q * f.w, wallY + 1.5, 1, 1.25); if (two) pane(f, q * f.w, wallY + 3.9, 1, 1.15); }
+      if (k % 2 === 0) pane(f, 0, H * 0.34, 0.8, 0.9);
+    });
+  }
+}
 export function roofGeo(s) { const g = new THREE.PlaneGeometry(s.sx, s.sz); g.rotateX(-Math.PI / 2); g.rotateY(s.ry || 0); g.translate(s.x, s.y + s.sy / 2, s.z); return metreUV(g); }
 const slab = (x, y, z, sx, sy, sz) => metreUV(new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z));
 const sheet = (x, y, z, sx, sz) => metreUV(new THREE.PlaneGeometry(sx, sz).rotateX(-Math.PI / 2).translate(x, y, z));

@@ -1352,7 +1352,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   your best lap; Laser Drones only online with no bots. Needs the owner to re-run `supabase.sql`.
 - **Look of the drone maps** (v15.8; owner's list: displacement, procedural textures, alpha cut foliage, instancing, soft shadows, subsurface scattering, planar reflection, animated normals, volumetric
   fog, emissive bloom, "don't listen to everything i say"): drawn only, from Medium effects AND textures up (`fancy` in droneview.js); Low is the old look, pixel for pixel (keep it that way: compare pictures).
-  Only the drone maps' own places; the game's other maps flown over are drawn as in their own modes. Nothing of it is on the host: `dronemaps.js` (what a drone hits) is untouched, no home server update.
+  Only the drone maps' own places; the game's other maps flown over are drawn as in their own modes. Nothing of it is on the host (`dronemaps.js` = what a drone hits; a change there needs the home server updated).
   - `dronelook.js`: `LOOK` = each map's mood in numbers (sky, sun direction, haze, mist, clouds `cover`, `rays`; start here to change one), `SURF` / `FRONTS` = what each material key looks like (surface, metres
     a tile, colour, second colour, relief, gloss). `Look` = one map's light: `mat(key)`, `dress(material, opts)` (any Lambert / Phong / Standard / unlit material gets the same haze, sun shadow, corner shade and
     tone; what comes later, drones and carts, through `g.dress(root)` in drone.js, AFTER cloning materials: clones lose it), `bake` = the sun's shadow of the whole map, drawn once at load (so phones have it;
@@ -1362,6 +1362,9 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     Sharpness from the side (`aniso`) is the dearest thing on a phone: 4 on High, 2 on Medium.
   - `dronenature.js`: ground (steep squares are cut up and pushed INWARDS, never out: a drone may never hit what it can't see; far pieces are drawn plainer, `look.lod`), trees, bushes, blades of grass (`RINGS`), water, falls.
     `dronebuilt.js`: house fronts (rooms behind the glass are drawn by the shader), Skyline's streets and far city, hangar shell, polished floors, Ridgeway's road.
+  - On a slope (v15.9, a screenshot from the owner: Valley's barn hung ~3 m over the grass): what stands on the ground starts at `lowest(m, x, z, sx, sz, ry)` (dronemaps.js), never at the height under its middle;
+    `house()` has a 'stone' base down to there; `check_drones.mjs` fails on anything that hangs. `farmHouse` (dronebuilt.js) draws roofs, gables, doors and windows from the 'roof' deco. Textures laid on from above smear on steep ground:
+    use the way the slope faces (`s1`, `s2`, `dmTri` in dronenature.js).
   - After a change: `node check_page.mjs dronemaps` (every map on High, Medium, Low; a shader a graphics chip refuses shows up there) and look at pictures from High AND Medium.
 - Drone map models (v7.1; since v15.8 the trees, bushes and ledges here are Low's only; owner: "update the models for the drone maps"): `dronemodels.js`, drawn only (collision unchanged): `addTrees`
   (5-tier pines, clustered crowns, branching dead trees), `addDetails` (tank bands + ladders, container frames + door bars, wall copings,

@@ -40,6 +40,15 @@ const GROUND_COLOUR = /* glsl */`
   float dist = distance(p, cameraPosition);
   vec4 T = texture2D(uG0, p.xz / 2.9), T2 = texture2D(uG0, p.zx / 11.3 + 0.4);
   vec3 c; vec2 nn; float ph = T.r;
+  #if G_KIND != 1
+  // (a slope: turf and noise laid on the way it faces, or they are drawn out into long smears)
+  vec4 s1 = n3, s2 = T;
+  if (up < 0.88) {
+    float side = smoothstep(-0.12, 0.12, abs(dmN.x) - abs(dmN.z));
+    s1 = mix(texture2D(uNz, p.xy / 17.0), texture2D(uNz, p.zy / 17.0), side); s2 = mix(texture2D(uG0, p.xy / 3.4), texture2D(uG0, p.zy / 3.4), side);
+    T = mix(T, s2, smoothstep(0.88, 0.76, up));
+  }
+  #endif
   #if G_KIND == 0
     // meadow: two greens in big soft patches, dry stalks, earth where it is worn, ploughed or by the water
     c = mix(uGc[0], uGc[1], smoothstep(0.38, 0.62, big)); c = mix(c, uGc[2], (T.g * 0.35 + 0.65 * smoothstep(0.55, 0.75, n2.r)) * smoothstep(0.4, 0.7, fine) * 0.6);
@@ -82,7 +91,12 @@ const GROUND_COLOUR = /* glsl */`
       float run = texture2D(uNz, vec2((p.x + p.z) * 0.045, p.y * 0.006)).b; rc *= 1.0 - 0.34 * smoothstep(0.72, 0.9, run) * (1.0 - up);
     #else
       vec3 rc = mix(uGc[4], uGc[5], K.g * 0.55 + 0.3 * n2.g) * (0.78 + 0.44 * n1.r);
-      rc = mix(rc, uGc[0] * 0.9, smoothstep(0.45, 0.8, up + (fine - 0.5) * 0.4) * 0.55);      // (moss and grass on its ledges)
+      rc *= 0.26 + 2.9 * K.r * K.r;
+      // grass on its ledges and in its hollows, with an edge you can see
+      float mt = (up - 0.62) * 1.6 + (s1.r - 0.5) * 1.5 + (s1.b - 0.5) * 0.8 + (n2.g - 0.5) * 1.1 + (0.5 - K.r) * 1.3, ms = smoothstep(-0.04, 0.07, mt);
+      rc *= 1.0 - 0.34 * smoothstep(-0.2, -0.02, mt) * (1.0 - ms);      // (the shade where the turf starts)
+      vec3 mc = mix(uGc[0], uGc[1], smoothstep(0.35, 0.65, s1.g)) * (0.3 + 1.0 * s2.r); mc = mix(mc, uGc[2] * (0.5 + 0.8 * s2.r), s2.g * 0.45);
+      rc = mix(rc, mc / max(K.r * 2.0, 0.3), ms * 0.92);
     #endif
     rc *= K.r * 2.0;
     // the same picture once more: finer right in front of the camera (High), much bigger far off, where it would show its repeats
@@ -113,7 +127,7 @@ export function buildGround(group, md, look, hi) {
     let earth = 0, plough = 0, wet = 0, bare = 0;
     for (const w of m.waters) if (x > w.x0 - 1 && x < w.x1 + 1 && z >= w.z0 - 1 && z <= w.z1 + 1) { earth = Math.max(earth, 1 - sst(0.3, 2.2, h - w.y)); wet = Math.max(wet, 1 - sst(0.05, 0.9, h - w.y)); }
     if (m.riverX && Math.abs(x - m.riverX(z)) < 15) earth = Math.max(earth, 0.35);
-    if (field.some(d => x > d.x0 && x < d.x1 && z > d.z0 && z < d.z1)) { earth = 1; plough = 1; bare = 1; }
+    if (field.some(d => x > d.x0 && x < d.x1 && z > d.z0 && z < d.z1)) { const k = 1 - sst(0.4, 0.7, sl); earth = Math.max(earth, k); plough = k; bare = k; }
     if (m.road) { const n = roadNear(m.road, x, z); if (n) { const e = Math.abs(n.d) - m.road.w / 2; if (e < 3.6) { earth = Math.max(earth, e < 0.6 ? 0.95 : 0.95 * (1 - (e - 0.6) / 3)); bare = Math.max(bare, 1 - sst(0.4, 1.8, e)); } } }
     for (const s of m.spawns) { const d = Math.hypot(s.x - x, s.z - z); if (d < 4) { earth = Math.max(earth, 0.62 * (1 - d / 4)); bare = Math.max(bare, d < 2.4 ? 1 : 0); } }
     if (m.groundMat === 'desert') earth = sst(0.18, 0.5, sl) * 0.6 + 0.25 * fbm(x / 14, z / 14, 2, 31);
@@ -284,6 +298,13 @@ function trunkGeo() {
   return g;
 }
 const UP = new THREE.Vector3(0, 1, 0);
+// how much deeper a trunk goes on a slope, so its downhill side doesn't hang in the air (steep ground is pushed in as well)
+export function sunk(m, t, r) {
+  if (!m.ground) return 0;
+  const { nx, nz, res, h } = m.ground, i = clamp(Math.floor(t.x / res), 0, nx - 2), k = clamp(Math.floor(t.z / res), 0, nz - 2), o = k * nx + i;
+  const sl = Math.hypot(h[o + 1] - h[o], h[o + nx] - h[o]) / res;
+  return Math.min(2.5, sl * r * 1.7 + (sl > 0.95 ? 1 : 0));
+}
 export function buildTrees(group, m, look, hi, cells = 90) {
   const map = leafTex(look.r, hi), a2c = look.G.aa === 'msaa';
   const leafM = (c2, tr) => { const mt = new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5 }); mt.alphaToCoverage = a2c; return look.dress(mt, { leaf: tr, c2 }); };
@@ -299,7 +320,7 @@ export function buildTrees(group, m, look, hi, cells = 90) {
     im.computeBoundingSphere(); im.receiveShadow = true; group.add(im);
   };
   for (const list of boxes.values()) {
-    put(trunk, barkM, list, (t) => { const th = t.h * (t.kind === 'pine' ? 0.8 : 0.62), tr = Math.max(0.13, t.h * (t.kind === 'pine' ? 0.02 : 0.026)); m4.compose(v.set(t.x, t.y - 0.3, t.z), q.setFromAxisAngle(UP, t.tint * 6), s.set(tr, th + 0.3, tr)); c.setScalar(0.8 + t.tint * 0.35); });
+    put(trunk, barkM, list, (t) => { const th = t.h * (t.kind === 'pine' ? 0.8 : 0.62), tr = Math.max(0.13, t.h * (t.kind === 'pine' ? 0.02 : 0.026)), sink = 0.3 + sunk(m, t, tr); m4.compose(v.set(t.x, t.y - sink, t.z), q.setFromAxisAngle(UP, t.tint * 6), s.set(tr, th + sink, tr)); c.setScalar(0.8 + t.tint * 0.35); });
     put(fir, firM, list.filter(t => t.kind === 'pine'), (t) => { const h = hash2(Math.round(t.x * 7), Math.round(t.z * 7)); m4.compose(v.set(t.x, t.y, t.z), q.setFromEuler(e.set((h - 0.5) * 0.06, t.tint * 19, (t.tint - 0.5) * 0.06)), s.set(t.r * 1.02, t.h * 1.02, t.r * 1.02)); c.setHSL(0.265 + t.tint * 0.05, 0.3 + h * 0.12, 0.2 + t.tint * 0.07); });
     put(crown, crownM, list.filter(t => t.kind !== 'pine'), (t) => { const h = hash2(Math.round(t.x * 7), Math.round(t.z * 7)); m4.compose(v.set(t.x, t.y + t.h * 0.62, t.z), q.setFromEuler(e.set((h - 0.5) * 0.25, t.tint * 13, (t.tint - 0.5) * 0.25)), s.set(t.r * 1.04, t.r * (0.9 + h * 0.12), t.r * 1.04)); c.setHSL(0.21 + t.tint * 0.075, 0.36 + h * 0.14, 0.24 + t.tint * 0.08); });
   }
