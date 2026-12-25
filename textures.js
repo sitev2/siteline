@@ -40,7 +40,12 @@ function toTexture(c, renderer, repeat = true) {
 }
 
 const cache = new Map();
+// The detailed look (mapfx.js) draws its own surfaces: while it builds a map only the kind and colour of each picture are needed,
+// so nothing is drawn (planOnly). Plywood keeps its picture: the print on Flame's crates is on it.
+let planOnly = false;
+export const planTextures = (on) => { planOnly = on; };
 export function makeTexture(kind, base, renderer, seed = 1) {
+  if (planOnly && kind !== 'ply') { const t = new THREE.Texture(); t.userData = { kind, base }; return t; }
   const key = `${kind}|${base}|${seed}`;
   if (cache.has(key)) return cache.get(key);
   const size = 256;
@@ -305,6 +310,7 @@ export function makeTexture(kind, base, renderer, seed = 1) {
     ctx.globalAlpha = 1;
   }
   const t = toTexture(c, renderer);
+  t.userData = { kind, base };
   cache.set(key, t);
   return t;
 }

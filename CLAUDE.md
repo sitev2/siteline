@@ -489,6 +489,17 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
 - `envmap.js` — `skyEnv(renderer, { night })` = the sky + sun reflection picture (PMREM) the 3D client uses for metal (moved out of
   game.js); `metalEnv(scene, env)` gives it to every metallic material that has none (Deathrun, Board games and Estates call it once a
   second; without it their steel drew nearly black). `userData.noEnv` on a material opts out.
+- **The detailed look of the 2v2 / deathmatch maps** (v15.7; owner: "make the maps look better, i dont want to add objects, just more detailed, like what was done to the poolrooms"): Effects quality Medium
+  and up (`wantsFx(gfx)`); Low is the plain look, to the pixel as before (keep it so). Also on the drone-only maps, and when drones fly over any of them. NOT the Backrooms levels or `backroomsdm`. Drawing only: no object added, no collision touched.
+  - `surfaces.js`: `KINDS` = 24 surfaces (blocks, brick, cobble, planks, metal, snow…) as shader code `surf(p)` (p in metres → colour factor, "under" mask, gloss, cavity, height), painted ONCE on the graphics chip into two
+    tileable pictures each (`surfacePainter(renderer, px, aniso)`: `get(kind)`, `noise()`; 1024 px on High, 512 on Medium; kept per renderer, painted again after a lost picture). The map's own colours stay: a surface only multiplies them.
+  - `mapfx.js`: `dressFx()` goes over the finished map (end of `buildMapScene`) and gives every Lambert material the shader pieces `SURF` / `DONE` / `TONE`. `LOOK` = per theme dust, streaks, puddles (`wet`), clouds, haze, brightness (`expo`).
+    `bakeLight` = sky and bounced light for every half metre in two 3D pictures (~0.2 s); `uMin` / `skyE` / `uExpo` keep it as bright as the old look (measured: day and night, nobody may be harder to see in the shade; measure again after a change).
+    `sunPicture` = the sun's shadows as one picture (live shadows off: phones). `fxWater` = the canal (on High a mirror picture; the part under the water is cut off by tilting the near side, not by a clipping plane, which would double every shader).
+    `depthFirst` = a first pass with only depths, so hidden surfaces cost nothing (a third less work); `fxSky`. A material says what it is with `material.userData.fx = { kind, keep, glass, far, turn, gloss }`; otherwise the kind comes from its
+    texture (`texture.userData.kind`, textures.js) or the theme's material name (`fxKinds`, `NAMED`). A colour with `.part = 'glass' | 'wood'` (houses.js, housestyles.js, mapdeco.js) goes to a mesh of its own.
+    "Is this the ground" in the shader means lower than 6.5 cm: a step of exactly the limit flickered.
+  - `planTextures(true)` (textures.js) = `makeTexture` gives an undrawn picture that only says its kind and colour. `meshSpans(world, theme, fx)` leaves out the painted-on shade then and adds `aEdge` (foot and top of each wall).
 - Canal is a sunny hill village (theme `village`; own layout, generic Mediterranean style — not a copy of any CS map).
   `village: {...}` in a map def makes `World.fillHouses` split all leftover mass into separate houses (`world.houses`, `houseAt`),
   each with its own height, colour, wall finish, roof and window style; `b.house(...)` places landmarks by hand (church, bell tower,
