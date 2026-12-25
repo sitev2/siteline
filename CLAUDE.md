@@ -489,7 +489,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
 - `envmap.js` — `skyEnv(renderer, { night })` = the sky + sun reflection picture (PMREM) the 3D client uses for metal (moved out of
   game.js); `metalEnv(scene, env)` gives it to every metallic material that has none (Deathrun, Board games and Estates call it once a
   second; without it their steel drew nearly black). `userData.noEnv` on a material opts out.
-- **The detailed look of the 2v2 / deathmatch maps** (v15.7, real depth v15.9; owner: "make the maps look better, i dont want to add objects, just more detailed, like what was done to the poolrooms"): Effects quality Medium
+- **The detailed look of the 2v2 / deathmatch maps** (v15.7, real depth v16.0; owner: "make the maps look better, i dont want to add objects, just more detailed, like what was done to the poolrooms"): Effects quality Medium
   and up (`wantsFx(gfx)`); Low is the plain look, to the pixel as before (keep it so). Also on the drone-only maps, and when drones fly over any of them. NOT the Backrooms levels or `backroomsdm`. Drawing only: no object added, no collision touched.
   - `surfaces.js`: `KINDS` = 24 surfaces (blocks, brick, cobble, planks, metal, snow…) as shader code `surf(p)` (p in metres → colour factor, "under" mask, gloss, cavity, height), painted ONCE on the graphics chip into two
     tileable pictures each (`surfacePainter(renderer, px, aniso)`: `get(kind)`, `noise()`; 1024 px on High, 512 on Medium; kept per renderer, painted again after a lost picture). The map's own colours stay: a surface only multiplies them.
@@ -499,7 +499,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     `depthFirst` = a first pass with only depths, so hidden surfaces cost nothing (a third less work); `fxSky`. A material says what it is with `material.userData.fx = { kind, keep, glass, far, turn, gloss }`; otherwise the kind comes from its
     texture (`texture.userData.kind`, textures.js) or the theme's material name (`fxKinds`, `NAMED`). A colour with `.part = 'glass' | 'wood'` (houses.js, housestyles.js, mapdeco.js) goes to a mesh of its own.
     "Is this the ground" in the shader means lower than 6.5 cm: a step of exactly the limit flickered.
-  - Depth (v15.9; owner: "add depth to the bricks, rocks, ect"): a kind with `deep: [lowest, highest, gloss down there, gloss on top]` keeps its real height in the 2nd picture's alpha (instead of the gloss: no 3rd picture, because with 8
+  - Depth (v16.0; owner: "add depth to the bricks, rocks, ect"): a kind with `deep: [lowest, highest, gloss down there, gloss on top]` keeps its real height in the 2nd picture's alpha (instead of the gloss: no 3rd picture, because with 8
     lamps' shadows 15 or all 16 of the 16 pictures a chip allows are in use). `FX_DEEP` in `SURF` follows the line of sight down into it (High 18 steps to 14 m, Medium 8 to 7.5 m), then goes from there towards the sun (`fxSelf` = the next stone's shadow);
     `fxShift` moves the place where the big shadows are looked up to where that light came through the wall's face, so their edges bend over the stones (never look them up below the face: the wall would shade itself). `fxLean` = in the shade
     the tops of stones are lighter than their undersides. `FX_WORN` + `WORN` = rounded, bitten corners and wall tops. Collision and outlines stay flat: only the picture inside a wall's face has depth.
@@ -1378,11 +1378,15 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   `DroneGame` with `this.lz` and `this.lzc` = `LaserClient` (dronelaser.js). Online 2–6 (`RULES.lz`), Practice alone with 1–5 bot
   drones (`LaserBot` logic in `LaserHost.botStep`, `LZ_BOT` easy/normal/hard; a friend joining a full Practice takes a bot's place). No stats.
   - Rules (`LZ` in laserhost.js): a match of 3, 5 or 8 rounds (`settings.lzRounds`, lobby `#lobby-lzrounds`, Practice `#p-lzrounds`);
-    phases wait (everyone loaded, ≤ 12 s) → count (4 s on the arena pads, locked) → fight (2:30) → end (8 s break) → … → `Server.lzOver` →
+    phases wait (everyone loaded, ≤ 12 s) → count (4 s on the arena pads, locked) → fight (2:30; its first `LZ.safe` 5 s without lasers) → end (8 s break) → … → `Server.lzOver` →
     `over { mode: 'fpv', lz: 1, standings, rounds, of }` (`showLzOver`: rounds won, kills, deaths). A laser every `LZ.cool` 3 s; one hit
     blows a drone up and it is OUT until the round ends (owner's rule): the round ends when one drone is left (it wins the round) or at
     2:30 (a draw). Most rounds won wins the match, then kills. Joining mid-round = waiting room until the next round (joining in the
     countdown = in). Leaving keeps your points if you come back by the same name.
+  - No shooting off the start (owner's request, v15.9: "you cant shoot other drones … off the start of the game"): every pad sees 2–3 others and cover is 10–16 m away, so for `LZ.safe` 5 s of
+    every round nobody's laser works. The host refuses shots (`safeLeft()`; they don't use up the 3 s) and bots fly off without looking for anyone; the screen says GO!, "LASERS IN n" in the top line,
+    the ring fills up, the phone button is faded (`.lz-safe`), then FIGHT! (`LaserClient.safeLeft` works it out itself too, so it also holds on an older game server).
+    `topX` keeps the top line clear of the phone's top buttons.
   - Shots: the screen sends `{t:'zap', o, d, hit}`; the host checks the 3 s (− 0.35 s slack), that `o` is within 3.5 m of the shooter's
     drone, that the target was alive and one of its positions of the last 0.9 s (bots: + now) lies within `LZ.tol` 1.9 m of the beam
     before anything solid (`rayDist` in dronephys.js, `rayPoint`) → `fpvfx` 'zap' (to the others: the beam) and 'boom' (everyone);
@@ -1416,7 +1420,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     `clamp`, `apron`, `glass`; textures `panelTex`, `hazardTex`, `crowdTex`, `arenaFloorTex`, `fieldTex`; the floor: dark plates with
     glowing lines every 20 m and rings round the core. Sounds `laser`, `boom`, `ready` (audio.js `DRS`).
   - `node check_laser.mjs` (~1 s): the map (pads, the waiting room sealed off, lasers stop at the glass), the rules with pretend pilots
-    (countdown, 3 s, through-the-tower / far-away / wrong-spot hits refused, out until the round ends, last one flying wins, 2:30 draw,
+    (countdown, no lasers for the first 5 s, 3 s, through-the-tower / far-away / wrong-spot hits refused, out until the round ends, last one flying wins, 2:30 draw,
     the next round, late joiners, leaving, 3 / 5 / 8 rounds and the results, online needs 2, fpvOk, switching game both ways), and a
     whole Practice match against bots on every difficulty (they hit, never fly into anything, stay in the arena, Play again).
     Changes to these files or `server.js` / `config.js` need the home server updated.
