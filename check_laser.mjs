@@ -1,7 +1,7 @@
 // Checks Laser drones with no graphics, on the real code (dronemaps.js, dronephys.js, laserhost.js, server.js):
 //   - the Laser Arena: every pad (arena and waiting room) clear with room to take off; the waiting room shut off from the
 //     arena (glass, the barrier above the building) and lasers stop at the glass;
-//   - the rules with pretend pilots: the countdown, 3 s between shots, a hit only when the target really was on the beam
+//   - the rules with pretend pilots: the countdown, no lasers for the first LZ.safe s of every round (bots neither), 3 s between shots, a hit only when the target really was on the beam
 //     and nothing solid was in between, someone blown up stays out, the last one flying wins the round, 2:30 = a draw,
 //     the next round after the break with everyone back, 3 / 5 / 8 rounds then the results; late joiners wait for the
 //     next round, someone leaving, online needs 2, the leader switching to normal FPV drones and back;
@@ -66,6 +66,18 @@ srv.receive('host', { t: 'zap', o: [30, 22, 50], d: [1, 0, 0], hit: 'b' });
 ok(H.alive.has('b'), 'a hit during the countdown counted');
 tick(srv, LZ.count + 0.1);
 ok(H.ph === 'fight', 'the round starts after the countdown');
+// the first LZ.safe s of a round: nobody's laser works
+const early = (S, h, why) => {
+  // (asks every half second until just before the lasers come on; then the very same shot must work)
+  sent.length = 0;
+  let k = 0;
+  while (h.safeLeft() > 0.4) { pos(S, 'host', [30, 22, 50]); pos(S, 'b', [40, 22, 50]); S.receive('host', { t: 'zap', o: [30, 22, 50], d: [1, 0, 0], hit: 'b' }); k++; tick(S, 0.5); }
+  ok(k >= 8 && h.alive.has('b') && !fx('zap').length && !fx('boom').length, `${why}: a laser worked in the first ${LZ.safe} s (${k} tries)`);
+};
+ok(LZ.safe === 5 && H.state().safe === LZ.safe && H.safeLeft() > LZ.safe - 0.3, 'the round doesn\'t start with 5 s without lasers');
+early(srv, H, 'round 1');
+tick(srv, 0.5);
+ok(H.safeLeft() === 0, 'the lasers never come on');
 // a hit through the core tower is turned down
 tick(srv, LZ.cool);
 pos(srv, 'host', [50, 5, 38]); pos(srv, 'b', [50, 5, 62]);
@@ -107,6 +119,11 @@ tick(srv, LZ.intermission + 0.1);
 ok(H.ph === 'count' && H.round === 2 && H.alive.size === 3, 'round 2 doesn\'t start with everyone after the break');
 // someone joining during a round waits for the next one
 tick(srv, LZ.count + 0.1);
+early(srv, H, 'round 2');
+tick(srv, 0.5);
+pos(srv, 'host', [30, 22, 50]);
+srv.receive('host', { t: 'zap', o: [30, 22, 50], d: [0, 0, 1] });
+ok(fx('zap').length > 0, 'a shot refused while the lasers were off still used up the 3 s');
 srv.addPlayer('d', 'Dot');
 ok(H.ph === 'fight' && !H.alive.has('d') && H.slots.d != null, 'someone joining mid-round is in it straight away');
 // round 2 runs out of time: a draw
@@ -159,10 +176,13 @@ for (const level of ['easy', 'normal', 'hard']) {
   const L = srv.droneHost;
   ok(L instanceof LaserHost && L.bots.length === 3 && L.rounds === 3, `${level}: Practice didn't start with 3 bots`);
   srv.receive('host', { t: 'fpvReady' });
-  let inside = 0, out = 0, steps = 0, longest = 0, end = null;
+  let inside = 0, out = 0, steps = 0, longest = 0, end = null, soon = 0, first = 99, moved = 0;
   const myP = [10, 3, 50];
   for (let k = 0; k < 20 * 700 && srv.phase !== 'over'; k++) {
+    const z0 = fx('zap').length;
     simNow += 50; srv.tick(); steps++;
+    if (fx('zap').length > z0) { if (L.ph === 'fight' && L.phT < LZ.safe) soon++; first = Math.min(first, L.phT); }
+    if (L.ph === 'fight' && L.phT > LZ.safe - 0.06 && L.phT < LZ.safe) for (const b of L.bots) { const s = md.spawns[L.slots[b.id]]; if (Math.hypot(b.p[0] - s.x, b.p[2] - s.z) > 6) moved++; }
     if (k % 2 === 0) pos(srv, 'host', myP);      // (me: hovering by the west wall, a target like any other)
     for (const b of L.bots) {
       if (L.ph !== 'fight' || !L.alive.has(b.id)) continue;
@@ -175,6 +195,8 @@ for (const level of ['easy', 'normal', 'hard']) {
   const kills = ovp ? ovp.standings.reduce((s, x) => s + x.kills, 0) : 0;
   ok(srv.phase === 'over' && ovp && ovp.lz, `${level}: the Practice match never ended`);
   ok(kills >= 3, `${level}: the bots hardly hit anything (${kills} kills in 3 rounds)`);
+  ok(soon === 0, `${level}: a bot fired while the lasers were off (${soon} times)`);
+  ok(moved >= 6, `${level}: the bots stay by their pads while the lasers are off (${moved} of 9 flew off)`);
   ok(inside === 0, `${level}: bots flew into something (${inside} times)`);
   ok(out === 0, `${level}: bots left the arena (${out} times)`);
   const zaps = fx('zap').length;
