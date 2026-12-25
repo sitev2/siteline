@@ -1374,11 +1374,15 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   `DroneGame` with `this.lz` and `this.lzc` = `LaserClient` (dronelaser.js). Online 2–6 (`RULES.lz`), Practice alone with 1–5 bot
   drones (`LaserBot` logic in `LaserHost.botStep`, `LZ_BOT` easy/normal/hard; a friend joining a full Practice takes a bot's place). No stats.
   - Rules (`LZ` in laserhost.js): a match of 3, 5 or 8 rounds (`settings.lzRounds`, lobby `#lobby-lzrounds`, Practice `#p-lzrounds`);
-    phases wait (everyone loaded, ≤ 12 s) → count (4 s on the arena pads, locked) → fight (2:30) → end (8 s break) → … → `Server.lzOver` →
+    phases wait (everyone loaded, ≤ 12 s) → count (4 s on the arena pads, locked) → fight (2:30; its first `LZ.safe` 5 s without lasers) → end (8 s break) → … → `Server.lzOver` →
     `over { mode: 'fpv', lz: 1, standings, rounds, of }` (`showLzOver`: rounds won, kills, deaths). A laser every `LZ.cool` 3 s; one hit
     blows a drone up and it is OUT until the round ends (owner's rule): the round ends when one drone is left (it wins the round) or at
     2:30 (a draw). Most rounds won wins the match, then kills. Joining mid-round = waiting room until the next round (joining in the
     countdown = in). Leaving keeps your points if you come back by the same name.
+  - No shooting off the start (owner's request, v15.9: "you cant shoot other drones … off the start of the game"): every pad sees 2–3 others and cover is 10–16 m away, so for `LZ.safe` 5 s of
+    every round nobody's laser works. The host refuses shots (`safeLeft()`; they don't use up the 3 s) and bots fly off without looking for anyone; the screen says GO!, "LASERS IN n" in the top line,
+    the ring fills up, the phone button is faded (`.lz-safe`), then FIGHT! (`LaserClient.safeLeft` works it out itself too, so it also holds on an older game server).
+    `topX` keeps the top line clear of the phone's top buttons.
   - Shots: the screen sends `{t:'zap', o, d, hit}`; the host checks the 3 s (− 0.35 s slack), that `o` is within 3.5 m of the shooter's
     drone, that the target was alive and one of its positions of the last 0.9 s (bots: + now) lies within `LZ.tol` 1.9 m of the beam
     before anything solid (`rayDist` in dronephys.js, `rayPoint`) → `fpvfx` 'zap' (to the others: the beam) and 'boom' (everyone);
@@ -1412,7 +1416,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     `clamp`, `apron`, `glass`; textures `panelTex`, `hazardTex`, `crowdTex`, `arenaFloorTex`, `fieldTex`; the floor: dark plates with
     glowing lines every 20 m and rings round the core. Sounds `laser`, `boom`, `ready` (audio.js `DRS`).
   - `node check_laser.mjs` (~1 s): the map (pads, the waiting room sealed off, lasers stop at the glass), the rules with pretend pilots
-    (countdown, 3 s, through-the-tower / far-away / wrong-spot hits refused, out until the round ends, last one flying wins, 2:30 draw,
+    (countdown, no lasers for the first 5 s, 3 s, through-the-tower / far-away / wrong-spot hits refused, out until the round ends, last one flying wins, 2:30 draw,
     the next round, late joiners, leaving, 3 / 5 / 8 rounds and the results, online needs 2, fpvOk, switching game both ways), and a
     whole Practice match against bots on every difficulty (they hit, never fly into anything, stay in the arena, Play again).
     Changes to these files or `server.js` / `config.js` need the home server updated.

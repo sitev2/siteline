@@ -1,7 +1,8 @@
 // Laser drones on your screen (owner's request, v6.2): the part of the drone game (drone.js) that only the Laser Arena
 // uses. Your drone flies in the easier, slower 'laser' flight mode (dronephys.js FLIGHT.laser); the mouse turns it and
 // aims up / down; a click (the fire button on phones, RT / RB on a controller) fires a laser — once every 3 s. The host
-// (laserhost.js) decides every hit. Blown up = out until the round ends: you watch the others (click: the next pilot)
+// (laserhost.js) decides every hit. The first LZ.safe s of a round nobody's laser works: "GO!", the ring fills up, "FIGHT!".
+// Blown up = out until the round ends: you watch the others (click: the next pilot)
 // or fly round the waiting room behind the glass (E / the room button), where lasers do no harm. Between rounds
 // everyone is in the waiting room; at the start of a round everyone is put on an arena pad.
 import * as THREE from 'three';
@@ -33,6 +34,8 @@ export class LaserClient {
     this.banner = null;
     this.toRoomAt = 0; this.toSpecAt = 0;
     this.wasReady = true;
+    this.safeOn = false;          // the lasers are still off (the start of a round)
+    this.safeDone = 0;            // the last round whose lasers came on (a late message can't switch them off again)
     g.root.classList.add('lz');
     for (const [id, name] of [['fpv-fire', 'aim'], ['fpv-next', 'next'], ['fpv-room', 'team'], ['fpv-watch', 'camera']]) { const el = document.getElementById(id); if (el) el.innerHTML = icon(name); }
     this.glowTex = radialTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
@@ -40,12 +43,15 @@ export class LaserClient {
   }
   destroy() {
     for (const b of this.beams) this.g.scene.remove(b.o);
-    this.g.root.classList.remove('lz', 'lz-spec', 'lz-room', 'lz-out');
+    this.g.root.classList.remove('lz', 'lz-spec', 'lz-room', 'lz-out', 'lz-safe');
   }
   me() { return this.g.myId; }
   alive(id) { const st = this.st; return !!st && (st.alive || []).includes(id); }
   phase() { return this.st ? this.st.ph : 'wait'; }
   left() { return this.st ? Math.max(0, this.st.left - (this.st.ph === 'wait' ? 0 : (performance.now() - this.stAt) / 1000)) : 0; }
+  // s until the lasers work in this round (0 = they do); worked out here too, so it also holds on a game server from before v15.9
+  safeLen() { return this.st && Number.isFinite(this.st.safe) ? this.st.safe : LZ.safe; }
+  safeLeft() { return this.phase() === 'fight' ? Math.max(0, this.safeLen() - (LZ.roundTime - this.left())) : 0; }
   locked() { return this.where === 'spec' || (this.where === 'arena' && this.phase() === 'count'); }
   // my drone isn't flown at all: watching, or just blown up (the wreck is gone)
   frozen() { return this.where === 'spec' || (this.dead && this.where === 'arena'); }
@@ -65,6 +71,9 @@ export class LaserClient {
       // (just joined): in the round if it is counting down with you in it, otherwise in the waiting room
       if ((st.ph === 'count' || st.ph === 'fight') && this.alive(me)) this.toArena(); else this.toRoom();
     } else if (st.ph === 'fight' && prev.ph === 'count') { sfx.playCue('go'); this.g.goFlash = 1.2; }
+    // (the start of a round: my laser is ready when everyone's is)
+    const safe = this.safeLeft();
+    if (safe > 0 && this.safeDone !== st.round) { this.safeOn = true; if (this.alive(me)) { this.readyAt = performance.now() + safe * 1000; this.wasReady = false; } }
     if (st.ph === 'end' && prev && prev.ph !== 'end') this.toRoomAt = performance.now() + 2500;
     // (watching someone who is out: the next one)
     if (this.where === 'spec' && this.specId && !this.alive(this.specId)) this.nextSpec();
@@ -101,6 +110,7 @@ export class LaserClient {
     r.classList.toggle('lz-spec', this.where === 'spec');
     r.classList.toggle('lz-room', this.where === 'room');
     r.classList.toggle('lz-out', out);
+    r.classList.toggle('lz-safe', this.where === 'arena' && (this.safeOn || this.phase() === 'count'));
   }
 
   // E / the room button: between watching and the waiting room (only while out of a round)
@@ -221,6 +231,12 @@ export class LaserClient {
     if (this.toRoomAt && performance.now() >= this.toRoomAt) { this.toRoomAt = 0; if (this.phase() === 'end' || this.phase() === 'wait') this.toRoom(); }
     if (this.toSpecAt && performance.now() >= this.toSpecAt) { this.toSpecAt = 0; if (this.phase() === 'fight' && this.where === 'arena') this.toSpec(); }
     if (this.hitMark > 0) this.hitMark -= dt;
+    // (the lasers come on: FIGHT!)
+    if (this.safeOn && this.safeLeft() <= 0) {
+      this.safeOn = false; this.safeDone = this.st ? this.st.round : 0;
+      if (this.phase() === 'fight' && this.where === 'arena') { sfx.playCue('go'); this.g.goFlash = 1.2; }
+      this.syncButtons();
+    }
     // (the shot is ready again: a soft blip)
     const ready = performance.now() >= this.readyAt;
     if (ready && !this.wasReady && this.where !== 'spec') sfx.playDrone('ready', null, 0.7);
@@ -291,14 +307,14 @@ export class LaserClient {
 
   // ---------- the goggles' display ----------
   // As little text as possible (owner: "limit how much text is on the screen"): one line at the top (round · time ·
-  // drones left), the crosshair ring, a short word in the middle now and then, one short line at the bottom only when
+  // drones left, or "lasers in 3" while they are off), the crosshair ring, a short word in the middle now and then, one short line at the bottom only when
   // you're watching or in the waiting room during a round; the standings only on the scoreboard key / list button.
   osd(c, W, H, txt, big, dt) {
     const g = this.g, st = this.st, cx = W / 2, cy = H / 2, touch = !!g.settings.touch, me = this.me();
     const ph = this.phase();
     // the crosshair: a ring that fills up as the laser recharges (cyan = ready)
     if (!this.frozen()) {
-      const now = performance.now(), cool = (st && st.cool ? st.cool : LZ.cool) * 1000, k = clamp(1 - (this.readyAt - now) / cool, 0, 1);
+      const now = performance.now(), cool = (this.safeOn && this.where === 'arena' ? this.safeLen() : st && st.cool ? st.cool : LZ.cool) * 1000, k = this.where === 'arena' && ph === 'count' ? 0 : clamp(1 - (this.readyAt - now) / cool, 0, 1);
       const R = 15, col = k >= 1 ? '#38f2ff' : 'rgba(255,255,255,0.5)';
       c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,0.45)'; c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.stroke();
       c.lineWidth = 2.2; c.strokeStyle = col; c.beginPath(); c.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); c.stroke();
@@ -312,9 +328,9 @@ export class LaserClient {
     // the top line
     const top = touch ? 30 : 26;
     if (st && ph !== 'wait') {
-      const n = (st.alive || []).length, left = this.left();
-      const line = ph === 'fight' ? `ROUND ${st.round}/${st.rounds}   ${mmss(left)}   ${n} LEFT` : ph === 'end' ? `ROUND ${st.round}/${st.rounds}   NEXT IN ${Math.ceil(left)}` : `ROUND ${st.round}/${st.rounds}`;
-      txt(line, cx, top, 'center', ph === 'fight' && left < 20 ? '#ff8a7a' : '#ffffff', big * 0.95);
+      const n = (st.alive || []).length, left = this.left(), safe = this.safeOn ? Math.max(1, Math.ceil(this.safeLeft())) : 0;
+      const line = ph === 'fight' ? `ROUND ${st.round}/${st.rounds}   ${mmss(left)}   ${safe > 0 ? `LASERS IN ${safe}` : `${n} LEFT`}` : ph === 'end' ? `ROUND ${st.round}/${st.rounds}   NEXT IN ${Math.ceil(left)}` : `ROUND ${st.round}/${st.rounds}`;
+      txt(line, this.topX(c, line, big * 0.95, W, H, touch), top, 'center', ph === 'fight' && left < 20 ? '#ff8a7a' : '#ffffff', big * 0.95);
     }
     // the middle: the countdown, FIGHT!, or one short word (hit, destroyed, the round's winner)
     const mid = cy - H * 0.18;
@@ -325,7 +341,7 @@ export class LaserClient {
       if (n !== this.lastCount && n <= 3) { sfx.playCue('count'); this.lastCount = n; }
       txt(String(n), cx, mid, 'center', '#ffd36a', this.where === 'arena' ? big * 4 : big * 2.4);
     } else if (banner) txt(banner.text, cx, mid, 'center', banner.col, big * 2.2);
-    else if (g.goFlash > 0 && this.where === 'arena') { g.goFlash -= dt; txt('FIGHT!', cx, mid, 'center', '#5ae07a', big * 3); }
+    else if (g.goFlash > 0 && this.where === 'arena') { g.goFlash -= dt; txt(this.safeOn ? 'GO!' : 'FIGHT!', cx, mid, 'center', '#5ae07a', big * 3); }
     // the bottom: only while out of a round (or waiting for the next one)
     const bottom = H - (touch ? 26 : 32), K = keyMap(g.settings.keys), use = keyLabel(K.use);
     if (this.where === 'spec') {
@@ -344,6 +360,18 @@ export class LaserClient {
         y += big * 1.05;
       }
     }
+  }
+  // where the middle of the top line goes: the middle of the screen, or further left on a phone too narrow for it to fit beside the buttons
+  topX(c, line, size, W, H, touch) {
+    if (!touch) return W / 2;
+    if (this.topFor !== W * 1e4 + H) {      // (measured when the screen's size changes, not for every picture)
+      this.topFor = W * 1e4 + H;
+      const b = this.g.root.querySelector('.fpv-btns'), r = b && b.getBoundingClientRect();
+      this.topRight = r && r.width ? r.left - this.g.root.getBoundingClientRect().left : W;
+    }
+    c.font = `700 ${size}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
+    const half = c.measureText(line).width / 2;
+    return Math.min(W / 2, Math.max(half + 10, this.topRight - 12 - half));
   }
   // the first seconds: one short line
   tips() {

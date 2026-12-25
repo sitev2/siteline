@@ -948,6 +948,7 @@ body.touch #dr-chat { bottom: auto; top: calc(130px + var(--sat)); }
 #fpv-fire.down { background: radial-gradient(circle at 50% 45%, rgba(255,220,220,.95), rgba(255,80,90,.8)); }
 #fpv.lz #fpv-fire { display: grid; }
 #fpv.lz.lz-spec #fpv-fire { display: none; }
+#fpv.lz.lz-safe #fpv-fire { opacity: .35; }      /* the countdown and the first seconds of a round: lasers are off */
 .lz-spec-btns { position: absolute; left: 50%; bottom: calc(76px + var(--sab)); transform: translateX(-50%); display: flex; gap: 12px; }
 .lz-spec-btns button { width: 60px; height: 60px; border-radius: 14px; place-items: center; background: rgba(20,21,25,.55); border: 1px solid rgba(255,255,255,.25); color: #fff; }
 .lz-spec-btns button .ico { width: 56%; height: 56%; }
