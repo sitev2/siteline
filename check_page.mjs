@@ -322,11 +322,11 @@ async function replay(page, errors, online, dm) {
   const tap = (id) => page.evaluate(i => document.getElementById(i).click(), id), text = (id) => page.evaluate(i => document.getElementById(i).textContent, id);
   const watching = () => page.waitForFunction(() => { const a = window.__app.state; return a.replay && a.replay.game.wasWatch && document.getElementById('game-loading').classList.contains('hidden'); }, null, { timeout: START });
   const pictures = () => page.evaluate(() => window.__pictures.filter(c => !c.isContextLost()).length);
-  await page.addInitScript(() => {
+  await page.addInitScript((whole) => {
     const all = window.__pictures = [], get = HTMLCanvasElement.prototype.getContext, now = performance.now.bind(performance), raf = window.requestAnimationFrame.bind(window);
     HTMLCanvasElement.prototype.getContext = function (kind, o) { const c = get.call(this, kind, o); if (c && /webgl/.test(kind) && !all.includes(c)) all.push(c); return c; };
     let off = 0;      // (the clock can be put forward: a match of minutes in seconds)
-    performance.now = () => now() + off; window.requestAnimationFrame = (f) => raf(t => f(t + off)); window.__later = (ms) => { off += ms; };
+    performance.now = whole ? () => Math.floor(now() + off) : () => now() + off; window.requestAnimationFrame = (f) => raf(t => f(t + off)); window.__later = (ms) => { off += ms; };
     // f(game, step): the replay step by step (60 a second) without drawing it
     window.__undrawn = (f) => {
       const g = window.__app.state.replay.game, frame = window.requestAnimationFrame, draw = g.renderer.render, none = () => {};
@@ -335,7 +335,7 @@ async function replay(page, errors, online, dm) {
       window.requestAnimationFrame = frame; g.renderer.render = draw; if (g.post) delete g.post.render;
       return out;      // (the picture that was asked for before goes on by itself)
     };
-  });
+  }, dm);      // (the deathmatch on a clock that counts whole milliseconds, as an iPad's does)
   const match = async (n, rounds) => {
     await startGame(page, n);
     await page.evaluate(async (rounds) => {
@@ -396,10 +396,15 @@ async function replay(page, errors, online, dm) {
     const R = window.__app.state.replay, T = g.track, bad = [], V = g.camera.position, how = new Set();
     for (const cut of T.cuts.filter(c => c.again)) {
       g.playing = true; R.go(cut.p0); step();
-      let was = null, still = 0, moved = 0, jump = 0, inWall = 0, hidden = 0, n = 0, named = 0, skulls = 0, t = g.t;
+      let was = null, still = 0, moved = 0, jump = 0, inWall = 0, hidden = 0, n = 0, named = 0, skulls = 0, gone = 0, far = 0, t = g.t;
       for (let i = 0; i < 900 && !g.over && T.cuts[g.c] === cut; i++) {
         const h = cut.hold, C = g.camera, d = was ? Math.hypot(V.x - was.x, V.y - was.y, V.z - was.z) : 0;
-        if (h && T.holding(cut, g.p)) { still = Math.max(still, Math.abs(g.t - h.t)); moved += d; }
+        if (h && T.holding(cut, g.p)) {
+          still = Math.max(still, Math.abs(g.t - h.t)); moved += d;
+          const q = g.remotes.get(h.victim); if (!q.alive || !q.model.root.visible) gone++;
+        }
+        // (the body is drawn where it falls from its first picture on)
+        for (const q of g.ragdolls.list) for (const { mesh: { position: m }, body: { position: o } } of Object.values(q.parts)) far = Math.max(far, Math.hypot(m.x - o.x, m.y - o.y, m.z - o.z));
         if (was && g.cams.spot === was.spot && g.cams.other === was.other) jump = Math.max(jump, d);
         if (g.t < t) bad.push('time ran backwards');
         const at = (x, y, z) => { const dx = x - V.x, dy = y - V.y, dz = z - V.z, l = Math.hypot(dx, dy, dz) || 1; return { l, free: g.world.trace(V.x, V.y, V.z, dx / l, dy / l, dz / l, l).t }; };
@@ -414,6 +419,8 @@ async function replay(page, errors, online, dm) {
         was = { x: V.x, y: V.y, z: V.z, spot: g.cams.spot, other: g.cams.other }; t = g.t; how.add(cut.plan ? cut.plan.how : g.cams.kind); step();
       }
       if (cut.hold && (still > 0.01 || moved < 0.4)) bad.push(`the camera moved ${moved.toFixed(1)} m while time stood still (${still.toFixed(1)} ms)`);
+      if (gone) bad.push(`whoever is hit is missing in ${gone} pictures while the bullet flies`);
+      if (far > 0.6) bad.push(`a body is drawn ${far.toFixed(1)} m from where it falls`);
       if (cut.hold && (named < 40 || !skulls)) bad.push(`nobody says who was hit (${named}, ${skulls})`);
       if (jump > 1.6) bad.push(`the camera jumped ${jump.toFixed(1)} m`);
       if (inWall > 6) bad.push(`in a wall for ${inWall} pictures (${cut.plan && cut.plan.how})`);

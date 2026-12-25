@@ -136,6 +136,8 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     deathmatch (over on the winning kill itself), adds `TAIL` 1.5 s of standing still. `findHighlights` = points per moment (`REEL` = the numbers), best one last, your own best always in it, never a
     word about the spoon; `reelTrack` / `fullTrack` = which pieces of tape in which order (`Track`), `marksOf` = the timeline's marks. Every highlight ends with a cut `again` = its last kill once
     more, with `hold` = the tape stands still at the shot (`timeIn`, `holding`) while the timeline and the camera go on; other cameras than the director skip these cuts.
+    `finish` puts every shot at least 1 ms before the kill it made (v15.4): where the clock counts whole milliseconds (iPad, iPhone, Firefox) or after a hiccup both got the same time, and the
+    victim was gone while time stood still.
   - `replaycam.js` `Cameras` (owner: "not just first person, other places too, like above or idk, make it look really cool"): `CAMS` = auto "Director" (the default) / eyes / follow / top / film "TV cameras"
     / free. `choose()` picks the camera once a picture (the director: highlights = `intro` flying down into their head → eyes → `kill`; whole match = eyes round every shot, kill, plant (`between`), else
     above / TV / behind), `view()` says where it is (null = exactly their eyes). `plan()` = how a kill is shown: along with the bullet on the shot's real line, round both when under 6.5 m, a TV camera when

@@ -106,6 +106,9 @@ export class Ragdolls {
       body.addShape(new CANNON.Box(new CANNON.Vec3(...info.half)));
       body.position.set(wp.x, Math.max(wp.y, info.half[1] * 0.5), wp.z);
       body.quaternion.set(wq.x, wq.y, wq.z, wq.w);
+      // (a replay in slow motion draws it between two physics steps: before its first one that is here, not the middle of the map)
+      body.previousPosition.copy(body.position); body.interpolatedPosition.copy(body.position);
+      body.previousQuaternion.copy(body.quaternion); body.interpolatedQuaternion.copy(body.quaternion);
       body.velocity.set(vel.x || 0, vel.y || 0, vel.z || 0);
       this.world.addBody(body);
       const mesh = info.seg.clone(true);

@@ -68,8 +68,8 @@ export class Recorder {
   // what I send: the host tells everyone else about my shots, not me
   sent(m, now) {
     if (this.T.n >= MAX_SNAPS) return;
-    if (m.t === 'shot') this.events.push({ at: now + this.ping * 0.9, raw: now, own: true, m: copy({ t: 'shot', id: this.myId, w: m.w, o: m.o, e: (m.e || []).slice(0, 3), s: m.s }) });
-    else if (m.t === 'melee') this.events.push({ at: now + this.ping * 0.9, raw: now, own: true, m: { t: 'swing', id: this.myId, stab: m.stab ? 1 : 0, hit: m.hit ? 2 : m.wall ? 1 : 0 } });
+    if (m.t === 'shot') this.events.push({ at: now + this.ping * 0.9, own: true, m: copy({ t: 'shot', id: this.myId, w: m.w, o: m.o, e: (m.e || []).slice(0, 3), s: m.s }) });
+    else if (m.t === 'melee') this.events.push({ at: now + this.ping * 0.9, own: true, m: { t: 'swing', id: this.myId, stab: m.stab ? 1 : 0, hit: m.hit ? 2 : m.wall ? 1 : 0 } });
   }
 
   snap(m, now) {
@@ -130,13 +130,15 @@ export class Recorder {
       const lo = e.i > 0 ? T[e.i - 1] : 0, hi = e.i < n ? T[e.i] : Infinity;
       e.t = Math.max(0, Math.min(hi, Math.max(lo, e.at - t0)));
     }
-    // my shot comes before the kill it made (its time is worked out from the ping, which is never exact)
-    const mine = ev.filter(e => e.own);
-    for (const k of ev) {
-      if (k.m.t !== 'kill' || k.m.killer !== this.myId) continue;
-      let s = null;
-      for (const e of mine) { if (e.raw > k.at) break; s = e; }
-      if (s && s.t >= k.t) s.t = Math.max(0, k.t - 1);
+    // A shot comes before the kill it made, so that time can stand still between the two (reelTrack). Mine is timed by the ping, which is
+    // never exact; the others' come right before their kill: at the same time where the clock counts whole milliseconds (iPad, iPhone,
+    // Firefox) or after a hiccup
+    const fired = new Map();
+    for (const e of ev) {
+      const { t, id, killer } = e.m;
+      if (t === 'shot') { if (fired.has(id)) fired.get(id).push(e); else fired.set(id, [e]); }
+      const shots = t === 'kill' && fired.get(killer) || [];
+      for (let i = shots.length - 1; i >= 0 && shots[i].t >= e.t; i--) shots[i].t = Math.max(0, e.t - 1);
     }
     const events = ev.map((e, k) => ({ t: e.t, k, m: e.m })).sort((a, b) => a.t - b.t || a.k - b.k).map(e => ({ t: e.t, m: e.m }));
     return new Recording({ ...this.start, myId: this.myId, T, H: this.H.done(), P: this.P.done(), strs: this.strs, events, over: copy({ winner: over && over.winner, reason: over && over.reason, score: over && over.score }) });
