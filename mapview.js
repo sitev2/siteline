@@ -166,7 +166,7 @@ export const THEMES = {
 // with world-space UVs (1 texture tile = 3 m) and baked darkening near the ground.
 const INSIDE = [0.96, 0.92, 0.84];
 // fx = for the detailed look (mapfx.js): no painted-on shade (the light is worked out), tops of walls apart from their sides where
-// they are another surface (their material's name ends in '^'), and with every wall where its foot and its top are (aEdge: y of both; ±99 = none)
+// they are another surface (their material's name ends in '^'), and with every wall where its foot and its top are (aEdge: y of both, ±99 = none)
 function meshSpans(world, theme = {}, fx = false) {
   const pal = theme.palette;
   const palCols = pal ? pal.colors.map(c => new THREE.Color(c)) : null;
@@ -178,10 +178,11 @@ function meshSpans(world, theme = {}, fx = false) {
     return groups.get(m);
   };
   const topOf = (m) => { if (!fx) return m; const spec = theme.mats[m] || theme.mats.wall, k = fxKinds(m, spec, world.def.theme); return k[0] === k[1] ? m : m + '^'; };
-  let foot = -99, head = 99;
+  let foot = -99, head = 99, left = 9, right = 9;      // y of the wall's foot and top; how far this piece's left / right end is from a corner that sticks out (9 = none)
   const quad = (G, a, b, c, d, n, uvs, cs) => {
     for (const [p, u, cc] of [[a, uvs[0], cs[0]], [b, uvs[1], cs[1]], [c, uvs[2], cs[2]], [a, uvs[0], cs[0]], [c, uvs[2], cs[2]], [d, uvs[3], cs[3]]]) {
-      G.pos.push(...p); G.nor.push(...n); G.uv.push(...u); G.col.push(...cc); if (fx) G.edge.push(foot, head);
+      G.pos.push(...p); G.nor.push(...n); G.uv.push(...u); G.col.push(...cc);
+      if (fx) { const l = p === a || p === d; G.edge.push(foot, head, l ? left : left + CELL, l ? right + CELL : right); }
     }
   };
   // walls darken towards the ground: straight from 62 % at the foot to full at SHADE_TOP, then even.
@@ -224,7 +225,7 @@ function meshSpans(world, theme = {}, fx = false) {
         // top face (only a visible wall right on top hides it: an invisible '_' block or a prop sitting there
         // used to hide it too, which left the top of the wall see-through, e.g. under Flame's railings)
         const solid = solidOnly(spans);
-        foot = -99; head = 99;
+        foot = -99; head = 99; left = right = 9;
         if (!solid.some(o => o !== s && o.y0 <= s.y1 + 0.001 && o.y1 > s.y1 + 0.001)) {
           const fl = rooms && s.house != null && roofed(spans, s, true);
           const ft = fl ? [v * 0.96, v * 0.96, v * 0.96] : top;
@@ -273,6 +274,11 @@ function meshSpans(world, theme = {}, fx = false) {
             if (p1 - p0 < 0.005) continue;
             foot = p0 < 0.001 || nspans.some(o => Math.abs(o.y1 - p0) < 0.02) ? p0 : -99;
             head = Math.abs(p1 - s.y1) < 0.001 && !solid.some(o => o !== s && o.y1 > s.y1 + 0.001) ? p1 : 99;
+            if (fx) {      // does the wall go round a corner at its left / right end? (nothing beside this cell there, nor beside the one in front)
+              const ym = (p0 + p1) / 2, open = (cx, cz) => cx < 0 || cz < 0 || cx >= world.w || cz >= world.h || !solidOnly(world.cellSpans(cx, cz)).some(o => o.y0 < ym && o.y1 > ym);
+              const ex = Math.sign(b[0] - a[0]), ez = Math.sign(b[1] - a[1]);
+              left = open(ix - ex, iz - ez) && open(nx - ex, nz - ez) ? 0 : 9; right = open(ix + ex, iz + ez) && open(nx + ex, nz + ez) ? 0 : 9;
+            }
             // a room's wall (the cell in front has the house above this piece: it is under a ceiling)
             if (nHouse >= 0 && nspans.some(o => o.house != null && o.y0 >= p1 - 0.001)) {
               const rc = roomCol(nHouse), W2 = g('inwall');
@@ -307,7 +313,7 @@ function meshSpans(world, theme = {}, fx = false) {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(G.nor, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(G.uv, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(G.col, 3));
-    if (fx) geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(G.edge, 2));
+    if (fx) geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(G.edge, 4));
     geo.computeBoundingSphere();
     out.set(m, geo);
   }
