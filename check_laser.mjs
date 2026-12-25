@@ -1,6 +1,7 @@
 // Checks Laser drones with no graphics, on the real code (dronemaps.js, dronephys.js, laserhost.js, server.js):
 //   - the Laser Arena: every pad (arena and waiting room) clear with room to take off; the waiting room shut off from the
 //     arena (glass, the barrier above the building) and lasers stop at the glass;
+//   - the start bays: no pad sees another one, little of the arena sees a pad, and all four ways out of each bay are open;
 //   - the rules with pretend pilots: the countdown, no lasers for the first LZ.safe s of every round (bots neither), 3 s between shots, a hit only when the target really was on the beam
 //     and nothing solid was in between, someone blown up stays out, the last one flying wins the round, 2:30 = a draw,
 //     the next round after the break with everyone back, 3 / 5 / 8 rounds then the results; late joiners wait for the
@@ -33,6 +34,36 @@ for (const s of md.spawns) ok(s.x > LZ_ARENA.x0 && s.x < LZ_ARENA.x1 && s.z > LZ
 for (let y = 0.3; y < 25.8; y += 0.5) for (let z = 1; z < 99; z += 1.5) ok(!md.col.free(101, y, z, DRONE.r), `a drone gets through between the arena and the waiting room at y ${y}, z ${z}`);
 ok(rayDist(md.col, [90, 5, 50], [1, 0, 0], 60) < 11.5, 'a laser goes through the waiting room\'s glass');
 ok(rayDist(md.col, [30, 22, 50], [1, 0, 0], 15) >= 14.9, 'no clear shot high over the middle (the test spot)');
+
+// the start bays (v16.0): nobody on a pad sees anybody on another one, whatever height they hover at
+const sees = (a, b) => { const v = b.map((c, i) => c - a[i]), L = Math.hypot(...v); return rayDist(md.col, a, v.map(c => c / L), L) >= L - 0.6; };
+const HOVER = [0.3, 1, 2, 3];
+md.spawns.forEach((a, i) => md.spawns.forEach((b, j) => {
+  if (i !== j) for (const h of HOVER) for (const g of HOVER) ok(!sees([a.x, h, a.z], [b.x, g, b.z]), `pad ${i + 1} (${h} m up) sees pad ${j + 1} (${g} m up)`);
+}));
+for (const y of [1.5, 4, 8, 14]) {
+  let n = 0, seen = 0;
+  for (let x = 3; x < 98; x += 4) for (let z = 3; z < 98; z += 4) {
+    if (!md.col.free(x, y, z, 0.4)) continue;
+    for (const s of md.spawns) { if (Math.hypot(x - s.x, z - s.z) < 9) continue; n++; if (sees([x, y, z], [s.x, 1.2, s.z])) seen++; }
+  }
+  ok(seen / n < 0.15, `a drone on its pad is seen from ${Math.round(100 * seen / n)} % of the arena ${y} m up`);
+}
+// every way out is open for a drone with room to spare, and ends outside the bay
+md.spawns.forEach((s, i) => {
+  ok(s.ways && s.ways.length === 4, `pad ${i + 1} has no ways out`);
+  for (const w of s.ways || []) {
+    let a = [s.x, 1, s.z];
+    for (const b of w) {
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.ceil(L / 0.25);
+      let free = true;
+      for (let k = 0; k <= n; k++) if (!md.col.free(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, a[2] + (b[2] - a[2]) * k / n, 1)) free = false;
+      ok(free, `pad ${i + 1}: a way out is blocked near ${b.map(v => v.toFixed(1))}`);
+      a = b;
+    }
+    ok(Math.hypot(a[0] - s.x, a[2] - s.z) > 3.9, `pad ${i + 1}: a way out stops inside the bay`);
+  }
+});
 
 // ---------- the rules ----------
 const sent = [];
