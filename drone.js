@@ -366,7 +366,7 @@ export class DroneGame {
 
     // ---- sound ----
     const look = this.md.map ? this.md.map.look : null;
-    sfx.setRoom(look ? (look.indoor ? 'industrial' : 'beach') : this.md.world.def.theme);
+    sfx.setRoom(look ? (look.indoor ? 'industrial' : 'beach') : this.md.world.def.theme, 'fpv');
     sfx.startAmbience(look ? look.amb : this.md.world.def.theme, false, { x: this.md.size[0] / 2, z: this.md.size[1] / 2 }, Math.max(...this.md.size) * 0.5);
     this.voice = sfx.droneVoice(null);
 

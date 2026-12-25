@@ -156,7 +156,7 @@ export class Game {
     this.brCrossed = !!crossed;            // someone has crossed the pit hall into the last section (the host says)
     if (built.group.userData.setKey) built.group.userData.setKey(!this.keyTaken);
     // this map's acoustics and background sound
-    sfx.setRoom(this.world.def.theme);
+    sfx.setRoom(this.world.def.theme, this.br ? 'br' : 'match');
     sfx.setStepVolume(STEP_VOLUME[this.mapId] ?? 1);
     // (the Courtyard's arrival scene: its dusk sounds come in once the lift doors have opened: arriveEnd)
     if (!(this.cy && arrive)) sfx.startAmbience(this.world.def.theme, this.night, { x: this.world.width / 2, z: this.world.depth / 2 }, Math.max(this.world.width, this.world.depth) * 0.6);

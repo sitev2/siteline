@@ -186,7 +186,7 @@ export class HideGame {
     if (this.rags) this.rags.clear();
     this.rags = new Ragdolls(this.scene, { w: 0, h: 0, cellSpans: () => [] });
     this.ragBoxes = new Set();
-    sfx.setRoom(ROOM[id] || 'village');
+    sfx.setRoom(ROOM[id] || 'village', 'hd');
     sfx.startAmbience(`hd${id}`, false, { x: this.map.W / 2, z: this.map.D / 2 }, Math.max(this.map.W, this.map.D) / 2);
     this.me.runner = null;
   }

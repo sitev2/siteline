@@ -8,6 +8,7 @@
 // - the home server's files import nothing that needs a browser page or isn't in the repository
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +56,14 @@ for (const f of first) ok(home.includes(f), `the home screen waits for ${f}: put
 for (const f of home) ok(first.has(f), `${f} is in the \`home\` list, but the home screen doesn't use it: it belongs in \`rest\``);
 const kB = [...first].reduce((n, f) => n + gzipSync(read(f)).length, 0) / 1000;
 ok(kB < 200, `the home screen's files are ${kB.toFixed(0)} kB, more than 200: the menu opens slowly on phones`);
+
+// ---------- the recorded sounds: soundlist.js belongs to the snd-*.mp3 files next to it ----------
+const { SOUNDS, PACKS } = await import('./soundlist.js');
+for (const [p, { bytes, v }] of Object.entries(PACKS)) {
+  const f = at(`snd-${p}.mp3`), b = existsSync(f) ? readFileSync(f) : null;
+  ok(b && b.length === bytes && createHash('sha256').update(b).digest('hex').startsWith(v), `snd-${p}.mp3 is not the file soundlist.js was made for: run pack_sounds.mjs`);
+}
+for (const [id, s] of Object.entries(SOUNDS)) ok(PACKS[s.pack] && s.from + s.bytes <= PACKS[s.pack].bytes && s.takes.length, `${id} in soundlist.js points outside its file`);
 
 // ---------- the version and the patch notes ----------
 const num = (html.match(/var NUMBER = '([\d.]+)';/) || [])[1];

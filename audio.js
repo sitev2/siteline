@@ -1,11 +1,14 @@
-// Synthesised sound — no audio files. Every sound is built in code the first time it's needed
-// (layered noise, tones and filters rendered into little sample buffers), then played through:
+// Every sound of the game. Most are recordings the owner picked by ear (recorded.js: take('gun_ak47')…); the others, and any
+// recording that isn't here (yet), are built in code the first time they're needed (layered noise, tones and filters
+// rendered into little sample buffers). Both are played through:
 //   • 3D positioning (you hear where things are, in front or behind), with distance fading
 //   • air absorption (far sounds lose their top end) and muffling through walls
 //   • a reverb made for each map (bigger indoors), and a limiter so loud moments don't distort
 // Plus a quiet ambience bed for each map.
 import { WEAPONS } from './weapons.js';
 import { vmClip } from './vmclips.js';
+import { take, useSounds, isHere, fetchSounds } from './recorded.js';
+export { fetchSounds };
 
 let ctx = null, master = null, comp = null, verbIn = null, verbOut = null, convolver = null, ambBus = null;
 let volume = 0.7, ambVolume = 0.6;
@@ -33,6 +36,7 @@ export function initAudio() {
   verbOut.gain.value = 1;
   verbIn.connect(convolver); convolver.connect(verbOut); verbOut.connect(master);
   convolver.buffer = impulse(1.1, 4000);
+  if (gameKind) useSounds(ctx, gameKind);
   ambBus = ctx.createGain();
   ambBus.gain.value = ambVolume * 0.85;
   ambBus.connect(master);
@@ -73,9 +77,12 @@ const ROOMS = {
   house: { decay: 0.7, wet: 0.13, damp: 2800 },      // Board Games: a small room with a rug and panelled walls
   sunny: { decay: 0.45, wet: 0.07, damp: 4600 },     // Estates: a board out in the sunshine on a little island
 };
-let room = ROOMS.desert;
-export function setRoom(theme) {
+let room = ROOMS.desert, gameKind = null;
+// kind = which game this is (NEEDS in recorded.js): its recorded sounds are got ready
+export function setRoom(theme, kind = 'match') {
+  gameKind = kind;
   if (!ctx) return;
+  useSounds(ctx, kind);
   room = ROOMS[theme] || ROOMS.desert;
   convolver.buffer = impulse(room.decay, room.damp);
   env.wet = room.wet;
@@ -311,8 +318,11 @@ function softclip(x, drive) { const k = Math.tanh(drive); for (let i = 0; i < x.
 // ---------- the sound library (built on first use, then reused) ----------
 const cache = new Map();
 function sound(name, variants = 1) {
-  const key = variants > 1 ? `${name}#${Math.floor(Math.random() * variants)}` : name;
-  if (!cache.has(key)) cache.set(key, (MAKERS[name] || MAKERS.click)());
+  return take(`make_${name}`) || made(variants > 1 ? `${name}#${Math.floor(Math.random() * variants)}` : name, MAKERS[name] || MAKERS.click);
+}
+// a sound made in code, kept for the next time
+function made(key, make) {
+  if (!cache.has(key)) cache.set(key, make());
   return cache.get(key);
 }
 const MAKERS = {
@@ -405,6 +415,8 @@ const STEP = {
   },
 };
 function stepBuffer(surface, land) {
+  const real = take(`${land ? 'land' : 'step'}_${STEP[surface] ? surface : 'hard'}`);
+  if (real) return real;
   const key = `${land ? 'land' : 'step'}:${surface}#${Math.floor(Math.random() * 4)}`;
   if (!cache.has(key)) {
     cache.set(key, buf(land ? 0.45 : surface === 'water' ? 0.38 : 0.3, (x, sr) => {
@@ -541,13 +553,15 @@ function gunBuffer(w, silenced) {
   });
 }
 function gunSound(id, silenced) {
+  const real = silenced === !!WEAPONS[id].silenced && take(`gun_${id}`);
+  if (real) return real;
   const key = `gun:${id}:${silenced ? 1 : 0}#${Math.floor(Math.random() * 3)}`;
   if (!cache.has(key)) cache.set(key, gunBuffer(WEAPONS[id], silenced));
   return cache.get(key);
 }
 // build a gun's sounds ahead of time (so the first shot doesn't stutter)
 export function warmGun(id) {
-  if (!ctx || !WEAPONS[id]) return;
+  if (!ctx || !WEAPONS[id] || isHere(`gun_${id}`)) return;
   const w = WEAPONS[id];
   for (let v = 0; v < 3; v++) {
     const key = `gun:${id}:${w.silenced ? 1 : 0}#${v}`;
@@ -595,6 +609,8 @@ const IMPACT = {
   snow: (x, sr) => { noiseHit(x, sr, 0, 'lowpass', 700, 0.7, 0.03, 0.9, 0.003); grains(x, sr, 0, 0.12, 60, 3600, 1.3, 1.1); thump(x, sr, 0, 150, 90, 0.025, 0.35); },
 };
 function impactBuffer(surface, rico) {
+  const real = take(`imp_${IMPACT[surface] ? surface : 'stone'}${rico ? 'Rico' : ''}`);
+  if (real) return real;
   const key = `imp:${surface}:${rico ? 1 : 0}#${Math.floor(Math.random() * 4)}`;
   if (!cache.has(key)) {
     cache.set(key, buf(rico ? 0.6 : surface === 'water' ? 0.34 : 0.26, (x, sr) => {
@@ -632,12 +648,19 @@ export function playLand(opts = {}) {
 
 // ---------- weapon handling, in time with the animations (vmclips.js has the times) ----------
 // each returns a function that cancels whatever hasn't played yet
-const clipSounds = (clip, dur) => (clip && clip.snd && ctx ? sequence(clip.snd.map(([t, name, gain]) => [t * dur, name, name === 'magDrop' ? { gain, lowpass: 3500 } : { gain }])) : () => {});
+// Real guns sound different, so the AKs, the M4s and the pistols have their own magazines and actions (the Desert Eagle's
+// heavy slide is the .45's in 'slideBack' / 'slideSlam', the Tec-9 has no slide); every other gun shares the common ones.
+const AK = { magOut: 'mag_rifleAK_out', magSeat: 'mag_rifleAK_in', handlePull: 'action_ak_back', handleRelease: 'action_ak_release' };
+const M4 = { magOut: 'mag_rifleM4_out', magSeat: 'mag_rifleM4_in', handlePull: 'action_m4_back', handleRelease: 'action_m4_release' };
+const PMAG = { magOut: 'mag_pistol_out', magSeat: 'mag_pistol_in' }, PISTOL = { ...PMAG, slideBack: 'action_pistol_back', slideSlam: 'action_pistol_release' };
+const OWN = { ak47: AK, galil: AK, m4a4: M4, m4a1s: M4, glock: PISTOL, usp: PISTOL, deagle: PMAG, tec9: PMAG };
+const gunPart = (weaponId, name) => (OWN[weaponId] && OWN[weaponId][name] && take(OWN[weaponId][name])) || sound(name);
+const clipSounds = (clip, dur, id) => (clip && clip.snd && ctx ? sequence(clip.snd.map(([t, name, gain]) => [t * dur, gunPart(id, name), name === 'magDrop' && !isHere('make_magDrop') ? { gain, lowpass: 3500 } : { gain }])) : () => {});
 export function reloadSequence(weaponId, empty) {
   const w = WEAPONS[weaponId]; if (!w) return () => {};
-  return clipSounds(vmClip(weaponId, w.reloadType === 'shell' ? 'shell' : empty ? 'empty' : 'tac'), w.reload);
+  return clipSounds(vmClip(weaponId, w.reloadType === 'shell' ? 'shell' : empty ? 'empty' : 'tac'), w.reload, weaponId);
 }
-export function inspectSequence(weaponId, name) { const c = vmClip(weaponId, name || 'inspect'); return clipSounds(c, c && c.dur); }
+export function inspectSequence(weaponId, name) { const c = vmClip(weaponId, name || 'inspect'); return clipSounds(c, c && c.dur, weaponId); }
 // working a bolt-action rifle after a shot
 export function boltSequence(weaponId) {
   const w = WEAPONS[weaponId]; if (!w) return () => {};
@@ -655,10 +678,10 @@ export function playEquip(weaponId) {
   if (weaponId === 'spoon') { sequence([[0, 'rustle', { gain: 0.2 }], [0.16, 'spoonWall', { gain: 0.16 }]]); return; }
   const m = MECH[weaponId];
   if (weaponId) warmGun(weaponId);
-  if (m === 'slide') sequence([[0, 'rustle', { gain: 0.15 }], [0.25, 'slideBack', { gain: 0.35 }], [0.32, 'slideSlam', { gain: 0.4 }]]);
+  if (m === 'slide') sequence([[0, 'rustle', { gain: 0.15 }], [0.25, gunPart(weaponId, 'slideBack'), { gain: 0.35 }], [0.32, gunPart(weaponId, 'slideSlam'), { gain: 0.4 }]]);
   else if (m === 'bolt') sequence([[0, 'rustle', { gain: 0.2 }], [0.3, 'boltLock', { gain: 0.4 }]]);
   else if (m === 'pump') sequence([[0, 'rustle', { gain: 0.2 }], [0.3, 'pumpForward', { gain: 0.35 }]]);
-  else if (m) sequence([[0, 'rustle', { gain: 0.2 }], [0.3, 'handleRelease', { gain: 0.35 }]]);
+  else if (m) sequence([[0, 'rustle', { gain: 0.2 }], [0.3, gunPart(weaponId, 'handleRelease'), { gain: 0.35 }]]);
   else sequence([[0, 'rustle', { gain: 0.25 }]]);
 }
 // the spoon. opts: { pos (null for your own), occ }
@@ -998,8 +1021,7 @@ const POOLS = {
 export function playPool(kind, pos = null, occ = 0, gain = 1, rate = 1) {
   if (!ctx || !POOLS[kind]) return;
   const key = `pool:${kind}#${Math.floor(Math.random() * 2)}`;
-  if (!cache.has(key)) cache.set(key, POOLS[kind]());
-  play(cache.get(key), { pos, gain, rate, ref: pos ? 3 : 1, roll: 0.9, air: 50, occ, wet: 0.55, important: kind === 'drain' || kind === 'rush' || kind === 'whoosh' });
+  play(take(`pool_${kind}`) || made(key, POOLS[kind]), { pos, gain, rate, ref: pos ? 3 : 1, roll: 0.9, air: 50, occ, wet: 0.55, important: kind === 'drain' || kind === 'rush' || kind === 'whoosh' });
 }
 
 // ---------- signals: countdowns, GO, a whistle, a horn (Deathrun, Blend In, drones, carts) ----------
@@ -1170,8 +1192,7 @@ export function cartVoice(positional = true) {
 export function playDrone(kind, pos = null, gain = 1) {
   if (!ctx || !DRS[kind]) return;
   const key = `fpv:${kind}`;
-  if (!cache.has(key)) cache.set(key, DRS[kind]());
-  play(cache.get(key), { pos, gain, ref: pos ? 3 : 1, roll: 1, air: 60, wet: pos ? 0.4 : 0.05, important: kind !== 'bump', rate: kind === 'crash' || kind === 'bump' || kind === 'laser' || kind === 'boom' ? 0.92 + Math.random() * 0.16 : 1 });
+  play(take(`dr_${kind}`) || made(key, DRS[kind]), { pos, gain, ref: pos ? 3 : 1, roll: 1, air: 60, wet: pos ? 0.4 : 0.05, important: kind !== 'bump', rate: kind === 'crash' || kind === 'bump' || kind === 'laser' || kind === 'boom' ? 0.92 + Math.random() * 0.16 : 1 });
 }
 
 // ---------- Deathrun ----------
@@ -1233,8 +1254,7 @@ const RUNS = {
 export function playRun(kind, pos = null, gain = 1) {
   if (!ctx || !RUNS[kind]) return;
   const key = `dr:${kind}`;
-  if (!cache.has(key)) cache.set(key, RUNS[kind]());
-  play(cache.get(key), { pos, gain, ref: pos ? 4 : 1, roll: 1, air: 70, wet: pos ? 0.4 : 0.1, important: kind !== 'slide' && kind !== 'whoosh', rate: kind === 'crash' || kind === 'slam' ? 0.92 + Math.random() * 0.16 : 1 });
+  play(take(`run_${kind}`) || made(key, RUNS[kind]), { pos, gain, ref: pos ? 4 : 1, roll: 1, air: 70, wet: pos ? 0.4 : 0.1, important: kind !== 'slide' && kind !== 'whoosh', rate: kind === 'crash' || kind === 'slam' ? 0.92 + Math.random() * 0.16 : 1 });
 }
 // Blend In (hdgame.js): a gem picked up (a gold one rings richer), a task done, a whole list done, the powers (smoke, new
 // clothes, a mine set down and one going off, seeing through walls, the hint's ping, an extra life), the hunter catching
@@ -1276,8 +1296,7 @@ const KDS = {
 export function playKd(kind, pos = null, gain = 1) {
   if (!ctx || !KDS[kind]) return;
   const key = `kd:${kind}`;
-  if (!cache.has(key)) cache.set(key, KDS[kind]());
-  play(cache.get(key), { pos, gain, ref: pos ? 14 : 1, roll: 0.8, air: 160, wet: pos ? 0.25 : 0.1, important: kind === 'horn' || kind === 'crumble', rate: 0.94 + Math.random() * 0.12 });
+  play(take(`kd_${kind}`) || made(key, KDS[kind]), { pos, gain, ref: pos ? 14 : 1, roll: 0.8, air: 160, wet: pos ? 0.25 : 0.1, important: kind === 'horn' || kind === 'crumble', rate: 0.94 + Math.random() * 0.12 });
 }
 // Board Games (bggame.js): a wooden piece set down, a capture, check, castling, a disc dropping, dice, a splash, a ship
 // hit, coins, a jail door, a card flip, a win fanfare, a losing sting, your-turn chime, picking a piece up
@@ -1303,8 +1322,7 @@ const BGS = {
 export function playBg(kind, gain = 1) {
   if (!ctx || !BGS[kind]) return;
   const key = `bg:${kind}`;
-  if (!cache.has(key)) cache.set(key, BGS[kind]());
-  play(cache.get(key), { gain, wet: 0.12, important: kind === 'win' || kind === 'lose' || kind === 'turn', rate: kind === 'click' || kind === 'drop' || kind === 'capture' ? 0.94 + Math.random() * 0.12 : 1 });
+  play(take(`bg_${kind}`) || made(key, BGS[kind]), { gain, wet: 0.12, important: kind === 'win' || kind === 'lose' || kind === 'turn', rate: kind === 'click' || kind === 'drop' || kind === 'capture' ? 0.94 + Math.random() * 0.12 : 1 });
 }
 // Gun-skin cases (shop.js): a buy, the case unlocking, the reel's ticks as each skin slides past, and the reveal
 // (brighter and longer the rarer the skin: rank 0 common … 5 mythic)
@@ -1374,8 +1392,7 @@ const ESS = {
 export function playEs(kind, gain = 1) {
   if (!ctx || !ESS[kind]) return;
   const key = `es:${kind}`;
-  if (!cache.has(key)) cache.set(key, ESS[kind]());
-  play(cache.get(key), { gain, wet: 0.08, important: kind === 'win' || kind === 'turn' || kind === 'trombone', rate: kind === 'hop' || kind === 'coin' || kind === 'pop' || kind === 'gavel' ? 0.95 + Math.random() * 0.1 : 1 });
+  play(take(`es_${kind}`) || made(key, ESS[kind]), { gain, wet: 0.08, important: kind === 'win' || kind === 'turn' || kind === 'trombone', rate: kind === 'hop' || kind === 'coin' || kind === 'pop' || kind === 'gavel' ? 0.95 + Math.random() * 0.1 : 1 });
 }
 // quiet, tense music: a low pulse, a slow two-note bass, a cold pad and the odd tick, made once per course (16 s loop)
 let music = null;
@@ -1422,8 +1439,7 @@ export function stopRunMusic() {
 
 export function playBR(kind, pos = null, occ = 0, gain = 1) {
   const key = `br:${kind}#${Math.floor(Math.random() * 2)}`;
-  if (!cache.has(key)) cache.set(key, BRS[kind]());
-  play(cache.get(key), { pos, gain, ref: pos ? 2.5 : 1, roll: 1.0, air: 40, occ, wet: kind === 'whisper' ? 0.15 : 0.45, important: kind === 'skyRumble' || kind === 'ceiling' || kind === 'corner' || kind === 'slam' || kind === 'servo' || kind === 'figSee' || kind === 'rip' || kind === 'power' || kind === 'liftRide' || kind === 'liftArrive' || kind === 'trapOpen' || kind === 'crankSlip' || kind.startsWith('take') });
+  play(take(`br_${kind}`) || made(key, BRS[kind]), { pos, gain, ref: pos ? 2.5 : 1, roll: 1.0, air: 40, occ, wet: kind === 'whisper' ? 0.15 : 0.45, important: kind === 'skyRumble' || kind === 'ceiling' || kind === 'corner' || kind === 'slam' || kind === 'servo' || kind === 'figSee' || kind === 'rip' || kind === 'power' || kind === 'liftRide' || kind === 'liftArrive' || kind === 'trapOpen' || kind === 'crankSlip' || kind.startsWith('take') });
 }
 
 // close to it: a low, distorted rumble that swells in your head (not in the world), with a sick wavering whine on
@@ -1463,12 +1479,11 @@ export function playHeart(gain = 1) {
 
 export function playDoor(pos, kind, occ = 0) {
   const key = `door:${kind}`;
-  if (!cache.has(key)) cache.set(key, DOOR[kind]());
   const loud = kind === 'rattle' || kind === 'kick' || kind === 'break';
-  play(cache.get(key), { pos, gain: kind === 'kick' || kind === 'break' ? 1.6 : kind === 'rattle' ? 1.3 : 0.9, ref: loud ? 4 : 2.5, roll: 1.0, air: 40, occ, wet: 0.5, rate: 0.92 + Math.random() * 0.16, important: loud });
+  play(take(`door_${kind}`) || made(key, DOOR[kind]), { pos, gain: kind === 'kick' || kind === 'break' ? 1.6 : kind === 'rattle' ? 1.3 : 0.9, ref: loud ? 4 : 2.5, roll: 1.0, air: 40, occ, wet: 0.5, rate: 0.92 + Math.random() * 0.16, important: loud });
 }
 
-const monSound = (k) => { const key = `mon:${k}#${k === 'step' ? Math.floor(Math.random() * 3) : 0}`; if (!cache.has(key)) cache.set(key, MON[k]()); return cache.get(key); };
+const monSound = (k) => { const key = `mon:${k}#${k === 'step' ? Math.floor(Math.random() * 3) : 0}`; return take(`mon_${k}`) || made(key, MON[k]); };
 export function playMonsterStep(pos, occ = 0, chase = false) {
   play(monSound('step'), { pos, gain: chase ? 1.4 : 1.0, ref: 3, roll: 1.1, air: 40, occ, wet: 0.5, rate: 0.85 + Math.random() * 0.25 });
   if (chase && Math.random() < 0.6) play(monSound('rattle'), { pos, gain: 0.8, ref: 3, roll: 1.1, air: 30, occ, wet: 0.4 });
