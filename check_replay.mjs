@@ -1,4 +1,4 @@
-// Replays and highlights (replay.js) with no graphics: `node check_replay.mjs [seed]` (~3 s). Exit code 1 if something fails.
+// Replays and highlights (replay.js) with no graphics: `node check_replay.mjs [seed]` (~8 s). Exit code 1 if something fails.
 // Whole bot games on the real server.js, recorded the way a player's screen does it: every snapshot comes back off the tape as it
 // went on, an internet hiccup is smoothed out again, my own shots come before my kills; the highlights (made-up rounds where the
 // right answer is known, and real games) and the pieces of tape they show.
@@ -14,8 +14,8 @@ let bad = 0;
 const ok = (c, t) => { console.log(c ? '  ok  ' : '  FAIL', t); if (!c) bad++; };
 
 // one whole bot game, watched by "Ann" (she stands still). late(msg) → how much later than sent it arrives (ms)
-function game(cfg, { late = null, keep = false } = {}) {
-  let R = null, tape = null, over = null, at = 0, starts = 0;
+function game(cfg, { late = null, keep = false, clock = null } = {}) {
+  let R = null, tape = null, over = null, at = 0, starts = 0, busy = 0;
   const raw = [], line = [];
   const S = new Server({ practice: false, ownerId: 'a', localId: null, send: (id, m) => { if (id === 'a') { at = Math.max(at, simNow + (late ? late(m) : 0)); line.push([at, JSON.parse(JSON.stringify(m))]); } } });
   S.addPlayer('a', 'Ann');
@@ -24,7 +24,7 @@ function game(cfg, { late = null, keep = false } = {}) {
       const [, m] = line.shift();
       if (m.t === 'start') { starts++; R = recordable(m) ? new Recorder(m, 'a') : null; }
       else if (m.t === 'over') { over = m; tape = R && R.finish(m); R = null; }
-      else if (R) { R.message(m, simNow); if (keep && m.t === 'snap') raw.push(m); }
+      else if (R) { if (clock) busy = Math.max(busy, simNow) + 0.05 + rand() * 1.05; R.message(m, clock ? clock(busy) : simNow); if (keep && m.t === 'snap') raw.push(m); }
     }
   };
   S.startBotGame(cfg);
@@ -34,6 +34,21 @@ function game(cfg, { late = null, keep = false } = {}) {
 }
 // (the clocks are kept as 32-bit numbers: 5.35 comes back as 5.3499999)
 const norm = (m) => JSON.stringify(m, (k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v === undefined ? null : v));
+
+// While time stands still for the bullet: every picture has the shot in it and not the kill, nor what falls out of the victim's hands
+function stands(tape, reel) {
+  const bad = [];
+  for (const cut of reel.cuts) {
+    const h = cut.hold; if (!h || !h.o) continue;
+    const kill = tape.events.find(e => e.m.t === 'kill' && e.m.victim === h.victim && Math.abs(e.t - cut.slow) < 0.01), shot = tape.events.find(e => e.m.t === 'shot' && e.m.id === h.who && e.t === h.t);
+    for (let p = cut.p0 + h.t - cut.from; p < cut.p0 + h.t - cut.from + h.ms; p += 7.3) {
+      const t = reel.timeIn(cut, p), i = tape.at(t);
+      if (!shot || shot.t > t) { bad.push(`${h.t.toFixed(3)}: no shot yet`); break; }
+      if (kill.t <= t || !tape.alive(i, h.victim)) { bad.push(`${h.t.toFixed(3)}: dead already`); break; }
+    }
+  }
+  return bad.join(', ');
+}
 
 console.log('a whole 2v2 against bots');
 {
@@ -60,6 +75,9 @@ console.log('a whole 2v2 against bots');
   const again = reel.cuts.filter(c => c.again);
   ok(again.length === clips.length && again.every((c, i) => c.chapter === i && c.from < c.slow && c.to > c.slow && c.slow === clips[i].last), 'every highlight ends with its last moment once more');
   ok(again.every((c, i) => !clips[i].kills.some(k => k.t === c.slow) === !c.hold) && again.filter(c => c.hold).every(({ from, hold: h, slow }) => h.t >= from && h.t <= slow && slow - h.t < 450 && h.ms >= 1000 && h.ms <= 1900 && h.who !== h.victim), 'time stands still at the shot');
+  // ... with the shot fired and the one it hits still on their feet (this pretend clock gives a shot and its kill the same time, as Safari's and
+  // Firefox's often do: they count whole milliseconds)
+  ok(stands(tape, reel) === '', `at the shot it is fired, and nobody has fallen yet ${stands(tape, reel)}`);
   let back = 0; for (let p = 0, c = 0, t = reel.time(0); p < reel.length; p += 16) { const n = reel.cutAt(p), q = reel.time(p); if (n === c && (q < t || q - t > 16.001)) back++; if (reel.holding(reel.cuts[n], p) && Math.abs(q - reel.cuts[n].hold.t) > 0.01) back++; c = n; t = q; }
   ok(!back, 'and the tape never runs backwards or jumps inside a piece');
   const marks = marksOf(tape, full);
@@ -88,6 +106,20 @@ for (const cfg of [{ kind: 'dm', map: 'quarry', level: 'hard', count: 5 }, { kin
   ok(clips.every(c => c.pieces.every(p => { for (let i = Math.max(0, tape.at(p.from + 60)); tape.T[i] < Math.min(p.to, c.last); i++) if (!tape.alive(i, c.who)) return false; return true; })), 'none starts while the player is still waiting to come back');
   ok(clips.every(c => c.pieces.at(-1).to - c.kills.at(-1).t > 490), 'every highlight goes on a moment after its last kill');
   if (cfg.map === 'backroomsdm') ok(Array.isArray(tape.doors) && tape.doors.length > 0 && tape.events.some(e => e.m.t === 'door'), 'the doors are on it');
+}
+
+console.log('clocks: whole milliseconds, and fractions of one');
+for (const [what, clock] of [['whole', t => Math.floor(t)], ['tenths', t => Math.round(t * 10) / 10]]) {
+  // (each message is worked on a little later than the one before it: 0.05–1.1 ms, as measured in a browser)
+  const { tape } = game({ kind: 'match', map: 'foundry', level: 'hard', side: 'def' }, { clock });
+  let same = 0, after = 0, n = 0;
+  for (const k of tape.events.filter(e => e.m.t === 'kill' && e.m.killer && e.m.killer !== e.m.victim && e.m.w !== 'bomb')) {
+    const s = tape.events.filter(e => e.m.t === 'shot' && e.m.id === k.m.killer && e.t <= k.t + 5 && e.t > k.t - 400).pop(); n++;
+    if (!s) continue; if (s.t === k.t) same++; if (s.t > k.t) after++;
+  }
+  ok(n > 10 && !same && !after, `${what}: each of ${n} kills comes after its shot (${same} at the same time, ${after} before it)`);
+  const every = findMoments(tape).filter(m => m.kills.length).map(m => ({ who: m.who, kills: m.kills, last: m.kills.at(-1).t, pieces: [{ from: Math.max(0, m.kills.at(-1).t - 1000), to: m.kills.at(-1).t + 500 }] }));
+  const reel = reelTrack(tape, every); ok(every.length > 5 && stands(tape, reel) === '', `${what}: ${every.length} instant replays stand still between the two ${stands(tape, reel)}`);
 }
 
 console.log('a bad connection');
@@ -191,6 +223,38 @@ console.log('which moments count');
 console.log('what gets a replay');
 ok(recordable({ mode: 'dm' }) && recordable({ mode: 'wingman' }) && !recordable({ mode: 'wingman', practice: true }) && !recordable({ mode: 'br' }) && !recordable({ mode: 'kd' }), '2v2 and deathmatch, not the range or the other modes');
 { const R = new Recorder({ map: 'outpost', mode: 'dm', roster: [] }, 'a'); ok(R.finish({}) === null, 'a match that ended before it began leaves no tape'); }
+
+console.log('the camera of the instant replay (replaycam.js)');
+{
+  // made-up kills between places that see each other, on two tight maps: it may ease in before a wall, never hop past one in one picture
+  const { Cameras } = await import('./replaycam.js'), { World, EYE } = await import('./world.js'), { resolveMap } = await import('./maps.js');
+  let kills = 0, worst = 0, hops = 0, walls = 0; const how = {};
+  for (const m of ['foundry', 'canal']) {
+    const W = new World(resolveMap(m));
+    const spot = () => { for (;;) { const x = rand() * W.width, z = rand() * W.depth, y = W.groundAt(x, z, 1.5, 0.3); if (y > -1 && y < 6 && !W.blocked(x, z, 0.3, y, 0, 1.8)) return { x, y, z }; } };
+    for (let n = 0; n < 3000;) {
+      const K = spot(), V = spot(), d = Math.hypot(K.x - V.x, K.z - V.z), o = [K.x, K.y + EYE, K.z], e = [V.x, V.y + 1.3, V.z], f = e.map((q, i) => q - o[i]), L = Math.hypot(...f);
+      if (d < 1.5 || d > 45 || W.trace(...o, f[0] / L, f[1] / L, f[2] / L, L).t < L - 0.01) continue;
+      n++; kills++;
+      const ms = Math.round(1000 + Math.min(900, d * 28)), who = { k: { ...K, yaw: Math.atan2(-f[0], -f[2]), pitch: 0 }, v: { ...V, yaw: 0, pitch: 0 } }, hit = 900 + ms;
+      const cut = { p0: 0, from: 0, to: 2300, len: 2300 + ms, again: true, chapter: 0, hold: { t: 900, ms, who: 'k', victim: 'v', head: false, o, ends: [e.map((q, i) => q + f[i] / L * 3)] } };
+      const g = { scene: { add() {} }, world: W, settings: {}, tracers: [], remotes: new Map(), playing: false, speed: 1, reel: true, chapter: 0, c: 0, watch: 'k', track: { cuts: [cut], chapters: [{ p: 0 }] }, rec: { pose: (id) => ({ ...who[id] }), events: [] } };
+      for (const id of ['k', 'v']) g.remotes.set(id, { id, alive: true, rp: who[id], model: null });
+      g.ragdolls = { chestOf: (id) => (id === 'v' && g.p > hit ? { x: V.x, y: V.y + Math.max(0.25, 1.2 - (g.p - hit) / 600), z: V.z } : null) };
+      const C = new Cameras(g); let was = null, hop = 0, wall = 0;
+      for (let p = 0; p < cut.len; p += p > hit && p < hit + 750 ? 5.8 : 16.7) {
+        g.p = p; g.t = p < 900 ? p : Math.max(900, p - ms); g.remotes.get('v').alive = p <= hit;
+        C.choose(1 / 60, !p); const q = C.view(1 / 60);
+        if (was && was.spot === C.spot && was.other === C.other) hop = Math.max(hop, Math.hypot(q.x - was.x, q.y - was.y, q.z - was.z));
+        if (W.blocked(q.x, q.z, 0.02, q.y, 0, 0.02)) wall++;
+        was = { x: q.x, y: q.y, z: q.z, spot: C.spot, other: C.other };
+      }
+      how[cut.plan.how] = (how[cut.plan.how] || 0) + 1; worst = Math.max(worst, hop); if (hop > 1.6) hops++; if (wall > 6) walls++;
+    }
+  }
+  ok(!hops && how.bullet > 1000 && how.round > 500, `${kills} kills (${Object.entries(how).map(([k, n]) => `${n} ${k}`).join(', ')}): ${hops ? `it jumps in ${hops} of them` : 'it never jumps'} (at most ${worst.toFixed(1)} m from one picture to the next)`);
+  ok(walls < kills * 0.002, `and isn't in a wall (${walls} times)`);
+}
 
 console.log(bad ? `${bad} FAILED` : 'replays: all checks passed');
 process.exit(bad ? 1 : 0);
