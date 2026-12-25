@@ -41,7 +41,7 @@ for (const id of ids) {
 }
 
 // ---------- nothing hangs in the air ----------
-// (Valley's barn stood on a slope with its downhill side almost 3 m over the grass: a screenshot from the owner, v15.9)
+// (Valley's barn stood on a slope with its downhill side almost 3 m over the grass: a screenshot from the owner, v16.0)
 for (const id of Object.keys(DRONE_MAPS)) {
   const md = loadDroneMap(id), m = md.map; if (!m.ground) continue;
   const g = (x, z) => md.col.heightAt(x, z), solid = m.solids.filter(s => !s.novis);

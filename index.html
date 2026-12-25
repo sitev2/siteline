@@ -85,7 +85,7 @@
       window.SITELINE_V = v;
       window.SITELINE_REST = rest;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '15.9';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '16.0';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       window.SITELINE_NUMBER = NUMBER;   // update.js compares it with the published page's NUMBER (keep this line's form: var NUMBER = '…';)
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);
@@ -423,7 +423,7 @@
         <label class="field p-fpv"><span>Laps</span><select id="p-fpvlaps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="3">3 laps</option><option value="5">5 laps</option></select></label>
         <label class="field p-fpv"><span>Flight mode</span><select id="p-fpvfly"><option value="easy">Casual: levels itself, holds its height and stops when you let go</option><option value="angle">Angle: levels itself, you hold the throttle</option><option value="acro">Acro: full manual, like a real FPV drone</option></select></label>
         <p class="note p-fpv">Controls and the phone sticks: Settings → Drones. A game controller or an RC radio plugged in over USB works too. Friends can join from the pause menu.</p>
-        <p class="note p-lz">Laser drones on the Laser Arena: shoot the bot drones with your laser (once every 3 s). Blown up = out until the round ends; the last drone flying wins the round. Easier, slower flying, made for aiming. Friends can join from the pause menu (they take a bot's place).</p>
+        <p class="note p-lz">Laser drones on the Laser Arena: shoot the bot drones with your laser (once every 3 s). Nobody's laser works in the first 5 s of a round, so get to cover. Blown up = out until the round ends; the last drone flying wins the round. Easier, slower flying, made for aiming. Friends can join from the pause menu (they take a bot's place).</p>
         <label class="field p-lz"><span>Bot drones</span><select id="p-lzbots"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
         <label class="field p-lz"><span>Rounds</span><select id="p-lzrounds"><option value="3">3</option><option value="5">5</option><option value="8">8</option></select></label>
         <p class="note p-cd">Ridgeway: one team drives golf carts down a long winding road to the finish line (hold boost for speed), the other flies kamikaze drones that blow up on contact (a new drone a few seconds later). The sides swap at half time. Bots fill both teams; friends can join from the pause menu (they take a bot's place).</p>

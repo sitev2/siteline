@@ -4,6 +4,8 @@
 // until the round ends: the round ends when only one drone is left (it wins the round) or after LZ.roundTime (2:30,
 // a draw). Between rounds and while you're out you can fly round the waiting room behind the glass (or watch).
 // The match is 3, 5 or 8 rounds; most rounds won wins (then kills). Practice adds bots (LaserBot, below).
+// Every round starts with LZ.safe s without lasers (owner's request, v15.9): the pads see each other, so before that
+// the first click after the countdown could end somebody's round. Now everyone can fly to cover first.
 //
 // The host checks every hit: the shooter's 3 s are up, the shot starts where their drone really is, and the drone they
 // say they hit really was on the beam's line (one of its positions of the last ~0.8 s), with nothing solid in between.
@@ -14,6 +16,7 @@ export const LZ = {
   rounds: [3, 5, 8],     // the match: 3, 5 or 8 rounds (owner's choice)
   roundTime: 150,        // s: 2:30, then the round is a draw
   count: 4,              // s on the pads before a round (3, 2, 1 at the end)
+  safe: 5,               // s at the start of a round in which nobody's laser works, the bots' neither (cover is 2–3 s away from every pad)
   intermission: 8,       // s between rounds (everyone in the waiting room)
   wait: 12,              // s at most to wait for everyone's game to load
   cool: 3,               // s between two shots
@@ -127,6 +130,7 @@ export class LaserHost {
     const l = Math.hypot(d[0], d[1], d[2]);
     if (l < 0.5) return;
     const dir = [d[0] / l, d[1] / l, d[2] / l];
+    if (this.alive.has(p.id) && this.safeLeft() > 0.3) return;                  // (the start of a round: lasers are still off; 0.3 s of slack for the clocks)
     this.lastZap.set(p.id, t);
     let end = rayDist(this.md.col, o, dir, LZ.range);
     let victim = null;
@@ -195,12 +199,14 @@ export class LaserHost {
     const T = this.ph === 'count' ? LZ.count : this.ph === 'fight' ? LZ.roundTime : this.ph === 'end' ? LZ.intermission : 0;
     return Math.max(0, T - this.phT);
   }
+  // s until the lasers work in this round (0 = they do)
+  safeLeft() { return this.ph === 'fight' ? Math.max(0, LZ.safe - this.phT) : 0; }
   state() {
     const names = {};
     for (const b of this.bots) names[b.id] = b.name;
     return {
       lz: 1, ph: this.ph, left: r2(this.left()), round: this.round, rounds: this.rounds, slots: this.slots,
-      alive: [...this.alive], names, winner: this.winner, why: this.why, cool: LZ.cool,
+      alive: [...this.alive], names, winner: this.winner, why: this.why, cool: LZ.cool, safe: LZ.safe,
       score: this.standings().filter(s => !s.left).map(s => [s.id, s.name, s.wins, s.kills, s.deaths]),
     };
   }
@@ -246,7 +252,7 @@ export class LaserHost {
   placeBot(b) {
     const s = this.md.spawns[this.slots[b.id] % this.md.spawns.length];
     b.p = [s.x, s.y, s.z]; b.v = [0, 0, 0]; b.yaw = s.yaw; b.q = qypr(s.yaw, 0, 0); b.hist = []; b.wp = null; b.tgt = null; b.seen = 0;
-    b.fireAt = now() + 1 + rnd();
+    b.fireAt = now() + LZ.safe + 1 + rnd();
   }
   // everyone a bot could shoot at: { id, p: [x, y, z], ref }
   enemiesOf(b) {
@@ -265,7 +271,7 @@ export class LaserHost {
     return true;
   }
   pickWaypoint(b) {
-    const A = LZ_ARENA, en = this.enemiesOf(b);
+    const A = LZ_ARENA, en = this.safeLeft() > 0 ? [] : this.enemiesOf(b);      // (lasers still off: anywhere, not after anyone yet)
     for (let k = 0; k < 30; k++) {
       let x, y, z;
       if (en.length && k < 15 && rnd() < 0.7) {
@@ -287,8 +293,10 @@ export class LaserHost {
       return;
     }
     // who can it see? (looked at every 0.3 s: lines of sight cost)
+    // (while the lasers are off it looks for nobody: it flies off somewhere, and starts looking once they work)
     b.losT -= dt;
-    if (b.losT <= 0) {
+    if (this.safeLeft() > 0) { b.losT = 0; b.tgt = null; b.vis = false; b.seen = 0; }
+    else if (b.losT <= 0) {
       b.losT = 0.3;
       let best = null;
       for (const e of this.enemiesOf(b)) {
