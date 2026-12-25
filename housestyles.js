@@ -115,7 +115,7 @@ export function styledFace(C, sd) {
         if (S === 'palazzo') {
           // a big arched portone in a ring of rusticated stones, studded doors, a fanlight
           const rr = dw / 2, sy = dh - rr;
-          put(sd, s, sy / 2, dw + 0.5, sy, 0.05, stoneTrim);
+          put(sd, s, (sy - 0.01) / 2, dw + 0.5, sy - 0.01, 0.05, stoneTrim);      // (a centimetre lower than the doors: their tops lay in one plane)
           for (let k = 0; k < 9; k++) { const t = Math.PI * (k + 0.5) / 9; putR(s + Math.cos(t) * (rr + 0.18), sy + Math.sin(t) * (rr + 0.18), 0.4, 0.3, 0.07, k % 2 ? stoneTrim : col(hs.color, 0.05), t - Math.PI / 2); }
           put(sd, s, sy / 2, dw, sy, 0.08, dc); C.arch(sd, s, sy, rr, 0.08, col('#22262a'));
           if (!lowDetail) {

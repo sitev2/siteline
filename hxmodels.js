@@ -3,7 +3,7 @@
 // Bandit (a little hooded figure with a lantern), the ghost pieces shown under the pointer while you choose a spot.
 // The dice come from esmodels.js. hxview.js lays out the island; hxgame.js places and animates these.
 import * as THREE from 'three';
-import { toyMat, roundedBox } from './esmodels.js';
+import { toyMat, roundedBox, hipRoof } from './esmodels.js';
 
 export const PIECE = { ROAD_L: 0.72, ROAD_W: 0.16, ROAD_H: 0.13, HOUSE: 1.5, BANDIT: 1.35 };
 // a piece's shapes are made at toy size, then grown to the island's scale inside an outer group (so the outer group's
@@ -50,9 +50,7 @@ export function makeTown(col) {
   const out = sized(g, PIECE.HOUSE);
   const dark = toyMat(shade(col, 0.68), { rough: 0.5 });
   g.add(mesh(G('thall', () => roundedBox(0.36, 0.2, 0.26, 0.035, 2)), toyMat(col, { rough: 0.42 }), -0.03, 0.1, 0.02));
-  const roof = mesh(G('troof', () => new THREE.CylinderGeometry(0, 0.2, 0.14, 4, 1)), dark, -0.03, 0.27, 0.02);
-  roof.rotation.y = Math.PI / 4; roof.scale.set(1.35, 1, 0.95);
-  g.add(roof);
+  g.add(mesh(G('troof', () => hipRoof(0.4, 0.14, 0.3)), dark, -0.03, 0.27, 0.02));
   g.add(mesh(G('ttower', () => new THREE.CylinderGeometry(0.075, 0.085, 0.36, 12)), toyMat(shade(col, 1.12), { rough: 0.42 }), 0.13, 0.18, -0.06));
   g.add(mesh(G('ttop', () => new THREE.ConeGeometry(0.1, 0.16, 12)), dark, 0.13, 0.44, -0.06));
   g.add(mesh(G('tpole', () => new THREE.CylinderGeometry(0.007, 0.007, 0.12, 5)), toyMat('#fffaf0'), 0.13, 0.57, -0.06));

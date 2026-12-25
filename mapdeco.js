@@ -442,7 +442,7 @@ export function decorateMap(world, theme, group, { gfx = {}, night = false, shad
       let run = null;
       for (let ix = 0; ix <= world.w; ix++) {
         const sp = ix < world.w ? world.cellSpans(ix, iz) : [];
-        const t = sp.length ? sp[sp.length - 1] : null;
+        let t = null; for (const o of sp) if (!t || o.y1 > t.y1) t = o;      // (the highest, not the last one built: a fence running into a house had its snow inside the house's wall)
         const y = t && t.prop < 0 && t.y1 > 1 && t.m !== 'stairs' ? t.y1 : 0;
         if (run && y === run.y) { run.n++; continue; }
         if (run) box.add((run.ix + run.n / 2) * CELL, run.y + 0.05, (iz + 0.5) * CELL, run.n * CELL, 0.1, CELL, '#f4f7fa');

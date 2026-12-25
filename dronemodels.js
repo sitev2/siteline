@@ -178,8 +178,9 @@ export function addDetails(group, m, add, shadows, hi, own = false) {
     else if (s.t === 'box' && /^cont/.test(s.mat)) {
       const hx = s.sx / 2, hz = s.sz / 2, y0 = s.y - s.sy / 2, long = s.sx >= s.sz;
       for (const [u, w] of [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]) { const [x, z] = inBox(s, u * 0.985, w * 0.985); add('frame', flushBox(x, s.y, z, 0.16, s.sy + 0.02, 0.16, s.ry)); }
-      for (const y of [y0 + 0.08, y0 + s.sy - 0.08]) {
-        add('frame', flushBox(s.x, y, s.z, s.sx + 0.03, 0.16, s.sz + 0.03, s.ry));
+      for (const y of [y0 + 0.065, y0 + s.sy - 0.065]) for (const k of [-1, 1]) {      // (rails along the edges only: a whole lid lay exactly in the roof and flickered)
+        const [ax, az] = inBox(s, 0, k * (hz - 0.065)), [bx, bz] = inBox(s, k * (hx - 0.065), 0);
+        add('frame', flushBox(ax, y, az, s.sx + 0.03, 0.16, 0.16, s.ry)); add('frame', flushBox(bx, y, bz, 0.16, 0.16, s.sz + 0.03, s.ry));
       }
       if (hi) {
         // the door end: four locking bars
@@ -195,7 +196,7 @@ export function addDetails(group, m, add, shadows, hi, own = false) {
       const [x0, y, z] = s.a, x1 = s.b[0], r = s.r;
       const at = (dy) => Math.sqrt(r * r - dy * dy);      // (the round body's side at that height)
       for (const sd of [-1, 1]) {
-        add('stripe', flushBox((x0 + x1) / 2, y - 0.35, z + sd * (at(0.51) - 0.04), x1 - x0, 0.32, 0.1, 0));
+        add('stripe', flushBox((x0 + x1) / 2, y - 0.35, z + sd * (at(0.51) - 0.04), x1 - x0 - 0.03, 0.32, 0.1, 0));
         for (let x = x0 + 3; x < x1 - 3; x += 1.6) add('window', flushBox(x, y + 0.55, z + sd * (at(0.83) - 0.1), 0.45, 0.55, 0.22, 0));
         add('window', flushBox(x1 + 1.2, y + 1.05, z + sd * 1.05, 1.4, 0.5, 0.4, 0));
       }
@@ -288,7 +289,8 @@ export function trainCars(x, y, z) {
   for (let k = 0; k < 2; k++) {
     const cx = x - 10 + k * 20.5;
     const b = new THREE.BoxGeometry(20, 2.6, 3); b.translate(cx, y + 1.5, z); parts.push(tint(b, [0.86, 0.88, 0.9]));
-    const roof = new THREE.CylinderGeometry(1.5, 1.5, 20, 12, 1, false, 0, Math.PI); roof.rotateZ(Math.PI / 2); roof.rotateX(-Math.PI / 2); roof.scale(1, 0.32, 1); roof.translate(cx, y + 2.8, z); parts.push(tint(roof, [0.7, 0.72, 0.75]));
+    const roof = new THREE.CylinderGeometry(1.5, 1.5, 20, 12, 1, false, 0, Math.PI); roof.rotateZ(Math.PI / 2); roof.scale(1, 0.32, 1);      // (it used to be turned once more and lay on one side of the train)
+    roof.translate(cx, y + 2.8, z); parts.push(tint(roof, [0.7, 0.72, 0.75]));
     const stripe = new THREE.BoxGeometry(20.02, 0.22, 3.02); stripe.translate(cx, y + 0.5, z); parts.push(tint(stripe, [0.15, 0.45, 0.85]));
     for (const side of [-1, 1]) {
       for (let i = 0; i < 7; i++) {

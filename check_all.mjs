@@ -31,7 +31,7 @@ const JOBS = [
   J('check_figure', 6, true), J(`check_hide ${SEED}`, 9, true), J(`check_boardgames ${SEED}`, 12, true), J(`check_estates ${SEED}`, 2, true), J(`check_hexlands ${SEED}`, 8, true), J(`check_kingdoms ${SEED}`, 16, true),
 ];
 // not checks by themselves: this file, the browser check, what two others share, and the bots' practice matches (numbers to read, no pass or fail; `check_bots aim` above is a check)
-const NOT = new Set(['check_all', 'check_page', 'check_solid', 'check_bots']);
+const NOT = new Set(['check_all', 'check_page', 'check_solid', 'check_bots', 'check_planes']);
 const known = new Set(JOBS.map(j => j.cmd.split(' ')[0]));
 for (const f of readdirSync(ROOT)) { const n = f.replace(/\.mjs$/, ''); if (/^check_\w+\.mjs$/.test(f) && !known.has(n) && !NOT.has(n)) JOBS.push(J(n)); }
 

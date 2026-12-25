@@ -820,10 +820,10 @@ function buildHouses(plan, group, shadows, disposers) {
         for (const [a, y, d] of [[pa0, py0, d0], [pa1, py1, d1]]) pts.push(face === 'front' ? P(a, y, d) : face === 'back' ? P(a, y, HDp - d) : face === 'left' ? P(d, y, a) : P(HWd - d, y, a));
         g.box(Math.min(pts[0][0], pts[1][0]), Math.min(pts[0][1], pts[1][1]), Math.min(pts[0][2], pts[1][2]), Math.max(pts[0][0], pts[1][0]), Math.max(pts[0][1], pts[1][1]), Math.max(pts[0][2], pts[1][2]), white);
       };
-      const f = 0.08;
-      B(a0 - f, a0, y0 - (kind ? 0 : f), y1 + f, -0.04, 0.02); B(a1, a1 + f, y0 - (kind ? 0 : f), y1 + f, -0.04, 0.02); B(a0, a1, y1, y1 + f, -0.04, 0.02);
+      const f = 0.08, q = 0.006;      // (q: a hair into the opening: level with its sides the two flickered)
+      B(a0 - f, a0 + q, y0 - (kind ? 0 : f), y1 + f, -0.04, 0.02); B(a1 - q, a1 + f, y0 - (kind ? 0 : f), y1 + f, -0.04, 0.02); B(a0 + q, a1 - q, y1 - q, y1 + f, -0.04, 0.02);
       if (kind === 'door') continue;
-      B(a0 - 0.1, a1 + 0.1, y0 - 0.07, y0, -0.07, 0.12);      // the sill
+      B(a0 - 0.1, a1 + 0.1, y0 - 0.07, y0 + q, -0.07, 0.12);      // the sill
       const am = (a0 + a1) / 2, ym = (y0 + y1) / 2;
       B(am - 0.02, am + 0.02, y0, y1, 0.08, 0.12); B(a0, a1, ym - 0.02, ym + 0.02, 0.08, 0.12);      // the cross bars
     }
@@ -909,8 +909,9 @@ function buildHouses(plan, group, shadows, disposers) {
     const S = HOUSE.stairs, n = S.steps;
     for (let k = 0; k < n; k++) {
       const w0 = S.w0 + (S.w1 - S.w0) * k / n, w1 = S.w0 + (S.w1 - S.w0) * (k + 1) / n, y = F * (k + 1) / n;
-      g.box(S.u0, y - 0.04, -w1, S.u1, y + 0.005, -w0 + 0.03, c, 'ny', 0.8);
-      g.quad(P(S.u0, y - F / n, w0), P(S.u1, y - F / n, w0), P(S.u1, y, w0), P(S.u0, y, w0), [0, 0, 1], c);
+      // (the last one lies under the landing's boards, only its edge shows; the risers stand 4 mm in front of what is behind them)
+      g.box(S.u0, y - 0.04, -w1, S.u1, y + (k === n - 1 ? 0.002 : 0.005), -w0 + 0.03, c, 'ny', 0.8);
+      g.quad(P(S.u0, y - F / n, w0 - 0.004), P(S.u1, y - F / n, w0 - 0.004), P(S.u1, y, w0 - 0.004), P(S.u0, y, w0 - 0.004), [0, 0, 1], c);
     }
     return g.build();
   })();

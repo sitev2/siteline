@@ -661,7 +661,7 @@ export function villageDeco(world, d, I, group, { night = false, shadows = false
     const zc = z - dir * 0.25, len = x1 - x0, xc = (x0 + x1) / 2;
     box.add(xc, (top + 0.9) / 2, zc, len, top + 0.9, 0.5, '#d6c8ab');
     box.add(xc, top + 0.95, zc, len + 0.2, 0.1, 0.62, '#e6dac2');
-    box.add(x0 - 0.15, top + 0.5, zc, 0.3, 1.0, 0.6, '#e6dac2'); box.add(x1 + 0.15, top + 0.5, zc, 0.3, 1.0, 0.6, '#e6dac2');
+    box.add(x0 - 0.144, top + 0.5, zc, 0.3, 1.0, 0.6, '#e6dac2'); box.add(x1 + 0.144, top + 0.5, zc, 0.3, 1.0, 0.6, '#e6dac2');
     half.add(xc, 0, z + dir * 0.02, len / 2 - 0.15, len / 2 - 0.15, 0.04, '#e6dac2', 0);
     half.add(xc, 0, z + dir * 0.035, len / 2 - 0.45, len / 2 - 0.45, 0.04, '#1f302c', 0);
   } else if (d.type === 'arch') {
@@ -694,8 +694,9 @@ export function villageDeco(world, d, I, group, { night = false, shadows = false
       group.add(r);
       // the jambs either side
       for (const sgn of [-1, 1]) {
-        if (axis === 'z') box.add((x0 + x1) / 2 + sgn * (span / 2 + 0.16), ys / 2, end ? z1 + 0.03 : z0 - 0.03, 0.32, ys, 0.06, '#e6dac2');
-        else box.add(end ? x1 + 0.03 : x0 - 0.03, ys / 2, (z0 + z1) / 2 + sgn * (span / 2 + 0.16), 0.06, ys, 0.32, '#e6dac2');
+        // (6 mm further into the passage than its walls: level with them they flickered)
+        if (axis === 'z') box.add((x0 + x1) / 2 + sgn * (span / 2 + 0.154), ys / 2, end ? z1 + 0.03 : z0 - 0.03, 0.32, ys, 0.06, '#e6dac2');
+        else box.add(end ? x1 + 0.03 : x0 - 0.03, ys / 2, (z0 + z1) / 2 + sgn * (span / 2 + 0.154), 0.06, ys, 0.32, '#e6dac2');
       }
     }
   } else if (d.type === 'shopfront') {
@@ -842,7 +843,7 @@ export function villageDeco(world, d, I, group, { night = false, shadows = false
     band(0, nw, nw / 2, (u, y) => [x0 + u, y, z0 - 0.025], true);
     box.add(x0 + 0.06, sp - 0.06, z0 + 0.25, 0.12, 0.14, 0.68, trim);
     // the z1 end: a tall wall along the street, its top following the roof, with a small barred window
-    slab([V2(0, 0), V2(L, 0), V2(L, eave + 0.1), V2(0, high + 0.1)], plaster, x0, z1 - 0.5, 0, 0.5);
+    slab([V2(0, 0), V2(L, 0), V2(L, eave + 0.1), V2(0, high + 0.1)], plaster, x0, z1 - 0.5, 0, 0.506);
     const wx = x0 + L * 0.42;
     box.add(wx, 2.0, z1 + 0.03, 0.9, 1.15, 0.06, '#e3dccf');
     box.add(wx, 2.0, z1 + 0.05, 0.66, 0.9, 0.04, '#20262c');
@@ -850,7 +851,7 @@ export function villageDeco(world, d, I, group, { night = false, shadows = false
     box.add(wx, 1.4, z1 + 0.08, 1.0, 0.07, 0.16, '#e3dccf');
     // cornice under the eaves along the front, and a timber plate on its inner top edge under the rafters
     box.add(x1 + 0.05, eave - 0.1, (z0 + zEnd) / 2, 0.16, 0.14, zEnd - z0 + 0.1, trim);
-    box.add(fi + 0.12, (eave + 0.1 + roofY(fi) + 0.02) / 2, (z0 + z1) / 2, 0.24, roofY(fi) + 0.02 - eave - 0.1, z1 - z0, '#5e4430');
+    box.add(fi + 0.12, (eave + 0.1 + roofY(fi) + 0.02) / 2, (z0 + z1) / 2, 0.24, roofY(fi) + 0.02 - eave - 0.1, z1 - z0 - 0.03, '#5e4430');
     // the roof: clay tiles on top, boards underneath, on rafters, sloping down from the building to the front
     const over = 0.45, run = L + over, drop = (high - eave) * run / L, ang = Math.atan2(high - eave, L);
     const slopeLen = Math.hypot(run, drop), wz = z1 - z0 + 0.4, thick = 0.12;

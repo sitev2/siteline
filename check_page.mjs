@@ -11,6 +11,7 @@ import { createRequire, register } from 'node:module';
 import { mkdirSync, readFile, readFileSync } from 'node:fs';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { flickerScan } from './check_planes.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url)), args = process.argv.slice(2);
 const opt = (n) => { const i = args.indexOf(n); return i < 0 ? null : args.splice(i, 2)[1]; };
@@ -32,6 +33,7 @@ const GAMES = {
   taken: 'taken',          // (a phone takes the 3D picture away for a moment, e.g. while another app is open)
   dronemaps: 'dronemaps',  // (the drone maps no other line here opens, each on High, Medium and Low graphics)
   snow: 'snow',            // (the winter maps while it snows: flakes in the open, none under a roof, by day and at night, on every graphics setting)
+  flicker1: 'flicker', flicker2: 'flicker', flicker3: 'flicker', flicker4: 'flicker',      // (no two surfaces fight for the same place on any map: check_planes.mjs)
   replay: 'replay', replaydm: 'replay', replaylobby: 'replay',      // (highlights and the full replay of a match: watching, jumping about, the ways out; in a room while the others play on)
   sounds: 'sounds',        // (every recorded sound unpacks, starts on time and is the one the game plays; without the files the old ones play)
   buttons: 'buttons',      // (the touch buttons of every kind of game, on phones and an iPad: none on top of another)
@@ -926,6 +928,31 @@ async function admin(page, errors) {
   ben.leave();
   globalThis.fetch = nodeFetch;
 }
+// Flickering walls (check_planes.mjs), map by map, on High graphics
+const fpv = (map) => ({ kind: 'fpv', map, laps: 1 }), run = (map) => ({ kind: 'dr', learn: true, map, bots: 0, rounds: 4, level: 'easy' }), town = (map) => ({ kind: 'hd', mode: 'task', map, bots: 1, rounds: 5, level: 'easy' });
+const FLICKER = {
+  flicker1: { outpost: match('outpost'), foundry: match('foundry'), flame: match('flame'), courtyard: br(3), factory: run('factory'), market: town('market') },
+  flicker2: { canal: match('canal'), frostline: match('frostline'), garage: br(1), skyline: fpv('skyline'), temple: run('temple'), harbour: town('harbour'), estates: GAMES.estates },
+  flicker3: { quarry: dm('quarry'), railyard: dm('railyard'), laser: GAMES.laser, valley: fpv('valley'), ice: run('ice'), park: town('park'), hexlands: GAMES.hexlands },
+  flicker4: { hangar: fpv('hangar'), bando: fpv('bando'), galleries: { ...br(4), cyGal: true }, poolrooms: br(2), winter: town('winter'), station: town('station'), kingdoms: GAMES.kingdoms },
+};
+async function flicker(page, errors, maps) {
+  await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app, null, { timeout: START });
+  for (const [map, cfg] of Object.entries(maps)) {
+    const t0 = Date.now();
+    GAMES.now = cfg; await startGame(page, 'now'); delete GAMES.now;
+    await page.evaluate(async () => { const { resolveGraphics } = await import('./graphics.js'); window.__app.game.applyGraphics(resolveGraphics({ preset: 'high', custom: {} }, false)); });
+    await page.waitForTimeout(500);
+    let r = await page.evaluate(flickerScan, {});
+    if (r.triangles < 2000) errors.push(`${map}: only ${r.triangles} triangles looked at`);
+    // (somebody walking past just then? what is really there is there again a moment later)
+    if (r.found.length) { await page.waitForTimeout(1200); const again = await page.evaluate(flickerScan, {}); r.found = r.found.filter(f => again.found.some(g => g.what === f.what)); }
+    for (const f of r.found.slice(0, 4)) errors.push(`${map}: two surfaces flicker at ${f.at.join(', ')} (${f.px} dots, seen from ${f.from.join(', ')}): ${f.what}`);
+    if (process.env.SHOW) console.log(`    ${map}: ${r.triangles} triangles, ${r.pairs} pairs in one plane, ${r.found.length} flicker (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    await page.evaluate(() => document.getElementById('btn-leave').click());
+  }
+}
 async function check(name) {
   const t0 = Date.now(), errors = [], lost = [];
   const ctx = await browser.newContext({ viewport: { width: 640, height: 360 }, serviceWorkers: 'block' });
@@ -948,6 +975,7 @@ async function check(name) {
     if (GAMES[name] === 'rooms') { await rooms(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'dronemaps') { await dronemaps(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'snow') { await snow(page, errors); what = 'ok'; throw null; }
+    if (GAMES[name] === 'flicker') { await flicker(page, errors, FLICKER[name]); what = 'ok'; throw null; }
     if (GAMES[name] === 'taken') { await taken(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'replay') { await replay(page, errors, name === 'replaylobby', name === 'replaydm'); what = 'ok'; throw null; }
     if (GAMES[name] === 'sounds') { await sounds(page, errors); what = 'ok'; throw null; }

@@ -347,6 +347,7 @@ export class Look {
         mt = this.dress(new THREE.MeshLambertMaterial({ color: col }), { front: style });
       } else if (key === 'rock' || key === 'redrock') mt = this.dress(new THREE.MeshLambertMaterial({ color: key === 'rock' ? '#8d877c' : '#b26a44' }), { rock: 5.5, c2: key === 'rock' ? '#5d6340' : '#d8a06c', moss: key === 'rock' ? 0.5 : 0.45 });
       else { const s = SURF[key] || SURF.concrete; mt = this.dress(new THREE.MeshLambertMaterial({ color: s[2] }), { det: s[0], m: s[1], c2: s[3], relief: s[4], gloss: s[5], old: 1, wide: s[0] === 'asphalt' || s[0] === 'concrete' }); }
+      if (key === 'line') Object.assign(mt, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });      // (paint on a road: from far away it is as deep as the road itself, and flickered)
       this.mats.set(key, mt);
     }
     return this.mats.get(key);

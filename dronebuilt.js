@@ -54,7 +54,7 @@ export function farmHouse(d, gy, add) {
   }
   B(d.mat, 0, H + T * 0.75, 0, 0.5, 0.12, gz * 2 + 0.04);
   const wallY = d.base - d.y;      // (the top of the stone base, seen from the eaves)
-  if (barn) for (const x of [-hw, hw]) for (const z of [-hl, hl]) B(trim, x, wallY / 2, z, 0.3, -wallY, 0.3);
+  if (barn) for (const x of [-hw, hw]) for (const z of [-hl, hl]) B(trim, x, wallY / 2 - 0.02, z, 0.3, -wallY - 0.04, 0.3);
   // things on a side: k 0…3 = +z, +x, −z, −x; u = along it, y = its middle, seen from the eaves
   const side = (k) => { const w = k % 2 ? hl : hw, o = k % 2 ? hw : hl, t = k * Math.PI / 2, S = Math.sin(t), C = Math.cos(t); return { w, at: (u, n) => [u * C + (o + n) * S, -u * S + (o + n) * C], on: (key, u, y, n, sx, sy, sz, rz = 0) => put(key, new THREE.BoxGeometry(sx, sy, sz).rotateZ(rz).translate(u, y, o + n).rotateY(t)), ground: (u) => { const [lx, lz] = [u * C + (o + 0.6) * S, -u * S + (o + 0.6) * C]; return gy(d.x + lx * c + lz * s, d.z - lx * s + lz * c) - d.y; } }; };
   const frame = (f, u, y, w, h, b, key) => { for (const q of [-1, 1]) { f.on(key, u + q * w / 2, y, 0.05, b, h + b, 0.1); f.on(key, u, y + q * h / 2, 0.05, w + b, b, 0.1); } };
@@ -91,7 +91,7 @@ export function cityGround(group, m, look, add) {
   const g = new THREE.Mesh(sheet(W / 2, 0, D / 2, 3000, 3000), look.mat('asphalt')); g.receiveShadow = true; g.userData.casts = false; group.add(g);
   for (let i = 0; i < S.n; i++) for (let k = 0; k < S.n; k++) add(i === 2 && k === 2 ? 'park' : 'sidewalk', slab(o(i) + S.blk / 2, 0.08, o(k) + S.blk / 2, S.blk, 0.16, S.blk));
   // the park's edge, dashed middles, stop lines and crossings
-  { const x = o(2) + S.blk / 2, z = o(2) + S.blk / 2, h = S.blk / 2; for (const s of [-1, 1]) { add('ledge', slab(x, 0.1, z + s * (h - 0.2), S.blk, 0.24, 0.4)); add('ledge', slab(x + s * (h - 0.2), 0.1, z, 0.4, 0.24, S.blk)); } }
+  { const x = o(2) + S.blk / 2, z = o(2) + S.blk / 2, h = S.blk / 2; for (const s of [-1, 1]) { add('ledge', slab(x, 0.1, z + s * (h - 0.18), S.blk + 0.04, 0.24, 0.4)); add('ledge', slab(x + s * (h - 0.18), 0.1, z, 0.4, 0.24, S.blk - 0.76)); } }
   const line = (x, z, w, d) => add('line', sheet(x, 0.015, z, w, d));
   for (let i = 0; i <= S.n; i++) for (let k = 0; k <= S.n; k++) {
     const cx = i * P + S.st / 2, cz = k * P + S.st / 2, r = S.st / 2;

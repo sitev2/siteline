@@ -130,7 +130,7 @@ export function shelfGeometry(len, depth, R = Math.random, keep = []) {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(box(0.04, 1.86, 0.04, sx * (len / 2 - 0.03), 0.93, sz * (depth / 2 - 0.03), post));
   for (const top of SHELF_TOPS) {
     parts.push(box(len, 0.025, depth - 0.02, 0, top - 0.0125, 0, board));
-    parts.push(box(len, 0.05, 0.02, 0, top - 0.03, depth / 2 - 0.02, post));                 // the front edge
+    parts.push(box(len + 0.004, 0.05, 0.02, 0, top - 0.028, depth / 2 - 0.018, post));                 // the front edge
   }
   // what is left on the shelves: cardboard boxes, paint tins, a coil of hose (never on a fuse's spot)
   for (let s = 0; s < 3; s++) for (let x = -len / 2 + 0.2; x < len / 2 - 0.15; x += 0.3 + R() * 0.35) {
