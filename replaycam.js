@@ -70,7 +70,7 @@ export class Cameras {
       // (from one camera into the next; a jump to another place on the tape is a cut, and so is a TV camera that hands over)
       const soft = !fresh && this.pose && this.kind !== 'intro' && kind !== 'intro' && !(kind === 'eyes' && this.kind === 'eyes');
       this.from = soft ? this.pose : null; this.k = soft ? 0 : 1;
-      this.kind = kind; this.spot = this.aim = this.other = this.lift = null; this.lost = 0;
+      this.kind = kind; this.spot = this.aim = this.other = this.lift = this.was = this.still = null; this.lost = 0;
       if (fresh) { this.fy = null; this.fd = null; }
     }
     if (this.k < 1) this.k = Math.min(1, this.k + dt / BLEND);
@@ -130,6 +130,13 @@ export class Cameras {
     const q = this.pull(o, p);
     this.fd = this.fd == null || q.far < this.fd ? q.far : this.fd + (q.far - this.fd) * Math.min(1, dt * 5);
     return at(o.x + q.dx * this.fd, o.y + q.dy * this.fd, o.z + q.dz * this.fd);
+  }
+  // the same where it goes round a kill: with a wall or a post all of a sudden in between, it doesn't hop over to this side of it. It
+  // stays where it is from then on and only turns
+  glide(p, dt) {
+    const q = this.was;
+    if (!this.still && q && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) > 0.35 + dt * 4 && !this.world.blocked(q.x, q.z, 0.05, q.y, 0, 0.05)) this.still = q;
+    return this.was = this.still || p;
   }
   body(r) { return r.alive ? null : this.g.ragdolls.chestOf(r.id); }
 
@@ -266,14 +273,14 @@ export class Cameras {
     if (S.how === 'round') {
       const a = S.a + S.way * ease(Math.min(1, into / (before + H.ms + 900))) * 2.05, u = ((a / Math.PI / 2 % 1 + 1) % 1) * 24, n = Math.floor(u) % 24, R = S.ring[n] + (S.ring[(n + 1) % 24] - S.ring[n]) * (u - Math.floor(u));
       const q = this.pull(S.m, at(S.m.x + Math.sin(a) * R, S.m.y + 0.35 + 0.5 * k, S.m.z + Math.cos(a) * R)), l = after > 0 ? ease(after / 600) * 0.6 : 0;
-      return facing(at(S.m.x + q.dx * q.far, S.m.y + q.dy * q.far, S.m.z + q.dz * q.far), at(S.m.x + (aim.x - S.m.x) * l, S.m.y + (aim.y - S.m.y) * l, S.m.z + (aim.z - S.m.z) * l), 58);
+      return facing(this.glide(at(S.m.x + q.dx * q.far, S.m.y + q.dy * q.far, S.m.z + q.dz * q.far), dt), at(S.m.x + (aim.x - S.m.x) * l, S.m.y + (aim.y - S.m.y) * l, S.m.z + (aim.z - S.m.z) * l), 58);
     }
     const { o, e, L, f, R, side } = S;
     if (after <= 0) {
       // over the gun until it fires; then the bullet is slow at first, flies, and is slow again just before it hits
       const b = into < before ? 0 : 0.7 * k + (L - 0.7) * ease(k) ** 1.6, back = Math.min(b - 0.95, L - 2.3), on = Math.max(0, back), w = side * (0.42 - 0.22 * ease(k * 2)), up = 0.16 - 0.05 * k;
       const l = at(o.x + f.x * on, o.y + f.y * on, o.z + f.z * on), q = this.pull(l, at(o.x + f.x * back + R.x * w, o.y + f.y * back + up, o.z + f.z * back + R.z * w), 0.18, 0);
-      const p = at(l.x + q.dx * q.far, l.y + q.dy * q.far, l.z + q.dz * q.far);
+      const p = this.was = at(l.x + q.dx * q.far, l.y + q.dy * q.far, l.z + q.dz * q.far);
       if (into >= before && b < L - 0.05) {
         // (out of the barrel, where that can be seen)
         const M = S.gun || (S.gun = (r.model && r.model.root.visible && g.remoteMuzzle(r)) || o), s = Math.hypot(M.x - o.x, M.y - o.y, M.z - o.z) < 1.6 ? M : o, u = b / L;
@@ -286,7 +293,7 @@ export class Cameras {
     }
     const u = ease(Math.min(1, after / 1500)), a = S.a + S.way * 0.95 * u + side * 0.09, D = 2.3 + 0.5 * u;
     if (this.fd == null) this.fd = D;
-    return facing(this.reach(e, at(e.x + Math.sin(a) * D, e.y + 0.11 + 0.55 * u - f.y * 2.3 * (1 - u), e.z + Math.cos(a) * D), dt), aim, 48);
+    return facing(this.glide(this.reach(e, at(e.x + Math.sin(a) * D, e.y + 0.11 + 0.55 * u - f.y * 2.3 * (1 - u), e.z + Math.cos(a) * D), dt), dt), aim, 48);
   }
 
   // wherever you like, through walls too, also while the picture stands still

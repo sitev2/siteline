@@ -141,7 +141,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   - `replaycam.js` `Cameras` (owner: "not just first person, other places too, like above or idk, make it look really cool"): `CAMS` = auto "Director" (the default) / eyes / follow / top / film "TV cameras"
     / free. `choose()` picks the camera once a picture (the director: highlights = `intro` flying down into their head → eyes → `kill`; whole match = eyes round every shot, kill, plant (`between`), else
     above / TV / behind), `view()` says where it is (null = exactly their eyes). `plan()` = how a kill is shown: along with the bullet on the shot's real line, round both when under 6.5 m, a TV camera when
-    something was in between. Everything is looked for with rays (`pull`, `sees`, `look`), so the camera isn't in a wall and the player isn't hidden: measure that after a change (every kill of a match on
+    something was in between. Everything is looked for with rays (`pull`, `sees`, `look`; `glide` = it stays put when a wall is suddenly in between, v15.5), so the camera isn't in a wall and the player isn't hidden: measure that after a change (every kill of a match on
     every map, `g.loop` without drawing, like `window.__undrawn` in check_page.mjs), pictures alone don't show it. `body.rp-film` = no radar / health, `body.rp-clean` = black bars, nothing but the picture.
   - `replaymarks.js` `Marks` (v15.2; owner, after seeing a video of it: "make it so you can distinguish the player"): a line round everybody in their team's colour, white and thicker round the watched one
     (each part of the body once more, `hull()`, from its inside and drawn 25 cm behind itself; hangs on the model's `rag` parts, so a ragdoll keeps it; never through walls), and names as page elements in
@@ -153,7 +153,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     `body.replay-mode`, `rp-idle` = buttons away after 3 s), keys, touch, controller (padnav.js + `pads()`).
   - main.js: `record(msg)` at the top of `deliver` (its errors never stop a match), `recordSent`, `openReplay(kind)`, `closeReplay(back)`. `app.replay` is set and `app.game` is null while watching (one 3D
     picture at a time: the finished game ends first). `start` closes it and the match begins; `lobby` waits behind it (`app.replayFrom`).
-  - `node check_replay.mjs [seed]` (~4 s, real bot games), `node check_page.mjs replay replaydm replaylobby` (jumping about against the tape, every camera, the instant replays, every button on nine screen sizes, all the ways out).
+  - `node check_replay.mjs [seed]` (~8 s, real bot games, and the camera on 6000 made-up kills), `node check_page.mjs replay replaydm replaylobby` (jumping about against the tape, every camera, the instant replays, every button on nine screen sizes, all the ways out).
 - `netlog.js` — connection log: every host/join/server attempt saves its steps (matchmaking, ICE states, routes
   offered/tried from getStats, errors, drops, page hidden/offline) in localStorage (last 20). Copy via the error box
   (“Copy details”) or Connection check (“Copy everything”). Practice invite rooms only log when a friend connects.

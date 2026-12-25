@@ -1,4 +1,4 @@
-// Replays and highlights (replay.js) with no graphics: `node check_replay.mjs [seed]` (~3 s). Exit code 1 if something fails.
+// Replays and highlights (replay.js) with no graphics: `node check_replay.mjs [seed]` (~8 s). Exit code 1 if something fails.
 // Whole bot games on the real server.js, recorded the way a player's screen does it: every snapshot comes back off the tape as it
 // went on, an internet hiccup is smoothed out again, my own shots come before my kills; the highlights (made-up rounds where the
 // right answer is known, and real games) and the pieces of tape they show.
@@ -223,6 +223,38 @@ console.log('which moments count');
 console.log('what gets a replay');
 ok(recordable({ mode: 'dm' }) && recordable({ mode: 'wingman' }) && !recordable({ mode: 'wingman', practice: true }) && !recordable({ mode: 'br' }) && !recordable({ mode: 'kd' }), '2v2 and deathmatch, not the range or the other modes');
 { const R = new Recorder({ map: 'outpost', mode: 'dm', roster: [] }, 'a'); ok(R.finish({}) === null, 'a match that ended before it began leaves no tape'); }
+
+console.log('the camera of the instant replay (replaycam.js)');
+{
+  // made-up kills between places that see each other, on two tight maps: it may ease in before a wall, never hop past one in one picture
+  const { Cameras } = await import('./replaycam.js'), { World, EYE } = await import('./world.js'), { resolveMap } = await import('./maps.js');
+  let kills = 0, worst = 0, hops = 0, walls = 0; const how = {};
+  for (const m of ['foundry', 'canal']) {
+    const W = new World(resolveMap(m));
+    const spot = () => { for (;;) { const x = rand() * W.width, z = rand() * W.depth, y = W.groundAt(x, z, 1.5, 0.3); if (y > -1 && y < 6 && !W.blocked(x, z, 0.3, y, 0, 1.8)) return { x, y, z }; } };
+    for (let n = 0; n < 3000;) {
+      const K = spot(), V = spot(), d = Math.hypot(K.x - V.x, K.z - V.z), o = [K.x, K.y + EYE, K.z], e = [V.x, V.y + 1.3, V.z], f = e.map((q, i) => q - o[i]), L = Math.hypot(...f);
+      if (d < 1.5 || d > 45 || W.trace(...o, f[0] / L, f[1] / L, f[2] / L, L).t < L - 0.01) continue;
+      n++; kills++;
+      const ms = Math.round(1000 + Math.min(900, d * 28)), who = { k: { ...K, yaw: Math.atan2(-f[0], -f[2]), pitch: 0 }, v: { ...V, yaw: 0, pitch: 0 } }, hit = 900 + ms;
+      const cut = { p0: 0, from: 0, to: 2300, len: 2300 + ms, again: true, chapter: 0, hold: { t: 900, ms, who: 'k', victim: 'v', head: false, o, ends: [e.map((q, i) => q + f[i] / L * 3)] } };
+      const g = { scene: { add() {} }, world: W, settings: {}, tracers: [], remotes: new Map(), playing: false, speed: 1, reel: true, chapter: 0, c: 0, watch: 'k', track: { cuts: [cut], chapters: [{ p: 0 }] }, rec: { pose: (id) => ({ ...who[id] }), events: [] } };
+      for (const id of ['k', 'v']) g.remotes.set(id, { id, alive: true, rp: who[id], model: null });
+      g.ragdolls = { chestOf: (id) => (id === 'v' && g.p > hit ? { x: V.x, y: V.y + Math.max(0.25, 1.2 - (g.p - hit) / 600), z: V.z } : null) };
+      const C = new Cameras(g); let was = null, hop = 0, wall = 0;
+      for (let p = 0; p < cut.len; p += p > hit && p < hit + 750 ? 5.8 : 16.7) {
+        g.p = p; g.t = p < 900 ? p : Math.max(900, p - ms); g.remotes.get('v').alive = p <= hit;
+        C.choose(1 / 60, !p); const q = C.view(1 / 60);
+        if (was && was.spot === C.spot && was.other === C.other) hop = Math.max(hop, Math.hypot(q.x - was.x, q.y - was.y, q.z - was.z));
+        if (W.blocked(q.x, q.z, 0.02, q.y, 0, 0.02)) wall++;
+        was = { x: q.x, y: q.y, z: q.z, spot: C.spot, other: C.other };
+      }
+      how[cut.plan.how] = (how[cut.plan.how] || 0) + 1; worst = Math.max(worst, hop); if (hop > 1.6) hops++; if (wall > 6) walls++;
+    }
+  }
+  ok(!hops && how.bullet > 1000 && how.round > 500, `${kills} kills (${Object.entries(how).map(([k, n]) => `${n} ${k}`).join(', ')}): ${hops ? `it jumps in ${hops} of them` : 'it never jumps'} (at most ${worst.toFixed(1)} m from one picture to the next)`);
+  ok(walls < kills * 0.002, `and isn't in a wall (${walls} times)`);
+}
 
 console.log(bad ? `${bad} FAILED` : 'replays: all checks passed');
 process.exit(bad ? 1 : 0);
