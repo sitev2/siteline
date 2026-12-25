@@ -107,7 +107,7 @@ export class BoardGame {
     this.renderHud();
     this.placeCamera();
 
-    sfx.setRoom('house');
+    sfx.setRoom('house', 'bg');
     this.last = performance.now();
     this.t = 0;
     this.loop = this.loop.bind(this);

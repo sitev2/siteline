@@ -140,7 +140,7 @@ export class KingdomsGame {
     this.cam.y = Math.max(0, heightAt(this.map, this.cam.x, this.cam.z));
     this.placeCamera();
 
-    sfx.setRoom('beach');
+    sfx.setRoom('beach', 'kd');
     sfx.startAmbience('beach', false, { x: KD_SIZE / 2, z: KD_SIZE / 2 }, KD_SIZE / 2);
     this.last = performance.now();
     this.t = 0;

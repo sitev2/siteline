@@ -136,7 +136,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     deathmatch (over on the winning kill itself), adds `TAIL` 1.5 s of standing still. `findHighlights` = points per moment (`REEL` = the numbers), best one last, your own best always in it, never a
     word about the spoon; `reelTrack` / `fullTrack` = which pieces of tape in which order (`Track`), `marksOf` = the timeline's marks. Every highlight ends with a cut `again` = its last kill once
     more, with `hold` = the tape stands still at the shot (`timeIn`, `holding`) while the timeline and the camera go on; other cameras than the director skip these cuts.
-    `finish` puts every shot at least 1 ms before the kill it made (v15.4): where the clock counts whole milliseconds (iPad, iPhone, Firefox) or after a hiccup both got the same time, and the
+    `finish` puts every shot at least 1 ms before the kill it made (v15.5): where the clock counts whole milliseconds (iPad, iPhone, Firefox) or after a hiccup both got the same time, and the
     victim was gone while time stood still.
   - `replaycam.js` `Cameras` (owner: "not just first person, other places too, like above or idk, make it look really cool"): `CAMS` = auto "Director" (the default) / eyes / follow / top / film "TV cameras"
     / free. `choose()` picks the camera once a picture (the director: highlights = `intro` flying down into their head → eyes → `kill`; whole match = eyes round every shot, kill, plant (`between`), else
@@ -163,7 +163,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   (PeerJS) and direct UDP; plain-language verdict + Copy results (for school/work Wi-Fi problems)
 - `world.js` (multi-level map model, collision, wall-bang penetration; `blocked` also refuses a step up that leaves no head room — v6.9, players got wedged between Green Hills' stairs and the floor above), `maps.js` (map
   build scripts), `mapview.js` (3D scene; a wall's top/underside is hidden only by a VISIBLE wall touching it — invisible '_' spans and
-  props don't count, they left see-through strips, e.g. Flame's upstairs floor edge under the '_rail'), `mapdeco.js` (visual-only dressing read from the span grid: wall caps, windows/doors, lamps, pipes, decals, distant scenery — no collision), `houses.js` (village houses: tiled roofs, windows, shutters, balconies, church/tower/inn details), `models.js` (characters with arm IK + gun models with moving parts, all built in code), `textures.js`, `audio.js` (all sound synthesised in code: 3D positional, per-map reverb, wall muffling, layered gunshots, surface footsteps (per-map loudness: `STEP_VOLUME` in `game.js` → `setStepVolume`; outpost and flame 0.6 = 40 % quieter, owner's request, landings too), reload/bolt/pump sequences timed to `anim.js`, ambience; `__test` renders buffers for checks),
+  props don't count, they left see-through strips, e.g. Flame's upstairs floor edge under the '_rail'), `mapdeco.js` (visual-only dressing read from the span grid: wall caps, windows/doors, lamps, pipes, decals, distant scenery — no collision), `houses.js` (village houses: tiled roofs, windows, shutters, balconies, church/tower/inn details), `models.js` (characters with arm IK + gun models with moving parts, all built in code), `textures.js`, `audio.js` (all sound, recorded or made in code: 3D positional, per-map reverb, wall muffling, layered gunshots, surface footsteps (per-map loudness: `STEP_VOLUME` in `game.js` → `setStepVolume`; outpost and flame 0.6 = 40 % quieter, owner's request, landings too), reload/bolt/pump sequences timed to `anim.js`, ambience; `__test` renders buffers for checks),
   `input.js` (keyboard/mouse + touch; where a browser refuses pointer lock — some embedded browsers/webviews refuse every
   `requestPointerLock` — `lockUnavailable` turns on "drag to look": hold the RIGHT button and move the mouse, left still fires,
   the lock is still asked for on each click; `onLockError` → `hud.lockHint` toast once a session), `hud.js`, `weapons.js` (weapon stats)
@@ -182,7 +182,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   `rawDamage` + `applyArmor`, damage per hit and money, movement spread, tagging, and the musts (AK-47 + Deagle one-tap helmets out to 40 m,
   AWP one body shot through Kevlar, SSG 08 headshots, nothing else one-taps a helmet; exit code 1 if one fails). `--plain` = the kill table only.
   Tagging (getting shot slows you, `me.tag` in game.js) is `TAGGING` / `tagAmount(dmg)` in `weapons.js`: up to 45 % slower, scaled by the hit's damage (full from 30), gone in 0.5 s.
-- Gun sounds, hits and impacts (v9.5, weapons polish 3/3; all in `audio.js`): each gun has its own voice in `VOICE` (keyed by gun id:
+- Gun sounds, hits and impacts made in code (v9.5, weapons polish 3/3; all in `audio.js`; since v15.4 heard only when a recording isn't there): each gun has its own voice in `VOICE` (keyed by gun id:
   `crack` N-wave + hiss, `body` resonant noise bands, `blast`, `boom`, `mech` ringing metal partials + `clicks`, `tail` with far `slaps`,
   `grit` = drive), built by `gunBuffer`; `matchLoud` scales each shot so its first 0.35 s is exactly as loud as the old shots per kind
   (`LOUD`: pistol 0.295, smg 0.32, rifle 0.38, shotgun 0.448, sniper 0.487, silenced 0.117) — keep it, so footsteps stay audible.
@@ -194,6 +194,18 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   map's ground) → `Game.impactFx(x, y, z, normal, { own, sound })`: puffs + `addChips` (Points, chips / splinters / droplets) +
   `addSparks` (additive streaks + glowing heads) updated in `updateDebris`, and `sfx.playImpact(surface, pos)` (`IMPACT` in audio.js,
   12 % ricochet whine off stone / metal; at most 3 per 60 ms, within 32 m). `__test.gun`, `__test.impact(s, rico)`, `__test.surfaces()`.
+- **Recorded sounds** (v15.4; owner: "i want to update the sound effects"; before, everything was made in code): 153 sounds the owner picked one by one on a listening page (old next
+  to new). `snd-guns.mp3` (guns, reloads, hits, impacts), `snd-rooms.mp3` (doors, Backrooms, pool), `snd-modes.mp3` (drones, Deathrun, Kingdoms, board games, Estates / Hexlands)
+  + `soundlist.js` (what is where) are WRITTEN by `node pack_sounds.mjs id=a.wav,b.wav …` (needs ffmpeg; `--list file.json`, `--drop id`; other sounds keep their bytes): never edit them by hand.
+  Ids: `gun_<weapon>`, `make_<MAKERS name>`, `mag_` / `action_` (own reload parts of AKs, M4s, pistols: `OWN` in audio.js), `imp_<surface>[Rico]`, `step_` / `land_<surface>`, `door_`, `br_`, `mon_`,
+  `pool_`, `dr_`, `run_`, `kd_`, `bg_`, `es_<kind>` = the kinds of the tables in audio.js. A new sound with such an id is played at once, no other code needed.
+  - `recorded.js`: `take(id)` = a variation, or null → audio.js plays the one made in code (**keep those**: they play until the files are here, or when they never come).
+    `setRoom(theme, kind)` gets ready what that kind of game needs (`NEEDS`) and forgets the rest; the files come after everything else (`fetchSounds` after `loadRest`), and again only when
+    their own fingerprint changes (`PACKS[…].v`), not with every update. Each sound starts with a tick at `MARK`: browsers add a different silence in front of an mp3, the tick shows how much.
+  - Loudness: a new sound must be as loud as the one it replaces (guns: see `matchLoud` above), or footsteps get drowned.
+  - Not recorded: menus, beeps, motors, hums, music, the whisper. **Rejected by the owner, still the ones made in code** ("find another"): all footsteps and landings, `pool_splash` / `stroke` / `gurgle` (the owner
+    wants these from ElevenLabs), the tall machine's step `br_clank`, the piece set down `bg_click`.
+  - `node check_page.mjs sounds` (~3 s): all unpack at 44.1 and 48 kHz and start on time, every one is really played by the game, and nothing is silent without the files.
 - `spraywall.js` — the practice range's spray wall (v9.2): a visual-only board ~8 m in front of your first spawn (`Game.sprayWall`, range
   only); bullets that hit it stop there (your screen only) and leave holes; a faint blue outline of the ideal pattern from the spray's first
   bullet sits beside them (`settings.practice.sprayGuide`, Practice menu `#p-sprayguide`); reloading or switching guns clears it.
@@ -2041,7 +2053,8 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   (The Metered relay settings were removed at the owner's request; don't bring them back unless asked.)
 - Originals only: no maps, characters, logos or assets copied from existing games
   (for example, no recreations of CS maps).
-- All art and sound is generated in code; there are no image or audio asset files.
+- All art is generated in code; there are no image files. Sounds: recordings the owner picked (`snd-*.mp3`, see **Recorded sounds**), the rest
+  made in code. Only add recordings that are CC0 / public domain or that the owner has the rights to, and credit them in `README.md`.
 - No vines/ivy anywhere, and no dry-grass tufts or dirt patches on Flame (the owner removed them).
 
 ## Home server (`server/`)

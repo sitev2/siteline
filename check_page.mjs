@@ -30,6 +30,7 @@ const GAMES = {
   rooms: 'rooms',          // (Level 0 draws only the rooms you can see: nothing you should see may be missing)
   taken: 'taken',          // (a phone takes the 3D picture away for a moment, e.g. while another app is open)
   replay: 'replay', replaydm: 'replay', replaylobby: 'replay',      // (highlights and the full replay of a match: watching, jumping about, the ways out; in a room while the others play on)
+  sounds: 'sounds',        // (every recorded sound unpacks, starts on time and is the one the game plays; without the files the old ones play)
   buttons: 'buttons',      // (the touch buttons of every kind of game, on phones and an iPad: none on top of another)
   range: { kind: 'range', map: 'outpost', level: 'easy', behavior: 'still', count: 3 },
   outpost: match('outpost'), foundry: match('foundry'), frostline: match('frostline'), canal: match('canal'), flame: match('flame'),
@@ -166,6 +167,83 @@ async function inarow(page, errors) {
     if (now !== 1) errors.push(`${n}: ${now} 3D pictures in use during the game, not 1`);
     if (left) errors.push(`${n}: its 3D picture stays in memory after leaving`);
   }
+}
+// The recorded sounds (recorded.js): every one unpacks at both sample rates phones and computers use, with something in every
+// take and nothing of the tick in front of it; each play function really plays the recording; and with the files missing the
+// game still makes a sound.
+async function sounds(page, errors) {
+  await page.route(/snd-\w+\.mp3/, r => r.abort());
+  await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app, null, { timeout: START });
+  const spy = () => {
+    window.__played = [];
+    AudioBufferSourceNode.prototype.start = function () { window.__played.push(this.buffer); if (this.onended) this.onended(); };
+  };
+  const all = async () => {
+    const a = await import('./audio.js'), rec = await import('./recorded.js'), { SOUNDS } = await import('./soundlist.js'), { WEAPONS } = await import('./weapons.js'), bad = [];
+    const at = { x: 1, y: 0, z: 1 }, own = { screech: () => a.playScreech(at) };
+    const how = {
+      gun: k => a.playShot(k, { silenced: !!WEAPONS[k].silenced }), door: k => a.playDoor(at, k), br: k => a.playBR(k, at), mon: k => own[k](), pool: k => a.playPool(k, at),
+      dr: k => a.playDrone(k, at), run: k => a.playRun(k, at), kd: k => a.playKd(k, at), bg: k => a.playBg(k), es: k => a.playEs(k),
+      step: k => a.playStep({ surface: k }), land: k => a.playLand({ surface: k }),
+      imp: k => { const r = Math.random, rico = /Rico$/.test(k); Math.random = () => (rico ? 0.01 : 0.5); try { a.playImpact(k.replace('Rico', ''), at); } finally { Math.random = r; } },
+    };
+    // (the parts of reloads and the hits: through everything that plays them)
+    const many = () => {
+      for (const id of Object.keys(WEAPONS)) { a.reloadSequence(id, true); a.reloadSequence(id, false); a.boltSequence(id); a.pumpSequence(id); a.playEquip(id); a.inspectSequence(id); if (WEAPONS[id].reloadType === 'shell') a.inspectSequence(id, 'rack'); }
+      for (const h of [0, 1]) for (const s of [0, 1]) { a.playHit(h, s); a.playKill(h, s); }
+      a.playHurt('body', false); a.playExplosion(at); a.playDrop(at); a.playCasing(at); a.playDryFire();
+    };
+    return { a, rec, SOUNDS, bad, how, many };
+  };
+  await page.evaluate(`window.__all = ${all}; (${spy})()`);
+  await page.waitForFunction(() => window.__app && !document.getElementById('menu').classList.contains('hidden'), null, { timeout: START });
+  // the files don't come: every sound is the one made in code
+  const quiet = await page.evaluate(async () => {
+    const { a, rec, SOUNDS, how, many } = await window.__all(), none = [];
+    a.initAudio(); a.setRoom('desert', 'match');
+    for (const id of Object.keys(SOUNDS)) { const [g, k] = id.split(/_(.*)/); window.__played = []; if (how[g]) { how[g](k); if (!window.__played.length || !window.__played[0]) none.push(id); } }
+    window.__played = []; many(); if (window.__played.length < 60) none.push('reloads');
+    if (rec.__recTest.ready.size) none.push('(the files were not held back)');
+    return none;
+  });
+  if (quiet.length) errors.push(`silent when the sound files don't load: ${quiet.slice(0, 12).join(', ')}`);
+  await page.unroute(/snd-\w+\.mp3/);
+  await page.goto(HOME + '?debug', { waitUntil: 'load', timeout: START });
+  await page.waitForFunction(() => window.__app && !document.getElementById('menu').classList.contains('hidden'), null, { timeout: START });
+  await page.evaluate(`window.__all = ${all}; (${spy})()`);
+  const r = await page.evaluate(async () => {
+    const { a, rec, SOUNDS, bad, how, many } = await window.__all(), T = rec.__recTest, ids = Object.keys(SOUNDS), len = {};
+    for (const rate of [44100, 48000]) {
+      const c = new OfflineAudioContext(1, 1, rate), next = ids.slice();
+      await Promise.all([0, 1, 2, 3].map(async () => { for (let id; (id = next.shift());) {
+        const s = SOUNDS[id], u = await T.unpack(id, c);
+        u.takes.forEach((b, i) => {
+          const x = b.getChannelData(0), n = x.length; let top = 0, first = 0;
+          for (let j = 0; j < n; j++) top = Math.max(top, Math.abs(x[j]));
+          while (first < n && Math.abs(x[first]) < top * 0.02) first++;
+          if (top < 0.03 || top > 1.3) bad.push(`${id} take ${i} at ${rate}: loudest ${top.toFixed(2)}`);
+          if (Math.abs(n / rate - s.takes[i][1]) > 0.02) bad.push(`${id} take ${i} at ${rate}: ${(n / rate).toFixed(2)} s, not ${s.takes[i][1]}`);
+          // (the same start in both: the tick was found)
+          const key = `${id} ${i}`; if (len[key] != null && Math.abs(len[key] - first / rate) > 0.004) bad.push(`${key} starts at ${(len[key] * 1000).toFixed(0)} ms at one rate and ${(first / rate * 1000).toFixed(0)} ms at the other`); len[key] = first / rate;
+        });
+      } }));
+    }
+    // played by the game: what is heard is one of its takes
+    a.initAudio();
+    const heard = new Set();
+    for (const kind of ['match', 'br', 'hd', 'dr', 'fpv', 'kd', 'bg', 'es']) {
+      a.setRoom('desert', kind); await Promise.all([...T.groups.values()]);
+      const have = [...T.ready.keys()], whose = new Map(have.flatMap(id => T.ready.get(id).takes.map(b => [b, id])));
+      for (const id of have) { const [g, k] = id.split(/_(.*)/); if (!how[g]) continue; window.__played = []; how[g](k); if (whose.get(window.__played[0]) !== id) bad.push(`${id} is not what the game plays in a '${kind}' game`); else heard.add(id); }
+      if (kind === 'match') { window.__played = []; many(); for (const b of window.__played) heard.add(whose.get(b)); }
+      if (kind === 'kd' && have.some(id => id.startsWith('gun_'))) bad.push('the guns stay in memory in a Kingdoms game');
+    }
+    for (const id of ids) if (!heard.has(id)) bad.push(`${id} is never played`);
+    return { bad, n: ids.length };
+  });
+  errors.push(...r.bad.slice(0, 20));
+  console.log(`      ${r.n} recorded sounds`);
 }
 // The 3D picture goes and comes back empty: the game must look the same again (Outpost's walls stayed darker without their
 // reflections, the Poolrooms lost their patches of sunlight).
@@ -617,6 +695,7 @@ async function check(name) {
     if (GAMES[name] === 'rooms') { await rooms(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'taken') { await taken(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'replay') { await replay(page, errors, name === 'replaylobby', name === 'replaydm'); what = 'ok'; throw null; }
+    if (GAMES[name] === 'sounds') { await sounds(page, errors); what = 'ok'; throw null; }
     if (GAMES[name] === 'buttons') { await buttons(page, errors); what = 'ok'; throw null; }
     // (the graphics stay on "auto", like a new player's; the picture is small because build computers have no graphics card)
     await page.addInitScript(() => { try { localStorage.setItem('siteline-tutorial', '1'); } catch (e) { /* ignore */ } });

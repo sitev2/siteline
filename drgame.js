@@ -138,7 +138,7 @@ export class DeathrunGame {
     this.rags = new Ragdolls(this.scene, { w: 0, h: 0, cellSpans: () => [] });
     this.ragBoxes = new Set();
     const th = themeOf(this.course);
-    sfx.setRoom(th.room);
+    sfx.setRoom(th.room, 'dr');
     sfx.startAmbience(th.amb, false, { x: this.course.L / 2, z: 0 }, this.course.L / 2);
     sfx.startRunMusic(this.course.theme);
     this.surfCache = new Map();
