@@ -145,7 +145,7 @@ export class HexlandsGame {
     this.goal = null; this.touchedAt = -99;
     this.placeCamera();
 
-    sfx.setRoom('sunny');
+    sfx.setRoom('sunny', 'es');
     sfx.startAmbience('beach', false, { x: 0, z: 0 }, 30);
     this.last = performance.now();
     this.t = 0;

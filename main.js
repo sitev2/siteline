@@ -3226,7 +3226,7 @@ function init() {
   if (window.SITELINE_BOOTED) window.SITELINE_BOOTED();      // (the top of index.html: it all arrived, no need to open again)
   startAutoUpdate();
   // the home screen works: now the rest, quietly (loader.js); the menus first, they are what a tap needs next
-  need('menus').catch(() => {}).then(() => loadRest(window.SITELINE_REST || [], window.SITELINE_V));
+  need('menus').catch(() => {}).then(() => loadRest(window.SITELINE_REST || [], window.SITELINE_V)).then(() => audio && audio.fetchSounds());      // (the recorded sounds last)
 }
 
 window.__debug = new URLSearchParams(location.search).has('debug');

@@ -206,4 +206,6 @@ It confirms every spawn, the site and any `checkPoints` you list can be reached 
 - [three.js](https://threejs.org) — MIT License (`THREE-LICENSE.txt`)
 - [PeerJS](https://peerjs.com) — MIT License (`PEERJS-LICENSE.txt`)
 - [cannon-es](https://github.com/pmndrs/cannon-es) 0.20.0 — MIT License (`CANNON-LICENSE.txt`)
-- All models, textures and sounds are generated in code.
+- Recorded sounds (`snd-*.mp3`), all CC0 / public domain: [Kenney](https://kenney.nl), Ben Jaszczak and team (The Free Firearm Sound Library),
+  rubberduck, Ben Burnes, CaptSubtle, NazdyNate, MissLav, Team Forbidden (Warfork), garsipal, jcallison, dave.des, qubodup
+- All models, textures and the other sounds are generated in code.
