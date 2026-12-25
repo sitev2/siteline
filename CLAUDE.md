@@ -281,14 +281,18 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   Hidden since v13.3 (owner, Dec 18: "dont show ANYTHING REVEALING it"): never mention it in patch notes, patch details or anything other players see; its pause-menu section is built in main.js only after the host confirms the admin account.
   hacks…"): a section `#pause-admin` in the pause menu with `CHEATS` wall (red see-through figures over enemies, `Game.updateXray`), aim
   (`Game.adminAim`: nearest enemy head within 25° that no wall hides, recoil allowed for), ammo (`fireOnce` keeps the mag), recoil (no spread /
-  pattern / kick), god (host-side: `p.god` in `Server.damage` and `explode`), speed (`SPEED_K` 1.6 on the wish speed). Only for `public.admins`
+  pattern / kick), god (host-side: `p.god` in `Server.damage` and `explode`), speed (`SPEED_K` 1.6 on the wish speed and on the `MAX_SPEED` cap, which
+  otherwise held it near 1.3). `adminTargets` counts the practice range's dummies too (the range and the lobby warm-up have nothing else). The warm-up range
+  (`app.warm.server`) is a host of its own: `deliverWarm` runs the same code check against it (`adminClaim(n, warmSend)`), and `{t:'cheat'}` goes to both
+  hosts, so god mode works there too. Only for `public.admins`
   (test123), checked server-side, never by name: `Server.addPlayer` sends that seat alone `{t:'admNonce', n}` (24 random chars); main.js
   `adminClaim` (only when `acct.isAdmin()`) registers it with `admin_claim` (admins only) and sends `{t:'adm'}`; the host calls
   `admin_check(nonce)` (anon, single use, 10 min; `checkAdminNonce` in server.js, fetch to Supabase, works on the home server too) and only then
   sets `p.admin` and sends `{t:'admOk'}` → `adminp.setVerified(true)`; `cheat(k)` is false until then; every `welcome` resets it.
   `{t:'cheat', god}` only counts when `p.admin`. Fair play (owner's default): a game in which any cheat was on (`adminp.usedThisGame()`,
   set in `beginGame` → `newGame()` and on each switch) pays no coins and reports no stats (`reportToAccount` returns at once with a toast).
-  `node check_admin.mjs` (real server.js, pretend database).
+  `node check_admin.mjs` (real server.js, pretend database); `node check_page.mjs admin` tries every switch in the real page with a pretend database
+  (practice range, practice match, lobby warm-up, online match on the real server.mjs, where a second player's hit must do nothing with god mode on).
 - `icons.js` — white line icons (SVG drawn in code) used INSTEAD of emojis everywhere (owner's choice): `<i data-icon="cart">` in HTML
   (`fillIcons()` at start-up), `[[cart]]` tokens in hint / centre / toast text (`iconHTML()` escapes the rest), `icon(name)` in code.
   Don't add emojis to the UI; add an icon to `PATHS` instead. New game .js files must also go in a file list in `index.html`. Plain text marks (✓ ✕ → arrows) are fine.
@@ -489,7 +493,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
 - `envmap.js` — `skyEnv(renderer, { night })` = the sky + sun reflection picture (PMREM) the 3D client uses for metal (moved out of
   game.js); `metalEnv(scene, env)` gives it to every metallic material that has none (Deathrun, Board games and Estates call it once a
   second; without it their steel drew nearly black). `userData.noEnv` on a material opts out.
-- **The detailed look of the 2v2 / deathmatch maps** (v15.7, real depth v16.0; owner: "make the maps look better, i dont want to add objects, just more detailed, like what was done to the poolrooms"): Effects quality Medium
+- **The detailed look of the 2v2 / deathmatch maps** (v15.7, real depth v16.2; owner: "make the maps look better, i dont want to add objects, just more detailed, like what was done to the poolrooms"): Effects quality Medium
   and up (`wantsFx(gfx)`); Low is the plain look, to the pixel as before (keep it so). Also on the drone-only maps, and when drones fly over any of them. NOT the Backrooms levels or `backroomsdm`. Drawing only: no object added, no collision touched.
   - `surfaces.js`: `KINDS` = 24 surfaces (blocks, brick, cobble, planks, metal, snow…) as shader code `surf(p)` (p in metres → colour factor, "under" mask, gloss, cavity, height), painted ONCE on the graphics chip into two
     tileable pictures each (`surfacePainter(renderer, px, aniso)`: `get(kind)`, `noise()`; 1024 px on High, 512 on Medium; kept per renderer, painted again after a lost picture). The map's own colours stay: a surface only multiplies them.
@@ -499,7 +503,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     `depthFirst` = a first pass with only depths, so hidden surfaces cost nothing (a third less work); `fxSky`. A material says what it is with `material.userData.fx = { kind, keep, glass, far, turn, gloss }`; otherwise the kind comes from its
     texture (`texture.userData.kind`, textures.js) or the theme's material name (`fxKinds`, `NAMED`). A colour with `.part = 'glass' | 'wood'` (houses.js, housestyles.js, mapdeco.js) goes to a mesh of its own.
     "Is this the ground" in the shader means lower than 6.5 cm: a step of exactly the limit flickered.
-  - Depth (v16.0; owner: "add depth to the bricks, rocks, ect"): a kind with `deep: [lowest, highest, gloss down there, gloss on top]` keeps its real height in the 2nd picture's alpha (instead of the gloss: no 3rd picture, because with 8
+  - Depth (v16.2; owner: "add depth to the bricks, rocks, ect"): a kind with `deep: [lowest, highest, gloss down there, gloss on top]` keeps its real height in the 2nd picture's alpha (instead of the gloss: no 3rd picture, because with 8
     lamps' shadows 15 or all 16 of the 16 pictures a chip allows are in use). `FX_DEEP` in `SURF` follows the line of sight down into it (High 18 steps to 14 m, Medium 8 to 7.5 m), then goes from there towards the sun (`fxSelf` = the next stone's shadow);
     `fxShift` moves the place where the big shadows are looked up to where that light came through the wall's face, so their edges bend over the stones (never look them up below the face: the wall would shade itself). `fxLean` = in the shade
     the tops of stones are lighter than their undersides. `FX_WORN` + `WORN` = rounded, bitten corners and wall tops. Collision and outlines stay flat: only the picture inside a wall's face has depth.
@@ -1356,7 +1360,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   your best lap; Laser Drones only online with no bots. Needs the owner to re-run `supabase.sql`.
 - **Look of the drone maps** (v15.8; owner's list: displacement, procedural textures, alpha cut foliage, instancing, soft shadows, subsurface scattering, planar reflection, animated normals, volumetric
   fog, emissive bloom, "don't listen to everything i say"): drawn only, from Medium effects AND textures up (`fancy` in droneview.js); Low is the old look, pixel for pixel (keep it that way: compare pictures).
-  Only the drone maps' own places; the game's other maps flown over are drawn as in their own modes. Nothing of it is on the host: `dronemaps.js` (what a drone hits) is untouched, no home server update.
+  Only the drone maps' own places; the game's other maps flown over are drawn as in their own modes. Nothing of it is on the host (`dronemaps.js` = what a drone hits; a change there needs the home server updated).
   - `dronelook.js`: `LOOK` = each map's mood in numbers (sky, sun direction, haze, mist, clouds `cover`, `rays`; start here to change one), `SURF` / `FRONTS` = what each material key looks like (surface, metres
     a tile, colour, second colour, relief, gloss). `Look` = one map's light: `mat(key)`, `dress(material, opts)` (any Lambert / Phong / Standard / unlit material gets the same haze, sun shadow, corner shade and
     tone; what comes later, drones and carts, through `g.dress(root)` in drone.js, AFTER cloning materials: clones lose it), `bake` = the sun's shadow of the whole map, drawn once at load (so phones have it;
@@ -1366,6 +1370,9 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     Sharpness from the side (`aniso`) is the dearest thing on a phone: 4 on High, 2 on Medium.
   - `dronenature.js`: ground (steep squares are cut up and pushed INWARDS, never out: a drone may never hit what it can't see; far pieces are drawn plainer, `look.lod`), trees, bushes, blades of grass (`RINGS`), water, falls.
     `dronebuilt.js`: house fronts (rooms behind the glass are drawn by the shader), Skyline's streets and far city, hangar shell, polished floors, Ridgeway's road.
+  - On a slope (v16.0, a screenshot from the owner: Valley's barn hung ~3 m over the grass): what stands on the ground starts at `lowest(m, x, z, sx, sz, ry)` (dronemaps.js), never at the height under its middle;
+    `house()` has a 'stone' base down to there; `check_drones.mjs` fails on anything that hangs. `farmHouse` (dronebuilt.js) draws roofs, gables, doors and windows from the 'roof' deco. Textures laid on from above smear on steep ground:
+    use the way the slope faces (`s1`, `s2`, `dmTri` in dronenature.js).
   - After a change: `node check_page.mjs dronemaps` (every map on High, Medium, Low; a shader a graphics chip refuses shows up there) and look at pictures from High AND Medium.
 - Drone map models (v7.1; since v15.8 the trees, bushes and ledges here are Low's only; owner: "update the models for the drone maps"): `dronemodels.js`, drawn only (collision unchanged): `addTrees`
   (5-tier pines, clustered crowns, branching dead trees), `addDetails` (tank bands + ladders, container frames + door bars, wall copings,

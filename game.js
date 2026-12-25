@@ -2188,8 +2188,8 @@ export class Game {
         v.x += wx * acc; v.z += wz * acc;
       }
     }
-    const hs = Math.hypot(v.x, v.z);
-    if (hs > MAX_SPEED) { v.x *= MAX_SPEED / hs; v.z *= MAX_SPEED / hs; }
+    const hs = Math.hypot(v.x, v.z), cap = MAX_SPEED * (cheat('speed') ? SPEED_K : 1);      // (admin panel: the speed boost lifts the cap too)
+    if (hs > cap) { v.x *= cap / hs; v.z *= cap / hs; }
 
     // standing on a teammate: they carry you along as they move
     const plats = this.boostPlatforms();
@@ -2697,11 +2697,12 @@ export class Game {
   }
 
   // ---------- admin panel (adminpanel.js; only the admin account, once the host has confirmed it) ----------
-  // enemies the admin cheats may look at: alive, seen, not a teammate (everyone in deathmatch), no monsters
+  // enemies the admin cheats may look at: alive, seen, not a teammate (everyone in deathmatch), no monsters. The practice
+  // range's targets count too (dummies: the range and the lobby warm-up have nothing else to aim at)
   adminTargets() {
     const out = [];
     for (const r of this.remotes.values()) {
-      if (!r.alive || r.dummy || !r.buf.length || !r.rp || r.id === 'monster' || r.team === 'monster' || r.escaped || this.isMate(r)) continue;
+      if (!r.alive || !r.buf.length || !r.rp || r.id === 'monster' || r.team === 'monster' || r.escaped || this.isMate(r)) continue;
       out.push(r);
     }
     return out;

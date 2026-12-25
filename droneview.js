@@ -11,7 +11,7 @@ import { addTrees, addDetails, carGeometry, trainCars, turbineBlade } from './dr
 import { roadNear } from './cdphys.js';
 import { Look } from './dronelook.js';
 import { buildGround, buildTrees, buildBushes, buildBlades, buildWater, buildFall, boulder } from './dronenature.js';
-import { metreUV, frontGeo, roofGeo, cityGround, polished, hangarShell, lampLight, roadMat } from './dronebuilt.js';
+import { metreUV, frontGeo, roofGeo, farmHouse, cityGround, polished, hangarShell, lampLight, roadMat } from './dronebuilt.js';
 
 // ---------- textures (canvas, cached) ----------
 const texCache = new Map();
@@ -670,8 +670,10 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false, look = 
   const haloMat = (c) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false });
   for (const d of m.deco) {
     if (d.kind === 'pad') {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.95, 0.1, 24), [new THREE.MeshLambertMaterial({ color: '#2b2e33' }), new THREE.MeshLambertMaterial({ map: padTex(renderer) }), basic('#2b2e33')]);
-      p.position.set(d.x, d.y + 0.05, d.z); p.rotation.y = d.yaw; p.receiveShadow = shadows;
+      // (on a slope it is thicker, down to its lowest side)
+      let deep = 0.1; if (m.height) for (let k = 0; k < 8; k++) deep = Math.max(deep, d.y + 0.13 - m.height(d.x + Math.cos(k * 0.785) * 0.95, d.z + Math.sin(k * 0.785) * 0.95));
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.95, deep, 24), [new THREE.MeshLambertMaterial({ color: '#2b2e33' }), new THREE.MeshLambertMaterial({ map: padTex(renderer) }), basic('#2b2e33')]);
+      p.position.set(d.x, d.y + 0.1 - deep / 2, d.z); p.rotation.y = d.yaw; p.receiveShadow = shadows;
       group.add(p);
     } else if (d.kind === 'sheet') {
       const len = Math.hypot(d.z1 - d.z0, d.y1 - d.y0);
@@ -706,10 +708,11 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false, look = 
         group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#2a2a2a' })));
       }
     } else if (d.kind === 'roof') {
-      // a prism: two sloping sides and two gable ends
+      if (look) { farmHouse(d, (x, z) => (m.height ? m.height(x, z) : 0), (k, g) => mg.add(k, g)); continue; }
+      // a prism: two sloping sides, two gable ends and its underside
       const hx = d.sx / 2, hz = d.sz / 2, h = d.h;
       const v = [[-hx, 0, -hz], [hx, 0, -hz], [0, h, -hz], [-hx, 0, hz], [hx, 0, hz], [0, h, hz]];
-      const tri = [[0, 2, 1], [3, 4, 5], [0, 3, 5], [0, 5, 2], [1, 2, 5], [1, 5, 4]];
+      const tri = [[0, 2, 1], [3, 4, 5], [0, 3, 5], [0, 5, 2], [1, 2, 5], [1, 5, 4], [0, 1, 4], [0, 4, 3]];
       const pos = [];
       for (const t of tri) for (const i of t) pos.push(...v[i]);
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -717,7 +720,7 @@ function addDeco(group, m, mat, renderer, shadows, anim, lowTex = false, look = 
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       g.computeVertexNormals();
       g.rotateY(d.ry); g.translate(d.x, d.y, d.z);
-      mg.add(d.mat, look ? metreUV(g) : g);
+      mg.add(d.mat, g);
     } else if (d.kind === 'fall' && look) buildFall(group, d, look);
     else if (d.kind === 'fall') {
       const c = document.createElement('canvas'); c.width = 64; c.height = 256;
