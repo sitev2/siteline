@@ -1,6 +1,6 @@
 // FPV drones: how the drone maps look (dronemaps.js), the gates, and the drone itself. All drawn in code.
 // The game's other maps are drawn by mapview.js as usual (drone.js decides which).
-// Two looks (v15.7): on Low graphics (Effects or Textures "Low") the plain one of this file; from Medium up the same shapes with
+// Two looks (v15.8): on Low graphics (Effects or Textures "Low") the plain one of this file; from Medium up the same shapes with
 // the light, surfaces and nature of dronelook.js / dronetex.js / dronenature.js (`look` below is set).
 import * as THREE from 'three';
 import { makeTexture, labelTexture, radialTexture } from './textures.js';

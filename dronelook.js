@@ -1,4 +1,4 @@
-// How the drone maps are lit and coloured (v15.7, owner's list: soft shadows, volumetric fog, planar reflection, emissive
+// How the drone maps are lit and coloured (v15.8, owner's list: soft shadows, volumetric fog, planar reflection, emissive
 // bloom, procedural textures…). Graphics "Effects" and "Textures" from Medium up; on Low droneview.js draws the plain look.
 // Drawn only: the shapes a drone can hit stay exactly those of dronemaps.js.
 //   LOOK      the mood of each map: sky, sun, haze, mist, colours (change these numbers to change a map's mood)

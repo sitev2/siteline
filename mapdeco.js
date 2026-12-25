@@ -67,7 +67,7 @@ const col = (hex, l = 0) => { const c = new THREE.Color(hex); if (l) c.offsetHSL
 // collects instances of one shape, then builds a single InstancedMesh
 class Inst {
   constructor(geo, mat) { this.geo = geo; this.mat = mat; this.list = []; }
-  add(x, y, z, sx, sy, sz, color, ry = 0, rx = 0, rz = 0) { this.list.push([x, y, z, sx, sy, sz, color, rx, ry, rz]); }
+  add(x, y, z, sx, sy, sz, color, ry = 0, rx = 0, rz = 0) { ((this.parts && this.parts[color.part]) || this).list.push([x, y, z, sx, sy, sz, color, rx, ry, rz]); }
   build(group, shadows = false) {
     if (!this.list.length) return null;
     const m = new THREE.InstancedMesh(this.geo, this.mat, this.list.length);
@@ -393,12 +393,13 @@ function backdrop(world, theme, kind, night, far) {
     around(14, 70, 130, (x, z) => { const w = (50 + r() * 50) * S; M.geo(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), x, -2, z, r() * 3, fade('#7d8a6a', x, z), w, (14 + r() * 18) * S, w * 0.7); });
   }
   const mesh = new THREE.Mesh(M.build(), new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }));
-  mesh.renderOrder = -5;
+  mesh.renderOrder = -5; mesh.userData.fxFar = true; mesh.material.userData.fx = { far: true };
   return mesh;
 }
 
 // ---------- the dressing ----------
-export function decorateMap(world, theme, group, { gfx = {}, night = false, shadows = false } = {}) {
+// fx: the detailed look (mapfx.js) is on: it does the dirt, damp and cracks itself, and window glass is a mesh of its own (it reflects the sky)
+export function decorateMap(world, theme, group, { gfx = {}, night = false, shadows = false, fx = false } = {}) {
   const T = DRESS[world.def.theme] || DRESS.desert;
   const lowDetail = gfx.modelDetail === 'low' || gfx.effects === 'low';
   const lam = (opts) => new THREE.MeshLambertMaterial(opts);
@@ -408,6 +409,12 @@ export function decorateMap(world, theme, group, { gfx = {}, night = false, shad
   // a half disc standing up, its flat side down, facing +z (arches over windows and under bridges)
   const halfGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2);
   const half = new Inst(halfGeo, lam({ color: '#ffffff' }));
+  // (a colour marked .part = 'glass' or 'wood' goes to a mesh of its own)
+  const parts = [];
+  if (fx) for (const [part, F] of [['glass', { glass: true }], ['wood', { kind: 'planks', turn: true }]]) {
+    const mat = lam({ color: '#ffffff' }); mat.userData.fx = F;
+    for (const I of [box, half]) { const p = new Inst(I.geo, mat); (I.parts = I.parts || {})[part] = p; parts.push(p); }
+  }
   const halfGlow = new Inst(halfGeo, new THREE.MeshBasicMaterial({ color: '#ffffff' }));
   const matCol = (m, l = 0) => col((theme.mats[m] || theme.mats.wall)[1], l);
   const h = (a, b) => hash2(Math.floor(a * 7.3) + 101, Math.floor(b * 5.1) + 37);
@@ -452,7 +459,8 @@ export function decorateMap(world, theme, group, { gfx = {}, night = false, shad
     const sx = ux ? w : depth, sz = uz ? w : depth;
     (glowing ? glow : box).add(x, y, z, sx, hh, sz, c);
   };
-  const litWarm = col('#ffcf7a'), glass = col(T.glass);
+  const litWarm = col('#ffcf7a'), glass = col(T.glass), part = (c, p) => { c.part = p; return c; };
+  part(glass, 'glass');
   let lampCount = 0;
   const lamps = [], signs = [];
   for (const r of faces) {
@@ -469,7 +477,7 @@ export function decorateMap(world, theme, group, { gfx = {}, night = false, shad
         for (const fy of floors) {
           if (fy === 1.75 && i === doorAt) {
             add(r, s, 1.15, 1.25, 2.3, 0.05, col(T.frame, -0.1));
-            add(r, s, 1.1, 1.05, 2.15, 0.08, col(T.door));
+            add(r, s, 1.1, 1.05, 2.15, 0.08, part(col(T.door), 'wood'));
             add(r, s + 0.35, 1.05, 0.08, 0.08, 0.14, '#c8b060');
             continue;
           }
@@ -478,7 +486,7 @@ export function decorateMap(world, theme, group, { gfx = {}, night = false, shad
           add(r, s, fy + 0.02, 0.86, 1.1, 0.07, lit ? litWarm : glass, lit);
           add(r, s, fy, 0.05, 1.1, 0.085, col(T.frame));                       // mullion
           add(r, s, fy - 0.7, 1.2, 0.07, 0.14, col(T.frame, -0.06));           // sill
-          if (T.shutters && !lowDetail) { add(r, s - 0.73, fy, 0.38, 1.25, 0.06, col(T.shutters)); add(r, s + 0.73, fy, 0.38, 1.25, 0.06, col(T.shutters)); }
+          if (T.shutters && !lowDetail) { add(r, s - 0.73, fy, 0.38, 1.25, 0.06, part(col(T.shutters), 'wood')); add(r, s + 0.73, fy, 0.38, 1.25, 0.06, part(col(T.shutters), 'wood')); }
         }
       }
       continue;
@@ -564,6 +572,7 @@ export function decorateMap(world, theme, group, { gfx = {}, night = false, shad
   }
   box.build(group, shadows); cyl.build(group, shadows); glow.build(group);
   half.build(group, shadows); halfGlow.build(group);
+  for (const p of parts) p.build(group, shadows);
   // a soft glow round lamps at night
   if (night && lamps.length && !lowDetail) {
     const tex = canvasTex(64, (g, n) => { const gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); gr.addColorStop(0, 'rgba(255,220,150,0.9)'); gr.addColorStop(1, 'rgba(255,220,150,0)'); g.fillStyle = gr; g.fillRect(0, 0, n, n); });
@@ -576,7 +585,7 @@ export function decorateMap(world, theme, group, { gfx = {}, night = false, shad
 
   // ground detail: cracks, stains, oil, puddles, drifts against walls, painted lines
   if (!lowDetail) {
-    const kinds = [...new Set(T.decals)];
+    const kinds = [...new Set(T.decals)].filter(k => !fx || k === 'line');
     const inst = {};
     for (const k of kinds) {
       const tex = canvasTex(128, DECAL[k]);

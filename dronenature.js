@@ -1,4 +1,4 @@
-// The drone maps' nature (v15.7): the ground, cliffs, trees, grass and water, drawn from Medium effects up (Low keeps the
+// The drone maps' nature (v15.8): the ground, cliffs, trees, grass and water, drawn from Medium effects up (Low keeps the
 // plain ones of droneview.js / dronemodels.js). Drawn only: what a drone can hit is unchanged (dronemaps.js).
 //   buildGround   grass, earth, sand, rock and snow blended pixel by pixel (by slope, height and patches), and
 //                 "displacement": steep ground is cut up finer and pushed INTO the hill by up to ~0.9 m, in ledges and

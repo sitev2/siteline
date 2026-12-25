@@ -1,8 +1,9 @@
 // Builds the 3D scene for a map from the span grid in world.js plus props.
 import * as THREE from 'three';
 import { CELL, hash2 } from './world.js';
-import { makeTexture, letterTexture } from './textures.js';
+import { makeTexture, letterTexture, planTextures } from './textures.js';
 import { decorateMap } from './mapdeco.js';
+import { dressFx, fxKinds, fxWater, wantsFx } from './mapfx.js';
 import { buildBackroomsScene } from './brview.js';
 import { buildGarageScene } from './garview.js';
 import { buildPoolScene } from './poolview.js';
@@ -164,25 +165,30 @@ export const THEMES = {
 // Merge visible faces of all non-prop spans into one geometry per material,
 // with world-space UVs (1 texture tile = 3 m) and baked darkening near the ground.
 const INSIDE = [0.96, 0.92, 0.84];
-function meshSpans(world, theme = {}) {
+// fx = for the detailed look (mapfx.js): no painted-on shade (the light is worked out), tops of walls apart from their sides where
+// they are another surface (their material's name ends in '^'), and with every wall where its foot and its top are (aEdge: y of both; ±99 = none)
+function meshSpans(world, theme = {}, fx = false) {
   const pal = theme.palette;
   const palCols = pal ? pal.colors.map(c => new THREE.Color(c)) : null;
   const houseCols = (world.houses || []).map(hs => { const c = new THREE.Color(hs.color || '#ffffff'); return [c.r, c.g, c.b]; });
   const groups = new Map();
   const tile = 3;
   const g = (m) => {
-    if (!groups.has(m)) groups.set(m, { pos: [], nor: [], uv: [], col: [] });
+    if (!groups.has(m)) groups.set(m, { pos: [], nor: [], uv: [], col: [], edge: [] });
     return groups.get(m);
   };
+  const topOf = (m) => { if (!fx) return m; const spec = theme.mats[m] || theme.mats.wall, k = fxKinds(m, spec, world.def.theme); return k[0] === k[1] ? m : m + '^'; };
+  let foot = -99, head = 99;
   const quad = (G, a, b, c, d, n, uvs, cs) => {
     for (const [p, u, cc] of [[a, uvs[0], cs[0]], [b, uvs[1], cs[1]], [c, uvs[2], cs[2]], [a, uvs[0], cs[0]], [c, uvs[2], cs[2]], [d, uvs[3], cs[3]]]) {
-      G.pos.push(...p); G.nor.push(...n); G.uv.push(...u); G.col.push(...cc);
+      G.pos.push(...p); G.nor.push(...n); G.uv.push(...u); G.col.push(...cc); if (fx) G.edge.push(foot, head);
     }
   };
   // walls darken towards the ground: straight from 62 % at the foot to full at SHADE_TOP, then even.
   // Faces are split at SHADE_TOP so two pieces of one wall always meet in the same shade.
   const SHADE_TOP = 2.5;
   const shadeAt = (y, base) => {
+    if (fx) return [base, base, base];
     const k = Math.min(1, 0.62 + 0.38 * Math.max(0, y) / SHADE_TOP);
     return [base * k, base * k, base * k];
   };
@@ -203,7 +209,7 @@ function meshSpans(world, theme = {}) {
       if (!spans.length) continue;
       const x0 = ix * CELL, x1 = x0 + CELL, z0 = iz * CELL, z1 = z0 + CELL;
       // tint per 1.5 m block so walls aren't uniform
-      const v = 0.93 + hash2(Math.floor(ix / 3) + 11, Math.floor(iz / 3) + 7) * 0.12;
+      const v = fx ? 1 : 0.93 + hash2(Math.floor(ix / 3) + 11, Math.floor(iz / 3) + 7) * 0.12;
       for (const s of spans) {
         if (s.prop >= 0 || s.m[0] === '_') continue;     // props are drawn on their own; '_' = invisible
         const G = g(s.m);
@@ -218,16 +224,17 @@ function meshSpans(world, theme = {}) {
         // top face (only a visible wall right on top hides it: an invisible '_' block or a prop sitting there
         // used to hide it too, which left the top of the wall see-through, e.g. under Flame's railings)
         const solid = solidOnly(spans);
+        foot = -99; head = 99;
         if (!solid.some(o => o !== s && o.y0 <= s.y1 + 0.001 && o.y1 > s.y1 + 0.001)) {
           const fl = rooms && s.house != null && roofed(spans, s, true);
           const ft = fl ? [v * 0.96, v * 0.96, v * 0.96] : top;
-          quad(fl ? g(floorKind(s.house)) : G, [x0, s.y1, z0], [x0, s.y1, z1], [x1, s.y1, z1], [x1, s.y1, z0], [0, 1, 0],
+          quad(fl ? g(floorKind(s.house)) : fx ? g(topOf(s.m)) : G, [x0, s.y1, z0], [x0, s.y1, z1], [x1, s.y1, z1], [x1, s.y1, z0], [0, 1, 0],
             [[x0 / tile, z0 / tile], [x0 / tile, z1 / tile], [x1 / tile, z1 / tile], [x1 / tile, z0 / tile]], [ft, ft, ft, ft]);
         }
         // underside (balconies, upper floors, roofs)
         if (s.y0 > 0.01 && !solid.some(o => o !== s && o.y1 >= s.y0 - 0.001 && o.y0 < s.y0 - 0.001)) {
           const cl = rooms && s.house != null;
-          const u = cl ? [0.93, 0.91, 0.87] : [v * 0.72, v * 0.72, v * 0.72];
+          const u = cl ? [0.93, 0.91, 0.87] : fx ? top : [v * 0.72, v * 0.72, v * 0.72];
           quad(cl ? g('inceil') : G, [x0, s.y0, z0], [x1, s.y0, z0], [x1, s.y0, z1], [x0, s.y0, z1], [0, -1, 0],
             [[x0 / tile, z0 / tile], [x1 / tile, z0 / tile], [x1 / tile, z1 / tile], [x0 / tile, z1 / tile]], [u, u, u, u]);
         }
@@ -258,12 +265,14 @@ function meshSpans(world, theme = {}) {
           const inside = s.house != null && world.houseAt(nx, nz) === s.house && !nspans.some(o => o.house === s.house);
           const pieces = [];
           for (const [p0, p1] of parts) {
-            if (p0 < SHADE_TOP && p1 > SHADE_TOP) pieces.push([p0, SHADE_TOP], [SHADE_TOP, p1]); else pieces.push([p0, p1]);
+            if (!fx && p0 < SHADE_TOP && p1 > SHADE_TOP) pieces.push([p0, SHADE_TOP], [SHADE_TOP, p1]); else pieces.push([p0, p1]);
           }
           const nHouse = rooms && s.house != null ? world.houseAt(nx, nz) : -1;
           for (const [q0, p1] of pieces) {
             let p0 = q0;
             if (p1 - p0 < 0.005) continue;
+            foot = p0 < 0.001 || nspans.some(o => Math.abs(o.y1 - p0) < 0.02) ? p0 : -99;
+            head = Math.abs(p1 - s.y1) < 0.001 && !solid.some(o => o !== s && o.y1 > s.y1 + 0.001) ? p1 : 99;
             // a room's wall (the cell in front has the house above this piece: it is under a ceiling)
             if (nHouse >= 0 && nspans.some(o => o.house != null && o.y0 >= p1 - 0.001)) {
               const rc = roomCol(nHouse), W2 = g('inwall');
@@ -275,7 +284,7 @@ function meshSpans(world, theme = {}) {
                 p0 += 0.14;
               }
               const fb = Math.max(0, ...nspans.filter(o => o.y1 <= q0 + 0.001).map(o => o.y1));
-              const s0 = Math.min(1, 0.86 + 0.14 * Math.max(0, p0 - fb) / 2), s1 = Math.min(1, 0.86 + 0.14 * Math.max(0, p1 - fb) / 2);
+              const s0 = fx ? 1 : Math.min(1, 0.86 + 0.14 * Math.max(0, p0 - fb) / 2), s1 = fx ? 1 : Math.min(1, 0.86 + 0.14 * Math.max(0, p1 - fb) / 2);
               const c0 = rc.map(q => q * s0), c1 = rc.map(q => q * s1);
               quad(W2, [a[0], p0, a[1]], [b[0], p0, b[1]], [b[0], p1, b[1]], [a[0], p1, a[1]], n,
                 [[ua, p0 / tile], [ub, p0 / tile], [ub, p1 / tile], [ua, p1 / tile]], [c0, c0, c1, c1]);
@@ -298,6 +307,7 @@ function meshSpans(world, theme = {}) {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(G.nor, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(G.uv, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(G.col, 3));
+    if (fx) geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(G.edge, 2));
     geo.computeBoundingSphere();
     out.set(m, geo);
   }
@@ -335,6 +345,7 @@ function buildTruck(p, theme, shadows) {
   };
   // built facing +x, centred at the origin
   const body = lam(T.body), cab = lam(T.cab), glass = lam(T.glass), tyre = lam(T.tyre), dark = lam('#333');
+  body.userData.fx = cab.userData.fx = { kind: 'plain', gloss: 2.6 }; glass.userData.fx = { glass: true };
   const bed = p.bed || 1.4;
   if (T.mini) {
     // a small pickup: short rounded cab with big round lamps, a low flat bed with drop sides
@@ -511,6 +522,8 @@ export function buildMapScene(world, renderer, gfx = {}, night = false) {
   const theme = THEMES[world.def.theme] || THEMES.desert;
   const group = new THREE.Group();
   const shadows = !!gfx.shadows && gfx.shadows !== 'off';
+  const fx = wantsFx(gfx);            // the detailed look (mapfx.js)
+  planTextures(fx);
   const texMat = (spec, seed) => new THREE.MeshLambertMaterial({ map: makeTexture(spec[0], spec[1], renderer, seed), vertexColors: true });
 
   // ground
@@ -527,9 +540,10 @@ export function buildMapScene(world, renderer, gfx = {}, night = false) {
 
   // walls, floors, stairs, roofs
   let seed = 1;
-  for (const [m, geo] of meshSpans(world, theme)) {
-    const spec = theme.mats[m] || theme.mats.wall;
+  for (const [m, geo] of meshSpans(world, theme, fx)) {
+    const top = m.endsWith('^'), nm = top ? m.slice(0, -1) : m, spec = theme.mats[nm] || theme.mats.wall;
     const mesh = new THREE.Mesh(geo, texMat(spec, seed++));
+    if (fx) { const kind = fxKinds(nm, spec, world.def.theme)[top ? 1 : 0]; mesh.material.userData.fx = { kind }; if (kind === 'snow') mesh.material.color.set('#f2f5f7'); else if (top && spec[0] === 'brick') mesh.material.map.userData.base = '#8d877e'; }
     mesh.castShadow = shadows; mesh.receiveShadow = shadows;
     group.add(mesh);
   }
@@ -538,6 +552,7 @@ export function buildMapScene(world, renderer, gfx = {}, night = false) {
   const boxes = world.props.filter(p => p.type === 'box' || p.type === 'crate');
   if (boxes.length) {
     const cm = new THREE.MeshLambertMaterial({ map: makeTexture(theme.crate[0], theme.crate[1], renderer, 7) });
+    cm.userData.fx = theme.crateStyle === 'ply' ? { kind: 'ply', keep: true } : { kind: 'crate' };
     const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), cm, boxes.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
     const ply = theme.crateStyle === 'ply', pal = ply ? 0.14 : 0;      // plywood crates stand on a pallet
@@ -570,6 +585,7 @@ export function buildMapScene(world, renderer, gfx = {}, night = false) {
     const geo = new THREE.CylinderGeometry(0.42, 0.42, 1.0, 16);
     const ringGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.06, 16);
     const inst = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: '#ffffff' }), barrels.length);
+    inst.material.userData.fx = { kind: 'drum' };
     const rings = new THREE.InstancedMesh(ringGeo, lam('#2a2a2a'), barrels.length * 2);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
     barrels.forEach((p, i) => {
@@ -585,9 +601,10 @@ export function buildMapScene(world, renderer, gfx = {}, night = false) {
   for (const p of world.props.filter(p => p.type === 'truck')) group.add(buildTruck(p, theme, shadows));
   for (const p of world.props.filter(p => p.type === 'well')) group.add(buildWell(p, shadows));
   for (const p of world.props.filter(p => p.type === 'cart')) group.add(buildCart(p, shadows));
-  buildWater(world, theme, group, night);
+  if (fx) fxWater(world, theme, group, gfx, night); else buildWater(world, theme, group, night);
   // windows, wall caps, lamps, pipes, ground detail and distant scenery (visual only)
-  decorateMap(world, theme, group, { gfx, night, shadows });
+  decorateMap(world, theme, group, { gfx, night, shadows, fx });
+  planTextures(false);
 
   // bomb site: tinted ground + painted letter + floating marker
   for (const r of world.siteRects) {
@@ -612,11 +629,9 @@ export function buildMapScene(world, renderer, gfx = {}, night = false) {
     group.add(marker);
   }
 
-  const sky = skyDome(night ? { skyTop: '#02040a', skyHorizon: '#141c2c' } : theme);
-  sky.userData.sky = true;
-  group.add(sky);
   if (night) group.add(stars());
-  group.add(new THREE.HemisphereLight(night ? '#5a6f9a' : theme.hemiSky, night ? '#1a1612' : theme.hemiGround, night ? 0.32 : theme.hemiIntensity));
+  let hemi;
+  group.add(hemi = new THREE.HemisphereLight(night ? '#5a6f9a' : theme.hemiSky, night ? '#1a1612' : theme.hemiGround, night ? 0.32 : theme.hemiIntensity));
   const sun = new THREE.DirectionalLight(night ? '#9fb4e0' : theme.sun, night ? 0.45 : theme.sunIntensity);
   sun.position.set(W * 0.5 + 40, 80, D * 0.5 - 30);
   sun.target.position.set(W / 2, 0, D / 2);
@@ -631,6 +646,9 @@ export function buildMapScene(world, renderer, gfx = {}, night = false) {
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.03;
   }
+  const sky = (fx && dressFx(world, theme, group, renderer, gfx, { sun, hemi, floor, night })) || skyDome(night ? { skyTop: '#02040a', skyHorizon: '#141c2c' } : theme);
+  sky.userData.sky = true;
+  group.add(sky);
   // texture sharpness at an angle (texture quality)
   const aniso = { low: 1, medium: 4, high: renderer.capabilities.getMaxAnisotropy() }[gfx.textures || 'medium'] || 4;
   group.traverse(o => {

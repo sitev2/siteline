@@ -1,4 +1,4 @@
-// The drone maps' textures, all worked out in code (v15.7, owner's list: "procedural textures, displacement, alpha cut foliage").
+// The drone maps' textures, all worked out in code (v15.8, owner's list: "procedural textures, displacement, alpha cut foliage").
 // Most are PACKED: one picture holds everything a surface needs, so a phone looks it up once per pixel:
 //   r = how light or dark (0.5 = the material's own colour), g = how much of its second colour (mortar, rust, moss, stains),
 //   b, a = which way the surface leans there (the relief: light catches bricks, cracks and ripples).

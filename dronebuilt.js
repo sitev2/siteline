@@ -1,4 +1,4 @@
-// The drone maps' built things (v15.7), drawn from Medium effects up (Low: the plain ones in droneview.js). Drawn only: what a
+// The drone maps' built things (v15.8), drawn from Medium effects up (Low: the plain ones in droneview.js). Drawn only: what a
 // drone can hit is unchanged (dronemaps.js).
 //   metreUV     lays a picture on any flat-sided shape in metres, so nothing is stretched
 //   frontGeo    a house front in whole windows and whole floors (the shader in dronelook.js draws the rooms behind the glass)

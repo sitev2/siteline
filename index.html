@@ -76,7 +76,7 @@
         'world', 'brmap', 'garmap', 'cymap', 'cyphoto', 'poolmap', 'ghmap', 'flymaps', 'brdm', 'maps', 'minimap', 'dronephys', 'cdphys', 'dronemaps', 'drphys', 'drtraps', 'drmaps', 'drhost', 'hdlogic', 'hdmaps', 'hxrules', 'hxhost', 'estatesrules', 'eshost', 'bgpics', 'chessrules', 'checkrules', 'c4rules', 'shiprules', 'bghost', 'kdmap', 'skins', 'vmpaths', 'vmclips', 'soundlist', 'recorded', 'audio', 'shop', 'droneboard', 'admin',
         'bots', 'monster', 'shifter', 'figure', 'ghhost', 'ghcart', 'poolhost', 'dronehost', 'laserhost', 'cdhost', 'kdunits', 'kdbuild', 'kdwar', 'kdbot', 'kdhost', 'hdhost', 'server',
         // the shooter and the Backrooms
-        'three.core', 'three.module', 'textures', 'housestyles', 'houses', 'mapdeco', 'flashshadow', 'brview', 'garprops', 'garview', 'poolprops', 'poolfx', 'poolview', 'cyview', 'ghgrass', 'ghview', 'mapview', 'spraywall', 'skinfx', 'glovefits', 'gloves', 'anim', 'bombmodel', 'models', 'figmodel', 'cannon-es', 'ragdoll', 'envmap', 'post', 'input', 'hud', 'buy', 'brfx', 'ghplay', 'ghcartview', 'poolplay', 'shiftmodel', 'game', 'replay', 'replaycam', 'replaymarks', 'replayplay',
+        'three.core', 'three.module', 'textures', 'housestyles', 'houses', 'mapdeco', 'flashshadow', 'brview', 'garprops', 'garview', 'poolprops', 'poolfx', 'poolview', 'cyview', 'ghgrass', 'ghview', 'surfaces', 'mapfx', 'mapview', 'spraywall', 'skinfx', 'glovefits', 'gloves', 'anim', 'bombmodel', 'models', 'figmodel', 'cannon-es', 'ragdoll', 'envmap', 'post', 'input', 'hud', 'buy', 'brfx', 'ghplay', 'ghcartview', 'poolplay', 'shiftmodel', 'game', 'replay', 'replaycam', 'replaymarks', 'replayplay',
         // the other modes
         'dronetex', 'dronelook', 'dronenature', 'dronebuilt', 'dronemodels', 'droneview', 'dronelaser', 'cdclient', 'drone', 'drview', 'drmodel', 'drgame', 'hdview', 'hdmodel', 'hdgame', 'kdview', 'kdmodels', 'kdgame', 'bgview', 'bgchess', 'bgcheck', 'bgc4', 'bgships', 'bggame', 'esmodels', 'esview', 'esgame', 'hxview', 'hxmodels', 'hxgame', 'tutorial'];
       var files = home.concat(rest, 'patchdetails').filter(function (f) { return !/^(three|cannon)/.test(f); });
@@ -85,7 +85,7 @@
       window.SITELINE_V = v;
       window.SITELINE_REST = rest;
       // the small "Version" line at the bottom of the home page: the time this page was published (UTC), so it changes by itself with every update
-      var NUMBER = '15.7';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
+      var NUMBER = '15.8';      // the version number: raise it by hand with each update (1.0 → 1.1 → …); the date after it is automatic
       window.SITELINE_NUMBER = NUMBER;   // update.js compares it with the published page's NUMBER (keep this line's form: var NUMBER = '…';)
       document.addEventListener('DOMContentLoaded', function () {
         var el = document.getElementById('version'), d = new Date(v);

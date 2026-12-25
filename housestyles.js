@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { CELL } from './world.js';
 
 const col = (hex, l = 0) => { const c = new THREE.Color(hex); if (l) c.offsetHSL(0, 0, l); return c; };
+const wood = (hex, l) => { const c = col(hex, l); c.part = 'wood'; return c; };      // drawn as boards in the detailed look (mapfx.js)
 const IRON = '#2a2a2a';
 
 const DOORS = ['#5a3a26', '#3f5a3a', '#6b4a30', '#4a3a2e', '#2f4250', '#6a2f2a', '#55462f'];
@@ -33,7 +34,7 @@ export function styledFace(C, sd) {
   const accent = col(hs.color, S === 'townhouse' ? 0.16 : -0.1);
   const front = sd === C.front;
   const doorCol = DOORS[(hs.id * 3 + (front ? 0 : 1)) % DOORS.length];
-  const shut = hs.shutters ? col(hs.shutters) : null;
+  const shut = hs.shutters ? wood(hs.shutters) : null;
 
   // a slanted piece in the plane of the face (pediments); ang lifts the +s end
   const putR = (s, y, w, hgt, depth, c, ang, gap = 0) => {
@@ -110,7 +111,7 @@ export function styledFace(C, sd) {
       const dw = S === 'palazzo' ? 1.9 : S === 'workshop' ? 2.8 : S === 'rustic' ? 1.2 : 1.15, dh = S === 'palazzo' ? 3.0 : S === 'workshop' ? 2.9 : 2.25;
       if (dh < fH + 0.4 && free(s, dw + 0.4, 0.05, dh + 0.3)) {
         doorAt = s;
-        const dc = col(doorCol);
+        const dc = wood(doorCol);
         if (S === 'palazzo') {
           // a big arched portone in a ring of rusticated stones, studded doors, a fanlight
           const rr = dw / 2, sy = dh - rr;
