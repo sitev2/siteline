@@ -172,7 +172,7 @@ export class LaserClient {
   aimDir() { return qrot(qypr(droneHeading(this.g.rq), this.aim, 0), [0, 0, -1]); }
   targetable(r) { return r.model.root.visible && this.alive(r.id) && !(r.flags & 4); }
 
-  // somebody's name only while I can see their drone (v16.1: names were drawn through walls and gave everyone away);
+  // somebody's name only while I can see their drone (v16.2: names were drawn through walls and gave everyone away);
   // out of the round (watching, the waiting room) they show as before. Looked at every 0.15 s: lines of sight cost
   nameShown(r, cam) {
     if (this.where !== 'arena') return true;

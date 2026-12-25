@@ -281,14 +281,18 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
   Hidden since v13.3 (owner, Dec 18: "dont show ANYTHING REVEALING it"): never mention it in patch notes, patch details or anything other players see; its pause-menu section is built in main.js only after the host confirms the admin account.
   hacks…"): a section `#pause-admin` in the pause menu with `CHEATS` wall (red see-through figures over enemies, `Game.updateXray`), aim
   (`Game.adminAim`: nearest enemy head within 25° that no wall hides, recoil allowed for), ammo (`fireOnce` keeps the mag), recoil (no spread /
-  pattern / kick), god (host-side: `p.god` in `Server.damage` and `explode`), speed (`SPEED_K` 1.6 on the wish speed). Only for `public.admins`
+  pattern / kick), god (host-side: `p.god` in `Server.damage` and `explode`), speed (`SPEED_K` 1.6 on the wish speed and on the `MAX_SPEED` cap, which
+  otherwise held it near 1.3). `adminTargets` counts the practice range's dummies too (the range and the lobby warm-up have nothing else). The warm-up range
+  (`app.warm.server`) is a host of its own: `deliverWarm` runs the same code check against it (`adminClaim(n, warmSend)`), and `{t:'cheat'}` goes to both
+  hosts, so god mode works there too. Only for `public.admins`
   (test123), checked server-side, never by name: `Server.addPlayer` sends that seat alone `{t:'admNonce', n}` (24 random chars); main.js
   `adminClaim` (only when `acct.isAdmin()`) registers it with `admin_claim` (admins only) and sends `{t:'adm'}`; the host calls
   `admin_check(nonce)` (anon, single use, 10 min; `checkAdminNonce` in server.js, fetch to Supabase, works on the home server too) and only then
   sets `p.admin` and sends `{t:'admOk'}` → `adminp.setVerified(true)`; `cheat(k)` is false until then; every `welcome` resets it.
   `{t:'cheat', god}` only counts when `p.admin`. Fair play (owner's default): a game in which any cheat was on (`adminp.usedThisGame()`,
   set in `beginGame` → `newGame()` and on each switch) pays no coins and reports no stats (`reportToAccount` returns at once with a toast).
-  `node check_admin.mjs` (real server.js, pretend database).
+  `node check_admin.mjs` (real server.js, pretend database); `node check_page.mjs admin` tries every switch in the real page with a pretend database
+  (practice range, practice match, lobby warm-up, online match on the real server.mjs, where a second player's hit must do nothing with god mode on).
 - `icons.js` — white line icons (SVG drawn in code) used INSTEAD of emojis everywhere (owner's choice): `<i data-icon="cart">` in HTML
   (`fillIcons()` at start-up), `[[cart]]` tokens in hint / centre / toast text (`iconHTML()` escapes the rest), `icon(name)` in code.
   Don't add emojis to the UI; add an icon to `PATHS` instead. New game .js files must also go in a file list in `index.html`. Plain text marks (✓ ✕ → arrows) are fine.
@@ -1386,7 +1390,7 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     every round nobody's laser works. The host refuses shots (`safeLeft()`; they don't use up the 3 s) and bots fly off without looking for anyone; the screen says GO!, "LASERS IN n" in the top line,
     the ring fills up, the phone button is faded (`.lz-safe`), then FIGHT! (`LaserClient.safeLeft` works it out itself too, so it also holds on an older game server).
     `topX` keeps the top line clear of the phone's top buttons.
-  - Start bays (owner's request, v16.1: "maybe make the spawn less visible"; before, over half the lines between two pads were open): `startBay()` / `BAY` in dronemaps.js puts a wall on each side of
+  - Start bays (owner's request, v16.2: "maybe make the spawn less visible"; before, over half the lines between two pads were open): `startBay()` / `BAY` in dronemaps.js puts a wall on each side of
     every arena pad and a shield 7.6 m in front with orange arrows, NO roof (nobody can sit in one unseen) and an open back. Out in ~3 s, left / right / over / back; `spawn.ways` = those routes for the
     bots (`b.way`). If a wall is shortened, somebody sees in past the shield's end: `check_laser.mjs` measures it (no pad sees a pad, a pad is seen from < 15 % of the arena). Names
     (`LaserClient.nameShown`) show only while you can see the drone, not through walls; watching / in the waiting room always.
