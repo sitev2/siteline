@@ -1339,7 +1339,9 @@ The only folders are `server/` (the optional home game server) and `.github/` (t
     that goes through the player's throttle curve (`fly()` passes `mid` / `texpo` / `rate` / `expo` from `settings.drone`).
     Game controller (Gamepad API: buttons A reset, X flight mode, Y camera, Start menu; 'pad' Mode 2, centre = mid-stick) or an RC radio over USB ('radio', AETR axes). **Touch: two floating sticks
     (left / right half of the screen) whose jobs the player chooses (owner's request): Settings → Drones → Layout Mode 1/2/3/4 or Custom
-    (each of the four directions: throttle / turn / tilt / roll / nothing, + Invert; picking a job moves the axis that had it), a picture
+    (each of the four directions: throttle / turn / tilt / roll / nothing, + Invert; picking a job moves the axis that had it; the four boxes are
+    always open, and changing one while on Mode 1–4 turns the layout into Custom from that mode (Dec 2026: greyed out before, a change did nothing);
+    a game controller ('pad') follows the same layout and Invert boxes (Dec 2026: always Mode 2 before); a radio keeps AETR), a picture
     of the sticks (`drawStickPreview` in main.js), "throttle springs back" (Angle/Acro; else it stays where you leave it, like a radio),
     stick size.** Settings → Drones also has Throttle mid / expo and Acro rate / expo (`thrMid`, `thrExpo`, `rate` °/s, `expo`); camera
     tilt default 25° (Bodycam's guides: 15 for beginners, 25–35 for a real FPV feel), Casual uses 60 % of it (~15°).

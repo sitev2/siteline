@@ -588,8 +588,8 @@
           <label class="field"><span>Throttle expo <output id="dr-threxpo-out"></output></span><input type="range" id="dr-threxpo" min="0" max="1" step="0.05"></label>
           <label class="field"><span>Acro rate <output id="dr-rate-out"></output></span><input type="range" id="dr-rate" min="200" max="1400" step="10"></label>
           <label class="field"><span>Acro expo <output id="dr-expo-out"></output></span><input type="range" id="dr-expo" min="0" max="1" step="0.05"></label>
-          <h3>Phone and tablet sticks</h3>
-          <p class="note">Choose what each stick does. Modes 1–4 are the usual radio layouts; Custom lets you give every direction its own job.</p>
+          <h3>Sticks (phone, tablet and game controller)</h3>
+          <p class="note">Choose what each stick does. Modes 1–4 are the usual radio layouts; change any direction below and it becomes Custom, so every direction can have its own job.</p>
           <label class="field"><span>Layout</span><select id="dr-sticks"><option value="mode2">Mode 2: left = throttle + turn, right = tilt + roll</option><option value="mode1">Mode 1: left = tilt + turn, right = throttle + roll</option><option value="mode3">Mode 3: left = tilt + roll, right = throttle + turn</option><option value="mode4">Mode 4: left = throttle + roll, right = tilt + turn</option><option value="custom">Custom</option></select></label>
           <canvas id="dr-preview" class="dr-preview" width="420" height="190"></canvas>
           <div class="dr-axes">
@@ -602,7 +602,7 @@
           <label class="field"><span>Stick size <output id="dr-size-out"></output></span><input type="range" id="dr-size" min="0.7" max="1.5" step="0.05"></label>
           <h3>Keyboard, controller, radio</h3>
           <p class="note">Casual: W/S forward/back, A/D sideways, mouse or ←/→ turns, Space/Shift up/down. Angle and Acro: W/Space throttle up, S/Shift down (let go = the middle of the stick, about a hover), A/D turn, the mouse or arrow keys tilt and roll. R resets, C switches the camera, F changes the flight mode.</p>
-          <label class="field"><span>Game controller</span><select id="dr-pad"><option value="pad">Gamepad (left stick throttle + turn)</option><option value="radio">RC radio over USB (AETR channel order)</option></select></label>
+          <label class="field"><span>Game controller</span><select id="dr-pad"><option value="pad">Gamepad (sticks as in the layout above)</option><option value="radio">RC radio over USB (AETR channel order)</option></select></label>
           <button id="btn-dr-reset" class="ghost">Reset drone settings</button>
         </div>
 
