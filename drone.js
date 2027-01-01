@@ -207,7 +207,19 @@ class DroneInput {
       const dz = (v) => shapeStick(v || 0, 0.12, easy ? 0.35 : 0.25), rdz = (v) => shapeStick(v || 0, 0.03, 0);
       let yaw, thr, roll, pitch, abs = false;
       if (ds.pad === 'radio') { roll = rdz(p.axes[0]); pitch = -rdz(p.axes[1]); thr = p.axes[2]; yaw = rdz(p.axes[3]); abs = true; }
-      else { yaw = dz(p.axes[0]); thr = shapeStick(-(p.axes[1] || 0), 0.12, easy ? 0.2 : 0); roll = dz(p.axes[2]); pitch = -dz(p.axes[3]); }
+      else {
+        // a game controller's sticks follow the same layout and Invert boxes as the touch sticks (Settings → Drones,
+        // Mode 2 by default; until Dec 2026 a controller was always Mode 2 and ignored them). Up on a stick = +
+        const pax = this.g.axes(), raw = { lx: p.axes[0] || 0, ly: -(p.axes[1] || 0), rx: p.axes[2] || 0, ry: -(p.axes[3] || 0) };
+        yaw = roll = pitch = thr = 0;
+        for (const k of ['lx', 'ly', 'rx', 'ry']) {
+          const role = pax[k], v = ds.inv[k] ? -raw[k] : raw[k];
+          if (role === 'thr') thr = shapeStick(v, 0.12, easy ? 0.2 : 0);
+          else if (role === 'yaw') yaw = dz(v);
+          else if (role === 'roll') roll = dz(v);
+          else if (role === 'pitch') pitch = dz(v);
+        }
+      }
       // buttons (standard layout): A / Cross reset · X / Square flight mode · Y / Triangle camera · Start / Options menu
       // (Laser drones: RT / RB fire, X goes between watching and the waiting room)
       // (Carts vs Drones: B back to the checkpoint / set the drone off, RT / RB set it off; a cart's A = boost, RT gas)

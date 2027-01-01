@@ -13,7 +13,7 @@ import * as acct from './accounts.js';
 import { initFriends, openFriends, activityChanged } from './friends.js';
 import { initPush, releaseDevice } from './push.js';
 import { WEAPONS } from './weapons.js';
-import { droneSettings, DRONE_DEFAULTS, STICK_MODES, BG_NAMES, BG_SETTINGS_DEFAULTS, tutorialDone } from './menudata.js';
+import { droneSettings, stickAxes, DRONE_DEFAULTS, STICK_MODES, BG_NAMES, BG_SETTINGS_DEFAULTS, tutorialDone } from './menudata.js';
 import { initPadNav } from './padnav.js';
 import { renderPatchNotes, setPatchDetail } from './patchnotes.js';
 import { UI_DEFAULTS, uiCfg, applyUi, bindAppearance, showUiKit } from './uitheme.js';
@@ -2630,7 +2630,9 @@ function bindSettings() {
     $('dr-rate').value = d.rate; $('dr-rate-out').textContent = `${d.rate}°/s`;
     $('dr-expo').value = d.expo; $('dr-expo-out').textContent = Number(d.expo).toFixed(2);
     const ax = d.sticks === 'custom' ? d.axes : STICK_MODES[d.sticks] || STICK_MODES.mode2;
-    for (const k of ['ly', 'lx', 'ry', 'rx']) { $(`dr-${k}`).value = ax[k]; $(`dr-${k}`).disabled = d.sticks !== 'custom'; $(`dr-inv-${k}`).checked = !!d.inv[k]; }
+    // (the four boxes are always open: changing one while on Mode 1–4 turns the layout into Custom, starting from that
+    // mode. They used to be greyed out unless Custom was picked, and a change made anyway did nothing: owner, Dec 2026)
+    for (const k of ['ly', 'lx', 'ry', 'rx']) { $(`dr-${k}`).value = ax[k]; $(`dr-${k}`).disabled = false; $(`dr-inv-${k}`).checked = !!d.inv[k]; }
     drawStickPreview(d);
   };
   const setDrone = (patch) => { settings.drone = { ...droneSettings(settings), ...patch }; saveSettings(); syncDrones(); };
@@ -2652,11 +2654,11 @@ function bindSettings() {
   });
   for (const k of ['ly', 'lx', 'ry', 'rx']) {
     $(`dr-${k}`).addEventListener('change', e => {
-      const d = droneSettings(settings), axes = { ...d.axes }, v = e.target.value, was = axes[k];
+      const d = droneSettings(settings), axes = { ...stickAxes(d) }, v = e.target.value, was = axes[k];
       // each job on one axis only: whatever had this job takes the one this axis had
       if (v !== 'none') for (const o of ['ly', 'lx', 'ry', 'rx']) if (o !== k && axes[o] === v) axes[o] = was;
       axes[k] = v;
-      setDrone({ axes });
+      setDrone({ sticks: 'custom', axes });
     });
     $(`dr-inv-${k}`).addEventListener('change', e => setDrone({ inv: { ...droneSettings(settings).inv, [k]: e.target.checked } }));
   }
